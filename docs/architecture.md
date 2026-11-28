@@ -1,0 +1,125 @@
+# Architecture
+
+Showby is a queue. Agents put asks in, a person answers them, and each answer goes back to the lane that asked. This page says how the code is arranged to do that on a person's own machine and in their own Cloudflare account with the same rules.
+
+## The parts
+
+```
+          agents, scripts                    the person, a reviewer
+               │                                      │
+        ┌──────▼──────┐                        ┌──────▼──────┐
+        │  showby CLI │                        │  the page   │
+        │  + waker    │                        │ (web)       │
+        └──────┬──────┘                        └──────┬──────┘
+               │            HTTP: /api/<operation>    │
+               └──────────────────┬───────────────────┘
+                           ┌──────▼──────┐
+                           │   server    │  auth, uploads, files, waiting
+                           └──────┬──────┘
+                           ┌──────▼──────┐
+                           │    core     │  the rules, in SQL transactions
+                           └───┬─────┬───┘
+                        Sql ───┘     └─── Blobs
+              local: bun:sqlite + disk │ cloudflare: Durable Object + R2
+```
+
+- **protocol** defines every shape and every operation as data (`OPERATIONS`). The core implements each operation, the server exposes each at `POST /api/<name>`, and the client has one method for each.
+- **core** holds the rules. It talks to a synchronous SQLite interface (`Sql`) and nothing else, so an operation is one transaction with no awaits inside. That is what makes twenty simultaneous asks safe (A6).
+- **server** turns HTTP into core calls. It owns what the core cannot: tokens on requests, streaming uploads into `Blobs`, serving files with Range, and holding a request open for `wait`.
+- **hosts** supply `Sql`, `Blobs`, a clock and the WebSocket at `/api/live`. There are two: `apps/cli` (the local host, inside the binary) and `apps/cloudflare`.
+- **web** is a client like any other. It has no private API.
+
+## Rules that are fixed
+
+These follow from the product requirements. Change one only by changing the requirement.
+
+### Ids and the record
+
+- An ask's id is an integer that only grows. Nothing is deleted; states change (H1).
+- Every change appends an event to the feed. The feed is the history of an ask (H2) and what outside programs follow (X4).
+- A take's bytes are stored by SHA-256 when uploaded, before the ask exists, so the record never depends on the original files (H4).
+
+### Asking
+
+- An ask names its lane. A lane may have `laneFront + laneWaiting` unanswered asks (1 + 3). One more is refused with `lane_full` and a hint (A3).
+- Unanswered means `held` or `open`, snoozed or not.
+- An ask replaces an unanswered ask in the same lane when it names the same `thing`, or names that ask with `after` (A4). The replaced ask becomes `superseded` and both point at each other (A7). A replacement is free against the limit, joins the back of the line, and inherits `snoozedUntil` (A8).
+- An ask with no `thing` succeeds with a warning (A9).
+- A lane matching `heldLanes` has its asks created `held` (S1). A held ask is not in the queue. Release puts it at the back of the line, counted from the release (Q3). Return sends a letter to the lane (S3).
+
+### The queue
+
+- Each file has a price: a clip's or sound's length plus the extra, a picture's and a page's flat price, a plugin kind's declared price, and `price.unknown` when a length is not known. An ask's price is the sum of its files'.
+- Candidates are, per lane, its oldest open ask that is not snoozed. They are ordered by `queuedAt`, oldest first. The window takes candidates in order while the total price stays within `windowSeconds` (Q1). It never skips ahead to fit a cheaper one.
+- If the first candidate alone costs more than the window, it enters an empty window by itself (Q2).
+- "Not now" sets `snoozedUntil`. When that time passes the ask is a candidate again, with `queuedAt` set to that time.
+
+### Answering and answers back
+
+- A verdict on a `superseded` ask is refused with `superseded` and `replacedBy` (R7). A verdict on any ask that is not `open` is refused with `conflict`.
+- Answering and returning each write a letter for the lane. `inbox` returns unacked letters, and returns them again until `ack` (B2). A program prints the letter first and acks second.
+- "Not now" is not an answer and writes no letter.
+
+### Wakes
+
+- A wake command never leaves the agent's machine (B5). `showby ask --wake` stores the command in the local state directory, keyed by server and ask id.
+- The waker follows the lane's inbox. When a letter arrives for an ask with a stored wake, it runs the command, then marks the wake done locally. It does not ack the letter; the woken agent does that when it reads its answers.
+- Wakes are files on disk, so they survive restarts. A waker that starts checks every stored wake against the server (B3).
+- `showby serve` runs a waker in the same process. With a remote Showby, `showby ask --wake` starts one in the background if none is running.
+
+### Who may do what
+
+- Scopes are `ask`, `review`, `answer`, `watch` and `admin`. Each operation needs one, named in `OPERATIONS`.
+- **Open mode** is the person's own machine: the server listens on loopback, every request is the person, and requests whose `Host` is not a loopback name are refused. That stops a proxy or a rebinding page from borrowing the trust.
+- **Remote mode** needs a token on every request (W5). The person's token comes from the environment (`SHOWBY_PERSON_TOKEN`); other tokens are made with `createToken` and stored hashed. With no usable person token the server answers everything with `closed` (W6).
+- A browser exchanges a token for an HttpOnly cookie at `/api/session`, so `<video src>` works.
+
+### Plugins and themes
+
+- A plugin is a manifest (`showby.json`) plus files, uploaded into the record like any other bytes and served from `/plugins/<id>/`. This is the same on both hosts (X5), because no host loads plugin code into the server.
+- A plugin's manifest declares its kinds and their prices as data, so the core can price a file without running the plugin.
+- The page loads a plugin's module and hands it a DOM element and a context (`packages/plugin`). If loading or mounting fails, the page shows the built-in view of the file and the queue carries on (X6).
+- Anything that would run on the server is an outside program instead: it follows `events` and calls operations with a token (X4).
+- A theme is a named set of CSS custom properties. It cannot change layout (T2).
+
+## The command line
+
+```
+showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]
+showby ask "<question>" <file>... [--lane L] [--thing T] [--after ID]
+           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]
+           [--wake COMMAND] [--wait] [--json]
+showby answers [--lane L] [--peek] [--json]     print undelivered letters, then ack them
+showby wait [--ask ID] [--lane L] [--timeout SECONDS] [--json]
+showby withdraw <id>
+showby status [--lane L] [--json]
+showby show <id> [--json]
+showby held [--json]
+showby release <id> [--question TEXT]
+showby return <id> --reason TEXT
+showby waker [--once]
+showby login <url> [--token T]                  remember a remote Showby
+showby token new <name> --scope S... [--lane PATTERN] | list | revoke <id>
+showby plugin add <dir> | list | enable <id> | disable <id> | remove <id>
+showby theme add <file> | list | use <id>
+showby open                                     open the page in a browser
+```
+
+- `--options` makes each file a choice, labelled A, B, C or by `--label`.
+- The server comes from `SHOWBY_URL`, then the saved login, then `http://127.0.0.1:4747`. The token comes from `SHOWBY_TOKEN`, then the saved login.
+- The lane comes from `--lane`, then `SHOWBY_LANE`, then `<repository folder>/<branch>` inside a git checkout, then the current folder's name.
+- With the default local server and nothing listening, a command starts `showby serve` in the background first, so asking works with nothing running (U1).
+- Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out.
+- State lives in `SHOWBY_HOME`, or the platform's data directory: `~/.local/share/showby`, `~/Library/Application Support/showby`, `%LOCALAPPDATA%\showby`.
+
+## The look of the page
+
+The page is a viewing room. Its job is to let someone judge a picture, a clip or a sound without the tool getting in the way.
+
+- **Neutral surround.** Greys with no tint, as in a grading suite, so the page never colours the judgement of a take. The default dark theme is `room`; the light one is `paper`.
+- **The take at full size.** Chrome is thin and sits at the edges. Nothing overlaps the media.
+- **One accent, for keys.** Colour marks what the keyboard does next: the choice keys, focus, the transport. It is not decoration.
+- **Keys shown as keys.** Every action shows its key, because every answer can be given by keyboard alone (R4).
+- **Numbers in a mono face.** Ids, prices and times line up.
+
+Avoid glows, gradient wordmarks, glass cards and pill chips.

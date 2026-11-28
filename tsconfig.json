@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["bun"] },
+  "include": [
+    "packages/protocol/src",
+    "packages/core/src",
+    "packages/core/test",
+    "packages/server/src",
+    "packages/server/test",
+    "apps/cli/src",
+    "apps/cli/test",
+    "apps/cli/scripts",
+    "scripts"
+  ]
+}

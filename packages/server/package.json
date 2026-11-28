@@ -1,0 +1,14 @@
+{
+  "name": "@showby/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@showby/core": "workspace:*",
+    "@showby/protocol": "workspace:*",
+    "hono": "4.13.23"
+  }
+}

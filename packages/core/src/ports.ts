@@ -1,0 +1,66 @@
+// What a host must provide. The local host fills these with Bun's SQLite and
+// the disk; the Cloudflare host with a Durable Object's SQLite and R2.
+import type { Actor, BlobRecord, Input, OperationName, Output } from "@showby/protocol";
+
+export type SqlValue = string | number | null;
+
+/**
+ * A synchronous SQLite connection. Both hosts have one, which lets every rule
+ * run inside one transaction with no awaits in the middle.
+ */
+export interface Sql {
+  /** Run a query and return its rows. Placeholders are `?`. */
+  all<T = Record<string, SqlValue>>(query: string, ...params: SqlValue[]): T[];
+  /** Run a statement for its effect. One statement per call. */
+  run(query: string, ...params: SqlValue[]): void;
+  /** Run `fn` atomically. Nested calls join the outer transaction. */
+  transaction<T>(fn: () => T): T;
+}
+
+/** Where the bytes of takes and plugins live, keyed by SHA-256. */
+export interface Blobs {
+  head(sha256: string): Promise<{ size: number } | null>;
+  /** Store a stream. Must leave nothing behind if the stream fails. */
+  put(sha256: string, body: ReadableStream<Uint8Array>): Promise<{ size: number }>;
+  /** Read all of a blob, or `length` bytes from `offset`. */
+  get(
+    sha256: string,
+    range?: { offset: number; length?: number },
+  ): Promise<{ body: ReadableStream<Uint8Array>; size: number } | null>;
+}
+
+export interface CoreDeps {
+  sql: Sql;
+  now: () => Date;
+  /** Random bytes for token secrets. Defaults to crypto.getRandomValues. */
+  random?: (bytes: number) => Uint8Array;
+}
+
+/**
+ * The rules. One synchronous method per operation; each checks the actor's
+ * scope, runs in a transaction, and throws ShowbyError to refuse.
+ * `inbox` and `events` return at once here: the server does the waiting.
+ */
+export type Core = {
+  [K in OperationName]: (actor: Actor, input: Input<K>) => Output<K>;
+} & {
+  /** Create or upgrade the tables. Call once before anything else. */
+  migrate(): void;
+  /** Record a blob the server has stored, so `ask` and `putPlugin` accept it. */
+  registerBlob(record: BlobRecord): void;
+  getBlob(sha256: string): BlobRecord | null;
+  /** The actor for a token secret, or null. Records the token's last use. */
+  authenticate(secret: string): Actor | null;
+  /** The blob and type behind a take's file, for serving it. */
+  fileBlob(
+    askId: number,
+    index: number,
+  ): { blob: string; mime: string; name: string; size: number } | null;
+  /** The blob and type behind an enabled plugin's file. */
+  pluginBlob(pluginId: string, path: string): { blob: string; mime: string; size: number } | null;
+  /** The highest event sequence number so far; 0 when none. */
+  lastSeq(): number;
+};
+
+/** An actor holding every scope: the person, or anyone in open mode. */
+export const PERSON: Actor = { scopes: ["ask", "review", "answer", "watch", "admin"] };
