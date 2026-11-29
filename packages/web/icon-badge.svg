@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <mask id="digit">
+    <rect width="512" height="512" fill="#fff" />
+    <path d="M198 214 L256 178 V320 M198 320 H314" fill="none" stroke="#000" stroke-width="44" />
+  </mask>
+  <rect x="106" y="106" width="300" height="300" rx="52" fill="#fff" mask="url(#digit)" />
+</svg>
