@@ -195,7 +195,7 @@ showby serve --remote
 tailscale serve --bg 4747     # then use https://<machine>.<tailnet>.ts.net
 ```
 
-A LAN address works with `--host` too, but anyone on that network can then reach it. Without `--remote`, Showby refuses to listen anywhere but loopback.
+A LAN address works with `--host` too, but anyone on that network can then reach it. Without `--remote`, Showby refuses to listen anywhere but loopback. Notifications need the HTTPS address, so use `tailscale serve` if you want them; `SHOWBY_PUSH_CONTACT`, if set, is the `mailto:` or `https:` contact push services see.
 
 Open the address in a browser and sign in with the person token. On a machine where you run commands as yourself, save the login:
 
@@ -229,6 +229,32 @@ showby token new my-agent --scope ask --scope watch   # give this one to an agen
 ```
 
 Your machines then need only the `showby` command line. Wakes still run on the agent's machine. [apps/cloudflare/README.md](apps/cloudflare/README.md) covers deploying by hand, costs and upload limits.
+
+## On a phone
+
+The page installs as an app, so a phone can show it full screen, put a badge on its icon with the number of asks waiting, and tell you when asks arrive.
+
+- **Android, Chrome:** open Showby's address, then tap Install app in the menu, or Install Showby in Settings.
+- **iPhone and iPad, Safari:** open the address, tap Share, then Add to Home Screen, and open Showby from the new icon. iOS sends notifications only to the installed app.
+- **A computer, Chrome:** click the install icon in the address bar, or Install Showby in Settings.
+
+Then open Settings and tap Turn on notifications on each device. You get one notification when asks arrive in front of you, not one for each ask, and at most one every five minutes (the gap); what arrives during the gap is sent when it ends, unless you have answered it by then. Nothing is sent while Showby is open in front of you. A reviewer's device hears about held asks the same way.
+
+Notifications need HTTPS. Your Cloudflare copy has it already; a remote-mode server needs `tailscale serve` in front of it ([above](#on-another-machine-over-a-private-network)). A plain `http://` LAN address cannot send them.
+
+From the command line:
+
+```console
+$ showby notify
+notifications are on, at most one of each kind every 5 min
+   1  Chrome on Android  (told about answer, review)
+$ showby notify gap 15
+at most one notification of each kind every 15 min
+$ showby notify test
+a test went to 1 device
+```
+
+`showby notify off` stops them everywhere, and `showby notify on` starts them again.
 
 ## Making it yours
 

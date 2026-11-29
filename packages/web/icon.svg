@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!--
+    The app's icon, and the one source for every size: run `bun run icons` in
+    packages/web after changing it. A placeholder until the real mark is chosen.
+
+    Keep two parts. `.background` fills the square and is left out of the
+    notification badge. `.mark` is drawn on it; the badge paints it white, and
+    the maskable icon shrinks it into the safe zone, so keep it inside the
+    middle 80% of the square.
+  -->
+  <rect class="background" width="512" height="512" fill="#181818" />
+  <g class="mark">
+    <rect x="112" y="152" width="288" height="208" rx="10" fill="none" stroke="#e8e8e8" stroke-width="28" />
+    <path d="M220 206 L314 256 L220 306 Z" fill="#f0b429" />
+  </g>
+</svg>

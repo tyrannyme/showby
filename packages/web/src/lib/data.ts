@@ -4,7 +4,7 @@
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { DEFAULT_SETTINGS, ShowbyError, type Scope, type ShowbyEvent } from "@showby/protocol";
 import { useEffect } from "react";
-import { client, onEvent } from "./client.ts";
+import { client, onEvent, onReturn } from "./client.ts";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -38,15 +38,18 @@ export function staleFor(event: Pick<ShowbyEvent, "type" | "askId">): (readonly 
   return touched;
 }
 
-/** Refetch on every event, while mounted. */
+/** Refetch on every event, and everything when the page comes back from being put away. */
 export function useLive() {
-  useEffect(
-    () =>
-      onEvent((event) => {
-        for (const key of staleFor(event)) void queryClient.invalidateQueries({ queryKey: key });
-      }),
-    [],
-  );
+  useEffect(() => {
+    const stop = onEvent((event) => {
+      for (const key of staleFor(event)) void queryClient.invalidateQueries({ queryKey: key });
+    });
+    const back = onReturn(() => void queryClient.invalidateQueries());
+    return () => {
+      stop();
+      back();
+    };
+  }, []);
 }
 
 export function useMe() {

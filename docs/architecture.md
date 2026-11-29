@@ -71,10 +71,25 @@ These follow from the product requirements. Change one only by changing the requ
 
 ### Who may do what
 
-- Scopes are `ask`, `review`, `answer`, `watch` and `admin`. Each operation needs one, named in `OPERATIONS`.
+- Scopes are `ask`, `review`, `answer`, `watch` and `admin`. Each operation needs one, or any one of a list, named in `OPERATIONS` and read with `permits`. The push operations take `answer` or `review`, except `removePushDevice`, which takes `admin`.
 - **Open mode** is the person's own machine: the server listens on loopback, every request is the person, and requests whose `Host` is not a loopback name are refused. That stops a proxy or a rebinding page from borrowing the trust.
 - **Remote mode** needs a token on every request (W5). It does not change where the server listens: that is `--host`, loopback unless given. To serve other machines, listen on a private address such as the machine's Tailscale address, or keep loopback and put `tailscale serve` in front. The person's token comes from the environment (`SHOWBY_PERSON_TOKEN`); other tokens are made with `createToken` and stored hashed. With no usable person token the server answers everything with `closed` (W6).
 - A browser exchanges a token for an HttpOnly cookie at `/api/session`, so `<video src>` works.
+
+### Notifications
+
+- A device turns notifications on from the page with `subscribePush`. It is told about what its subscriber's token may do: the queue for `answer`, held asks for `review`, or both. Devices are not part of the record; unsubscribing deletes one.
+- The server sends Web Push itself, with Web Crypto and `fetch` only (RFC 8291 encryption, RFC 8292 VAPID), so it is the same on both hosts (N4). The VAPID key pair is made the first time it is needed and kept in the core's private table, which no operation exposes; `pushKey` gives only the public half. VAPID's `sub` is `SHOWBY_PUSH_CONTACT` when set, otherwise the page's https address; no address is invented.
+- The core stores and lists; it never sends. After every change, and on a tick, the server looks at the window and the held asks:
+  - **Queue** (to `answer` devices): when an ask is in the window that was not there at the last notification, one message for the whole window, such as "3 asks are waiting", tag `showby-queue`, opening `/`.
+  - **Held** (to `review` devices): when an ask is held that was not before, tag `showby-held`, opening `/review`.
+  - No more than one of each kind per `notify.minGapMinutes`. What arrives during the gap is sent when it ends, unless it has left the window by then.
+  - None while the person is looking: a browser holding the live socket with that scope (a socket that sent `Origin`, which the waker's never does) makes everything in view count as seen. The page closes its socket ten seconds after it is hidden, and at once on `pagehide` or `freeze`, and opens it again and refetches when it is shown, so a tab left open in the background does not hold notifications back. The gap still counts from the last message sent.
+  - An ask that leaves (answered, snoozed, released) is forgotten, so it notifies again if it comes back, as from "not now".
+  - None while `notify.enabled` is false.
+  - Each message carries the number for the app icon's badge, counted as the open page counts it (`badgeCount`): the window plus the asks waiting behind it for a device that answers, the held asks for one that only reviews (N5).
+- What was last told is kept in the core, so a restart neither repeats nor loses a notification. The server answers `tick()` and `nextTick()`: the end of a gap with something waiting, a retry, or the next `snoozedUntil`. The local host runs a timer to it; the Cloudflare host sets the Durable Object's alarm.
+- A push service's 404 or 410 marks the device failed and it is not used again until it subscribes again. A 429, a 5xx or no answer is retried after 1, 2, 4 and 8 minutes (or the service's `Retry-After`), five tries in all. Messages are sent with `TTL`, `Urgency: normal` and a `Topic` from the tag, so a newer one replaces an older one still queued.
 
 ### Plugins and themes
 
@@ -105,6 +120,8 @@ showby settings [--json]                        print every setting
 showby settings set <key> <value>               windowSeconds, laneFront, laneWaiting,
                                                 notNowMinutes, price.clipExtra, price.soundExtra,
                                                 price.picture, price.page, price.unknown
+showby notify [--json]                          notification settings and devices
+showby notify on|off | gap <minutes> | test     test sends to every device
 showby waker [--once]
 showby login <url> [--token T]                  remember a remote Showby
 showby token new <name> --scope S... [--lane PATTERN] | list | revoke <id>
@@ -115,7 +132,7 @@ showby open                                     open the page in a browser
 
 - `--options` makes each file a choice, labelled A, B, C or by `--label`.
 - `showby serve --remote` without `--host` still listens only on 127.0.0.1, and says so on stderr.
-- `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold` and `settings set` need `admin`.
+- `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold`, `settings set` and `notify on|off|gap` need `admin`.
 - `plugin add` installs a plugin turned off and prints the command that turns it on; `--enable` does both (X6).
 - The server comes from `SHOWBY_URL`, then the saved login, then `http://127.0.0.1:4747`. The token comes from `SHOWBY_TOKEN`, then the saved login.
 - The lane comes from `--lane`, then `SHOWBY_LANE`, then `<repository folder>/<branch>` inside a git checkout, then the current folder's name.

@@ -1,14 +1,16 @@
 // The frame: who is signed in, what they may see, thin navigation at the top,
 // and the routes.
-import { ShowbyError, type Me } from "@showby/protocol";
+import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
 import { cn } from "cn";
-import { Component, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Component, useEffect, useState } from "react";
 import { Link, Redirect, Route, Switch, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PluginPanels, usePluginPages } from "@/plugins";
 import { client, mock } from "@/lib/client";
 import { can, describe, keys, queryClient, useLive, useMe } from "@/lib/data";
+import { setBadge, useUpdateReady } from "@/lib/pwa";
 import { useTheme } from "@/lib/use-theme";
 import { QueuePage } from "@/pages/queue";
 import { RecordAskPage, RecordPage } from "@/pages/record";
@@ -33,18 +35,71 @@ export function App() {
         </Plain>
       );
     }
-    const { message, hint } = describe(error);
-    return (
-      <Plain title="Showby cannot be reached">
-        <p>{message}</p>
-        {hint && <p className="text-dim">{hint}</p>}
-        <Button variant="outline" className="h-9 self-start" onClick={() => void me.refetch()}>
-          Try again
-        </Button>
-      </Plain>
-    );
+    return <Unreachable error={error} retry={() => void me.refetch()} />;
   }
   return <Signed me={me.data} />;
+}
+
+/**
+ * Offline, or the server is down. The installed app opens to this from its
+ * kept copy of the page (M3), and tries again when the connection returns.
+ */
+function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const back = () => {
+      setOnline(true);
+      retry();
+    };
+    const gone = () => setOnline(false);
+    addEventListener("online", back);
+    addEventListener("offline", gone);
+    return () => {
+      removeEventListener("online", back);
+      removeEventListener("offline", gone);
+    };
+  }, [retry]);
+  const { message, hint } = describe(error);
+  return (
+    <Plain title="Cannot reach Showby">
+      {online ? (
+        <>
+          <p>{message}</p>
+          {hint && <p className="text-dim">{hint}</p>}
+        </>
+      ) : (
+        <p className="text-dim">
+          This device has no connection. Showby will try again when it is back.
+        </p>
+      )}
+      <Button variant="outline" className="h-9 self-start" onClick={retry}>
+        Try again
+      </Button>
+    </Plain>
+  );
+}
+
+/** The app icon's badge follows what waits for this person while the page is open (N5). */
+function useAppBadge(answer: boolean, review: boolean) {
+  const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
+  const held = useQuery({
+    queryKey: keys.held,
+    queryFn: async () => (await client.held()).asks,
+    enabled: review && !answer,
+  });
+  // The same count a push message carries, so the badge does not jump.
+  const scopes = answer ? ["answer"] : review ? ["review"] : [];
+  const ready = answer ? queue.data : held.data;
+  const count = ready
+    ? badgeCount(scopes, {
+        window: queue.data?.window.length ?? 0,
+        waiting: queue.data?.waiting.count ?? 0,
+        held: held.data?.length ?? 0,
+      })
+    : null;
+  useEffect(() => {
+    if (count !== null) setBadge(count);
+  }, [count]);
 }
 
 function Signed({ me }: { me: Me }) {
@@ -55,11 +110,14 @@ function Signed({ me }: { me: Me }) {
   const review = can(me.scopes, "review");
   const watch = can(me.scopes, "watch");
   const home = answer ? "/" : review ? "/review" : watch ? "/record" : null;
+  useAppBadge(answer, review);
 
   return (
-    <div className="flex min-h-full flex-col md:h-full">
+    // The installed app draws under the notch and the home indicator
+    // (viewport-fit=cover), so the frame keeps clear of them.
+    <div className="flex min-h-full flex-col pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] md:h-full">
       <TopBar me={me} pages={pages} />
-      <main className="flex min-h-0 flex-1 flex-col md:overflow-auto">
+      <main className="flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)] md:overflow-auto">
         <Crash key={path}>
           <Switch>
             {answer && <Route path="/" component={QueuePage} />}
@@ -70,7 +128,7 @@ function Signed({ me }: { me: Me }) {
                 {(params) => <RecordAskPage id={Number(params.id)} />}
               </Route>
             )}
-            {watch && <Route path="/settings" component={SettingsPage} />}
+            {(watch || answer || review) && <Route path="/settings" component={SettingsPage} />}
             <Route path="/p/:id">
               {(params) => <PluginPanels slot="page" panelId={params.id} />}
             </Route>
@@ -92,17 +150,21 @@ function Signed({ me }: { me: Me }) {
 
 function TopBar({ me, pages }: { me: Me; pages: { id: string; name: string }[] }) {
   const [location] = useLocation();
+  const updated = useUpdateReady();
   const links = [
     can(me.scopes, "answer") && { href: "/", label: "Queue" },
     can(me.scopes, "review") && { href: "/review", label: "Second look" },
     can(me.scopes, "watch") && { href: "/record", label: "Record" },
     ...pages.map((page) => ({ href: `/p/${page.id}`, label: page.name })),
-    can(me.scopes, "watch") && { href: "/settings", label: "Settings" },
+    (can(me.scopes, "watch") || can(me.scopes, "answer") || can(me.scopes, "review")) && {
+      href: "/settings",
+      label: "Settings",
+    },
   ].filter((link): link is { href: string; label: string } => !!link);
   const active = (href: string) => (href === "/" ? location === "/" : location.startsWith(href));
 
   return (
-    <nav className="flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2 text-sm md:px-4">
+    <nav className="box-content flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2 pt-[env(safe-area-inset-top)] text-sm md:px-4">
       <span className="mr-3 px-2 font-medium tracking-tight">showby</span>
       {links.map((link) => (
         <Link
@@ -120,6 +182,15 @@ function TopBar({ me, pages }: { me: Me; pages: { id: string; name: string }[] }
       ))}
       <span className="ml-auto flex shrink-0 items-center gap-3 pl-3 text-xs text-dim">
         {mock && <span>sample data</span>}
+        {updated && (
+          <button
+            type="button"
+            className="text-foreground hover:underline"
+            onClick={() => window.location.reload()}
+          >
+            New version: reload
+          </button>
+        )}
         {!me.open && (
           <button
             type="button"

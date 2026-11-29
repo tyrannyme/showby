@@ -35,6 +35,16 @@ export interface Blobs {
   delete?(sha256: string): Promise<void>;
 }
 
+/** A device to send a push message to, with the keys to encrypt it. */
+export interface PushTarget {
+  id: number;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  /** What the device is told about, from the token that subscribed it. */
+  scopes: ("answer" | "review")[];
+}
+
 export interface CoreDeps {
   sql: Sql;
   now: () => Date;
@@ -66,6 +76,21 @@ export type Core = {
   pluginBlob(pluginId: string, path: string): { blob: string; mime: string; size: number } | null;
   /** The highest event sequence number so far; 0 when none. */
   lastSeq(): number;
+  /**
+   * A value only the server reads: the VAPID key pair, the notifier's state.
+   * No operation exposes these. Null when unset.
+   */
+  getPrivate(key: string): string | null;
+  /** Store a private value; null removes it. */
+  setPrivate(key: string, value: string | null): void;
+  /** Devices that may be told about `scope`, leaving out any whose subscription is gone. */
+  pushTargets(scope: "answer" | "review"): PushTarget[];
+  /** The device with this endpoint, gone or not, or null. */
+  pushTarget(endpoint: string): (PushTarget & { failed: boolean }) | null;
+  /** What the push service said: "sent" records the time, "gone" marks the device failed. */
+  recordPush(id: number, outcome: "sent" | "gone"): void;
+  /** When the earliest "not now" ends, or null when nothing is snoozed. */
+  nextSnoozeEnd(): string | null;
 };
 
 /** An actor holding every scope: the person, or anyone in open mode. */

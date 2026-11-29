@@ -2,9 +2,10 @@
 // and Bun.serve.
 import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
+import type { ServerWebSocket } from "bun";
 import { createCore, type Hasher } from "@showby/core";
 import { PATHS } from "@showby/protocol";
-import { createApp } from "@showby/server";
+import { createApp, viewingScopes } from "@showby/server";
 import { createAssets, pageSource } from "./assets.ts";
 import { diskBlobs } from "./blobs.ts";
 import { acquireLock, checkBinding, urlHost } from "./lock.ts";
@@ -18,6 +19,10 @@ export interface LocalHostOptions {
   dataDir: string;
   /** Remote mode's person token, from SHOWBY_PERSON_TOKEN. */
   personToken?: string;
+  /** VAPID's contact for push services, from SHOWBY_PUSH_CONTACT: a mailto: or https: URL. */
+  pushContact?: string;
+  /** How push services are reached. Tests pass a stand-in; defaults to fetch. */
+  pushFetch?: (request: Request) => Promise<Response>;
   version: string;
 }
 
@@ -33,6 +38,13 @@ const LIVE_TOPIC = "live";
  * 55 seconds, and an upload or a download is never idle.
  */
 export const REMOTE_IDLE_SECONDS = 120;
+/** setTimeout's longest wait; a later tick is simply rescheduled. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** What each live socket records: what its browser shows the person, if anything. */
+interface LiveData {
+  viewing: ("answer" | "review")[];
+}
 
 function nativeSha256(): Hasher {
   const hasher = new Bun.CryptoHasher("sha256");
@@ -40,6 +52,10 @@ function nativeSha256(): Hasher {
     update: (chunk) => void hasher.update(chunk),
     digest: () => hasher.digest("hex"),
   };
+}
+
+function logFailure(error: unknown) {
+  console.error("Notifications failed:", error);
 }
 
 function refuse(status: number, code: string, message: string): Response {
@@ -95,6 +111,24 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
     const core = createCore({ sql, now: () => new Date() });
     core.migrate();
 
+    // Open live sockets, for telling the notifier whether the person is looking.
+    const sockets = new Set<ServerWebSocket<LiveData>>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopping = false;
+    /** Run `tick` when the notifier next has something due. */
+    function schedule() {
+      clearTimeout(timer);
+      timer = undefined;
+      if (stopping) return;
+      const at = app.nextTick();
+      if (!at) return;
+      const wait = Math.min(Math.max(at.getTime() - Date.now(), 0), MAX_TIMER_MS);
+      timer = setTimeout(() => {
+        if (stopping) return;
+        app.tick().catch(logFailure).finally(schedule);
+      }, wait);
+    }
+
     const app = createApp({
       core,
       blobs: diskBlobs(join(options.dataDir, "blobs")),
@@ -102,13 +136,19 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       version: options.version,
       open: !options.remote,
       personToken: options.remote ? options.personToken : undefined,
+      pushContact: options.pushContact,
+      pushFetch: options.pushFetch,
       sha256: nativeSha256,
       assets: createAssets(await pageSource()),
+      watching: (scope) =>
+        [...sockets].some((ws) => ws.readyState === 1 && ws.data.viewing.includes(scope)),
+      // Nothing to keep alive here; when the work is done, the next tick may have moved.
+      background: (work) => void work.catch(logFailure).finally(schedule),
     });
 
-    let server: ReturnType<typeof Bun.serve<undefined>>;
+    let server: ReturnType<typeof Bun.serve<LiveData>>;
     try {
-      server = Bun.serve<undefined>({
+      server = Bun.serve<LiveData>({
         port: options.port,
         hostname: options.hostname,
         // Clips can be hundreds of megabytes.
@@ -134,16 +174,23 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
             return refuse(403, "forbidden", "The live feed only opens from Showby's own page.");
           }
           // In open mode this also refuses a Host that is not a loopback name.
-          if (!app.authenticate(request)) {
+          const actor = app.authenticate(request);
+          if (!actor) {
             return refuse(401, "unauthorized", "Sign in with a token to follow live changes.");
           }
-          if (self.upgrade(request)) return undefined;
+          if (self.upgrade(request, { data: { viewing: viewingScopes(request, actor) } })) {
+            return undefined;
+          }
           return refuse(400, "invalid", "Open /api/live as a WebSocket.");
         },
         websocket: {
           open(ws) {
+            sockets.add(ws);
             ws.subscribe(LIVE_TOPIC);
             ws.send(JSON.stringify({ seq: core.lastSeq() }));
+          },
+          close(ws) {
+            sockets.delete(ws);
           },
           message() {
             // The feed only goes one way.
@@ -160,6 +207,8 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       throw error;
     }
     cleanup.push(() => void server.stop(true));
+    // Anything that came due while Showby was not running goes out now.
+    app.tick().catch(logFailure).finally(schedule);
 
     const unsubscribe = app.onChange((seq) => {
       server.publish(LIVE_TOPIC, JSON.stringify({ seq }));
@@ -170,6 +219,8 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       url: `http://${urlHost(options.hostname)}:${server.port}`,
       stop() {
         stopped ??= (async () => {
+          stopping = true;
+          clearTimeout(timer);
           unsubscribe();
           await server.stop(true);
           sql.close();

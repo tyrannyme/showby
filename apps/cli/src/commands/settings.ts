@@ -93,6 +93,8 @@ function rows(current: Settings): [string, string][] {
     ["theme.follow", current.theme.follow],
     ["theme.light", current.theme.light],
     ["theme.dark", current.theme.dark],
+    ["notify.enabled", String(current.notify.enabled)],
+    ["notify.minGapMinutes", String(current.notify.minGapMinutes)],
   ];
 }
 
@@ -144,4 +146,73 @@ export async function settings(argv: string[], ctx: Context): Promise<number> {
   const saved = await asAdmin("settings set", () => client.putSettings(change));
   line(ctx.stdout, `${key} is now ${numbers(saved)[key]} (it was ${before})`);
   return EXIT.done;
+}
+
+/** Notifications: print them and the devices, turn them on or off, set the gap, send a test. */
+export async function notify(argv: string[], ctx: Context): Promise<number> {
+  const { values, positionals } = parse("notify", argv, { json: { type: "boolean" } });
+  const [verb, value] = positionals;
+  const { client } = await connect(ctx);
+
+  if (verb === undefined) {
+    const [current, { devices }] = await Promise.all([
+      client.getSettings(),
+      client.listPushDevices(),
+    ]);
+    if (values.json) {
+      json(ctx.stdout, { ...current.notify, devices });
+      return EXIT.done;
+    }
+    line(
+      ctx.stdout,
+      `notifications are ${current.notify.enabled ? "on" : "off"}, at most one of each kind every ${current.notify.minGapMinutes} min`,
+    );
+    if (devices.length === 0) {
+      line(ctx.stdout, "no devices; turn notifications on from the page on each device");
+    }
+    for (const device of devices) {
+      const told = device.scopes.length > 0 ? device.scopes.join(", ") : "nothing";
+      const state = device.failed ? "gone: subscribe again from that device" : `told about ${told}`;
+      line(ctx.stdout, `${String(device.id).padStart(4)}  ${device.label}  (${state})`);
+    }
+    return EXIT.done;
+  }
+
+  if ((verb === "on" || verb === "off") && value === undefined) {
+    const current = await asAdmin(`notify ${verb}`, () => client.getSettings());
+    await asAdmin(`notify ${verb}`, () =>
+      client.putSettings({ notify: { ...current.notify, enabled: verb === "on" } }),
+    );
+    line(ctx.stdout, `notifications are now ${verb}`);
+    return EXIT.done;
+  }
+
+  if (verb === "gap" && value !== undefined && positionals.length === 2) {
+    const minutes = Number(value);
+    if (value.trim() === "" || !Number.isFinite(minutes) || minutes < 0 || minutes > 1440) {
+      throw new Exit(EXIT.error, `The gap takes minutes from 0 to 1440; got "${value}".`);
+    }
+    const current = await asAdmin("notify gap", () => client.getSettings());
+    await asAdmin("notify gap", () =>
+      client.putSettings({ notify: { ...current.notify, minGapMinutes: minutes } }),
+    );
+    line(ctx.stdout, `at most one notification of each kind every ${minutes} min`);
+    return EXIT.done;
+  }
+
+  if (verb === "test" && value === undefined) {
+    const result = await client.testPush({});
+    line(
+      ctx.stdout,
+      result.sent
+        ? `a test went to ${result.devices ?? 1} device${result.devices === 1 ? "" : "s"}`
+        : "no device took the test; turn notifications on from the page on a device, then try again",
+    );
+    return result.sent ? EXIT.done : EXIT.error;
+  }
+
+  throw new Exit(
+    EXIT.error,
+    'showby notify takes nothing, "on", "off", "gap <minutes>" or "test", such as: showby notify gap 10',
+  );
 }

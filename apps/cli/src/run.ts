@@ -5,7 +5,7 @@ import { ask } from "./commands/ask.ts";
 import { answers, wait } from "./commands/letters.ts";
 import { held, release, returnAsk, show, status, withdraw } from "./commands/asks.ts";
 import { plugin, theme, token } from "./commands/admin.ts";
-import { hold, settings, unhold } from "./commands/settings.ts";
+import { hold, notify, settings, unhold } from "./commands/settings.ts";
 import { login, open, serve, VERSION, waker } from "./commands/local.ts";
 
 interface Command {
@@ -22,6 +22,7 @@ const COMMANDS: Record<string, Command> = {
     about: "run Showby on this machine, with a waker in the same process",
     details: [
       "--remote requires a token on every request; the person's token comes from SHOWBY_PERSON_TOKEN.",
+      "SHOWBY_PUSH_CONTACT, if set, is the mailto: or https: contact push services see for notifications.",
       "--host is the address to listen on, 127.0.0.1 unless given. Without --remote it must be loopback.",
       "With --remote, other machines reach it only if --host is this machine's Tailscale or LAN",
       "address, or if tailscale serve forwards to it.",
@@ -103,6 +104,17 @@ const COMMANDS: Record<string, Command> = {
       'Held lanes change with "showby hold" and "showby unhold"; themes with "showby theme use".',
     ].join("\n"),
     run: settings,
+  },
+  notify: {
+    usage:
+      "showby notify [--json]\nshowby notify on|off\nshowby notify gap <minutes>\nshowby notify test",
+    about: "print or change push notifications, and send a test to every device",
+    details: [
+      "Devices turn notifications on from the page. One notification says asks are waiting, and",
+      "another kind tells reviewers about held asks; neither comes while the page is open.",
+      'gap is the least time between two of one kind. "on", "off" and "gap" need the "admin" scope.',
+    ].join("\n"),
+    run: notify,
   },
   waker: {
     usage: "showby waker [--once]",

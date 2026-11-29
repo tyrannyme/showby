@@ -24,4 +24,5 @@
   // The bytes of takes and plugins, keyed by SHA-256.
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "showby" }],
   // SHOWBY_PERSON_TOKEN is a secret: see apps/cloudflare/README.md ("Set the token").
+  // SHOWBY_PUSH_CONTACT is optional: see apps/cloudflare/README.md ("Notifications").
 }

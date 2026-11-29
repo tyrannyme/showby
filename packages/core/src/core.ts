@@ -4,6 +4,9 @@ import {
   DEFAULT_SETTINGS,
   NOT_NOW_MAX_MINUTES,
   OPERATIONS,
+  type OperationScope,
+  permits,
+  scopesOf,
   Settings as SettingsSchema,
   ShowbyError,
   TOKEN_PREFIX,
@@ -18,6 +21,7 @@ import {
   type Output,
   type PluginFile,
   type PluginManifest,
+  type PushDevice,
   type Scope,
   type Settings,
   type ShowbyEvent,
@@ -28,7 +32,7 @@ import {
   type Verdict,
   type VerdictInput,
 } from "@showby/protocol";
-import type { Core, CoreDeps, Sql, SqlValue } from "./ports.ts";
+import type { Core, CoreDeps, PushTarget, Sql, SqlValue } from "./ports.ts";
 import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -108,6 +112,21 @@ interface TokenRow {
   last_used_at: string | null;
 }
 
+interface PushRow {
+  id: number;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  label: string;
+  scopes: string;
+  created_at: string;
+  last_sent_at: string | null;
+  failed_at: string | null;
+}
+
+/** The scopes a push device can be told about. */
+const PUSH_SCOPES = ["answer", "review"] as const;
+
 interface PluginRow {
   id: string;
   manifest: string;
@@ -116,6 +135,8 @@ interface PluginRow {
 }
 
 const UNANSWERED = "state IN ('held', 'open')";
+/** Where the server keeps its VAPID key pair, as JSON with a `publicKey`. */
+export const VAPID_KEY = "push.vapid";
 /** The page draws these itself; they cannot be stored or replaced. */
 const BUILTIN_THEMES = ["room", "paper"];
 
@@ -139,15 +160,69 @@ function ids(list: number[]): string {
   return list.join(", ");
 }
 
-function requireScope(actor: Actor, scope: Scope | null, name: string) {
-  if (scope === null || actor.scopes.includes(scope)) return;
+function requireScope(actor: Actor, scope: OperationScope, name: string) {
+  if (permits(scope, actor.scopes)) return;
+  const needed = scopesOf(scope);
+  const named = needed.map((each) => `"${each}"`).join(" or ");
   throw new ShowbyError(
     "forbidden",
-    `This token may not call ${name}: that needs the "${scope}" scope.`,
+    `This token may not call ${name}: that needs the ${named} scope.`,
     {
-      hint: `Use a token with the "${scope}" scope, or make one with: showby token new NAME --scope ${scope}`,
+      hint: `Use a token with the ${named} scope, or make one with: showby token new NAME --scope ${needed[0]}`,
     },
   );
+}
+
+/**
+ * A push endpoint is an https address on a public name. The server sends to
+ * it, so an address on this machine or a bare IP is refused.
+ */
+function checkEndpoint(endpoint: string) {
+  let url: URL | undefined;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    url = undefined;
+  }
+  const host = url?.hostname.toLowerCase() ?? "";
+  const local =
+    host === "" ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.startsWith("[") ||
+    /^[0-9.]+$/.test(host) ||
+    !host.includes(".");
+  if (!url || url.protocol !== "https:" || local || url.username || url.password) {
+    throw new ShowbyError(
+      "invalid",
+      "A push endpoint must be an https address on a public name, as a browser's push service gives.",
+      { hint: "Send the subscription exactly as PushSubscription.toJSON() returns it." },
+    );
+  }
+}
+
+function toPushDevice(row: PushRow): PushDevice {
+  const device: PushDevice = {
+    id: row.id,
+    label: row.label,
+    scopes: JSON.parse(row.scopes) as Scope[],
+    createdAt: row.created_at,
+  };
+  if (row.last_sent_at !== null) device.lastSentAt = row.last_sent_at;
+  if (row.failed_at !== null) device.failed = true;
+  return device;
+}
+
+function toPushTarget(row: PushRow): PushTarget {
+  return {
+    id: row.id,
+    endpoint: row.endpoint,
+    p256dh: row.p256dh,
+    auth: row.auth,
+    scopes: (JSON.parse(row.scopes) as Scope[]).filter(
+      (scope): scope is "answer" | "review" => scope === "answer" || scope === "review",
+    ),
+  };
 }
 
 /** Whether a lane-restricted token can see `lane`. */
@@ -170,6 +245,7 @@ function mergeSettings(base: Settings, change: Partial<Settings>): Settings {
     ...change,
     price: { ...base.price, ...change.price },
     theme: { ...base.theme, ...change.theme },
+    notify: { ...base.notify, ...change.notify },
   };
 }
 
@@ -284,6 +360,16 @@ export function createCore(deps: CoreDeps): Core {
     const row = one(sql.all<{ value: string }>("SELECT value FROM settings WHERE id = 1"));
     const stored = row ? (JSON.parse(row.value) as Partial<Settings>) : {};
     return mergeSettings(DEFAULT_SETTINGS, stored);
+  }
+
+  function getPrivate(key: string): string | null {
+    return (
+      one(sql.all<{ value: string }>("SELECT value FROM private WHERE key = ?", key))?.value ?? null
+    );
+  }
+
+  function pushRow(endpoint: string): PushRow | undefined {
+    return one(sql.all<PushRow>("SELECT * FROM push_devices WHERE endpoint = ?", endpoint));
   }
 
   function pluginRows(onlyEnabled: boolean): PluginRow[] {
@@ -1061,6 +1147,69 @@ export function createCore(deps: CoreDeps): Core {
       if (live) sql.run("UPDATE tokens SET revoked_at = ? WHERE id = ?", now, input.id);
       return { revoked: live };
     },
+
+    pushKey() {
+      const stored = getPrivate(VAPID_KEY);
+      const publicKey = stored ? (JSON.parse(stored) as { publicKey?: unknown }).publicKey : null;
+      if (typeof publicKey !== "string") {
+        throw new ShowbyError("internal", "This Showby has not made its push key yet.", {
+          hint: "Ask again: the server makes the key the first time it is needed.",
+        });
+      }
+      return { publicKey };
+    },
+
+    subscribePush(actor, input, now) {
+      checkEndpoint(input.endpoint);
+      const scopes = PUSH_SCOPES.filter((scope) => actor.scopes.includes(scope));
+      const label = input.label || "A browser";
+      sql.run(
+        `INSERT INTO push_devices (endpoint, p256dh, auth, label, scopes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth,
+           label = excluded.label, scopes = excluded.scopes, failed_at = NULL`,
+        input.endpoint,
+        input.keys.p256dh,
+        input.keys.auth,
+        label,
+        JSON.stringify(scopes),
+        now,
+      );
+      return toPushDevice(pushRow(input.endpoint)!);
+    },
+
+    unsubscribePush(_actor, input) {
+      const removed = pushRow(input.endpoint) !== undefined;
+      if (removed) sql.run("DELETE FROM push_devices WHERE endpoint = ?", input.endpoint);
+      return { removed };
+    },
+
+    listPushDevices() {
+      const rows = sql.all<PushRow>("SELECT * FROM push_devices ORDER BY id");
+      return { devices: rows.map(toPushDevice) };
+    },
+
+    removePushDevice(_actor, input) {
+      const removed = sql.all("SELECT id FROM push_devices WHERE id = ?", input.id).length > 0;
+      if (removed) sql.run("DELETE FROM push_devices WHERE id = ?", input.id);
+      return { removed };
+    },
+
+    // The core cannot send. It says whether there is a live device to send
+    // to; the server sends and answers with what the push service said.
+    testPush(_actor, input) {
+      if (input?.endpoint === undefined) {
+        const live = sql.all("SELECT id FROM push_devices WHERE failed_at IS NULL").length;
+        return { sent: live > 0, devices: 0 };
+      }
+      const row = pushRow(input.endpoint);
+      if (!row) {
+        throw new ShowbyError("not_found", "No device has subscribed with that endpoint.", {
+          hint: "Turn notifications on for this device first.",
+        });
+      }
+      return { sent: row.failed_at === null };
+    },
   };
 
   // ---------------------------------------------------------------- the core
@@ -1125,6 +1274,50 @@ export function createCore(deps: CoreDeps): Core {
 
     lastSeq() {
       return one(sql.all<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM events"))?.seq ?? 0;
+    },
+
+    getPrivate,
+
+    setPrivate(key: string, value: string | null) {
+      sql.transaction(() => {
+        if (value === null) sql.run("DELETE FROM private WHERE key = ?", key);
+        else {
+          sql.run(
+            "INSERT INTO private (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            key,
+            value,
+          );
+        }
+      });
+    },
+
+    pushTargets(scope: "answer" | "review") {
+      return sql
+        .all<PushRow>("SELECT * FROM push_devices WHERE failed_at IS NULL ORDER BY id")
+        .map(toPushTarget)
+        .filter((target) => target.scopes.includes(scope));
+    },
+
+    pushTarget(endpoint: string) {
+      const row = pushRow(endpoint);
+      return row ? { ...toPushTarget(row), failed: row.failed_at !== null } : null;
+    },
+
+    recordPush(id: number, outcome: "sent" | "gone") {
+      sql.transaction(() => {
+        const column = outcome === "sent" ? "last_sent_at" : "failed_at";
+        sql.run(`UPDATE push_devices SET ${column} = ? WHERE id = ?`, iso(), id);
+      });
+    },
+
+    nextSnoozeEnd() {
+      return (
+        one(
+          sql.all<{ at: string | null }>(
+            `SELECT MIN(snoozed_until) AS at FROM asks WHERE ${UNANSWERED} AND snoozed_until IS NOT NULL`,
+          ),
+        )?.at ?? null
+      );
     },
   } as Partial<Core> as Record<string, unknown>;
 

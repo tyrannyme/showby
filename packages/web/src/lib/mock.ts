@@ -9,6 +9,7 @@ import {
   type AskState,
   type InstalledPlugin,
   type Input,
+  type PushDevice,
   type Settings,
   type ShowbyClient,
   type ShowbyEvent,
@@ -268,6 +269,20 @@ export function createMockClient(now = Date.now()) {
       createdAt: new Date(now - 86_400_000).toISOString(),
     },
   ];
+  // Push devices by endpoint: another of the sample person's, and this one
+  // once the pretend subscribe flow runs.
+  const devices = new Map<string, PushDevice>([
+    [
+      "https://push.example/mock/laptop",
+      {
+        id: 1,
+        label: "Firefox on Linux",
+        scopes: ["answer", "review"],
+        createdAt: new Date(now - 86_400_000 * 4).toISOString(),
+        lastSentAt: new Date(now - 3_600_000).toISOString(),
+      },
+    ],
+  ]);
   let nextId = 160;
   let seq = 0;
 
@@ -543,6 +558,44 @@ export function createMockClient(now = Date.now()) {
       const before = tokens.length;
       tokens = tokens.filter((token) => token.id !== id);
       return { revoked: tokens.length < before };
+    },
+    async pushKey() {
+      return {
+        publicKey:
+          "BMockMockMockMockMockMockMockMockMockMockMockMockMockMockMockMockMockMockMockMockMockMockMo",
+      };
+    },
+    async subscribePush(input) {
+      const found = devices.get(input.endpoint);
+      if (found) return copy(found);
+      const device: PushDevice = {
+        id: Math.max(0, ...[...devices.values()].map((d) => d.id)) + 1,
+        label: input.label || "A browser",
+        scopes: ["answer", "review"],
+        createdAt: new Date().toISOString(),
+      };
+      devices.set(input.endpoint, device);
+      return copy(device);
+    },
+    async unsubscribePush({ endpoint }) {
+      return { removed: devices.delete(endpoint) };
+    },
+    async listPushDevices() {
+      return { devices: copy([...devices.values()]) };
+    },
+    async removePushDevice({ id }) {
+      const endpoint = [...devices].find(([, device]) => device.id === id)?.[0];
+      return { removed: endpoint !== undefined && devices.delete(endpoint) };
+    },
+    async testPush(input) {
+      const to = input?.endpoint
+        ? [devices.get(input.endpoint)].filter((device) => device !== undefined)
+        : [...devices.values()].filter((device) => !device.failed);
+      if (input?.endpoint && to.length === 0) {
+        throw new ShowbyError("not_found", "That device has no notifications on.");
+      }
+      for (const device of to) device.lastSentAt = new Date().toISOString();
+      return { sent: to.length > 0, devices: to.length };
     },
     async hasBlob() {
       return true;

@@ -12,6 +12,7 @@ This runs Showby in your own Cloudflare account. Your machines then need only th
 The Wrangler config is `wrangler.jsonc` at the repository root, not in this folder, because the Deploy to Cloudflare button and Workers Builds build from the root (see [below](#the-deploy-to-cloudflare-button)). This folder holds the Worker's source, its tests and its generated types.
 
 - **One secret, `SHOWBY_PERSON_TOKEN`.** Until it is set to a real secret, the copy refuses everything, the page included (W6).
+- **One optional setting, `SHOWBY_PUSH_CONTACT`,** for notifications; see [below](#notifications).
 
 Plugins are files in R2, served from `/plugins/<id>/`, the same as on your own machine (X5).
 
@@ -49,6 +50,18 @@ showby token new my-agent --scope ask --scope watch   # give this one to an agen
 ```
 
 `ask` lets the agent ask, read its answers and withdraw. `watch` adds `showby status` and lets its waker clear wakes for withdrawn or replaced asks, but it can read every lane's asks; to keep lanes apart, give `--scope ask` only. On another machine, an agent needs only `showby login <url> --token <agent token>`, or `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment. Open the address in a browser and sign in with the person token to answer.
+
+## Notifications
+
+A workers.dev address is HTTPS, so phones and browsers can turn notifications on from Settings with nothing more to set up. The Durable Object sends them itself and uses its alarm for anything that waits, such as the end of the gap between two notifications.
+
+Push services are told whom to contact about a sender. By default that is the copy's own address. To give them a way to reach you instead, set `SHOWBY_PUSH_CONTACT` to a `mailto:` or `https:` URL:
+
+```sh
+node_modules/.bin/wrangler secret put SHOWBY_PUSH_CONTACT
+```
+
+It is not a secret, but a secret is the simplest way to set it without changing `wrangler.jsonc`. For `wrangler dev`, put it in `.dev.vars`.
 
 ## What it costs
 

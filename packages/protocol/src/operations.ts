@@ -12,6 +12,8 @@ import {
   Line,
   Me,
   PluginInput,
+  PushDevice,
+  PushSubscriptionInput,
   QueueView,
   Scope,
   Settings,
@@ -26,9 +28,31 @@ import {
 const Id = z.object({ id: z.number().int() });
 const None = z.object({}).optional();
 
-function op<I extends z.ZodType, O extends z.ZodType>(scope: Scope | null, input: I, output: O) {
+/**
+ * What an operation needs: one scope, any one of several, or none at all.
+ * Read it with `permits`, never by comparing it to a single scope.
+ */
+export type OperationScope = Scope | readonly Scope[] | null;
+
+function op<I extends z.ZodType, O extends z.ZodType>(scope: OperationScope, input: I, output: O) {
   return { scope, input, output };
 }
+
+/** True when an actor holding `held` may call an operation that needs `scope`. */
+export function permits(scope: OperationScope, held: readonly Scope[]): boolean {
+  if (scope === null) return true;
+  if (typeof scope === "string") return held.includes(scope);
+  return scope.some((each) => held.includes(each));
+}
+
+/** The scopes an operation needs, as a list: empty when it needs none. */
+export function scopesOf(scope: OperationScope): readonly Scope[] {
+  if (scope === null) return [];
+  return typeof scope === "string" ? [scope] : scope;
+}
+
+const ANSWER_OR_REVIEW = ["answer", "review"] as const satisfies readonly Scope[];
+const Endpoint = z.object({ endpoint: z.string().max(2000) });
 
 export const OPERATIONS = {
   /** Who am I, and what may I do? Needs no scope. */
@@ -119,6 +143,25 @@ export const OPERATIONS = {
   /** `secret` is shown once and never stored in the clear. */
   createToken: op("admin", TokenInput, z.object({ token: Token, secret: z.string() })),
   revokeToken: op("admin", Id, z.object({ revoked: z.boolean() })),
+
+  // Push notifications. A device is told about what its subscriber may do:
+  // asks to answer, held asks to review, or both.
+  /** The VAPID public key, base64url, for pushManager.subscribe. */
+  pushKey: op(ANSWER_OR_REVIEW, None, z.object({ publicKey: z.string() })),
+  /** Idempotent by endpoint; stores the caller's answer and review scopes. */
+  subscribePush: op(ANSWER_OR_REVIEW, PushSubscriptionInput, PushDevice),
+  unsubscribePush: op(ANSWER_OR_REVIEW, Endpoint, z.object({ removed: z.boolean() })),
+  listPushDevices: op(ANSWER_OR_REVIEW, None, z.object({ devices: z.array(PushDevice) })),
+  removePushDevice: op("admin", Id, z.object({ removed: z.boolean() })),
+  /**
+   * Sends a "test" payload to that one device, or with no endpoint to every
+   * device not marked failed; `devices` then counts those that took it.
+   */
+  testPush: op(
+    ANSWER_OR_REVIEW,
+    z.object({ endpoint: z.string().max(2000).optional() }).optional(),
+    z.object({ sent: z.boolean(), devices: z.number().int().optional() }),
+  ),
 } as const;
 
 export type OperationName = keyof typeof OPERATIONS;
@@ -193,7 +236,9 @@ export type ShowbyClient = {
  *   GET    /plugins/<id>/<path>       a plugin's file                     (scope: any)
  *   POST   /api/session               { token } -> Me, sets the cookie
  *   DELETE /api/session               clears the cookie
- *   GET    /api/live                  WebSocket; the server sends {"seq":n} after each change (scope: any)
+ *   GET    /api/live                  WebSocket; the server sends {"seq":n} after each change (scope: any).
+ *                                      A browser's socket (one that sent Origin) counts as the person
+ *                                      looking, for its answer and review scopes: no notification then.
  *
  * A body too large for one request (Cloudflare refuses over 100 MB) is cut into
  * parts, each PUT with `?part` under its own SHA-256, then joined in order. The

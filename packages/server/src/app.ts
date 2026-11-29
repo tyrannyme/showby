@@ -7,12 +7,14 @@ import {
   type Me,
   OPERATIONS,
   type OperationName,
+  permits,
   type Scope,
   SESSION_COOKIE,
   ShowbyError,
 } from "@showby/protocol";
 import { Hono } from "hono";
 import type { App, AppDeps } from "./contract.ts";
+import { createNotifier, ORIGIN_KEY } from "./push/notifier.ts";
 
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_WAIT_SECONDS = 55;
@@ -33,6 +35,19 @@ export function createApp(deps: AppDeps): App {
   const waiters = new Set<() => void>();
   let seen = safeLastSeq();
 
+  const background =
+    deps.background ??
+    ((work: Promise<unknown>) => {
+      void work;
+    });
+  const notifier = createNotifier({
+    core,
+    now: deps.now ?? (() => new Date()),
+    fetch: deps.pushFetch ?? ((request) => fetch(request)),
+    watching: deps.watching ?? (() => false),
+    contact: deps.pushContact,
+  });
+
   function safeLastSeq(): number {
     try {
       return core.lastSeq();
@@ -41,10 +56,12 @@ export function createApp(deps: AppDeps): App {
     }
   }
 
-  function noticeChanges() {
+  /** Tell waiters and listeners about a change; unless told not to, the notifier looks too. */
+  function noticeChanges(notify = true) {
     const seq = core.lastSeq();
     if (seq <= seen) return;
     seen = seq;
+    if (notify) background(notifier.check().then(() => noticeChanges(false)));
     for (const wake of waiters) wake();
     for (const listener of listeners) {
       try {
@@ -415,12 +432,27 @@ export function createApp(deps: AppDeps): App {
     const actor = requireActor(c.req.raw, null);
     const input = await readJson(c.req.raw);
     if (operation === "me") return Response.json(me(actor));
-    return Response.json(await run(operation, actor, input, c.req.raw.signal));
+    return Response.json(await run(operation, actor, input, c.req.raw));
   });
 
-  async function run(name: OperationName, actor: Actor, input: unknown, signal: AbortSignal) {
+  async function run(name: OperationName, actor: Actor, input: unknown, request: Request) {
+    const signal = request.signal;
     const call = core[name] as (actor: Actor, input: unknown) => unknown;
+    // The core stores and lists; making keys and sending need Web Crypto and
+    // fetch, so the server does those around the core's call.
+    if (name === "pushKey" && permits(OPERATIONS.pushKey.scope, actor.scopes)) {
+      await notifier.keys();
+    }
     let output = call(actor, input);
+    if (name === "subscribePush") rememberOrigin(request);
+    if (name === "testPush" && isRecord(output) && output.sent === true) {
+      const endpoint = isRecord(input) ? input.endpoint : undefined;
+      if (typeof endpoint === "string") output = { sent: await notifier.test(endpoint) };
+      else {
+        const devices = await notifier.testAll();
+        output = { sent: devices > 0, devices };
+      }
+    }
     noticeChanges();
     const wait = isRecord(input) && typeof input.wait === "number" ? input.wait : 0;
     if (!WAITING_OPERATIONS.has(name) || !(wait > 0)) return output;
@@ -430,6 +462,14 @@ export function createApp(deps: AppDeps): App {
       output = call(actor, input);
     }
     return output;
+  }
+
+  /** The page's address as its browser sees it, for VAPID's `sub` when no contact is set. */
+  function rememberOrigin(request: Request) {
+    const origin = request.headers.get("origin") ?? urlOf(request)?.origin;
+    if (!origin) return;
+    const page = !deps.open && isHttps(request) ? origin.replace(/^http:/, "https:") : origin;
+    if (core.getPrivate(ORIGIN_KEY) !== page) core.setPrivate(ORIGIN_KEY, page);
   }
 
   app.all("/api/*", () => {
@@ -450,6 +490,11 @@ export function createApp(deps: AppDeps): App {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    async tick() {
+      await notifier.check();
+      noticeChanges(false);
+    },
+    nextTick: () => notifier.nextTick(),
   };
 }
 

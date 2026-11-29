@@ -1,5 +1,6 @@
-// Settings: the pace numbers, held lanes, tokens, themes and plugins. Only an
-// admin may change them; anyone who may watch can read them.
+// Settings: this device, then the pace numbers, held lanes, tokens, themes and
+// plugins. Only an admin may change those; anyone who may watch can read them.
+// Anyone who answers or reviews may set up this device without watching.
 import { Scope, type Settings, type Theme, type Token } from "@showby/protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -8,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { ThisDevice } from "@/components/this-device";
 import { client } from "@/lib/client";
 import { can, describe, keys, queryClient, useMe, useSettings, useThemes } from "@/lib/data";
 import { relative } from "@/lib/format";
@@ -55,15 +57,22 @@ function Problem({ error }: { error: unknown }) {
 export function SettingsPage() {
   const me = useMe();
   const admin = can(me.data?.scopes, "admin");
+  const watch = can(me.data?.scopes, "watch");
+  const notified = can(me.data?.scopes, "answer") || can(me.data?.scopes, "review");
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-6 md:px-6">
-      {!admin && (
+      {notified && <ThisDevice admin={admin} />}
+      {watch && !admin && (
         <p className="text-dim">You can read these settings. Changing them needs an admin token.</p>
       )}
-      <PaceSection admin={admin} />
-      <ThemesSection admin={admin} />
-      {admin && <TokensSection />}
-      <PluginsSection admin={admin} />
+      {watch && (
+        <>
+          <PaceSection admin={admin} />
+          <ThemesSection admin={admin} />
+          {admin && <TokensSection />}
+          <PluginsSection admin={admin} />
+        </>
+      )}
     </div>
   );
 }

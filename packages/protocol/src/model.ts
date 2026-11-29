@@ -246,6 +246,12 @@ export const Settings = z.object({
     light: z.string(),
     dark: z.string(),
   }),
+  /** Push notifications to the devices that turned them on. */
+  notify: z.object({
+    enabled: z.boolean(),
+    /** The least time between two notifications of one kind. */
+    minGapMinutes: z.number().min(0).max(1440),
+  }),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -257,6 +263,7 @@ export const DEFAULT_SETTINGS: Settings = {
   heldLanes: [],
   notNowMinutes: 30,
   theme: { follow: "system", light: "paper", dark: "room" },
+  notify: { enabled: true, minGapMinutes: 5 },
 };
 
 export const QueueView = z.object({
@@ -376,6 +383,60 @@ export const PluginInput = z.object({
   files: z.array(z.object({ path: z.string(), blob: Sha256, mime: z.string().optional() })),
 });
 export type PluginInput = z.infer<typeof PluginInput>;
+
+/** A browser's push subscription, as PushSubscription.toJSON() gives it. */
+export const PushSubscriptionInput = z.object({
+  endpoint: z.string().url().max(2000),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+  /** A name the person recognises, such as "Phone" or the browser's name. */
+  label: z.string().trim().max(100).optional(),
+});
+export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;
+
+export const PushDevice = z.object({
+  id: z.number().int(),
+  label: z.string(),
+  /** What this device is told about: asks to answer, held asks to review, or both. */
+  scopes: z.array(Scope),
+  createdAt: z.string(),
+  lastSentAt: z.string().optional(),
+  /** Set when the push service said the subscription is gone. */
+  failed: z.boolean().optional(),
+});
+export type PushDevice = z.infer<typeof PushDevice>;
+
+/** What a push message carries; the service worker turns it into a notification. */
+export const PushPayload = z.object({
+  kind: z.enum(["queue", "held", "test"]),
+  title: z.string(),
+  body: z.string(),
+  /** Path to open when tapped, such as "/" or "/review". */
+  url: z.string(),
+  /**
+   * The app icon's badge, counted as the open page counts it (badgeCount): for
+   * a device that answers, the asks in the window plus those waiting behind
+   * it; for a device that only reviews, the held asks.
+   */
+  waiting: z.number().int().nonnegative(),
+  /** Notifications with the same tag replace each other. */
+  tag: z.string(),
+});
+export type PushPayload = z.infer<typeof PushPayload>;
+
+/**
+ * The number on the app icon (N5), the same from the open page and from a push
+ * message: someone who answers sees the asks in the window plus those waiting
+ * (not snoozed or held); someone who only reviews sees the held asks. Null for
+ * a token that does neither.
+ */
+export function badgeCount(
+  scopes: readonly string[],
+  counts: { window: number; waiting: number; held: number },
+): number | null {
+  if (scopes.includes("answer")) return counts.window + counts.waiting;
+  if (scopes.includes("review")) return counts.held;
+  return null;
+}
 
 export const ERROR_CODES = {
   invalid: 400,

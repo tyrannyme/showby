@@ -6,9 +6,12 @@ import {
   type Letter,
   OPERATIONS,
   type OperationName,
+  permits,
+  scopesOf,
   ShowbyError,
 } from "@showby/protocol";
 import { createApp } from "../src/app.ts";
+import { NOTIFIER } from "../src/push/notifier.ts";
 import type { AppDeps } from "../src/contract.ts";
 
 export const PERSON_TOKEN = "person-secret-0123456789abcdef";
@@ -29,6 +32,7 @@ export function fakeCore() {
     blobs: new Map<string, BlobRecord>(),
     files: new Map<string, FakeFile>(),
     plugins: new Map<string, FakeFile>(),
+    private: new Map<string, string>(),
     tokens: new Map<string, Actor>([
       [AGENT_TOKEN, { scopes: ["ask"], lane: "repo/*", tokenId: 1 }],
     ]),
@@ -114,12 +118,29 @@ export function fakeCore() {
       return file && size !== undefined ? { blob: file.blob, mime: file.mime, size } : null;
     },
     lastSeq: () => state.seq,
+    getPrivate: (key: string) => state.private.get(key) ?? null,
+    setPrivate(key: string, value: string | null) {
+      if (value === null) state.private.delete(key);
+      else state.private.set(key, value);
+    },
+    pushTargets: () => [],
+    pushTarget: () => null,
+    recordPush() {},
+    nextSnoozeEnd: () => null,
+  };
+  // What the notifier reads, so it never counts as a call a test made.
+  const notifierReads: Partial<Record<OperationName, () => unknown>> = {
+    getSettings: () => ({ notify: { enabled: false, minGapMinutes: 5 } }),
+    queue: () => ({ window: [], windowPrice: 0 }),
+    held: () => ({ asks: [] }),
   };
   for (const name of Object.keys(OPERATIONS) as OperationName[]) {
     core[name] = (actor: Actor, input: unknown) => {
+      const read = notifierReads[name];
+      if (actor === NOTIFIER && read) return read();
       const scope = OPERATIONS[name].scope;
-      if (scope && !actor.scopes.includes(scope)) {
-        throw new ShowbyError("forbidden", `This needs the ${scope} scope.`);
+      if (!permits(scope, actor.scopes)) {
+        throw new ShowbyError("forbidden", `This needs the ${scopesOf(scope).join(" or ")} scope.`);
       }
       state.calls.push({ name, actor, input });
       return handlers[name]?.(input, actor) ?? { routed: name };

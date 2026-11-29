@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { DEFAULT_SETTINGS, type Theme } from "@showby/protocol";
 import { useSettings, useThemes } from "./data.ts";
+import { syncThemeColor } from "./pwa.ts";
 import { activeTheme, applyTheme } from "./themes.ts";
 
 const query = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
@@ -45,5 +46,6 @@ export function useTheme(canWatch: boolean) {
   const theme = previewing ?? activeTheme(choice, themes.data ?? [], systemDark);
   useEffect(() => {
     applyTheme(document.documentElement, theme);
+    syncThemeColor();
   }, [theme]);
 }

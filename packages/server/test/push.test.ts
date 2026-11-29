@@ -1,0 +1,510 @@
+// Notifications end to end over the real core: the app decides when to send,
+// encrypts, signs, and a fake push service decrypts what a browser would see.
+import { describe, expect, test } from "bun:test";
+import { createCore, type Core, type Sql } from "@showby/core";
+import {
+  badgeCount,
+  createClient,
+  type Scope,
+  type ShowbyClient,
+  ShowbyError,
+} from "@showby/protocol";
+import { createApp } from "../src/app.ts";
+import type { AppDeps } from "../src/contract.ts";
+import { appFetch, PERSON_TOKEN, sha256Hex } from "./fake.ts";
+import { pushService } from "./push-fake.ts";
+import { memorySql } from "./sqlite.ts";
+
+const PAGE = "https://showby.example.org";
+
+function rig(options: { sql?: Sql; clock?: { at: number } } = {}) {
+  const sql = options.sql ?? memorySql();
+  const clock = options.clock ?? { at: Date.parse("2026-11-28T09:00:00.000Z") };
+  const now = () => new Date(clock.at);
+  const core = createCore({ sql, now });
+  core.migrate();
+  const service = pushService();
+  const watching = { answer: false, review: false };
+  const work: Promise<unknown>[] = [];
+  const deps: AppDeps = {
+    core,
+    blobs: {
+      head: async () => null,
+      put: async () => ({ size: 0 }),
+      get: async () => null,
+    },
+    host: "cloudflare",
+    version: "test",
+    open: false,
+    personToken: PERSON_TOKEN,
+    now,
+    pushFetch: (request) => service.fetch(request),
+    watching: (scope) => watching[scope],
+    background: (promise) => void work.push(promise),
+  };
+  const app = createApp(deps);
+  const fetcher = appFetch(app);
+  const client = (token: string) => createClient({ baseUrl: PAGE, token, fetch: fetcher });
+  const person = client(PERSON_TOKEN);
+  let lanes = 0;
+
+  return {
+    sql,
+    clock,
+    core,
+    app,
+    service,
+    watching,
+    person,
+    client,
+    /** Wait for every notification the app started in the background. */
+    async settle() {
+      while (work.length > 0) await work.shift();
+    },
+    advance(minutes: number) {
+      clock.at += minutes * 60_000;
+    },
+    async token(...scopes: Scope[]): Promise<ShowbyClient> {
+      const { secret } = await person.createToken({ name: scopes.join("+"), scopes });
+      return client(secret);
+    },
+    async ask(question = "Is the dot centred?", lane = `lane-${++lanes}`) {
+      const blob = await sha256Hex(
+        new TextEncoder().encode(`${lane}/${question}/${Math.random()}`),
+      );
+      core.registerBlob({ sha256: blob, size: 10, mime: "image/png" });
+      const { ask } = await person.ask({
+        lane,
+        question,
+        thing: question,
+        files: [{ name: "dot.png", blob }],
+      });
+      return ask;
+    },
+    async device(as: ShowbyClient = person, label?: string) {
+      const subscription = await service.subscribe(label);
+      const device = await as.subscribePush(subscription);
+      return { ...subscription, device };
+    },
+  };
+}
+
+async function refused(work: Promise<unknown>): Promise<ShowbyError> {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof ShowbyError) return error;
+    throw error;
+  }
+  throw new Error("expected a refusal");
+}
+
+describe("the operations", () => {
+  test("N1: an ask-only token can do none of the six push operations", async () => {
+    const r = rig();
+    const agent = await r.token("ask");
+    const sub = await r.service.subscribe();
+    const calls = [
+      () => agent.pushKey(),
+      () => agent.subscribePush(sub),
+      () => agent.unsubscribePush({ endpoint: sub.endpoint }),
+      () => agent.listPushDevices(),
+      () => agent.removePushDevice({ id: 1 }),
+      () => agent.testPush({ endpoint: sub.endpoint }),
+    ];
+    for (const call of calls) expect((await refused(call())).code).toBe("forbidden");
+  });
+
+  test("N1: answer or review is enough; the device keeps the caller's scopes; removing by id needs admin", async () => {
+    const r = rig();
+    const reviewer = await r.token("review", "watch");
+    const answerer = await r.token("answer");
+    const { publicKey } = await reviewer.pushKey();
+    expect(publicKey).toMatch(/^[\w-]{87}$/);
+    expect((await answerer.pushKey()).publicKey).toBe(publicKey);
+
+    const a = await r.device(reviewer, "Tablet");
+    expect(a.device).toMatchObject({ label: "Tablet", scopes: ["review"] });
+    const b = await r.device(answerer);
+    expect(b.device.scopes).toEqual(["answer"]);
+    expect((await r.device()).device.scopes).toEqual(["answer", "review"]);
+
+    // Subscribing again with the same endpoint updates, it does not add.
+    const again = await answerer.subscribePush({ ...b, label: "Phone" });
+    expect(again.id).toBe(b.device.id);
+    expect((await reviewer.listPushDevices()).devices.map((d) => d.label)).toEqual([
+      "Tablet",
+      "Phone",
+      "A browser",
+    ]);
+
+    expect((await refused(answerer.removePushDevice({ id: a.device.id }))).code).toBe("forbidden");
+    expect(await r.person.removePushDevice({ id: a.device.id })).toEqual({ removed: true });
+    expect(await answerer.unsubscribePush({ endpoint: b.endpoint })).toEqual({ removed: true });
+    expect(await answerer.unsubscribePush({ endpoint: b.endpoint })).toEqual({ removed: false });
+    expect((await r.person.listPushDevices()).devices).toHaveLength(1);
+  });
+
+  test("N4: an endpoint that is not https on a public name is refused", async () => {
+    const r = rig();
+    const sub = await r.service.subscribe();
+    for (const endpoint of [
+      "http://push.example.net/x",
+      "https://localhost/x",
+      "https://127.0.0.1/x",
+      "https://[::1]/x",
+    ]) {
+      expect((await refused(r.person.subscribePush({ ...sub, endpoint }))).code).toBe("invalid");
+    }
+  });
+
+  test("N1: testPush sends a test to that one device, with VAPID for its origin and the page as sub", async () => {
+    const r = rig();
+    const one = await r.device();
+    const other = await r.device();
+    expect(await r.person.testPush({ endpoint: one.endpoint })).toEqual({ sent: true });
+    expect(r.service.received).toHaveLength(1);
+    const [message] = r.service.received;
+    expect(message!.endpoint).toBe(one.endpoint);
+    expect(message!.payload).toMatchObject({ kind: "test", url: "/", waiting: 0 });
+    expect(message!.claims).toMatchObject({ aud: "https://push.example.net", sub: PAGE });
+    expect(message!.headers).toMatchObject({
+      "content-encoding": "aes128gcm",
+      ttl: expect.stringMatching(/^\d+$/),
+      urgency: "normal",
+      topic: "showby-test",
+    });
+    expect(r.service.to(other.endpoint)).toHaveLength(0);
+    expect((await r.person.listPushDevices()).devices[0]!.lastSentAt).toBeDefined();
+    expect(
+      (await refused(r.person.testPush({ endpoint: "https://push.example.net/nope" }))).code,
+    ).toBe("not_found");
+
+    // With no endpoint, every device that is not gone gets one.
+    r.service.answer(other.endpoint, 410);
+    expect(await r.person.testPush({})).toEqual({ sent: true, devices: 1 });
+    expect(await r.person.testPush()).toEqual({ sent: true, devices: 1 });
+    expect(r.service.to(one.endpoint)).toHaveLength(3);
+  });
+});
+
+describe("when to send", () => {
+  test("N2: a burst of five asks sends one message, and the rest go together when the gap ends", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    for (let i = 1; i <= 5; i++) await r.ask(`Question ${i}?`);
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+    expect(r.service.received[0]!.payload).toMatchObject({
+      kind: "queue",
+      url: "/",
+      tag: "showby-queue",
+    });
+    expect(r.service.received[0]!.headers.topic).toBe("showby-queue");
+
+    // The four that came during the gap are not lost: they wait for its end.
+    const due = r.app.nextTick();
+    expect(due?.toISOString()).toBe("2026-11-28T09:05:00.000Z");
+    r.advance(5);
+    await r.app.tick();
+    expect(r.service.to(endpoint)).toHaveLength(2);
+    expect(r.service.received[1]!.payload).toMatchObject({
+      title: "5 asks are waiting",
+      body: "Question 1? (under a minute)",
+      waiting: 5,
+    });
+    expect(r.app.nextTick()).toBeNull();
+    await r.app.tick();
+    expect(r.service.received).toHaveLength(2);
+  });
+
+  test("N2: nothing while the person is looking, and what they saw is not sent later", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    r.watching.answer = true;
+    await r.ask();
+    await r.ask();
+    await r.settle();
+    expect(r.service.received).toHaveLength(0);
+
+    r.watching.answer = false;
+    r.advance(10);
+    await r.app.tick();
+    expect(r.service.received).toHaveLength(0);
+
+    await r.ask("A new one?");
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+    expect(r.service.received[0]!.payload.title).toBe("3 asks are waiting");
+  });
+
+  test("N2: after the page lets go of its socket, the next arrival notifies, still subject to the gap", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    await r.ask("Before?");
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+
+    // The page opens at 09:01 and the person sees two more arrive.
+    r.advance(1);
+    r.watching.answer = true;
+    await r.ask("Seen one?");
+    await r.ask("Seen two?");
+    await r.settle();
+    // Put away at 09:02: its socket closes. What they saw is not sent later.
+    r.advance(1);
+    r.watching.answer = false;
+    expect(r.app.nextTick()).toBeNull();
+    r.advance(10);
+    await r.app.tick();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+
+    // A new arrival notifies at once: the gap counts from the last message sent.
+    await r.ask("After?");
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(2);
+    expect(r.service.received[1]!.payload.title).toBe("4 asks are waiting");
+
+    // Looking for a moment does not reset the gap: one more, a minute later, waits for it.
+    r.advance(1);
+    r.watching.answer = true;
+    await r.app.tick();
+    r.watching.answer = false;
+    await r.ask("Later?");
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(2);
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:17:00.000Z");
+    r.advance(4);
+    await r.app.tick();
+    expect(r.service.to(endpoint)).toHaveLength(3);
+  });
+
+  test("N2: when the window empties because the person answered, the next arrival notifies again", async () => {
+    const r = rig();
+    await r.device();
+    const first = await r.ask();
+    await r.settle();
+    await r.person.answer({ id: first.id, verdict: { kind: "none" } });
+    r.advance(6);
+    await r.ask("Next?");
+    await r.settle();
+    expect(r.service.received.map((m) => m.payload.title)).toEqual([
+      "An ask is waiting",
+      "An ask is waiting",
+    ]);
+    expect(r.service.received[1]!.payload.body).toBe("Next? (under a minute)");
+  });
+
+  test("N2: an ask answered during the gap is not announced when the gap ends", async () => {
+    const r = rig();
+    await r.device();
+    await r.ask();
+    await r.settle();
+    r.advance(1);
+    const second = await r.ask("Gone soon?");
+    await r.settle();
+    await r.person.answer({ id: second.id, verdict: { kind: "none" } });
+    r.advance(5);
+    await r.app.tick();
+    expect(r.service.received).toHaveLength(1);
+  });
+
+  test('N2: an ask back from "not now" notifies on the tick, at the time nextTick named', async () => {
+    const r = rig();
+    await r.device();
+    const ask = await r.ask();
+    await r.settle();
+    await r.person.answer({ id: ask.id, verdict: { kind: "not_now", minutes: 30 } });
+    await r.settle();
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:30:00.000Z");
+    r.advance(30);
+    await r.app.tick();
+    expect(r.service.received).toHaveLength(2);
+    expect(r.app.nextTick()).toBeNull();
+  });
+
+  test("N2: nothing at all while notifications are off", async () => {
+    const r = rig();
+    await r.device();
+    await r.person.putSettings({ notify: { enabled: false, minGapMinutes: 5 } });
+    await r.ask();
+    await r.settle();
+    r.advance(10);
+    await r.app.tick();
+    expect(r.service.received).toHaveLength(0);
+    expect((await r.person.getSettings()).notify).toEqual({ enabled: false, minGapMinutes: 5 });
+  });
+
+  test("N3: held asks go only to review devices, and asks to answer only to answer devices", async () => {
+    const r = rig();
+    await r.person.putSettings({ heldLanes: ["intern/*"] });
+    const reviewer = await r.device(await r.token("review"));
+    const answerer = await r.device(await r.token("answer"));
+    await r.ask("Ready for the person?", "intern/one");
+    await r.settle();
+    expect(r.service.to(answerer.endpoint)).toHaveLength(0);
+    expect(r.service.to(reviewer.endpoint).map((m) => m.payload)).toEqual([
+      {
+        kind: "held",
+        title: "An ask is held for a second look",
+        body: "intern/one: Ready for the person?",
+        url: "/review",
+        waiting: 1,
+        tag: "showby-held",
+      },
+    ]);
+
+    await r.ask("For the person?", "main");
+    await r.settle();
+    expect(r.service.to(answerer.endpoint)).toHaveLength(1);
+    expect(r.service.to(reviewer.endpoint)).toHaveLength(1);
+  });
+
+  test("N3: nothing for held asks while a reviewer is looking", async () => {
+    const r = rig();
+    await r.person.putSettings({ heldLanes: ["intern/*"] });
+    await r.device(await r.token("review"));
+    r.watching.review = true;
+    await r.ask("Held?", "intern/one");
+    await r.settle();
+    expect(r.service.received).toHaveLength(0);
+  });
+
+  test("N5: the badge a push sets counts as the open page does", async () => {
+    const r = rig();
+    await r.person.putSettings({ heldLanes: ["intern/*"] });
+    const answerer = await r.device(await r.token("answer"));
+    const reviewer = await r.device(await r.token("review"));
+    const both = await r.device();
+    // One lane: the first ask is in the window, the next two wait behind it.
+    for (const question of ["One?", "Two?", "Three?"]) await r.ask(question, "main");
+    await r.ask("Held one?", "intern/a");
+    await r.ask("Held two?", "intern/b");
+    await r.settle();
+    // The message that went out first counted only what had arrived; ask for one now.
+    await r.person.testPush({});
+
+    const queue = await r.person.queue();
+    const held = (await r.person.held()).asks.length;
+    const page = (scopes: string[]) =>
+      badgeCount(scopes, {
+        window: queue.window.length,
+        waiting: queue.waiting.count,
+        held,
+      });
+    expect(queue.window.length).toBe(1);
+    expect(queue.waiting.count).toBe(2);
+    expect(r.service.to(answerer.endpoint).at(-1)!.payload.waiting).toBe(page(["answer"])!);
+    expect(r.service.to(answerer.endpoint).at(-1)!.payload.waiting).toBe(3);
+    expect(r.service.to(reviewer.endpoint).at(-1)!.payload.waiting).toBe(page(["review"])!);
+    expect(r.service.to(reviewer.endpoint).at(-1)!.payload.waiting).toBe(2);
+    // A device that answers and reviews shows what the person's page shows.
+    expect(r.service.to(both.endpoint).at(-1)!.payload.waiting).toBe(page(["answer", "review"])!);
+    expect(r.service.to(both.endpoint).at(-1)!.payload.waiting).toBe(3);
+  });
+
+  test("N1: a service worker's own calls, with the page's Origin and the cookie, are accepted", async () => {
+    const r = rig();
+    const sub = await r.service.subscribe("A worker");
+    const call = (name: string, body: unknown, cookie = `showby_session=${PERSON_TOKEN}`) =>
+      r.app.fetch(
+        new Request(`${PAGE}/api/${name}`, {
+          method: "POST",
+          headers: {
+            origin: PAGE,
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/json",
+            cookie,
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    expect((await call("pushKey", {})).status).toBe(200);
+    expect((await call("subscribePush", sub)).status).toBe(200);
+    expect((await call("unsubscribePush", { endpoint: sub.endpoint })).status).toBe(200);
+    // With the cookie gone, a plain refusal the worker gives up on.
+    const expired = await call("subscribePush", sub, "");
+    expect(expired.status).toBe(401);
+  });
+
+  test("N1: a 410 marks the device failed and it is not used again", async () => {
+    const r = rig();
+    const gone = await r.device();
+    const fine = await r.device();
+    r.service.answer(gone.endpoint, 410);
+    await r.ask();
+    await r.settle();
+    const devices = (await r.person.listPushDevices()).devices;
+    expect(devices.find((d) => d.id === gone.device.id)?.failed).toBe(true);
+    expect(devices.find((d) => d.id === fine.device.id)?.failed).toBeUndefined();
+    expect(await r.person.testPush({ endpoint: gone.endpoint })).toEqual({ sent: false });
+
+    r.advance(6);
+    await r.ask("Again?");
+    await r.settle();
+    expect(r.service.to(fine.endpoint)).toHaveLength(2);
+    expect(r.service.to(gone.endpoint)).toHaveLength(0);
+
+    // Subscribing again brings it back.
+    await r.person.subscribePush(gone);
+    expect((await r.person.listPushDevices()).devices[0]!.failed).toBeUndefined();
+  });
+
+  test("N1: a 429 or 5xx is tried again later, not at once", async () => {
+    const r = rig();
+    const busy = await r.device();
+    r.service.answer(busy.endpoint, 503, 429);
+    await r.ask();
+    await r.settle();
+    expect(r.service.to(busy.endpoint)).toHaveLength(0);
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:01:00.000Z");
+    await r.app.tick();
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:01:00.000Z");
+    r.advance(1);
+    await r.app.tick();
+    // The second answer was 429: wait twice as long.
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:03:00.000Z");
+    r.advance(2);
+    await r.app.tick();
+    expect(r.service.to(busy.endpoint)).toHaveLength(1);
+    expect(r.app.nextTick()).toBeNull();
+  });
+
+  test("N2: a restart neither repeats a notification nor loses one waiting for the gap", async () => {
+    const sql = memorySql();
+    const clock = { at: Date.parse("2026-11-28T09:00:00.000Z") };
+    const before = rig({ sql, clock });
+    const { endpoint } = await before.device();
+    await before.ask();
+    await before.settle();
+    before.advance(1);
+    await before.ask("During the gap?");
+    await before.settle();
+    expect(before.service.to(endpoint)).toHaveLength(1);
+
+    // A new server over the same data and clock, with a push service that
+    // counts what it is sent.
+    const after = rig({ sql, clock });
+    const seen: string[] = [];
+    const core: Core = after.core;
+    const app = createApp({
+      core,
+      blobs: { head: async () => null, put: async () => ({ size: 0 }), get: async () => null },
+      host: "cloudflare",
+      version: "test",
+      open: false,
+      personToken: PERSON_TOKEN,
+      now: () => new Date(clock.at),
+      pushFetch: async (request) => {
+        seen.push(request.url);
+        return new Response(null, { status: 201 });
+      },
+    });
+    await app.tick();
+    expect(seen).toHaveLength(0);
+    expect(app.nextTick()?.toISOString()).toBe("2026-11-28T09:05:00.000Z");
+    clock.at = Date.parse("2026-11-28T09:05:00.000Z");
+    await app.tick();
+    expect(seen).toEqual([endpoint]);
+  });
+});

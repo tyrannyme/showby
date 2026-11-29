@@ -53,9 +53,21 @@ function isPageRoute(path: string): boolean {
   return !last.includes(".");
 }
 
-/** A Vite-style hashed name, such as index-B3xk9_aZ.js, never changes. */
+/**
+ * The build's hashed files, such as /assets/index-B3xk9_aZ.js, never change.
+ * Files from public/ keep their names across builds (icons, the manifest),
+ * so they are only ever cached briefly.
+ */
 function isHashed(path: string): boolean {
-  return path.startsWith("/assets/") || /[-.][A-Za-z0-9_-]{8,}\.[a-z0-9]+$/.test(path);
+  return path.startsWith("/assets/");
+}
+
+/**
+ * Checked on every load: the page itself, the service worker (a stale one
+ * keeps the installed app on an old build) and the app manifest.
+ */
+function isAlwaysChecked(path: string): boolean {
+  return path === "/index.html" || path === "/sw.js" || path === "/manifest.webmanifest";
 }
 
 /** Serve the page from `source`, falling back to index.html for page routes. */
@@ -86,12 +98,11 @@ export function createAssets(source: AssetSource | null) {
     }
     if (!file) return null;
 
-    const index = name === "/index.html";
     return new Response(head ? null : file, {
       headers: {
         "content-type": file.type || "application/octet-stream",
         "content-length": String(file.size),
-        "cache-control": index
+        "cache-control": isAlwaysChecked(name)
           ? "no-cache"
           : isHashed(name)
             ? "public, max-age=31536000, immutable"

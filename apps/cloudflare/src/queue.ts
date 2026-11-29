@@ -3,13 +3,16 @@
 import { DurableObject } from "cloudflare:workers";
 import { type Core, createCore } from "@showby/core";
 import { PATHS, ShowbyError } from "@showby/protocol";
-import { type App, createApp } from "@showby/server";
+import { type App, createApp, viewingScopes } from "@showby/server";
 import pkg from "../package.json" with { type: "json" };
 import { createBlobs } from "./blobs.ts";
 import { sameOrigin } from "./origin.ts";
 import { createSql } from "./sql.ts";
 
-export type ShowbyEnv = Env & { SHOWBY_PERSON_TOKEN?: string };
+export type ShowbyEnv = Env & { SHOWBY_PERSON_TOKEN?: string; SHOWBY_PUSH_CONTACT?: string };
+
+/** The tag on a live socket whose browser shows the person this scope. */
+const viewingTag = (scope: "answer" | "review") => `viewing:${scope}`;
 
 export class Queue extends DurableObject<ShowbyEnv> {
   private readonly core: Core;
@@ -31,8 +34,26 @@ export class Queue extends DurableObject<ShowbyEnv> {
       // crypto.DigestStream only gives its digest as a promise, and the
       // server's Hasher is synchronous, so the default hasher is used.
       assets: (request) => env.ASSETS.fetch(request),
+      pushContact: env.SHOWBY_PUSH_CONTACT,
+      // A hibernating socket is still open; getWebSockets leaves out closed ones,
+      // and a phone that puts the page away drops its socket.
+      watching: (scope) =>
+        ctx.getWebSockets(viewingTag(scope)).some((socket) => socket.readyState === WebSocket.OPEN),
+      background: (work) => ctx.waitUntil(work.finally(() => this.schedule())),
     });
     this.app.onChange((seq) => this.broadcast(seq));
+  }
+
+  /** Set the alarm for when the notifier next has something due, or clear it. */
+  private async schedule(): Promise<void> {
+    const at = this.app.nextTick();
+    if (at) await this.ctx.storage.setAlarm(at);
+    else await this.ctx.storage.deleteAlarm();
+  }
+
+  override async alarm(): Promise<void> {
+    await this.app.tick();
+    await this.schedule();
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -48,7 +69,8 @@ export class Queue extends DurableObject<ShowbyEnv> {
       );
       return Response.json(refused.toBody(), { status: refused.status });
     }
-    if (!this.app.authenticate(request)) {
+    const actor = this.app.authenticate(request);
+    if (!actor) {
       // The app refuses in its own words, including the `closed` state.
       const refused = new ShowbyError("unauthorized", "Sign in with a token to follow changes.", {
         hint: "Send `Authorization: Bearer <token>`, or sign in on the page first.",
@@ -60,7 +82,7 @@ export class Queue extends DurableObject<ShowbyEnv> {
       return Response.json(wrong.toBody(), { status: wrong.status });
     }
     const { 0: client, 1: server } = new WebSocketPair();
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(server, viewingScopes(request, actor).map(viewingTag));
     server.send(JSON.stringify({ seq: this.core.lastSeq() }));
     return new Response(null, { status: 101, webSocket: client });
   }

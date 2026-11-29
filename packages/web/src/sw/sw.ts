@@ -1,0 +1,194 @@
+// The service worker, built to /sw.js by vite.config.ts. It keeps the app
+// shell for offline use (M3), shows push notifications (N1), opens the page a
+// notification points at, and keeps the app icon's badge (N5).
+//
+// It never answers /api or /plugins: the queue must always be live, and takes
+// can be private and large.
+//
+// Updates: a new build's worker takes over at once (skipWaiting, then
+// clients.claim). Every precached file is hashed except index.html, which is
+// fetched from the network first, so an open page keeps working on the files
+// it loaded while the next navigation gets the new build. The page sees the
+// change of controller and reloads itself when that loses nothing (lib/pwa.ts).
+/// <reference lib="webworker" />
+import {
+  base64UrlToBytes,
+  deviceLabel,
+  neverCached,
+  notificationFor,
+  subscriptionInput,
+} from "../lib/device.ts";
+
+declare const self: ServiceWorkerGlobalScope;
+/** The app shell, written in by the build. */
+declare const SHOWBY_PRECACHE: string[];
+/** Changes whenever the app shell does. */
+declare const SHOWBY_BUILD: string;
+
+const PREFIX = "showby-shell-";
+const CACHE = `${PREFIX}${SHOWBY_BUILD}`;
+const SHELL = new Set(SHOWBY_PRECACHE);
+/** How long a navigation waits for the network before opening the kept page. */
+const NAVIGATION_TIMEOUT_MS = 4000;
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE);
+      // "reload" skips the HTTP cache, so the shell is this build's files.
+      await cache.addAll(SHOWBY_PRECACHE.map((path) => new Request(path, { cache: "reload" })));
+      await self.skipWaiting();
+    })(),
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const name of await caches.keys()) {
+        if (name.startsWith(PREFIX) && name !== CACHE) await caches.delete(name);
+      }
+      await self.clients.claim();
+    })(),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || neverCached(url.pathname)) return;
+  if (request.mode === "navigate" && request.destination === "document") {
+    event.respondWith(navigate(request));
+    return;
+  }
+  if (SHELL.has(url.pathname)) {
+    event.respondWith(
+      caches.match(url.pathname, { cacheName: CACHE }).then((hit) => hit ?? fetch(request)),
+    );
+  }
+});
+
+/** The network's page when it answers in time, else the kept one, which then says it cannot reach Showby. */
+async function navigate(request: Request): Promise<Response> {
+  const network = fetch(request);
+  const timeout = new Promise<undefined>((resolve) =>
+    setTimeout(() => resolve(undefined), NAVIGATION_TIMEOUT_MS),
+  );
+  try {
+    const response = await Promise.race([network, timeout]);
+    if (response) return response;
+  } catch {
+    // Offline, or the server is down.
+  }
+  const kept = await caches.match("/index.html", { cacheName: CACHE });
+  return kept ?? network;
+}
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(
+    (async () => {
+      let data: unknown;
+      try {
+        data = event.data?.json();
+      } catch {
+        data = undefined;
+      }
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const focused = windows.some((client) => client.focused);
+      const { title, options, waiting } = notificationFor(data, focused);
+      // Always show one: Safari drops a subscription that pushes silently.
+      await self.registration.showNotification(title, options);
+      if (waiting !== undefined) await setBadge(waiting);
+      if (focused) {
+        // The person is already looking; take it away again after a moment.
+        await new Promise((resolve) => setTimeout(resolve, 4000));
+        const shown = await self.registration.getNotifications({ tag: options.tag });
+        for (const notification of shown) notification.close();
+      }
+    })(),
+  );
+});
+
+async function setBadge(count: number) {
+  const nav = self.navigator as WorkerNavigator & {
+    setAppBadge?: (count?: number) => Promise<void>;
+    clearAppBadge?: () => Promise<void>;
+  };
+  try {
+    if (count > 0) await nav.setAppBadge?.(count);
+    else await nav.clearAppBadge?.();
+  } catch {
+    // Not allowed here; the page sets it when it opens.
+  }
+}
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = event.notification.data as { url?: unknown } | null;
+  const path = typeof data?.url === "string" ? data.url : "/";
+  const target = new URL(path, self.location.origin);
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const open = windows.find((client) => client.focused) ?? windows[0];
+      if (!open) {
+        await self.clients.openWindow(target.href);
+        return;
+      }
+      const focused = await open.focus().catch(() => open);
+      if (new URL(focused.url).pathname === target.pathname) return;
+      // The page moves itself (lib/pwa.ts) rather than reloading, so a
+      // half-typed answer on another screen is not lost.
+      // A Client takes no target origin: it is always this one.
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      focused.postMessage({ type: "showby.open", url: target.pathname + target.search });
+    })(),
+  );
+});
+
+/** The subscription changed under us, as when the push service rotates it: subscribe again. */
+interface SubscriptionChange extends ExtendableEvent {
+  oldSubscription?: PushSubscription | null;
+  newSubscription?: PushSubscription | null;
+}
+
+self.addEventListener("pushsubscriptionchange", (raw) => {
+  const event = raw as SubscriptionChange;
+  // One try, and a failure is swallowed: with the cookie expired or the server
+  // away, retrying from here would only repeat the refusal. Turning
+  // notifications off and on in Settings subscribes this device again.
+  event.waitUntil(resubscribe(event).catch(() => undefined));
+});
+
+async function resubscribe(event: SubscriptionChange) {
+  const old = event.oldSubscription ?? null;
+  let next = event.newSubscription ?? null;
+  if (!next) {
+    const key =
+      old?.options.applicationServerKey ??
+      base64UrlToBytes((await call<{ publicKey: string }>("pushKey")).publicKey);
+    next = await self.registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: key,
+    });
+  }
+  // A worker cannot tell an iPad from a Mac; the label is only a name.
+  const label = deviceLabel(self.navigator.userAgent);
+  await call("subscribePush", subscriptionInput(next.toJSON(), label));
+  if (old && old.endpoint !== next.endpoint) {
+    await call("unsubscribePush", { endpoint: old.endpoint }).catch(() => undefined);
+  }
+}
+
+/** An operation, as the page's client calls it: the cookie signs it in. */
+async function call<T>(name: string, input?: unknown): Promise<T> {
+  const response = await fetch(`/api/${name}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: input === undefined ? {} : { "Content-Type": "application/json" },
+    body: input === undefined ? undefined : JSON.stringify(input),
+  });
+  if (!response.ok) throw new Error(`Showby refused ${name} (status ${response.status}).`);
+  return (await response.json()) as T;
+}

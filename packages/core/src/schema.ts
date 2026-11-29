@@ -105,6 +105,23 @@ const MIGRATIONS: string[][] = [
       revoked_at TEXT
     )`,
   ],
+  [
+    `CREATE TABLE push_devices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      endpoint TEXT NOT NULL UNIQUE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      label TEXT NOT NULL,
+      scopes TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      last_sent_at TEXT,
+      failed_at TEXT
+    )`,
+    `CREATE TABLE private (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )`,
+  ],
 ];
 
 /** The schema version this code expects. */

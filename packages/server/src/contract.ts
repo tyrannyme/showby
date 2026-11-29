@@ -26,6 +26,26 @@ export interface AppDeps {
   sha256?: () => Hasher;
   /** The page's files. Return null to fall through to a 404. */
   assets?: (request: Request) => Promise<Response | null>;
+  /**
+   * VAPID's `sub`: a mailto: or https: URL a push service can reach the
+   * operator at. Without it, the page's address is used when it is https.
+   */
+  pushContact?: string;
+  /**
+   * Whether the person has the page open for this scope right now: a browser
+   * holds the live socket with "answer" (the queue) or "review" (held asks).
+   * While true, no notification of that kind is sent (N2). Defaults to never.
+   */
+  watching?: (scope: "answer" | "review") => boolean;
+  /**
+   * Keep work alive after a response has gone: Cloudflare's `ctx.waitUntil`.
+   * Defaults to letting the promise run. The notifier's sends go through it.
+   */
+  background?: (work: Promise<unknown>) => void;
+  /** How the server reaches push services. Defaults to the global fetch. */
+  pushFetch?: (request: Request) => Promise<Response>;
+  /** The clock the notifier reads. Defaults to the system clock. */
+  now?: () => Date;
 }
 
 export interface App {
@@ -35,6 +55,24 @@ export interface App {
   authenticate(request: Request): Actor | null;
   /** Call `listener` with the new sequence number after every change. Returns unsubscribe. */
   onChange(listener: (seq: number) => void): () => void;
+  /** Send what has come due: a notification held back by the gap, a retry, an ask back from "not now". */
+  tick(): Promise<void>;
+  /** When `tick` should next run, or null when nothing is waiting on time. */
+  nextTick(): Date | null;
+}
+
+/**
+ * The scopes a live socket shows the person looking at: those of its actor's
+ * "answer" and "review", if it was opened by a browser. A browser always sends
+ * Origin on a WebSocket; the waker and other programs do not, so they never
+ * hold notifications back.
+ */
+export function viewingScopes(
+  request: Request,
+  actor: { scopes: readonly string[] },
+): ("answer" | "review")[] {
+  if (!request.headers.get("origin")) return [];
+  return (["answer", "review"] as const).filter((scope) => actor.scopes.includes(scope));
 }
 
 // createApp(deps: AppDeps): App is exported from ./app.ts

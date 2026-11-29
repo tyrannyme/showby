@@ -6,6 +6,7 @@ import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 import { AnswerBar } from "@/components/answer-bar";
 import { Key } from "@/components/key";
+import { FirstRun } from "@/components/this-device";
 import { AskHeader, Stage, useKeys, useStage } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { client, onEvent } from "@/lib/client";
@@ -149,6 +150,7 @@ export function QueuePage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 gap-4">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <FirstRun />
           {notice && (
             <p
               role="status"
