@@ -24,6 +24,7 @@ import {
   type Ask,
   badgeCount,
   DEFAULT_PROJECT,
+  PATHS,
   type PushLogEntry,
   type PushPayload,
   type QueueView,
@@ -196,6 +197,7 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       queue: {
         ids: queue.window.map((ask) => ask.id),
         payload: () => ({
+          ...iconOf(core, queue.window),
           kind: "queue",
           title: named(
             queue.window,
@@ -209,6 +211,7 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       held: {
         ids: held.map((ask) => ask.id),
         payload: () => ({
+          ...iconOf(core, held),
           kind: "held",
           title: named(
             held,
@@ -599,6 +602,15 @@ function named(asks: readonly Ask[], title: string): string {
     return `${only}: ${title}`;
   }
   return title.charAt(0).toUpperCase() + title.slice(1);
+}
+
+/** The project's icon (J9), when every ask belongs to one project that has one. */
+function iconOf(core: Core, asks: readonly Ask[]): { icon?: string } {
+  const projects = new Set(asks.map((ask) => ask.project));
+  const [only] = projects;
+  if (projects.size !== 1 || only === undefined) return {};
+  const icon = core.projectIconBlob(NOTIFIER, only);
+  return icon ? { icon: PATHS.projectIcon(only, icon.version) } : {};
 }
 
 function clip(text: string): string {

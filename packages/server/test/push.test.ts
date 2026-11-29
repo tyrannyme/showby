@@ -956,3 +956,51 @@ describe("someone at the page", () => {
     expect(listed.devices.map((device) => device.label)).toEqual(["Phone"]);
   });
 });
+
+describe("project icons on notifications", () => {
+  async function withIcon(r: ReturnType<typeof rig>, project: string) {
+    const blob = await sha256Hex(new TextEncoder().encode(`icon-${project}`));
+    r.core.registerBlob({ sha256: blob, size: 10, mime: "image/svg+xml" });
+    await r.ask("First?", `${project}/main`);
+    return (await r.person.setProjectIcon({ project, blob })).icon!.url;
+  }
+
+  test("J9: a message about one project carries its icon; one about several carries none", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    const icon = await withIcon(r, "game");
+    await r.settle();
+    expect(r.service.to(endpoint).at(-1)!.payload.icon).toBe(icon);
+    await r.ask("Tool?", "tool/main");
+    r.advance(5);
+    await r.app.tick();
+    expect(r.service.to(endpoint).at(-1)!.payload.title).toBe("2 asks are waiting");
+    expect(r.service.to(endpoint).at(-1)!.payload.icon).toBeUndefined();
+  });
+
+  test("J9: a retry carries the icon of the window as it is when it goes", async () => {
+    const one = rig();
+    const first = await one.device();
+    one.service.answer(first.endpoint, 503);
+    const icon = await withIcon(one, "game");
+    await one.settle();
+    expect(one.service.to(first.endpoint)).toHaveLength(0);
+    one.advance(1);
+    await one.app.tick();
+    expect(one.service.to(first.endpoint).map((m) => m.payload.icon)).toEqual([icon]);
+
+    const two = rig();
+    const second = await two.device();
+    two.service.answer(second.endpoint, 503);
+    await withIcon(two, "game");
+    await two.settle();
+    await two.ask("Tool?", "tool/main");
+    two.advance(1);
+    await two.app.tick();
+    await two.settle();
+    const sent = two.service.to(second.endpoint);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent[0]!.payload.title).toBe("2 asks are waiting");
+    expect(sent.every((m) => m.payload.icon === undefined)).toBe(true);
+  });
+});
