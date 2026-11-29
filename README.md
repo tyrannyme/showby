@@ -192,8 +192,9 @@ One Showby serves every project you work on. The project comes from the reposito
 
 ```console
 $ showby projects
-my-game: 3 open asks, 1 in the window
-my-tool: 1 open ask, 1 in the window
+my-game: 3 open asks, 1 in the window, icon set by an agent
+my-tool: 1 open ask, 1 in the window, no icon
+an agent can add a missing icon with: showby project icon <file> --project my-tool
 $ showby pause my-tool
 paused my-tool: its 1 open ask wait out of the window, and new ones are still taken. Undo with: showby resume my-tool
 $ showby focus my-game
@@ -201,6 +202,8 @@ focused on my-game: only its asks enter the window until you run: showby focus -
 ```
 
 A paused project's agents can still ask, and answers already given still reach them; its asks simply wait. A focus lets only one project's asks in. Neither changes an ask's place in line, so when you resume or lift the focus, each ask rejoins where its age puts it. Pausing the focused project lifts the focus, and focusing a paused project resumes it, so the two never leave the window empty between them. Notifications follow both, and name the project when every ask waiting belongs to one, such as "my-game: 3 asks are waiting".
+
+A project can have an icon, shown wherever the page names it and on its notifications. Agents add one with `showby project icon <file>`, preferring the project's own icon, logo or favicon, and `showby ask` reminds them once a day when a project has none. An icon you choose on the page is yours: agents cannot replace it. Removing one (`showby project icon --clear`) tells agents you want none, and they stop being reminded. Icons are PNG, JPEG, WebP or SVG files of at most 256 KB.
 
 ## Running it somewhere else
 

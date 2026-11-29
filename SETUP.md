@@ -36,7 +36,7 @@ Add the paragraph below to the instructions file your agent tool reads for this 
 
 <!-- The paragraph: keep it identical to recipes/README.md (a test checks). -->
 
-> When you have made something a person must judge by eye or ear (a picture, a clip, a sound, a page), or need a decision only they can make, ask through Showby instead of in chat: `showby ask "<one question>" <files…> --thing <name>`, adding `--options` when each file is one choice. Ask one question per ask, and give each option as its own file at full size. Use the same `--thing` when you redo it, so the new ask replaces the old one. Then carry on with other work and check with `showby answers`, which prints your answers and marks them read, or wait for one with `showby wait --ask <id>`. Showby takes the project from the repository and the lane from the branch; when you work for another project, add `--project <name>` to every `showby` command or set `SHOWBY_PROJECT`.
+> When you have made something a person must judge by eye or ear (a picture, a clip, a sound, a page), or need a decision only they can make, ask through Showby instead of in chat: `showby ask "<one question>" <files…> --thing <name>`, adding `--options` when each file is one choice. Ask one question per ask, and give each option as its own file at full size. Use the same `--thing` when you redo it, so the new ask replaces the old one. Then carry on with other work and check with `showby answers`, which prints your answers and marks them read, or wait for one with `showby wait --ask <id>`. Showby takes the project from the repository and the lane from the branch; when you work for another project, add `--project <name>` to every `showby` command or set `SHOWBY_PROJECT`. If a project has no icon in the person's queue yet, you may give it one with `showby project icon <file>`, using the project's own icon or logo when it has one.
 
 Paste it without the leading `>`. If you are Claude Code or Codex, also add your tool's sentence below to the end of the same paragraph, so that when you stop with an ask open, its answer wakes you (other tools: leave it out). The `$…` in it stays as written; it is filled in when you ask.
 
@@ -68,6 +68,8 @@ The answer comes back here. Wait for it with: showby wait --ask 1
 
 Now run `showby try` once more, as a separate command. It replaces the first sample, so nothing piles up. If it says again that Showby was not running, your tool stops background programs when a command ends (Codex does), so the page will not stay up after you finish. Then tell the person to run `showby serve` in their own terminal and keep it open; the ask is kept. Do not wait for the answer now; the person answers when they open the page.
 
+Then give the project an icon, which the person sees wherever the project is named. Look first for the project's own: its app icon, favicon or logo, in places such as `public/`, `static/`, `assets/`, files named `icon.*`, `favicon.*` or `logo.*`, or the icons an app manifest lists. If one is a PNG, JPEG, WebP or SVG file under 256 KB, use it as it is: `showby project icon <file>`. Only if the project has none, draw a very simple square SVG mark (one or two shapes: the project's initial or a plain symbol, readable at 20 pixels, no text beyond one letter) and use that. Never invent a brand when the project has one: an existing icon always wins. Say in your report which you did.
+
 From now on, ask like this whenever the paragraph applies, for example:
 
 ```sh
@@ -86,6 +88,7 @@ Report back, briefly:
 
 - Showby is installed (give the version from `showby --version`) and its page is at the address `showby try` printed, usually http://127.0.0.1:4747. Open it to answer the sample ask that is waiting: press A, B or C. If Showby did not stay running (Step 3), say that they must first run `showby serve` in their own terminal and keep it open.
 - What you changed: the file you edited or created (`CLAUDE.md` or `AGENTS.md`) and that you added the Showby paragraph to it. If `showby` is not on PATH, the one line to add it.
+- The project's icon: which file you used, or that you drew a simple one because the project had none.
 - Optional next steps: notifications on a phone ([README: On a phone](https://github.com/tyrannyme/showby#on-a-phone)), or running Showby in their own Cloudflare account ([README: Cloudflare](https://github.com/tyrannyme/showby#in-your-own-cloudflare-account)).
 
 ## If something goes wrong
