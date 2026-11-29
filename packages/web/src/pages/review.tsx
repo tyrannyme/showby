@@ -17,13 +17,20 @@ import {
   Thumb,
   TopCount,
 } from "@/components/deck";
+import {
+  ColumnQuestion,
+  ColumnTop,
+  DeskFrame,
+  DeskRow,
+  DeskTake,
+  KeysFoot,
+} from "@/components/desk";
 import { Key } from "@/components/key";
 import { FullView } from "@/components/full-view";
-import { AskHeader, Stage, useKeys, useStage, type StageState } from "@/components/stage";
+import { useKeys, useStage, type StageState } from "@/components/stage";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { describe, keys, queryClient } from "@/lib/data";
-import { clock, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import { moveFocus } from "@/lib/queue-view";
 import { lanePath } from "@/lib/projects";
@@ -84,64 +91,42 @@ export function ReviewPage() {
     );
   }
 
+  const said = notice && (
+    <DeckNotice tone="plain" onDismiss={() => setNotice(null)}>
+      {notice}
+    </DeckNotice>
+  );
+  if (current) {
+    return (
+      <HeldAsk
+        key={current.id}
+        ask={current}
+        onDone={done}
+        onMove={(by) => setFocusId(moveFocus(asks, index, by))}
+        along={{ index, count: asks.length }}
+        desk={said}
+      />
+    );
+  }
   return (
-    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-      <nav
-        aria-label="Held asks"
-        className="flex shrink-0 gap-px overflow-x-auto border-b border-line bg-surface md:w-64 md:flex-col md:overflow-y-auto md:border-r md:border-b-0"
-      >
-        <div className="hidden items-center gap-2 px-3 py-2 text-xs text-dim md:flex">
-          <span className="font-mono text-foreground tabular">{asks.length}</span> held
-          <span className="ml-auto flex gap-1">
-            <Key>{KEYS.previous}</Key>
-            <Key>{KEYS.next}</Key>
-          </span>
-        </div>
-        {asks.map((ask) => (
-          <button
-            key={ask.id}
-            type="button"
-            onClick={() => setFocusId(ask.id)}
-            className={cn(
-              "flex min-w-48 flex-col gap-0.5 border-l-2 px-3 py-2 text-left md:min-w-0",
-              ask.id === current?.id
-                ? "border-foreground bg-raised"
-                : "border-transparent hover:bg-raised/60",
-            )}
-          >
-            <span className="flex gap-2 font-mono text-xs text-dim tabular">
-              <span className="text-foreground">#{ask.id}</span>
-              <span className="truncate">{lanePath(ask)}</span>
-              <span className="ml-auto">{clock(ask.price)}</span>
-            </span>
-            <span className="truncate">{ask.question}</span>
-            <span className="text-xs text-dim">{relative(ask.createdAt)}</span>
-          </button>
-        ))}
-      </nav>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {notice && (
-          <p role="status" className="border-b border-line px-4 py-1.5 text-xs text-dim md:px-6">
-            {notice}
+    <DeskFrame
+      take={
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-stage px-8 text-center">
+          <p className="text-xl font-medium">Nothing is held.</p>
+          <p className="text-[15px] leading-[1.45] text-dim">
+            Asks from held lanes wait here for a second look.
           </p>
-        )}
-        {current ? (
-          <HeldAsk
-            key={current.id}
-            ask={current}
-            onDone={done}
-            onMove={(by) => setFocusId(moveFocus(asks, index, by))}
-          />
-        ) : (
-          <div className="flex flex-1 items-center justify-center p-8 text-center">
-            <div>
-              <p className="text-lg">Nothing is held.</p>
-              <p className="text-dim">Asks from held lanes wait here for a second look.</p>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+        </div>
+      }
+      column={
+        <>
+          <ColumnTop right="0 held">
+            <span className="pl-1 text-[15px] font-medium">Second look</span>
+          </ColumnTop>
+          {said}
+        </>
+      }
+    />
   );
 }
 
@@ -152,12 +137,15 @@ function HeldAsk({
   onDone,
   onMove,
   along,
+  desk,
 }: {
   ask: Ask;
   onDone: (text: string) => Promise<void>;
   onMove: (by: number) => void;
-  /** Given on the deck: where this ask stands among the held ones. */
-  along?: { index: number; count: number };
+  /** Where this ask stands among the held ones. */
+  along: { index: number; count: number };
+  /** Given on the desk: what to show under the column's top. */
+  desk?: React.ReactNode;
 }) {
   const stage = useStage(ask);
   const [mode, setMode] = useState<Mode>("idle");
@@ -237,7 +225,7 @@ function HeldAsk({
     <FullView stage={stage} answers={[{ k: KEYS.release, label: "Release", act: release }]} />
   );
 
-  if (along) {
+  if (desk === undefined) {
     return (
       <>
         {view}
@@ -265,100 +253,102 @@ function HeldAsk({
     );
   }
 
+  // The desk: the take on the left; the column holds the ask's facts and
+  // Release, Reword and Return as rows (S2, S4).
+  const giving = mode === "return";
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-3 pb-3 md:px-6">
+    <>
       {view}
-      <AskHeader ask={ask} />
-      {ask.choices.length > 0 && (
-        <p className="text-xs text-dim">
-          Choices:{" "}
-          {ask.choices.map((_, i) => (
-            <span key={i} className="mr-3 text-foreground">
-              <span className="font-mono text-dim">{String.fromCharCode(65 + i)}</span>{" "}
-              {choiceName(ask, i)}
-            </span>
-          ))}
-        </p>
-      )}
-      <Stage stage={stage} className="min-h-0 flex-1" />
-      {error && <p className="text-xs text-danger">{error}</p>}
-      <div className="flex flex-col gap-2 md:flex-row md:items-stretch">
-        {mode === "idle" ? (
+      <DeskFrame
+        take={<DeskTake stage={stage} />}
+        column={
           <>
-            <ActionButton k={KEYS.release} onClick={release} disabled={busy} next>
-              Release
-            </ActionButton>
-            <ActionButton k={KEYS.reword} onClick={() => open("reword")} disabled={busy}>
-              Reword, then release
-            </ActionButton>
-            <ActionButton k={KEYS.return} onClick={() => open("return")} disabled={busy}>
-              Return with a reason
-            </ActionButton>
+            <ColumnTop right={`${along.count} held`}>
+              <span className="pl-1 text-[15px] font-medium">Second look</span>
+              <Along tight index={along.index} count={along.count} onMove={onMove} />
+            </ColumnTop>
+            {desk}
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <ColumnQuestion ask={ask}>
+                {ask.choices.length > 0 && (
+                  <p className="mt-3 text-[13px] text-dim">
+                    Choices:{" "}
+                    {ask.choices.map((_, i) => (
+                      <span key={i}>
+                        {i > 0 && " · "}
+                        <span className="font-mono text-foreground">{choiceKey(i)}</span>{" "}
+                        <span className="text-foreground">{choiceName(ask, i)}</span>
+                      </span>
+                    ))}
+                  </p>
+                )}
+              </ColumnQuestion>
+            </div>
+            <div className="flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3">
+              {error && <p className="text-sm text-danger">{error}</p>}
+              {mode === "idle" ? (
+                <>
+                  <DeskRow k={KEYS.release} onClick={release} disabled={busy} next tall>
+                    Release to the queue
+                  </DeskRow>
+                  <DeskRow k={KEYS.reword} onClick={() => open("reword")} disabled={busy}>
+                    Reword, then release
+                  </DeskRow>
+                  <DeskRow k={KEYS.return} onClick={() => open("return")} disabled={busy}>
+                    Return with a reason
+                  </DeskRow>
+                </>
+              ) : (
+                <form
+                  className="flex flex-col gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (giving) giveBack();
+                    else release();
+                  }}
+                >
+                  <label className="flex flex-col gap-1 text-xs text-dim">
+                    {giving ? `The reason, sent to ${lanePath(ask)}` : "The question, reworded"}
+                    <textarea
+                      ref={field}
+                      value={giving ? reason : question}
+                      onChange={(event) => (giving ? setReason : setQuestion)(event.target.value)}
+                      maxLength={2000}
+                      disabled={busy}
+                      placeholder={giving ? "What is wrong, and what to do about it" : ""}
+                      className="min-h-[76px] resize-none rounded-lg border border-key bg-raised px-3 py-2.5 text-[15px] leading-[1.4] text-foreground outline-none placeholder:text-dim"
+                    />
+                  </label>
+                  <div className="flex items-center gap-3 text-xs text-dim">
+                    <button
+                      type="submit"
+                      disabled={busy || (giving && !reason.trim())}
+                      className="flex min-h-11 flex-1 items-center gap-3 rounded-lg border border-line bg-raised px-3 text-left text-[15px] text-foreground hover:border-dim disabled:opacity-50"
+                    >
+                      <Key next className="h-6 min-w-6 text-xs">
+                        {KEYS.submit}
+                      </Key>
+                      {giving ? "Return" : "Release"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMode("idle")}
+                      className="flex min-h-11 items-center gap-2 px-2 hover:text-foreground"
+                    >
+                      <Key>{KEYS.blur}</Key>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+              <KeysFoot
+                context={{ mode: "review", choices: ask.choices.length, files: ask.files.length }}
+              />
+            </div>
           </>
-        ) : (
-          <form
-            className="flex min-h-12 flex-1 items-center gap-3 rounded-md border border-key bg-raised px-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (mode === "return") giveBack();
-              else release();
-            }}
-          >
-            <span className="shrink-0 text-xs text-dim">
-              {mode === "return" ? "Reason" : "Question"}
-            </span>
-            <input
-              ref={field}
-              value={mode === "return" ? reason : question}
-              onChange={(event) =>
-                (mode === "return" ? setReason : setQuestion)(event.target.value)
-              }
-              maxLength={2000}
-              disabled={busy}
-              placeholder={mode === "return" ? "What is wrong, and what to do about it" : ""}
-              className="h-10 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-dim"
-            />
-            <span className="flex shrink-0 items-center gap-1.5 text-xs text-dim">
-              <Key next>{KEYS.submit}</Key>
-              {mode === "return" ? "return" : "release"}
-              <Key>{KEYS.blur}</Key>
-              cancel
-            </span>
-            <button type="submit" className="sr-only">
-              Send
-            </button>
-          </form>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ActionButton({
-  k,
-  children,
-  onClick,
-  disabled,
-  next,
-}: {
-  k: string;
-  children: React.ReactNode;
-  onClick: () => void;
-  disabled: boolean;
-  next?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="flex min-h-12 items-center gap-3 rounded-md border border-line bg-raised px-3 text-[15px] hover:border-dim disabled:opacity-50 md:min-h-11 md:flex-1"
-    >
-      <Key next={next} className="h-6 min-w-6 text-xs">
-        {k}
-      </Key>
-      {children}
-    </button>
+        }
+      />
+    </>
   );
 }
 

@@ -3,7 +3,9 @@ import {
   actionFor,
   choiceKey,
   choiceName,
+  keySheet,
   viewActionFor,
+  type KeyAction,
   type KeyContext,
   type ViewContext,
 } from "./keys.ts";
@@ -26,10 +28,16 @@ describe("the keyboard map", () => {
     expect(actionFor({ key: "/" }, queue)).toEqual({ type: "text" });
   });
 
-  test("J4: the projects list has a key on every page, but not while typing", () => {
-    expect(actionFor({ key: "-" }, queue)).toEqual({ type: "projects" });
-    expect(actionFor({ key: "-" }, review)).toEqual({ type: "projects" });
+  test("J4: the menu, with the projects, has a key on every page, but not while typing", () => {
+    expect(actionFor({ key: "-" }, queue)).toEqual({ type: "menu" });
+    expect(actionFor({ key: "-" }, review)).toEqual({ type: "menu" });
     expect(actionFor({ key: "-" }, typing)).toBeNull();
+  });
+
+  test("R4: ? opens the keys sheet, but types while writing", () => {
+    expect(actionFor({ key: "?", shiftKey: true }, queue)).toEqual({ type: "keys" });
+    expect(actionFor({ key: "?", shiftKey: true }, review)).toEqual({ type: "keys" });
+    expect(actionFor({ key: "?", shiftKey: true }, typing)).toBeNull();
   });
 
   test("R4: transport, file and layout keys", () => {
@@ -123,5 +131,83 @@ describe("the keys of the full-size view", () => {
     }
     expect(viewActionFor({ key: "/" }, pictures)).toEqual({ type: "text" });
     expect(viewActionFor({ key: "/" }, { ...pictures, text: false })).toBeNull();
+  });
+});
+
+describe("the keys sheet", () => {
+  const contexts = [
+    { mode: "queue", choices: 3, files: 3 },
+    { mode: "queue", choices: 0, files: 1 },
+    { mode: "review", choices: 2, files: 2 },
+    { mode: "review", choices: 0, files: 1, readOnly: true },
+  ] as const;
+
+  test("R4: every key the sheet lists does what it says in the page's own map", () => {
+    for (const context of contexts) {
+      for (const group of keySheet(context)) {
+        for (const row of group.rows) {
+          for (const { press, inText, action } of row.presses) {
+            const got = row.view
+              ? viewActionFor(press, { files: context.files, clocked: false, text: true })
+              : actionFor(press, { ...context, inText: !!inText });
+            expect(got?.type, `${group.title}: ${row.what} (${press.key})`).toBe(action);
+          }
+          // What it shows is what is pressed: each key cap names a press.
+          expect(row.keys.length).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  test("R4: no action the queue answers to is missing from its sheet", () => {
+    const listed = new Set(
+      keySheet({ mode: "queue", choices: 3, files: 3 })
+        .flatMap((group) => group.rows)
+        .flatMap((row) => row.presses.map((each) => each.action)),
+    );
+    const every: KeyAction["type"][] = [
+      "choice",
+      "none",
+      "notNow",
+      "text",
+      "submitText",
+      "blur",
+      "playPause",
+      "seek",
+      "step",
+      "file",
+      "layout",
+      "full",
+      "loop",
+      "rate",
+      "move",
+      "menu",
+      "keys",
+    ];
+    for (const type of every) expect(listed.has(type), type).toBe(true);
+    // And none the second look alone has.
+    for (const type of ["release", "reword", "return"])
+      expect(listed.has(type as KeyAction["type"])).toBe(false);
+  });
+
+  test("R4: the second look lists release, reword and return; the record answers nothing", () => {
+    const held = keySheet({ mode: "review", choices: 2, files: 1 });
+    expect(held[0]!.title).toBe("Second look");
+    expect(held[0]!.rows.map((row) => row.keys[0])).toEqual(["R", "E", "X", "↵"]);
+    const record = keySheet({ mode: "review", choices: 2, files: 1, readOnly: true });
+    expect(record.map((group) => group.title)).toEqual(["Play", "Look", "Move"]);
+  });
+
+  test("R2: the file keys and the layout key appear only with several files", () => {
+    const one = keySheet({ mode: "queue", choices: 2, files: 1 }).flatMap((g) => g.rows);
+    expect(one.some((row) => row.what === "pick a file")).toBe(false);
+    const three = keySheet({ mode: "queue", choices: 3, files: 3 }).flatMap((g) => g.rows);
+    expect(three.find((row) => row.what === "pick a file")?.keys).toEqual(["1", "2", "3"]);
+    expect(three.find((row) => row.what === "side by side, flip")?.keys).toEqual(["\\"]);
+  });
+
+  test("R4: the choice keys are as many as the choices, drawn as answers", () => {
+    const rows = keySheet({ mode: "queue", choices: 3, files: 3 })[0]!.rows;
+    expect(rows[0]).toMatchObject({ keys: ["A", "B", "C"], answer: true, what: "choose" });
   });
 });

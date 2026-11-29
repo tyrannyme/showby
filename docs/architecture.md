@@ -203,7 +203,7 @@ The page is a viewing room. Its job is to let someone judge a picture, a clip or
 - **Neutral surround.** Greys with no tint, as in a grading suite, so the page never colours the judgement of a take. The default dark theme is `room`; the light one is `paper`.
 - **The take at full size.** Chrome is thin and sits at the edges. Nothing overlaps the media.
 - **One accent, for keys.** Colour marks what the keyboard does next: the choice keys, focus, the transport. It is not decoration.
-- **Keys shown as keys.** Every action shows its key, because every answer can be given by keyboard alone (R4). A touch device (`pointer: coarse`) shows no key caps: they mean nothing to a thumb.
+- **The keys that answer, shown as keys.** The keys that answer (the choices, `0`, `/`, not now, and `Space` beside play) are always drawn beside what they do, because every answer can be given by keyboard alone (R4). Every other action keeps its key and is listed in the keys sheet that `?` opens, built from the same keyboard map, so it cannot drift from the real keys. A touch device (`pointer: coarse`) shows no key caps: they mean nothing to a thumb.
 - **Numbers in a mono face.** Ids, prices and times line up, and so do names that identify, such as `<project>/<lane>`. Projects get no colour of their own; they are told apart by name.
 
 Avoid glows, gradient wordmarks, glass cards and pill chips.

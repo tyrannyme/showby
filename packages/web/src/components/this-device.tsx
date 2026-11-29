@@ -324,6 +324,18 @@ function useFirstRun() {
   return { offer, on, done: finishFirstRun };
 }
 
+/** True while an offer waits for this device: notifications, installing, or a passkey. */
+export function useOfferWaiting(): boolean {
+  const offered = useOfferPasskey();
+  const me = useMe();
+  const passkey =
+    offered &&
+    me.data?.open === false &&
+    (can(me.data.scopes, "answer") || can(me.data.scopes, "review")) &&
+    passkeysHere() === "ok";
+  return useFirstRun().offer !== null || passkey;
+}
+
 /**
  * True while the deck should show the first-run screen instead of the queue:
  * on a touch screen only, so a narrow desk window keeps the one-line offer.

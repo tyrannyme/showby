@@ -1,16 +1,14 @@
-// What the queue, the second look and the record share: an ask's header, its
-// take with the transport, and the keys that play and inspect it.
+// What the queue, the second look and the record share: the state of an ask's
+// take (its transport, layout, focus and full-size view) and the keys that
+// play and inspect it.
 import type { Ask } from "@showby/protocol";
-import { cn } from "cn";
 import { useCallback, useEffect, useState } from "react";
-import { clock, relative } from "@/lib/format";
 import type { KeyAction } from "@/lib/keys";
 import { stepRate, type Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
 import { currentLayout } from "@/lib/use-layout";
 import { FIT, hasFullView, type View } from "@/lib/zoom";
-import { lanePath } from "@/lib/projects";
-import { Take, TransportBar, useTransport } from "./take";
+import { useTransport } from "./take";
 
 const LAYOUTS = "showby.layouts";
 
@@ -134,60 +132,6 @@ export function useStage(ask: Ask): StageState {
     toggleLayout,
     handle,
   };
-}
-
-export function AskHeader({ ask, className }: { ask: Ask; className?: string }) {
-  return (
-    <header className={cn("min-w-0", className)}>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs text-dim">
-        <span className="font-mono text-foreground tabular">#{ask.id}</span>
-        <span className="font-mono">{lanePath(ask)}</span>
-        {ask.thing && <span>{ask.thing}</span>}
-        <span className="font-mono tabular">{clock(ask.price)}</span>
-        <span>{relative(ask.queuedAt)}</span>
-      </div>
-      <h1 className="mt-1 text-lg leading-snug font-medium text-balance md:text-xl">
-        {ask.question}
-      </h1>
-      {ask.note && <p className="mt-0.5 text-dim">{ask.note}</p>}
-    </header>
-  );
-}
-
-export function Stage({
-  stage,
-  onDuration,
-  className,
-  controls,
-}: {
-  stage: StageState;
-  onDuration?: (index: number, seconds: number) => void;
-  className?: string;
-  controls?: React.ReactNode;
-}) {
-  return (
-    <div className={cn("flex min-h-0 flex-col gap-2", className)}>
-      <Take
-        ask={stage.ask}
-        transport={stage.transport}
-        layout={stage.layout}
-        focus={stage.focus}
-        onFocus={stage.setFocus}
-        full={stage.full}
-        onFull={stage.openFull}
-        onDuration={onDuration}
-        className="flex-1"
-      />
-      <TransportBar
-        transport={stage.transport}
-        files={stage.ask.files.length}
-        layout={stage.layout}
-        onLayout={stage.toggleLayout}
-      >
-        {controls}
-      </TransportBar>
-    </div>
-  );
 }
 
 /** Listen to keys on the window, skipping ones typed into other controls. */

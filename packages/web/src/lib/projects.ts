@@ -126,3 +126,32 @@ export function searchFilter(value: string): { project?: string; lane?: string; 
     thing: undefined,
   };
 }
+
+/** Where a project's icon is, by name, from the projects list (J9). */
+export type IconLookup = ReadonlyMap<string, string>;
+
+/** Each project that has an icon, by name, with its address. */
+export function iconLookup(
+  projects: readonly Pick<ProjectSummary, "name" | "icon">[] | undefined,
+): IconLookup {
+  const found = new Map<string, string>();
+  for (const project of projects ?? []) if (project.icon) found.set(project.name, project.icon.url);
+  return found;
+}
+
+/**
+ * The letter on the neutral tile of a project with no icon: its first letter
+ * or digit, upper case, so "game" is G and "3d-tools" is 3. A name with
+ * neither, such as "_", shows its first character.
+ */
+export function projectInitial(name: string): string {
+  const chars = Array.from(name.trim());
+  const first = chars.find((char) => /[\p{L}\p{N}]/u.test(char)) ?? chars[0] ?? "?";
+  return first.toLocaleUpperCase();
+}
+
+/** The command an agent runs to give a project its icon. */
+export function iconCommand(project: string): string {
+  const quoted = /^[\w.@%+=:,/-]+$/.test(project) ? project : `'${project.replace(/'/g, `'\\''`)}'`;
+  return `showby project icon <file> --project ${quoted}`;
+}

@@ -1,5 +1,7 @@
-// The keyboard map (R4). Every answer and every control has a key, and the page
-// shows each key next to what it does. Pure, so it is tested without a browser.
+// The keyboard map (R4). Every answer and every control has a key. The keys
+// that answer are shown beside their answers; every key is listed in the keys
+// sheet, which is built here from the same map (keySheet), so it cannot drift.
+// Pure, so it is tested without a browser.
 
 export type KeyAction =
   | { type: "choice"; index: number }
@@ -20,7 +22,8 @@ export type KeyAction =
   | { type: "release" }
   | { type: "reword" }
   | { type: "return" }
-  | { type: "projects" };
+  | { type: "menu" }
+  | { type: "keys" };
 
 export interface KeyPress {
   key: string;
@@ -65,7 +68,8 @@ export const KEYS = {
   faster: ">",
   previous: "[",
   next: "]",
-  projects: "-",
+  menu: "-",
+  keys: "?",
   release: "R",
   reword: "E",
   return: "X",
@@ -141,7 +145,9 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
     case "/":
       return { type: "text" };
     case "-":
-      return { type: "projects" };
+      return { type: "menu" };
+    case "?":
+      return { type: "keys" };
   }
 
   if (/^[1-9]$/.test(press.key)) {
@@ -214,4 +220,214 @@ export function viewActionFor(press: KeyPress, context: ViewContext): ViewAction
     }
   }
   return null;
+}
+
+// ---------------------------------------------------------------- the keys sheet
+
+/** One line of the keys sheet: the keys as shown, what they do, and the presses behind them. */
+export interface SheetRow {
+  keys: string[];
+  what: string;
+  /** The answer keys are drawn in the accent, as beside the answers. */
+  answer?: boolean;
+  /** Each press, and the action the page's map gives it: the sheet is checked against these. */
+  presses: { press: KeyPress; inText?: boolean; action: KeyAction["type"] | ViewAction["type"] }[];
+  /** Taken by the full-size view (viewActionFor) rather than the page's map. */
+  view?: boolean;
+}
+
+export interface SheetGroup {
+  title: string;
+  rows: SheetRow[];
+}
+
+export interface SheetContext {
+  mode: KeyContext["mode"];
+  choices: number;
+  files: number;
+  /** The record reads an ask: it plays and looks, and answers nothing. */
+  readOnly?: boolean;
+}
+
+const press = (key: string, extra: Partial<KeyPress> = {}): KeyPress => ({ key, ...extra });
+
+/**
+ * Every key the page answers to here, grouped as the sheet shows them. Built
+ * from KEYS and checked against actionFor and viewActionFor by the tests, so
+ * a key that changes in the map changes here, or the tests fail.
+ */
+export function keySheet(context: SheetContext): SheetGroup[] {
+  const groups: SheetGroup[] = [];
+  const letters = Array.from({ length: Math.min(context.choices, 9) }, (_, i) => choiceKey(i));
+  if (context.mode === "queue" && !context.readOnly) {
+    const answer: SheetRow[] = [];
+    if (letters.length > 0) {
+      answer.push({
+        keys: letters,
+        what: "choose",
+        answer: true,
+        presses: letters.map((letter) => ({
+          press: press(letter.toLowerCase()),
+          action: "choice",
+        })),
+      });
+      answer.push({
+        keys: [KEYS.none],
+        what: "none of these",
+        presses: [{ press: press("0"), action: "none" }],
+      });
+    }
+    answer.push({
+      keys: [KEYS.text, KEYS.submit],
+      what: "write a line, send",
+      presses: [
+        { press: press("/"), action: "text" },
+        { press: press("Enter"), inText: true, action: "submitText" },
+      ],
+    });
+    if (letters.length > 0) {
+      answer.push({
+        keys: ["Alt", letters[0]!],
+        what: "send with a choice",
+        presses: [
+          { press: press("a", { altKey: true, code: "KeyA" }), inText: true, action: "choice" },
+        ],
+      });
+    }
+    answer.push({
+      keys: [KEYS.blur],
+      what: "leave the line",
+      presses: [{ press: press("Escape"), inText: true, action: "blur" }],
+    });
+    answer.push({
+      keys: [KEYS.notNow],
+      what: "not now",
+      presses: [{ press: press("Backspace"), action: "notNow" }],
+    });
+    groups.push({ title: "Answer", rows: answer });
+  }
+  if (context.mode === "review" && !context.readOnly) {
+    groups.push({
+      title: "Second look",
+      rows: [
+        {
+          keys: [KEYS.release],
+          what: "release to the queue",
+          answer: true,
+          presses: [{ press: press("r"), action: "release" }],
+        },
+        {
+          keys: [KEYS.reword],
+          what: "reword, then release",
+          presses: [{ press: press("e"), action: "reword" }],
+        },
+        {
+          keys: [KEYS.return],
+          what: "return with a reason",
+          presses: [{ press: press("x"), action: "return" }],
+        },
+        {
+          keys: [KEYS.submit, KEYS.blur],
+          what: "send, cancel",
+          presses: [
+            { press: press("Enter"), inText: true, action: "submitText" },
+            { press: press("Escape"), inText: true, action: "blur" },
+          ],
+        },
+      ],
+    });
+  }
+  groups.push({
+    title: "Play",
+    rows: [
+      {
+        keys: [KEYS.playPause],
+        what: "play, pause",
+        presses: [{ press: press(" "), action: "playPause" }],
+      },
+      {
+        keys: [KEYS.seekBack, KEYS.seekForward],
+        what: "seek 1 s, with ⇧ 5 s",
+        presses: [
+          { press: press("ArrowLeft"), action: "seek" },
+          { press: press("ArrowRight", { shiftKey: true }), action: "seek" },
+        ],
+      },
+      {
+        keys: [KEYS.stepBack, KEYS.stepForward],
+        what: "frame back, forward",
+        presses: [
+          { press: press(","), action: "step" },
+          { press: press("."), action: "step" },
+        ],
+      },
+      {
+        keys: [KEYS.slower, KEYS.faster],
+        what: "slower, faster",
+        presses: [
+          { press: press("<"), action: "rate" },
+          { press: press(">"), action: "rate" },
+        ],
+      },
+      { keys: [KEYS.loop], what: "loop", presses: [{ press: press(";"), action: "loop" }] },
+    ],
+  });
+  const look: SheetRow[] = [];
+  if (context.files > 1) {
+    const numbers = Array.from({ length: Math.min(context.files, 9) }, (_, i) => String(i + 1));
+    look.push({
+      keys: numbers,
+      what: "pick a file",
+      presses: numbers.map((n) => ({ press: press(n), action: "file" })),
+    });
+    look.push({
+      keys: [KEYS.layout],
+      what: "side by side, flip",
+      presses: [{ press: press("\\"), action: "layout" }],
+    });
+  }
+  look.push({
+    keys: [KEYS.full],
+    what: "full size, and back",
+    presses: [{ press: press("Enter"), action: "full" }],
+  });
+  look.push({
+    keys: [KEYS.zoomOut, KEYS.zoomIn],
+    what: "zoom, in full size",
+    view: true,
+    presses: [
+      { press: press("-"), action: "zoom" },
+      { press: press("+"), action: "zoom" },
+    ],
+  });
+  look.push({
+    keys: [KEYS.actual],
+    what: "picture at 1:1, in full size",
+    view: true,
+    presses: [{ press: press("\\"), action: "actual" }],
+  });
+  groups.push({ title: "Look", rows: look });
+  const move: SheetRow[] = [];
+  if (!context.readOnly) {
+    move.push({
+      keys: [KEYS.previous, KEYS.next],
+      what: context.mode === "review" ? "previous, next held ask" : "previous, next ask",
+      presses: [
+        { press: press("["), action: "move" },
+        { press: press("]"), action: "move" },
+      ],
+    });
+  }
+  move.push({
+    keys: [KEYS.menu],
+    what: "menu: places, projects",
+    presses: [{ press: press("-"), action: "menu" }],
+  });
+  move.push({
+    keys: [KEYS.keys],
+    what: "this sheet",
+    presses: [{ press: press("?", { shiftKey: true }), action: "keys" }],
+  });
+  groups.push({ title: "Move", rows: move });
+  return groups;
 }

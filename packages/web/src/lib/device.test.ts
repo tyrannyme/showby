@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   BADGE,
+  ICON,
   base64UrlToBytes,
   deviceLabel,
   installState,
@@ -166,6 +167,18 @@ describe("N1: a push message becomes one notification", () => {
       data: { url: "/" },
     });
     expect(shown.waiting).toBe(3);
+  });
+
+  test("J9: a message about one project with an icon shows that icon; otherwise the app's", () => {
+    const icon = "/api/projects/game/icon?v=3";
+    expect(notificationFor({ ...payload, icon }, false).options.icon).toBe(icon);
+    expect(notificationFor(payload, false).options.icon).toBe(ICON);
+    expect(
+      notificationFor({ ...payload, icon: "https://elsewhere.example/x.png" }, false).options.icon,
+    ).toBe(ICON);
+    expect(
+      notificationFor({ ...payload, icon: "/api/projects/../session" }, false).options.icon,
+    ).toBe(ICON);
   });
 
   test("N3: a held message opens the second look", () => {

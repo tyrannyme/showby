@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { layoutMode, sidewaysWidth, stageHeight } from "./layout.ts";
+import { deskColumn, paneGrid, layoutMode, sidewaysWidth, stageHeight } from "./layout.ts";
 
 describe("layoutMode", () => {
   test("M1: a phone in portrait gets the deck", () => {
@@ -47,5 +47,57 @@ describe("stage sizes", () => {
   test("sideways, the take fills the height and leaves room for the answers", () => {
     expect(sidewaysWidth(776, 325, 16 / 9, 216)).toBe(560);
     expect(sidewaysWidth(776, 325, 3, 216)).toBe(560);
+  });
+});
+
+describe("the desk's column", () => {
+  test("400 px on a wide window, narrowing to 300 px, never less", () => {
+    expect(deskColumn(1920)).toBe(400);
+    expect(deskColumn(1440)).toBe(400);
+    expect(deskColumn(1100)).toBe(308);
+    expect(deskColumn(900)).toBe(300);
+    expect(deskColumn(768)).toBe(300);
+  });
+});
+
+const clips = (n: number) => Array.from({ length: n }, () => 16 / 9);
+
+describe("several files on the desk's stage", () => {
+  test("R2: two clips sit side by side", () => {
+    expect(paneGrid({ width: 1000, height: 790 }, clips(2))).toEqual({ cols: 2, rows: 1 });
+  });
+
+  test("R2: three clips go two over one where three across would be small (1440 x 900)", () => {
+    expect(paneGrid({ width: 1004, height: 794 }, clips(3))).toEqual({ cols: 2, rows: 2 });
+  });
+
+  test("R2: and at 1920 x 1080 and in a narrow desk window", () => {
+    expect(paneGrid({ width: 1484, height: 974 }, clips(3))).toEqual({ cols: 2, rows: 2 });
+    expect(paneGrid({ width: 756, height: 690 }, clips(3))).toEqual({ cols: 2, rows: 2 });
+  });
+
+  test("R2: three clips go across a stage wide enough for each to be a useful size", () => {
+    expect(paneGrid({ width: 2400, height: 700 }, clips(3))).toEqual({ cols: 3, rows: 1 });
+  });
+
+  test("R2: three tall pictures go across almost anywhere", () => {
+    expect(paneGrid({ width: 1004, height: 794 }, [0.6, 0.6, 0.6])).toEqual({ cols: 3, rows: 1 });
+  });
+
+  test("R2: four pictures make two rows of two, never a row left empty", () => {
+    expect(paneGrid({ width: 1004, height: 794 }, [1.5, 1.5, 1.5, 1.5])).toEqual({
+      cols: 2,
+      rows: 2,
+    });
+    const grid = paneGrid({ width: 300, height: 2000 }, clips(4));
+    expect((grid.rows - 1) * grid.cols).toBeLessThan(4);
+  });
+
+  test("an unknown shape counts as 16:9, and one file is one pane", () => {
+    expect(paneGrid({ width: 1004, height: 794 }, [Number.NaN, 0, 16 / 9])).toEqual({
+      cols: 2,
+      rows: 2,
+    });
+    expect(paneGrid({ width: 1004, height: 794 }, [1])).toEqual({ cols: 1, rows: 1 });
   });
 });

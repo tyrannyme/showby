@@ -98,21 +98,28 @@ export function SettingsPage({ part }: { part?: string }) {
     return <DeckSettings admin={admin} watch={watch} notified={notified} open={!!me.data?.open} />;
   }
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-6 md:px-6">
-      {notified && <ThisDevice admin={admin} />}
-      {me.data && !me.data.open && <DevicesSection me={me.data} focus={part === "devices"} />}
-      {watch && !admin && (
-        <p className="text-dim">You can read these settings. Changing them needs an admin token.</p>
-      )}
-      {watch && (
-        <>
-          <PaceSection admin={admin} />
-          <ThemesSection admin={admin} />
-          {admin && me.data && <TokensSection me={me.data} deck={false} />}
-          <PluginsSection admin={admin} />
-        </>
-      )}
-    </div>
+    <>
+      <PlainTop title="Settings" />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-6 md:px-6">
+          {notified && <ThisDevice admin={admin} />}
+          {me.data && !me.data.open && <DevicesSection me={me.data} focus={part === "devices"} />}
+          {watch && !admin && (
+            <p className="text-dim">
+              You can read these settings. Changing them needs an admin token.
+            </p>
+          )}
+          {watch && (
+            <>
+              <PaceSection admin={admin} />
+              <ThemesSection admin={admin} />
+              {admin && me.data && <TokensSection me={me.data} deck={false} />}
+              <PluginsSection admin={admin} />
+            </>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 

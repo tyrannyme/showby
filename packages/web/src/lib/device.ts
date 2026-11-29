@@ -167,8 +167,16 @@ function safePath(url: unknown): string {
   return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") ? url : "/";
 }
 
+/** A project's icon on this site (J9), or the app's own. */
+function iconOf(url: unknown): string {
+  return typeof url === "string" && url.startsWith("/api/projects/") && !url.includes("..")
+    ? url
+    : ICON;
+}
+
 /**
- * The notification a push message becomes. A message that cannot be read
+ * The notification a push message becomes, with the project's icon when the
+ * message carries one. A message that cannot be read
  * still shows one: some browsers drop the subscription of a site that pushes
  * without showing anything. When a window of the app is focused it is shown
  * silently, since the person is already looking.
@@ -186,7 +194,7 @@ export function notificationFor(data: unknown, focused: boolean): ShownNotificat
     options: {
       body: textOr(payload.body, "Something is waiting for you."),
       tag: textOr(payload.tag, "showby"),
-      icon: ICON,
+      icon: iconOf(payload.icon),
       badge: BADGE,
       silent: focused,
       data: { url: safePath(payload.url) },

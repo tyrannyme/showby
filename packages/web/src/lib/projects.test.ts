@@ -5,7 +5,10 @@ import {
   emptyWords,
   focusLabel,
   focusLine,
+  iconCommand,
+  iconLookup,
   lanePath,
+  projectInitial,
   searchFilter,
   shapeProjects,
 } from "./projects.ts";
@@ -112,5 +115,31 @@ describe("projects on the page", () => {
       expect(staleFor({ type })).toContainEqual(["projects"]);
     }
     expect(staleFor({ type: "ask.created", askId: 3 })).toContainEqual(["projects"]);
+  });
+});
+
+describe("project icons", () => {
+  test("J9: the lookup finds each project's icon by name, and none for the rest", () => {
+    const icons = iconLookup([
+      { name: "game", icon: { url: "/api/projects/game/icon?v=2", setBy: "agent", at: "x" } },
+      { name: "site" },
+    ]);
+    expect(icons.get("game")).toBe("/api/projects/game/icon?v=2");
+    expect(icons.has("site")).toBe(false);
+    expect(iconLookup(undefined).size).toBe(0);
+  });
+
+  test("J9: a project with no icon gets its first letter or digit", () => {
+    expect(projectInitial("game")).toBe("G");
+    expect(projectInitial("3d-tools")).toBe("3");
+    expect(projectInitial("_ui")).toBe("U");
+    expect(projectInitial("élan")).toBe("É");
+    expect(projectInitial("__")).toBe("_");
+    expect(projectInitial("")).toBe("?");
+  });
+
+  test("J9: the command an agent runs names the project, quoted when it must be", () => {
+    expect(iconCommand("game")).toBe("showby project icon <file> --project game");
+    expect(iconCommand("my game")).toBe("showby project icon <file> --project 'my game'");
   });
 });

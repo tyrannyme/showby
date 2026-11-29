@@ -1,6 +1,6 @@
 // The full-size view (R1): one file fills the window over the page, on a
 // neutral dark surround, with a thin bar for the files, the zoom and the
-// answers. Moving between files keeps the zoom and the spot (R2), and the
+// answers, whose keys alone are drawn as keys; the rest are in the keys sheet. Moving between files keeps the zoom and the spot (R2), and the
 // answer keys keep working, so a person can open, compare and answer without
 // closing it by hand. The maths lives in lib/zoom.ts; this only wires it.
 import { Dialog } from "@base-ui/react/dialog";
@@ -473,7 +473,7 @@ function Bar({
                     : "border-transparent text-dim hover:text-foreground",
                 )}
               >
-                <Key>{at + 1}</Key>
+                <span className="font-mono text-dim">{at + 1}</span>
                 <span className="max-w-32 truncate">{fileTitle(ask, at)}</span>
               </button>
             ))}
@@ -495,20 +495,14 @@ function Bar({
                 actual ? "text-foreground underline underline-offset-4" : "hover:text-foreground",
               )}
             >
-              <Key>{KEYS.actual}</Key>
               {actual ? "fit" : "100%"}
             </button>
-            <span className="hidden items-center gap-1 lg:flex pointer-coarse:hidden">
-              <Key>{KEYS.zoomOut}</Key>
-              <Key>{KEYS.zoomIn}</Key>
-            </span>
           </span>
         )}
         <Dialog.Close
           className="ml-auto flex h-8 items-center gap-1.5 text-dim hover:text-foreground"
           aria-label="Close the full-size view"
         >
-          <Key>{KEYS.blur}</Key>
           <X className="size-4" />
         </Dialog.Close>
       </div>

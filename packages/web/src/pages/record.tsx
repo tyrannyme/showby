@@ -3,12 +3,14 @@
 import { AskState, type Ask, type AskDetail, type Verdict } from "@showby/protocol";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ChevronDown, Search } from "lucide-react";
+import { ChevronDown, ChevronLeft, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
+import { ColumnQuestion, ColumnTop, DeskFrame, DeskTake, KeysFoot } from "@/components/desk";
+import { ProjectIcon } from "@/components/project-icon";
 import { FullView } from "@/components/full-view";
-import { AskHeader, Stage, useKeys, useStage, type StageState } from "@/components/stage";
+import { useKeys, useStage, type StageState } from "@/components/stage";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { describe, keys, useProjects } from "@/lib/data";
@@ -120,6 +122,7 @@ export function RecordPage() {
             />
           </label>
           <label className="relative flex min-h-11 max-w-32 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-3 text-sm">
+            {filters.project && <ProjectIcon project={filters.project} size={16} />}
             <span className="truncate font-mono">{filters.project ?? "Project"}</span>
             <ChevronDown className="size-[15px] shrink-0" />
             <select
@@ -178,8 +181,9 @@ export function RecordPage() {
                     <span className="mt-0.5 block truncate text-[15px] leading-[1.3]">
                       {ask.question}
                     </span>
-                    <span className="block truncate font-mono text-xs text-dim">
-                      {lanePath(ask)}
+                    <span className="flex items-center gap-1.5 font-mono text-xs text-dim">
+                      <ProjectIcon project={ask.project} size={14} />
+                      <span className="truncate">{lanePath(ask)}</span>
                     </span>
                   </span>
                 </Link>
@@ -202,137 +206,148 @@ export function RecordPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 md:px-6">
-      <form
-        className="flex flex-wrap items-end gap-3 text-xs"
-        onSubmit={(event) => {
-          event.preventDefault();
-          apply({ lane: lane.trim() || undefined, thing: thing.trim() || undefined });
-        }}
-      >
-        <label className="flex flex-col gap-1 text-dim">
-          Project
-          <select
-            value={filters.project ?? ""}
-            onChange={(event) => apply({ project: event.target.value || undefined })}
-            className="h-9 w-40 rounded-md border border-line bg-raised px-2 font-mono text-sm text-foreground"
-          >
-            <option value="">any</option>
-            {names.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-dim">
-          Lane
-          <input
-            value={lane}
-            onChange={(event) => setLane(event.target.value)}
-            className="h-9 w-48 rounded-md border border-line bg-raised px-2 font-mono text-sm text-foreground"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-dim">
-          Thing
-          <input
-            value={thing}
-            onChange={(event) => setThing(event.target.value)}
-            className="h-9 w-48 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-dim">
-          State
-          <select
-            value={filters.state ?? ""}
-            onChange={(event) =>
-              apply({ state: (event.target.value || undefined) as Ask["state"] | undefined })
-            }
-            className="h-9 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
-          >
-            <option value="">any</option>
-            {STATES.map((state) => (
-              <option key={state} value={state}>
-                {state}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="submit"
-          className="h-9 rounded-md border border-line bg-raised px-3 text-sm hover:border-dim"
-        >
-          Filter
-        </button>
-        {(filters.project || filters.lane || filters.state || filters.thing) && (
-          <button
-            type="button"
-            className="h-9 px-2 text-sm text-dim hover:text-foreground"
-            onClick={() => {
-              setLane("");
-              setThing("");
-              navigate("/record");
+    <>
+      <PlainTop title="Record" />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 md:px-6">
+          <form
+            className="flex flex-wrap items-end gap-3 text-xs"
+            onSubmit={(event) => {
+              event.preventDefault();
+              apply({ lane: lane.trim() || undefined, thing: thing.trim() || undefined });
             }}
           >
-            Clear
-          </button>
-        )}
-      </form>
+            <label className="flex flex-col gap-1 text-dim">
+              Project
+              <span className="flex items-center gap-2">
+                {filters.project && <ProjectIcon project={filters.project} size={20} />}
+                <select
+                  value={filters.project ?? ""}
+                  onChange={(event) => apply({ project: event.target.value || undefined })}
+                  className="h-9 w-40 rounded-md border border-line bg-raised px-2 font-mono text-sm text-foreground"
+                >
+                  <option value="">any</option>
+                  {names.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            </label>
+            <label className="flex flex-col gap-1 text-dim">
+              Lane
+              <input
+                value={lane}
+                onChange={(event) => setLane(event.target.value)}
+                className="h-9 w-48 rounded-md border border-line bg-raised px-2 font-mono text-sm text-foreground"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-dim">
+              Thing
+              <input
+                value={thing}
+                onChange={(event) => setThing(event.target.value)}
+                className="h-9 w-48 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-dim">
+              State
+              <select
+                value={filters.state ?? ""}
+                onChange={(event) =>
+                  apply({ state: (event.target.value || undefined) as Ask["state"] | undefined })
+                }
+                className="h-9 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
+              >
+                <option value="">any</option>
+                {STATES.map((state) => (
+                  <option key={state} value={state}>
+                    {state}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="submit"
+              className="h-9 rounded-md border border-line bg-raised px-3 text-sm hover:border-dim"
+            >
+              Filter
+            </button>
+            {(filters.project || filters.lane || filters.state || filters.thing) && (
+              <button
+                type="button"
+                className="h-9 px-2 text-sm text-dim hover:text-foreground"
+                onClick={() => {
+                  setLane("");
+                  setThing("");
+                  navigate("/record");
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </form>
 
-      {list.isError && <p>{describe(list.error).message}</p>}
-      <table className="w-full table-fixed border-collapse text-left">
-        <thead className="text-xs text-dim">
-          <tr className="border-b border-line">
-            <th className="w-16 py-2 font-normal">Id</th>
-            <th className="w-24 py-2 font-normal">State</th>
-            <th className="hidden w-52 py-2 font-normal md:table-cell">Project/lane</th>
-            <th className="py-2 font-normal">Question</th>
-            <th className="hidden w-16 py-2 text-right font-normal sm:table-cell">Price</th>
-            <th className="hidden w-28 py-2 text-right font-normal lg:table-cell">Asked</th>
-          </tr>
-        </thead>
-        <tbody>
-          {asks.map((ask) => (
-            <tr key={ask.id} className="border-b border-line/60 hover:bg-surface">
-              <td className="py-2 font-mono text-sm tabular">
-                <Link href={`/record/${ask.id}`} className="hover:underline">
-                  #{ask.id}
-                </Link>
-              </td>
-              <td className="py-2">
-                <StateMark state={ask.state} />
-              </td>
-              <td className="hidden truncate py-2 font-mono text-xs text-dim md:table-cell">
-                {lanePath(ask)}
-              </td>
-              <td className="truncate py-2">
-                <Link href={`/record/${ask.id}`} className="hover:underline">
-                  {ask.question}
-                </Link>
-                {ask.thing && <span className="ml-2 text-xs text-dim">{ask.thing}</span>}
-              </td>
-              <td className="hidden py-2 text-right font-mono text-xs text-dim tabular sm:table-cell">
-                {clock(ask.price)}
-              </td>
-              <td className="hidden py-2 text-right text-xs text-dim lg:table-cell">
-                {relative(ask.createdAt)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {list.isSuccess && asks.length === 0 && <p className="text-dim">No asks match.</p>}
-      {list.hasNextPage && (
-        <button
-          type="button"
-          onClick={() => void list.fetchNextPage()}
-          disabled={list.isFetchingNextPage}
-          className="self-start rounded-md border border-line bg-raised px-3 py-1.5 hover:border-dim"
-        >
-          {list.isFetchingNextPage ? "Loading…" : "Older asks"}
-        </button>
-      )}
-    </div>
+          {list.isError && <p>{describe(list.error).message}</p>}
+          <table className="w-full table-fixed border-collapse text-left">
+            <thead className="text-xs text-dim">
+              <tr className="border-b border-line">
+                <th className="w-16 py-2 font-normal">Id</th>
+                <th className="w-24 py-2 font-normal">State</th>
+                <th className="hidden w-52 py-2 font-normal md:table-cell">Project/lane</th>
+                <th className="py-2 font-normal">Question</th>
+                <th className="hidden w-16 py-2 text-right font-normal sm:table-cell">Price</th>
+                <th className="hidden w-28 py-2 text-right font-normal lg:table-cell">Asked</th>
+              </tr>
+            </thead>
+            <tbody>
+              {asks.map((ask) => (
+                <tr key={ask.id} className="border-b border-line/60 hover:bg-surface">
+                  <td className="py-2 font-mono text-sm tabular">
+                    <Link href={`/record/${ask.id}`} className="hover:underline">
+                      #{ask.id}
+                    </Link>
+                  </td>
+                  <td className="py-2">
+                    <StateMark state={ask.state} />
+                  </td>
+                  <td className="hidden py-2 font-mono text-xs text-dim md:table-cell">
+                    <span className="flex min-w-0 items-center gap-1.5 pr-2">
+                      <ProjectIcon project={ask.project} size={16} />
+                      <span className="truncate">{lanePath(ask)}</span>
+                    </span>
+                  </td>
+                  <td className="truncate py-2">
+                    <Link href={`/record/${ask.id}`} className="hover:underline">
+                      {ask.question}
+                    </Link>
+                    {ask.thing && <span className="ml-2 text-xs text-dim">{ask.thing}</span>}
+                  </td>
+                  <td className="hidden py-2 text-right font-mono text-xs text-dim tabular sm:table-cell">
+                    {clock(ask.price)}
+                  </td>
+                  <td className="hidden py-2 text-right text-xs text-dim lg:table-cell">
+                    {relative(ask.createdAt)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {list.isSuccess && asks.length === 0 && <p className="text-dim">No asks match.</p>}
+          {list.hasNextPage && (
+            <button
+              type="button"
+              onClick={() => void list.fetchNextPage()}
+              disabled={list.isFetchingNextPage}
+              className="self-start rounded-md border border-line bg-raised px-3 py-1.5 hover:border-dim"
+            >
+              {list.isFetchingNextPage ? "Loading…" : "Older asks"}
+            </button>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -373,99 +388,141 @@ function AskRecord({ detail }: { detail: AskDetail }) {
       </>
     );
 
+  // The desk: the take on the left; the column holds its facts, verdicts and history (H2).
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-3 md:flex-row md:px-6">
+    <>
       <FullView stage={stage} />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-        <div className="flex items-center gap-3 text-xs">
-          <Link href="/record" className="text-dim hover:text-foreground">
-            ← The record
-          </Link>
-          <StateMark state={ask.state} />
-        </div>
-        <AskHeader ask={ask} />
-        <Stage stage={stage} className="min-h-[50vh] flex-1" />
-      </div>
-      <aside className="flex shrink-0 flex-col gap-5 text-sm md:w-80 md:overflow-y-auto">
-        {ask.choices.length > 0 && (
-          <Section title="Choices">
-            <ol className="flex flex-col gap-1">
-              {ask.choices.map((_, i) => (
-                <li key={i} className="flex gap-2">
-                  <span className="font-mono text-dim">{choiceKey(i)}</span>
-                  {choiceName(ask, i)}
-                </li>
-              ))}
-            </ol>
-          </Section>
-        )}
-        {(ask.replacedBy !== undefined || ask.replaces !== undefined || ask.returnReason) && (
-          <Section title="Links">
-            {ask.replaces !== undefined && (
-              <p>
-                Replaces{" "}
-                <Link className="font-mono underline" href={`/record/${ask.replaces}`}>
-                  #{ask.replaces}
-                </Link>
-              </p>
-            )}
-            {ask.replacedBy !== undefined && (
-              <p>
-                Replaced by{" "}
-                <Link className="font-mono underline" href={`/record/${ask.replacedBy}`}>
-                  #{ask.replacedBy}
-                </Link>
-              </p>
-            )}
-            {ask.returnReason && <p>Returned: {ask.returnReason}</p>}
-          </Section>
-        )}
-        <Section title="Verdicts">
-          {verdicts.length === 0 ? (
-            <p className="text-dim">None yet.</p>
-          ) : (
-            <ol className="flex flex-col gap-1.5">
-              {verdicts.map((verdict) => (
-                <li
-                  key={verdict.id}
-                  className={cn(verdict.id !== ask.verdict?.id && "text-dim line-through")}
-                >
-                  {verdictText(ask, verdict)}
-                  <span className="ml-2 text-xs text-dim">{relative(verdict.at)}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </Section>
-        <Section title="History">
-          <ol className="flex flex-col gap-1 font-mono text-xs">
-            {history.map((entry) => (
-              <li key={entry.seq} className="flex gap-3">
-                <span className="w-20 shrink-0 text-dim">{relative(entry.at)}</span>
-                <span>{entry.type.replace(/^ask\./, "")}</span>
-              </li>
-            ))}
-          </ol>
-        </Section>
-        {takes.length > 1 && (
-          <Section title={`Takes of ${ask.thing ?? "this thing"}`}>
-            <ol className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-sm tabular">
-              {takes.map((take) => (
-                <li key={take}>
-                  {take === ask.id ? (
-                    <span className="border-b-2 border-foreground">#{take}</span>
+      <DeskFrame
+        take={<DeskTake stage={stage} />}
+        column={
+          <>
+            <ColumnTop right={<StateMark state={ask.state} />}>
+              <Link
+                href="/record"
+                className="flex h-11 items-center gap-1 px-1 text-[13px] text-dim hover:text-foreground"
+              >
+                <ChevronLeft className="size-[18px]" />
+                Record
+              </Link>
+            </ColumnTop>
+            <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+              <ColumnQuestion ask={ask} id />
+              <div className="flex flex-col gap-5 px-5 pt-4 text-sm">
+                {(ask.thing || ask.price !== undefined) && (
+                  <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-dim">
+                    {ask.thing && (
+                      <span>
+                        thing <span className="font-mono text-foreground">{ask.thing}</span>
+                      </span>
+                    )}
+                    <span>
+                      price{" "}
+                      <span className="font-mono text-foreground tabular">{clock(ask.price)}</span>
+                    </span>
+                  </p>
+                )}
+                {ask.choices.length > 0 && (
+                  <Section title="Choices">
+                    <ol className="flex flex-col gap-1">
+                      {ask.choices.map((_, i) => (
+                        <li key={i} className="flex gap-2">
+                          <span className="font-mono text-dim">{choiceKey(i)}</span>
+                          {choiceName(ask, i)}
+                        </li>
+                      ))}
+                    </ol>
+                  </Section>
+                )}
+                {(ask.replacedBy !== undefined ||
+                  ask.replaces !== undefined ||
+                  ask.returnReason) && (
+                  <Section title="Links">
+                    {ask.replaces !== undefined && (
+                      <p>
+                        Replaces{" "}
+                        <Link className="font-mono underline" href={`/record/${ask.replaces}`}>
+                          #{ask.replaces}
+                        </Link>
+                      </p>
+                    )}
+                    {ask.replacedBy !== undefined && (
+                      <p>
+                        Replaced by{" "}
+                        <Link className="font-mono underline" href={`/record/${ask.replacedBy}`}>
+                          #{ask.replacedBy}
+                        </Link>
+                      </p>
+                    )}
+                    {ask.returnReason && <p>Returned: {ask.returnReason}</p>}
+                  </Section>
+                )}
+                <Section title="Verdicts">
+                  {verdicts.length === 0 ? (
+                    <p className="text-dim">None yet.</p>
                   ) : (
-                    <Link href={`/record/${take}`} className="text-dim hover:text-foreground">
-                      #{take}
-                    </Link>
+                    <ol className="flex flex-col gap-1.5">
+                      {verdicts.map((verdict) => (
+                        <li
+                          key={verdict.id}
+                          className={cn(verdict.id !== ask.verdict?.id && "text-dim line-through")}
+                        >
+                          {verdictText(ask, verdict)}
+                          <span className="ml-2 text-xs text-dim">{relative(verdict.at)}</span>
+                        </li>
+                      ))}
+                    </ol>
                   )}
-                </li>
-              ))}
-            </ol>
-          </Section>
-        )}
-      </aside>
-    </div>
+                </Section>
+                <Section title="History">
+                  <ol className="flex flex-col gap-1 font-mono text-xs">
+                    {history.map((entry) => (
+                      <li key={entry.seq} className="flex gap-3">
+                        <span className="w-20 shrink-0 text-dim">{relative(entry.at)}</span>
+                        <span>
+                          {entry.type === "ask.created"
+                            ? `asked by ${lanePath(ask)}`
+                            : entry.type.replace(/^ask\./, "")}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </Section>
+                {takes.length > 1 && (
+                  <Section title={`Takes of ${ask.thing ?? "this thing"}`}>
+                    <ol className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-sm tabular">
+                      {takes.map((take) => (
+                        <li key={take}>
+                          {take === ask.id ? (
+                            <span className="border-b-2 border-foreground">#{take}</span>
+                          ) : (
+                            <Link
+                              href={`/record/${take}`}
+                              className="text-dim hover:text-foreground"
+                            >
+                              #{take}
+                            </Link>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  </Section>
+                )}
+              </div>
+            </div>
+            <div className="shrink-0 pb-3">
+              <KeysFoot
+                context={{
+                  mode: "review",
+                  choices: 0,
+                  files: ask.files.length,
+                  readOnly: true,
+                }}
+              />
+            </div>
+          </>
+        }
+      />
+    </>
   );
 }
 

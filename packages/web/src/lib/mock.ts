@@ -474,6 +474,27 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
   ].map((entry, index, all) => ({ id: all.length - index, ...entry }) as PushLogEntry);
   // Three projects: the game, its web site, and its tools, paused.
   const paused = new Set<string>(["tools"]);
+  // Project icons (J9): the game's set by an agent, the site's chosen by the
+  // person, the tools' none. Uploaded pictures are kept as object addresses.
+  const projectIcons = new Map<
+    string,
+    { url: string; setBy: "person" | "agent"; at: string } | null
+  >([
+    [
+      "game",
+      {
+        url: "/mock/icon-game.svg",
+        setBy: "agent",
+        at: new Date(now - 3 * 86_400_000).toISOString(),
+      },
+    ],
+    [
+      "site",
+      { url: "/mock/icon-site.svg", setBy: "person", at: new Date(now - 86_400_000).toISOString() },
+    ],
+  ]);
+  const removedAt = new Map<string, string>();
+  const blobs = new Map<string, Blob>();
   let focus: string | null = null;
   let nextId = 160;
   let seq = 0;
@@ -764,6 +785,11 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
         held: mine.filter((ask) => ask.state === "held").length,
         createdAt: times[0]!,
         lastAskAt: times.at(-1),
+        ...(projectIcons.get(name)
+          ? { icon: { ...projectIcons.get(name)! } }
+          : removedAt.has(name)
+            ? { iconRemovedAt: removedAt.get(name) }
+            : {}),
       };
     });
   }
@@ -1007,6 +1033,58 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       }
       return (await summaries()).find((each) => each.name === name)!;
     },
+    async setProjectIcon({ project: name, blob, by }) {
+      project(name);
+      const bytes = blobs.get(blob);
+      if (!bytes) {
+        throw new ShowbyError("missing_blob", "The icon's bytes were never uploaded.", {
+          hint: "Upload the file first (PUT /api/blobs/<sha256>), or run: showby project icon <file>",
+        });
+      }
+      const head = new Uint8Array(await bytes.slice(0, 512).arrayBuffer());
+      const text = new TextDecoder().decode(head);
+      const type =
+        head[0] === 0x89 && head[1] === 0x50
+          ? "image/png"
+          : head[0] === 0xff && head[1] === 0xd8
+            ? "image/jpeg"
+            : text.startsWith("RIFF") && text.slice(8, 12) === "WEBP"
+              ? "image/webp"
+              : /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(text)
+                ? "image/svg+xml"
+                : null;
+      if (!type || bytes.size > 256 * 1024) {
+        const what = !type
+          ? "That file is not a picture Showby takes as an icon."
+          : `That file is ${Math.ceil(bytes.size / 1024)} KB.`;
+        throw new ShowbyError(
+          "invalid",
+          `${what} An icon is a PNG, JPEG, WebP or SVG file of at most 256 KB.`,
+          {
+            hint: "Use the project's own icon, logo or favicon if it fits, or draw a simple square SVG.",
+          },
+        );
+      }
+      const setBy = by ?? "person";
+      const icon = {
+        url: URL.createObjectURL(new Blob([bytes], { type })),
+        setBy,
+        at: new Date().toISOString(),
+      };
+      projectIcons.set(name, icon);
+      removedAt.delete(name);
+      emit("project.icon", undefined, { by: setBy }, name);
+      return { project: name, icon: { ...icon } };
+    },
+    async clearProjectIcon({ project: name }) {
+      project(name);
+      if (projectIcons.get(name)) {
+        projectIcons.set(name, null);
+        removedAt.set(name, new Date().toISOString());
+        emit("project.icon", undefined, { icon: null, by: "person" }, name);
+      }
+      return { project: name };
+    },
     async setFocus({ project: name }) {
       if (name !== null) project(name);
       if (name !== null && paused.delete(name)) emit("project.resumed", undefined, undefined, name);
@@ -1143,11 +1221,13 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
     async pushLog(input) {
       return { entries: copy(pushLog.slice(0, input?.limit ?? 200)) };
     },
-    async hasBlob() {
-      return true;
+    async hasBlob(sha256) {
+      return blobs.has(sha256);
     },
-    async putBlob(sha256) {
-      return { sha256, size: 0 };
+    async putBlob(sha256, body) {
+      const blob = body instanceof Blob ? body : new Blob([body as BlobPart]);
+      blobs.set(sha256, blob);
+      return { sha256, size: blob.size };
     },
     fileUrl: (askId, index) => media.get(`${askId}/${index}`) ?? "/mock/missing",
     pluginUrl: (pluginId, path) => `/plugins/${pluginId}/${path}`,

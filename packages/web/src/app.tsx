@@ -1,21 +1,19 @@
-// The frame: who is signed in, what they may see, thin navigation at the top,
-// and the routes.
+// The frame: who is signed in, what they may see, the menu (the one way to
+// move around, on the desk and the deck alike), and the routes.
 import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
-import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCw, WifiOff } from "lucide-react";
 import { Component, useEffect, useState, useSyncExternalStore } from "react";
-import { Link, Redirect, Route, Switch, useLocation } from "wouter";
+import { Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
 import { DeckScreen, Plain } from "@/components/screens";
-import { ProjectsControl } from "@/components/projects";
 import { Button } from "@/components/ui/button";
 import { PluginPanels, usePluginPages } from "@/plugins";
-import { client, mock } from "@/lib/client";
+import { client } from "@/lib/client";
 import { can, describe, keys, useLive, useMe, useSignedOut } from "@/lib/data";
 import { PAIR_PATH } from "@/lib/pair-route";
 import { PairPage, SignIn } from "@/pages/signin";
-import { setBadge, useUpdateReady } from "@/lib/pwa";
+import { setBadge } from "@/lib/pwa";
 import { showTabBadge } from "@/lib/tab-badge";
 import { useDeck, useVisualViewport } from "@/lib/use-layout";
 import { useTheme } from "@/lib/use-theme";
@@ -242,15 +240,11 @@ function Signed({ me }: { me: Me }) {
           <Route path="/settings/:part">{(params) => <SettingsPage part={params.part} />}</Route>
         )}
         <Route path="/p/:id">
-          {(params) =>
-            deck ? (
-              <DeckPage title={pages.find((page) => page.id === params.id)?.name ?? "Plugin"}>
-                <PluginPanels slot="page" panelId={params.id} />
-              </DeckPage>
-            ) : (
+          {(params) => (
+            <DeckPage title={pages.find((page) => page.id === params.id)?.name ?? "Plugin"}>
               <PluginPanels slot="page" panelId={params.id} />
-            )
-          }
+            </DeckPage>
+          )}
         </Route>
         <Route>
           {home ? (
@@ -279,77 +273,22 @@ function Signed({ me }: { me: Me }) {
 
   return (
     // The installed app draws under the notch and the home indicator
-    // (viewport-fit=cover), so the frame keeps clear of them.
-    <div className="flex min-h-full flex-col pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] md:h-full">
-      <TopBar me={me} pages={pages} />
-      <main className="flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)] md:overflow-auto">
-        {routes}
-      </main>
+    // (viewport-fit=cover), so the frame keeps clear of them. No bar runs
+    // across the top: every screen starts with the menu button.
+    <div className="flex h-full flex-col overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
+      <main className="flex min-h-0 flex-1 flex-col">{routes}</main>
+      <MenuSheet me={me} pages={pages} desk />
     </div>
   );
 }
 
-/** A deck page with a plain top bar and a body that scrolls. */
+/** A page with a plain top bar (the menu and a title) and a body that scrolls. */
 export function DeckPage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <>
       <PlainTop title={title} />
       <div className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">{children}</div>
     </>
-  );
-}
-
-function TopBar({ me, pages }: { me: Me; pages: { id: string; name: string }[] }) {
-  const [location] = useLocation();
-  const updated = useUpdateReady();
-  const links = [
-    can(me.scopes, "answer") && { href: "/", label: "Queue" },
-    can(me.scopes, "review") && { href: "/review", label: "Second look" },
-    can(me.scopes, "watch") && { href: "/record", label: "Record" },
-    ...pages.map((page) => ({ href: `/p/${page.id}`, label: page.name })),
-    (can(me.scopes, "watch") || can(me.scopes, "answer") || can(me.scopes, "review")) && {
-      href: "/settings",
-      label: "Settings",
-    },
-  ].filter((link): link is { href: string; label: string } => !!link);
-  const active = (href: string) => (href === "/" ? location === "/" : location.startsWith(href));
-
-  return (
-    <nav className="box-content flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2 pt-[env(safe-area-inset-top)] text-sm md:px-4">
-      <span className="mr-3 px-2 font-medium tracking-tight">showby</span>
-      {links.map((link) => (
-        <Link
-          key={link.href}
-          href={link.href}
-          className={cn(
-            "flex h-10 shrink-0 items-center border-b-2 px-2.5",
-            active(link.href)
-              ? "border-foreground text-foreground"
-              : "border-transparent text-dim hover:text-foreground",
-          )}
-        >
-          {link.label}
-        </Link>
-      ))}
-      <span className="ml-auto flex shrink-0 items-center gap-3 pl-3 text-xs text-dim">
-        {can(me.scopes, "watch") && <ProjectsControl me={me} />}
-        {mock && <span>sample data</span>}
-        {updated && (
-          <button
-            type="button"
-            className="text-foreground hover:underline"
-            onClick={() => window.location.reload()}
-          >
-            New version: reload
-          </button>
-        )}
-        {!me.open && (
-          <Link href="/settings/devices" className="hover:text-foreground">
-            {me.session?.label ?? "This device"}
-          </Link>
-        )}
-      </span>
-    </nav>
   );
 }
 

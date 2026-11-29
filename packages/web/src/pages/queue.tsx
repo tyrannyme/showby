@@ -1,12 +1,11 @@
 // The queue (R1–R4, R7, Q4): the first ask in the window at full size, the
 // rest of the window as a thin strip, and every answer by keyboard.
 import { ShowbyError, type Ask, type VerdictInput } from "@showby/protocol";
-import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
+import { useQuery } from "@tanstack/react-query";
 import { Ban, ChevronRight, Clock, Eye, PauseCircle, PenLine, Send } from "lucide-react";
 import { forwardRef, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { AnswerBar } from "@/components/answer-bar";
 import {
   Along,
   bringBack,
@@ -26,8 +25,15 @@ import {
   useDeckState,
   useSnoozed,
 } from "@/components/deck";
+import {
+  ColumnQuestion,
+  ColumnTop,
+  DeskFrame,
+  DeskRow,
+  DeskTake,
+  KeysFoot,
+} from "@/components/desk";
 import { Key } from "@/components/key";
-import { FocusWords } from "@/components/projects";
 import {
   FirstRun,
   FirstRunScreen,
@@ -35,16 +41,17 @@ import {
   useFirstRunScreen,
 } from "@/components/this-device";
 import { FullView } from "@/components/full-view";
-import { AskHeader, Stage, useKeys, useStage, type StageState } from "@/components/stage";
+import { useKeys, useStage, type StageState } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { client, onEvent } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient, useMe, useProjects } from "@/lib/data";
-import { clock, relative } from "@/lib/format";
+import { relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import { moveFocus, shapeQueue, shouldReportDuration, type QueueScreen } from "@/lib/queue-view";
+import type { LayoutMode } from "@/lib/layout";
 import { useLayout, useSize } from "@/lib/use-layout";
 import { usePushState } from "@/lib/push";
-import { emptyWords, lanePath, type WayOut } from "@/lib/projects";
+import { emptyWords, type WayOut } from "@/lib/projects";
 
 type Notice = { tone: "plain" | "warn"; text: string; back?: number };
 
@@ -85,7 +92,6 @@ export function QueuePage() {
   const [lastIndex, setLastIndex] = useState(0);
   const [outside, setOutside] = useState<Ask | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [showSnoozed, setShowSnoozed] = useState(false);
   const drafts = useRef(new Map<number, string>());
 
   const screen: QueueScreen | null = queue.data
@@ -169,17 +175,11 @@ export function QueuePage() {
         setOutside(null);
         setFocusId(null);
       }
-      if (verdict.kind === "not_now" && deck) {
+      if (verdict.kind === "not_now") {
         const back = after.snoozedUntil ? ` It returns ${relative(after.snoozedUntil)}.` : "";
         setNotice({ tone: "plain", text: `Put #${ask.id} back.${back}`, back: ask.id });
       } else {
-        setNotice({
-          tone: "plain",
-          text:
-            verdict.kind === "not_now"
-              ? `Put #${ask.id} back for now.`
-              : `Answered #${ask.id}: ${verdictWords(ask, verdict)}.`,
-        });
+        setNotice({ tone: "plain", text: `Answered #${ask.id}: ${verdictWords(ask, verdict)}.` });
       }
     } catch (error) {
       if (error instanceof ShowbyError && error.code === "superseded") {
@@ -213,128 +213,80 @@ export function QueuePage() {
     );
   }
 
+  if (deck && firstRun) return <FirstRunScreen />;
+  const along: Position = {
+    index: screen!.index,
+    count: screen!.strip.length,
+    waiting: screen!.counts.waiting,
+    waitingTime: screen!.counts.waitingTime,
+    onMove: move,
+  };
+  // The line saying what just happened: at the top of the deck, at the top of the desk's column.
+  const said = notice && (
+    <DeckNotice
+      tone={notice.tone}
+      action={notice.back !== undefined ? "Bring back" : undefined}
+      onAction={async () => {
+        const id = notice.back!;
+        try {
+          await bringBack(id);
+          setNotice({ tone: "plain", text: `Brought #${id} back.` });
+        } catch (error) {
+          const { message, hint } = describe(error);
+          setNotice({ tone: "warn", text: hint ? `${message} ${hint}` : message });
+        }
+      }}
+      onDismiss={() => setNotice(null)}
+    >
+      {notice.text}
+    </DeckNotice>
+  );
+  const focusBar = <FocusBar focus={queue.data.focus} paused={queue.data.paused} />;
+  const ask = current && (
+    <AskScreen
+      key={current.id}
+      ask={current}
+      draft={drafts.current.get(current.id) ?? ""}
+      onDraft={(text) => drafts.current.set(current.id, text)}
+      onAnswer={(verdict) => answer(current, verdict)}
+      onMove={move}
+      along={along}
+      layout={layout}
+      top={
+        deck ? undefined : (
+          <>
+            {focusBar}
+            {said}
+          </>
+        )
+      }
+    />
+  );
+
   if (deck) {
-    if (firstRun) return <FirstRunScreen />;
-    const along: Position = {
-      index: screen!.index,
-      count: screen!.strip.length,
-      waiting: screen!.counts.waiting,
-      waitingTime: screen!.counts.waitingTime,
-      onMove: move,
-    };
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        {notice && (
-          <DeckNotice
-            tone={notice.tone}
-            action={notice.back !== undefined ? "Bring back" : undefined}
-            onAction={async () => {
-              const id = notice.back!;
-              try {
-                await bringBack(id);
-                setNotice({ tone: "plain", text: `Brought #${id} back.` });
-              } catch (error) {
-                const { message, hint } = describe(error);
-                setNotice({ tone: "warn", text: hint ? `${message} ${hint}` : message });
-              }
-            }}
-            onDismiss={() => setNotice(null)}
-          >
-            {notice.text}
-          </DeckNotice>
-        )}
+        {said}
         <PasskeyOffer deck />
         <FirstRun deck />
-        <FocusBar focus={queue.data.focus} paused={queue.data.paused} />
-        {current ? (
-          <AskScreen
-            key={current.id}
-            ask={current}
-            draft={drafts.current.get(current.id) ?? ""}
-            onDraft={(text) => drafts.current.set(current.id, text)}
-            onAnswer={(verdict) => answer(current, verdict)}
-            onMove={move}
-            along={along}
-            sideways={layout === "deck-landscape"}
-          />
-        ) : (
-          <DeckEmpty screen={screen!} />
-        )}
+        {focusBar}
+        {ask ?? <DeckEmpty screen={screen!} />}
       </div>
     );
   }
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 gap-4">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <PasskeyOffer />
-          <FirstRun />
-          {notice && (
-            <p
-              role="status"
-              className={cn(
-                "flex items-center gap-2 border-b px-4 py-1.5 text-xs md:px-6",
-                notice.tone === "warn"
-                  ? "border-danger/40 text-foreground"
-                  : "border-line text-dim",
-              )}
-            >
-              {notice.tone === "warn" && (
-                <span className="size-1.5 shrink-0 rounded-full bg-danger" />
-              )}
-              {notice.text}
-              <button
-                type="button"
-                className="ml-auto text-dim hover:text-foreground"
-                onClick={() => setNotice(null)}
-              >
-                Dismiss
-              </button>
-            </p>
-          )}
-          {current ? (
-            <AskScreen
-              key={current.id}
-              ask={current}
-              draft={drafts.current.get(current.id) ?? ""}
-              onDraft={(text) => drafts.current.set(current.id, text)}
-              onAnswer={(verdict) => answer(current, verdict)}
-              onMove={move}
-            />
-          ) : (
-            <Empty screen={screen!} />
-          )}
-        </div>
-        <PluginPanels slot="queue.side" />
-      </div>
-      {showSnoozed && screen!.counts.snoozed > 0 && (
-        <Snoozed
-          onBack={async (ask) => {
-            try {
-              await client.unsnooze({ id: ask.id });
-              setNotice({ tone: "plain", text: `Brought #${ask.id} back.` });
-              setOutside(null);
-              setFocusId(ask.id);
-            } catch (error) {
-              const { message, hint } = describe(error);
-              setNotice({ tone: "warn", text: hint ? `${message} ${hint}` : message });
-            } finally {
-              await queryClient.invalidateQueries({ queryKey: keys.queue });
-            }
-          }}
+      {ask ?? (
+        <DeckEmpty
+          screen={screen!}
+          desk={
+            <>
+              {focusBar}
+              {said}
+            </>
+          }
         />
       )}
-      <Strip
-        screen={screen!}
-        showSnoozed={showSnoozed}
-        onSnoozed={() => setShowSnoozed((open) => !open)}
-        onPick={(id, index) => {
-          setOutside(null);
-          setFocusId(id);
-          setLastIndex(index);
-        }}
-      />
     </div>
   );
 }
@@ -357,41 +309,6 @@ function useEmptyWords(screen: QueueScreen) {
   );
 }
 
-/** Opens the projects list in the desk's top bar. */
-const openDeskProjects = () => setDeck({ projects: true });
-
-function Empty({ screen }: { screen: QueueScreen }) {
-  const { counts } = screen;
-  const words = useEmptyWords(screen);
-  const [problem, setProblem] = useState<string | null>(null);
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-      <p className="text-lg">{words?.title ?? "Nothing waits for you."}</p>
-      <p className="text-dim">
-        {words
-          ? words.body
-          : counts.snoozed > 0
-            ? `${counts.snoozed} put back with “not now” will return on their own. Open “snoozed” below to bring one back now.`
-            : "New asks appear here as agents send them."}
-      </p>
-      {words?.way && (
-        <button
-          type="button"
-          onClick={() =>
-            void takeWayOut(words.way!, openDeskProjects).catch((error) =>
-              setProblem(describe(error).message),
-            )
-          }
-          className="mt-2 h-9 rounded-md border border-line bg-raised px-3 text-sm hover:border-dim"
-        >
-          {words.way.label}
-        </button>
-      )}
-      {problem && <p className="text-xs text-danger">{problem}</p>}
-    </div>
-  );
-}
-
 function AskScreen({
   ask,
   draft,
@@ -399,17 +316,21 @@ function AskScreen({
   onAnswer,
   onMove,
   along,
-  sideways,
+  layout,
+  top,
 }: {
   ask: Ask;
   draft: string;
   onDraft: (text: string) => void;
   onAnswer: (verdict: VerdictInput) => Promise<void>;
   onMove: (by: number) => void;
-  /** Given on the deck: where this ask stands in the window. */
-  along?: Position;
-  sideways?: boolean;
+  /** Where this ask stands in the window. */
+  along: Position;
+  layout: LayoutMode;
+  /** The desk's column: the focus and the last thing said, under its top. */
+  top?: React.ReactNode;
 }) {
+  const sideways = layout === "deck-landscape";
   const stage = useStage(ask);
   const [text, setText] = useState(draft);
   const [typing, setTypingNow] = useState(false);
@@ -504,7 +425,12 @@ function AskScreen({
     />
   );
 
-  if (along) {
+  const onText = (value: string) => {
+    setText(value);
+    onDraft(value);
+  };
+
+  if (layout !== "desk") {
     return (
       <>
         {view}
@@ -512,7 +438,7 @@ function AskScreen({
           ask={ask}
           stage={stage}
           along={along}
-          sideways={!!sideways}
+          sideways={sideways}
           onDuration={onDuration}
           answers={
             <DeckAnswers
@@ -520,10 +446,7 @@ function AskScreen({
               ask={ask}
               stage={stage}
               text={text}
-              onText={(value) => {
-                setText(value);
-                onDraft(value);
-              }}
+              onText={onText}
               onChoice={choose}
               onNone={none}
               onNotNow={notNow}
@@ -533,7 +456,7 @@ function AskScreen({
               busy={busy}
               typing={typing}
               onTyping={setTyping}
-              compact={!!sideways}
+              compact={sideways}
             />
           }
           typing={typing}
@@ -543,161 +466,149 @@ function AskScreen({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-3 pb-3 md:px-6">
+    <>
       {view}
-      <AskHeader ask={ask} />
-      <Stage
-        stage={stage}
-        className="min-h-0 flex-1"
-        onDuration={onDuration}
-        controls={<PluginControls ask={ask} playback={stage.transport} onAnswer={submit} />}
+      <DeskFrame
+        take={<DeskTake stage={stage} onDuration={onDuration} />}
+        column={
+          <>
+            <ColumnTop right={`${along.waiting} waiting`}>
+              <Along tight index={along.index} count={along.count} onMove={along.onMove} />
+            </ColumnTop>
+            {top}
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <ColumnQuestion ask={ask} />
+              <div className="flex flex-col gap-3 px-5 pt-3 pb-3 empty:hidden">
+                <PluginPanels slot="ask.below" ask={ask} />
+                <PluginPanels slot="queue.side" />
+              </div>
+            </div>
+            <DeskAnswers
+              ref={input}
+              ask={ask}
+              stage={stage}
+              text={text}
+              onText={onText}
+              onChoice={choose}
+              onNone={none}
+              onNotNow={notNow}
+              onSubmitText={sendText}
+              onAnswer={submit}
+              busy={busy}
+              typing={typing}
+              onTyping={setTyping}
+            />
+          </>
+        }
       />
-      <AnswerBar
-        ref={input}
-        ask={ask}
-        text={text}
-        onText={(value) => {
-          setText(value);
-          onDraft(value);
-        }}
-        onChoice={choose}
-        onNone={none}
-        onNotNow={notNow}
-        onSubmitText={sendText}
-        busy={busy}
-        typing={typing}
-        onTyping={setTyping}
-      />
-      <PluginPanels slot="ask.below" ask={ask} />
-    </div>
+    </>
   );
 }
 
-/** The asks put back with "not now", each with a way to bring it back now. */
-function Snoozed({ onBack }: { onBack: (ask: Ask) => Promise<void> }) {
-  const asks = useSnoozed();
-  const [busy, setBusy] = useState<number | null>(null);
-  return (
-    <ul className="flex max-h-48 flex-col overflow-y-auto border-t border-line bg-surface px-4 py-1 text-xs md:px-6">
-      {asks.isPending && <li className="py-1.5 text-dim">Reading the asks put back…</li>}
-      {asks.isError && <li className="py-1.5 text-dim">{describe(asks.error).message}</li>}
-      {asks.data?.map((ask) => (
-        <li key={ask.id} className="flex min-h-9 items-center gap-3">
-          <span className="font-mono text-foreground tabular">#{ask.id}</span>
-          <span className="min-w-0 flex-1 truncate">{ask.question}</span>
-          <span className="hidden font-mono text-dim sm:inline">{lanePath(ask)}</span>
-          <span className="shrink-0 text-dim">back {relative(ask.snoozedUntil!)}</span>
-          <button
-            type="button"
-            disabled={busy !== null}
-            className="h-8 shrink-0 rounded-sm border border-line bg-raised px-2 hover:border-dim disabled:opacity-50"
-            onClick={async () => {
-              setBusy(ask.id);
-              await onBack(ask).finally(() => setBusy(null));
-            }}
-          >
-            Bring back now
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Strip({
-  screen,
-  showSnoozed,
-  onSnoozed,
-  onPick,
-}: {
-  screen: QueueScreen;
-  showSnoozed: boolean;
-  onSnoozed: () => void;
-  onPick: (id: number, index: number) => void;
-}) {
-  const { strip, counts, index } = screen;
-  // The project is named on each ask only when the window holds more than one.
-  const mixed = new Set(strip.map((ask) => ask.project)).size > 1;
-
-  return (
-    <footer className="flex flex-col gap-x-4 gap-y-1 border-t border-line bg-surface px-4 py-1.5 text-xs md:flex-row md:items-center md:px-6">
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-        {strip.length > 1 && <Key>{KEYS.previous}</Key>}
-        {strip.map((ask, i) => (
-          <button
-            key={ask.id}
-            type="button"
-            onClick={() => onPick(ask.id, i)}
-            title={ask.question}
+/**
+ * The desk's answers, at the foot of the column (R3, R4): a row per choice
+ * with its key, then None of these, the line, and Not now; a plugin's
+ * controls above them; "? all keys" under them.
+ */
+const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite" | "compact">>(
+  function DeskAnswers(props, ref) {
+    const { ask, stage, text, busy, typing } = props;
+    const choices = ask.choices.length > 0;
+    const several = ask.files.length > 1;
+    const withText = text.trim() !== "";
+    return (
+      <div className="flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3">
+        <PluginControls ask={ask} playback={stage.transport} onAnswer={props.onAnswer} />
+        {ask.choices.map((choice, index) => {
+          const file = several ? choice.file : undefined;
+          return (
+            <ChoiceRow
+              key={index}
+              desk
+              index={index}
+              label={choiceName(ask, index)}
+              onClick={() => props.onChoice(index)}
+              disabled={busy}
+              onScreen={file !== undefined && stage.layout === "flip" && file === stage.focus}
+              thumb={
+                file !== undefined ? (
+                  <Thumb ask={ask} index={file} className="h-[27px] w-12" />
+                ) : undefined
+              }
+            />
+          );
+        })}
+        {choices && (
+          <DeskRow k={KEYS.none} onClick={props.onNone} disabled={busy}>
+            None of these
+          </DeskRow>
+        )}
+        <label
+          className={cn(
+            "flex w-full items-center gap-3 rounded-lg border bg-raised px-3",
+            choices ? "min-h-11" : "min-h-[52px]",
+            typing ? "border-key" : "border-line hover:border-dim",
+          )}
+        >
+          <Key className="h-6 min-w-6 text-xs">{KEYS.text}</Key>
+          <input
+            ref={ref}
+            value={text}
+            onChange={(event) => props.onText(event.target.value)}
+            onFocus={() => props.onTyping(true)}
+            onBlur={() => props.onTyping(false)}
+            disabled={busy}
+            maxLength={2000}
+            enterKeyHint="send"
+            aria-label={choices ? "A line of text, alone or with a choice" : "Your answer"}
+            placeholder={
+              choices ? (typing ? "A line, alone or with a choice" : "Write a line") : "Your answer"
+            }
             className={cn(
-              "flex h-8 max-w-56 shrink-0 items-center gap-2 border-t-2 px-2",
-              i === index
-                ? "border-foreground text-foreground"
-                : "border-transparent text-dim hover:text-foreground",
+              "h-10 min-w-0 flex-1 bg-transparent text-[15px] outline-none",
+              // Until it is used, the line reads as the row "Write a line".
+              choices && !typing ? "placeholder:text-foreground" : "placeholder:text-dim",
             )}
-          >
-            <span className="font-mono tabular">#{ask.id}</span>
-            {mixed && <span className="font-mono">{ask.project}</span>}
-            <span className="truncate">{ask.question}</span>
-            <span className="font-mono tabular">{clock(ask.price)}</span>
-          </button>
-        ))}
-        {strip.length > 1 && <Key>{KEYS.next}</Key>}
+          />
+          {withText && (
+            <button
+              type="button"
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={props.onSubmitText}
+              disabled={busy}
+              className="shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground disabled:opacity-40"
+            >
+              Send
+            </button>
+          )}
+        </label>
+        {typing && (
+          <p className="-mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-dim pointer-coarse:hidden">
+            <span className="flex items-center gap-1.5">
+              <Key>{KEYS.submit}</Key> send
+            </span>
+            {choices && (
+              <span className="flex items-center gap-1.5">
+                <Key>Alt</Key>
+                <Key>{choiceKey(0)}</Key> with a choice
+              </span>
+            )}
+            <span className="flex items-center gap-1.5">
+              <Key>{KEYS.blur}</Key> leave
+            </span>
+          </p>
+        )}
+        <DeskRow k={KEYS.notNow} onClick={props.onNotNow} disabled={busy} quiet>
+          Not now
+        </DeskRow>
+        <KeysFoot
+          context={{ mode: "queue", choices: ask.choices.length, files: ask.files.length }}
+        />
       </div>
-      <dl className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-dim">
-        {screen.focus && (
-          <div className="flex items-center gap-2">
-            <dt className="sr-only">focus</dt>
-            <dd>
-              <FocusWords focus={screen.focus} paused={counts.paused} />
-            </dd>
-            <dd>
-              <button
-                type="button"
-                onClick={() => void changeProjects({ focus: null }).catch(() => {})}
-                className="underline decoration-line underline-offset-2 hover:decoration-foreground"
-              >
-                Show all projects
-              </button>
-            </dd>
-          </div>
-        )}
-        <div className="flex gap-1.5">
-          <dt>waiting</dt>
-          <dd className="font-mono text-foreground tabular">{counts.waiting}</dd>
-          <dd>{counts.waiting > 0 ? `· ${counts.waitingTime}` : ""}</dd>
-        </div>
-        <div className="flex gap-1.5">
-          <dt>
-            {counts.snoozed > 0 ? (
-              <button
-                type="button"
-                aria-expanded={showSnoozed}
-                onClick={onSnoozed}
-                className="underline decoration-line underline-offset-2 hover:text-foreground"
-              >
-                snoozed
-              </button>
-            ) : (
-              "snoozed"
-            )}
-          </dt>
-          <dd className="font-mono text-foreground tabular">{counts.snoozed}</dd>
-        </div>
-        {(counts.paused > 0 || screen.focus) && (
-          <div className="flex gap-1.5">
-            <dt>paused</dt>
-            <dd className="font-mono text-foreground tabular">{counts.paused}</dd>
-          </div>
-        )}
-        <div className="flex gap-1.5">
-          <dt>held</dt>
-          <dd className="font-mono text-foreground tabular">{counts.held}</dd>
-        </div>
-      </dl>
-    </footer>
-  );
-}
+    );
+  },
+);
 
 // ---------------------------------------------------------------- the deck (phones)
 
@@ -966,7 +877,7 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
 );
 
 /** Nothing in front: say so, and where work may still be. */
-function DeckEmpty({ screen }: { screen: QueueScreen }) {
+function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNode }) {
   const me = useMe();
   const review = can(me.data?.scopes, "review");
   const watch = can(me.data?.scopes, "watch");
@@ -978,58 +889,88 @@ function DeckEmpty({ screen }: { screen: QueueScreen }) {
   const next = asks.data?.[0];
   const words = useEmptyWords(screen);
   const [problem, setProblem] = useState<string | null>(null);
+  const message = (
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-stage px-8 text-center">
+      <p className="text-xl font-medium">{words?.title ?? "Nothing waits for you."}</p>
+      <p className="text-[15px] leading-[1.45] text-dim">
+        {words ? words.body : "New asks appear here as agents send them."}
+        {!words && push.data === "on" ? " This device gets a notification when they do." : ""}
+      </p>
+      {words?.way && (
+        <button
+          type="button"
+          onClick={() =>
+            void takeWayOut(words.way!, () => setDeck({ menu: true })).catch((error) =>
+              setProblem(describe(error).message),
+            )
+          }
+          className="mt-3 min-h-[52px] rounded-lg border border-line bg-raised px-6 text-base"
+        >
+          {words.way.label}
+        </button>
+      )}
+      {problem && <p className="text-sm text-danger">{problem}</p>}
+    </div>
+  );
+  const rows = (
+    <>
+      {putBack && <PutBackList onDone={() => setPutBack(false)} />}
+      <EmptyRow
+        icon={<Eye />}
+        name="Second look"
+        hint="held for a reviewer"
+        value={held}
+        onClick={review ? () => navigate("/review") : undefined}
+      />
+      <EmptyRow
+        icon={<Clock />}
+        name="Put back"
+        hint={next ? `#${next.id} comes back ${relative(next.snoozedUntil!)}` : "with “not now”"}
+        value={snoozed}
+        open={putBack}
+        onClick={watch && snoozed > 0 ? () => setPutBack((open) => !open) : undefined}
+      />
+      {paused > 0 && (
+        <EmptyRow
+          icon={<PauseCircle />}
+          name="Paused"
+          hint={screen.focus ? `outside the focus on ${screen.focus}` : "in paused projects"}
+          value={paused}
+          onClick={watch ? () => setDeck({ menu: true }) : undefined}
+        />
+      )}
+    </>
+  );
+  if (desk !== undefined) {
+    // The desk: the words on the stage; the column holds the notices that no
+    // longer sit above a take, and where work may still be.
+    return (
+      <DeskFrame
+        take={message}
+        column={
+          <>
+            <ColumnTop right="0 in front" />
+            {desk}
+            <div className="flex flex-col">
+              <PasskeyOffer deck />
+              <FirstRun deck />
+            </div>
+            <div className="mt-auto min-h-0 overflow-y-auto border-b border-line">{rows}</div>
+            <KeysFoot context={{ mode: "queue", choices: 0, files: 0 }} />
+            <div className="h-3 shrink-0" />
+          </>
+        }
+      />
+    );
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <DeckTop>
         <span className="ml-auto pr-3.5 font-mono text-xs text-dim">0 in front</span>
       </DeckTop>
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-stage px-8 text-center">
-        <p className="text-xl font-medium">{words?.title ?? "Nothing waits for you."}</p>
-        <p className="text-[15px] leading-[1.45] text-dim">
-          {words ? words.body : "New asks appear here as agents send them."}
-          {!words && push.data === "on" ? " This device gets a notification when they do." : ""}
-        </p>
-        {words?.way && (
-          <button
-            type="button"
-            onClick={() =>
-              void takeWayOut(words.way!, () => setDeck({ menu: true })).catch((error) =>
-                setProblem(describe(error).message),
-              )
-            }
-            className="mt-3 min-h-[52px] rounded-lg border border-line bg-raised px-6 text-base"
-          >
-            {words.way.label}
-          </button>
-        )}
-        {problem && <p className="text-sm text-danger">{problem}</p>}
-      </div>
+      {message}
       <div className="max-h-[60%] shrink-0 overflow-y-auto border-b border-line bg-surface pb-[calc(0.5rem+var(--deck-bottom))]">
-        {putBack && <PutBackList onDone={() => setPutBack(false)} />}
-        <EmptyRow
-          icon={<Eye />}
-          name="Second look"
-          hint="held for a reviewer"
-          value={held}
-          onClick={review ? () => navigate("/review") : undefined}
-        />
-        <EmptyRow
-          icon={<Clock />}
-          name="Put back"
-          hint={next ? `#${next.id} comes back ${relative(next.snoozedUntil!)}` : "with “not now”"}
-          value={snoozed}
-          open={putBack}
-          onClick={watch && snoozed > 0 ? () => setPutBack((open) => !open) : undefined}
-        />
-        {paused > 0 && (
-          <EmptyRow
-            icon={<PauseCircle />}
-            name="Paused"
-            hint={screen.focus ? `outside the focus on ${screen.focus}` : "in paused projects"}
-            value={paused}
-            onClick={watch ? () => setDeck({ menu: true }) : undefined}
-          />
-        )}
+        {rows}
       </div>
     </div>
   );

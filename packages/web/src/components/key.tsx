@@ -17,26 +17,3 @@ export function Key({ className, next, ...props }: ComponentProps<"kbd"> & { nex
     />
   );
 }
-
-/** A key followed by what it does, small. */
-export function Hint({
-  k,
-  children,
-  className,
-}: {
-  k: string;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 text-xs text-dim pointer-coarse:hidden",
-        className,
-      )}
-    >
-      <Key>{k}</Key>
-      {children}
-    </span>
-  );
-}
