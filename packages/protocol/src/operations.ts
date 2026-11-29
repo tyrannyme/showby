@@ -13,6 +13,7 @@ import {
   Line,
   Me,
   PluginInput,
+  ProjectIcon,
   ProjectName,
   ProjectSummary,
   PushDevice,
@@ -62,6 +63,9 @@ export function scopesOf(scope: OperationScope): readonly Scope[] {
   if (scope === null) return [];
   return typeof scope === "string" ? [scope] : scope;
 }
+
+/** What setting or removing a project's icon answers: the project and its icon now. */
+const IconResult = z.object({ project: z.string(), icon: ProjectIcon.optional() });
 
 const ANSWER_OR_REVIEW = ["answer", "review"] as const satisfies readonly Scope[];
 const Endpoint = z.object({ endpoint: z.string().max(2000) });
@@ -151,6 +155,28 @@ export const OPERATIONS = {
     z.object({ project: z.string().nullable() }),
     z.object({ focus: z.string().nullable() }),
   ),
+
+  /**
+   * Give a project its icon (J9): an uploaded PNG, JPEG, WebP or SVG of at most
+   * 256 KB, its type sniffed from its bytes. An agent may not replace the
+   * person's icon; the person (a caller holding "answer") may replace any.
+   */
+  setProjectIcon: op(
+    ["ask", "answer"],
+    z.object({
+      project: ProjectName,
+      blob: Sha256,
+      /**
+       * Whose choice this is. Defaults to "person" for a caller holding
+       * "answer", else "agent". Anyone may set as an agent, as the command line
+       * does on the person's own machine; only "answer" may set as the person.
+       */
+      by: z.enum(["person", "agent"]).optional(),
+    }),
+    IconResult,
+  ),
+  /** The person removes a project's icon. Agents may set one again later. */
+  clearProjectIcon: op("answer", z.object({ project: ProjectName }), IconResult),
 
   // Settings, themes, plugins, tokens
   getSettings: op("watch", None, Settings),
@@ -287,6 +313,8 @@ export type ShowbyClient = {
  *   PUT    /api/blobs/<sha256>?part   a part of a larger upload: stored, not registered; HEAD ?part too
  *   POST   /api/blobs/<sha256>/join   { parts: [sha256, ...] } -> BlobRecord (scope: ask or admin)
  *   GET    /api/files/<ask>/<index>   the file, with Range support        (scope: answer, review or watch)
+ *   GET    /api/projects/<project>/icon?v=<version>
+ *                                      a project's icon, as an image only     (any caller who may read its name)
  *   GET    /plugins/<id>/<path>       a plugin's file                     (scope: any)
  *   POST   /api/session               { token, label? } -> Me; makes a session and sets its cookie
  *   DELETE /api/session               ends the session and clears the cookie
@@ -313,6 +341,8 @@ export const PATHS = {
   blobJoin: (sha256: string) => `/api/blobs/${sha256}/join`,
   file: (askId: number, index: number) => `/api/files/${askId}/${index}`,
   plugin: (id: string, path: string) => `/plugins/${id}/${path}`,
+  projectIcon: (project: string, version: number) =>
+    `/api/projects/${encodeURIComponent(project)}/icon?v=${version}`,
   session: "/api/session",
   pair: "/api/pair",
   passkeyOptions: "/api/passkey/options",

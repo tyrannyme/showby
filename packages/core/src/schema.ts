@@ -3,6 +3,7 @@
 // SQLite and a Durable Object's alike. Add a new migration at the end; never
 // change one that has shipped.
 import { DEVICE_TABLES, DEVICE_TABLES_ENDED, DEVICE_TABLES_TREE } from "./devices.ts";
+import { ICON_TABLES } from "./icons.ts";
 import type { Sql } from "./ports.ts";
 
 type Step = string | ((sql: Sql) => void);
@@ -216,6 +217,8 @@ const MIGRATIONS: Step[][] = [
   ],
   // A notification held back names the device the person was using.
   [`ALTER TABLE push_log ADD COLUMN viewer TEXT`],
+  // Project icons (J9): every change is a row, so nothing is lost.
+  ICON_TABLES,
 ];
 
 /** The schema version this code expects. */

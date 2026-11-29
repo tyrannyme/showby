@@ -34,6 +34,7 @@ import {
   normalizeOrigin,
   sessionCookie,
 } from "./devices.ts";
+import { mountIcons } from "./icons.ts";
 import { createNotifier, ORIGIN_KEY } from "./push/notifier.ts";
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -554,6 +555,14 @@ export function createApp(deps: AppDeps): App {
     return new Response(stored.body, { headers });
   });
 
+  const icons = mountIcons(app, {
+    core,
+    blobs,
+    requireActor: (request) => requireActor(request, null),
+    isDocumentRequest,
+    disposition,
+  });
+
   app.post("/api/:operation", async (c) => {
     const name = c.req.param("operation");
     if (!Object.hasOwn(OPERATIONS, name)) {
@@ -583,6 +592,9 @@ export function createApp(deps: AppDeps): App {
     // fetch, so the server does those around the core's call.
     if (name === "pushKey" && permits(OPERATIONS.pushKey.scope, actor.scopes)) {
       await notifier.keys();
+    }
+    if (name === "setProjectIcon" && permits(OPERATIONS.setProjectIcon.scope, actor.scopes)) {
+      await icons.sniff(input);
     }
     let output = call(actor, input);
     if (name === "subscribePush") rememberOrigin(request);

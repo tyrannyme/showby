@@ -14,5 +14,6 @@ export {
   type SignedIn,
   type StoredPasskey,
 } from "./devices.ts";
+export { ICON_LIMITS, iconType, type IconType } from "./icons.ts";
 export { mimeFromName, probe, type ProbeSource } from "./probe/index.ts";
 export { createSha256, sha256Hex, type Hasher } from "./sha256.ts";

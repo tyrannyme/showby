@@ -36,6 +36,7 @@ import {
 } from "@showby/protocol";
 import type { Core, CoreDeps, CoreOperationName, PushTarget, Sql, SqlValue } from "./ports.ts";
 import { createDevices, parentOf } from "./devices.ts";
+import { createIcons } from "./icons.ts";
 import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -475,6 +476,8 @@ export function createCore(deps: CoreDeps): Core {
     return record;
   }
 
+  const icons = createIcons({ sql, emit, getBlob });
+
   function askRow(id: number): AskRow {
     const row = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", id));
     if (!row) throw noSuchAsk(id);
@@ -547,6 +550,7 @@ export function createCore(deps: CoreDeps): Core {
     )) {
       counts.set(r.project, { open: r.open, held: r.held, last: r.last });
     }
+    const iconFields = icons.fieldsByProject();
     const inWindow = new Map<string, number>();
     for (const ask of openAsks()) {
       if (view.places.get(ask.id) === "window") {
@@ -565,7 +569,7 @@ export function createCore(deps: CoreDeps): Core {
         createdAt: row.created_at,
       };
       if (c?.last) summary.lastAskAt = c.last;
-      return summary;
+      return { ...summary, ...iconFields.get(row.name) };
     });
   }
 
@@ -866,7 +870,12 @@ export function createCore(deps: CoreDeps): Core {
         emit("ask.superseded", now, { askId: old.id, ...whereOf(old), data: { replacedBy: id } });
       }
       if (held) emit("ask.held", now, { askId: id, ...whereOf(input) });
-      return { ask: askById(id, now), replaced: replaced.map((r) => r.id), warnings };
+      return {
+        ask: askById(id, now),
+        replaced: replaced.map((r) => r.id),
+        warnings,
+        projectIcon: icons.status(input.project),
+      };
     },
 
     withdraw(actor, input, now) {
@@ -1459,6 +1468,7 @@ export function createCore(deps: CoreDeps): Core {
       return { sent: row.failed_at === null };
     },
 
+    ...icons.handlers,
     ...devices.handlers,
   };
 
@@ -1513,6 +1523,8 @@ export function createCore(deps: CoreDeps): Core {
       );
       return row ? { blob: row.blob, mime: row.mime, name: row.name, size: row.size } : null;
     },
+
+    projectIconBlob: icons.iconFile,
 
     pluginBlob(pluginId: string, path: string) {
       const row = one(

@@ -174,6 +174,11 @@ export const AskResult = z.object({
   /** Ids of the asks this one superseded. */
   replaced: z.array(z.number().int()),
   warnings: z.array(z.string()),
+  /**
+   * Whether the ask's project has an icon (J9): set by an agent or by the
+   * person, none yet, or removed by the person, who then wants none.
+   */
+  projectIcon: z.enum(["agent", "person", "none", "removed"]).optional(),
 });
 export type AskResult = z.infer<typeof AskResult>;
 
@@ -229,6 +234,7 @@ export const EVENT_TYPES = [
   "plugin.changed",
   "project.paused",
   "project.resumed",
+  "project.icon",
   "focus.changed",
   "device.paired",
 ] as const;
@@ -374,6 +380,21 @@ export const Me = z.object({
 });
 export type Me = z.infer<typeof Me>;
 
+/** The largest project icon, in bytes (J9). */
+export const ICON_MAX_BYTES = 256 * 1024;
+/** The types a project icon may be, always decided by sniffing its bytes. */
+export const ICON_TYPES = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"] as const;
+
+/** A project's icon (J9): a small picture shown wherever the project is named. */
+export const ProjectIcon = z.object({
+  /** Where to fetch it, with its version in it, so a changed icon is never served stale. */
+  url: z.string(),
+  /** The person's icon stays until the person changes it; an agent's may be replaced. */
+  setBy: z.enum(["person", "agent"]),
+  at: z.string(),
+});
+export type ProjectIcon = z.infer<typeof ProjectIcon>;
+
 /** A project and how its asks stand. */
 export const ProjectSummary = z.object({
   name: z.string(),
@@ -387,6 +408,9 @@ export const ProjectSummary = z.object({
   held: z.number().int(),
   createdAt: z.string(),
   lastAskAt: z.string().optional(),
+  icon: ProjectIcon.optional(),
+  /** When the person removed the icon, while there is none: they want none. */
+  iconRemovedAt: z.string().optional(),
 });
 export type ProjectSummary = z.infer<typeof ProjectSummary>;
 
@@ -555,6 +579,8 @@ export const PushPayload = z.object({
   waiting: z.number().int().nonnegative(),
   /** Notifications with the same tag replace each other. */
   tag: z.string(),
+  /** The project's icon (J9), when every ask in the message belongs to one project that has one. */
+  icon: z.string().optional(),
 });
 export type PushPayload = z.infer<typeof PushPayload>;
 

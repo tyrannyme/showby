@@ -86,6 +86,14 @@ export type Core = {
       askId: number,
       index: number,
     ): { blob: string; mime: string; name: string; size: number } | null;
+    /**
+     * The blob and sniffed type behind a project's icon, with its version, when
+     * the actor may read the project's name; null otherwise (J9).
+     */
+    projectIconBlob(
+      actor: Actor,
+      project: string,
+    ): { blob: string; mime: string; size: number; version: number } | null;
     /** The blob and type behind an enabled plugin's file. */
     pluginBlob(pluginId: string, path: string): { blob: string; mime: string; size: number } | null;
     /** The highest event sequence number so far; 0 when none. */
