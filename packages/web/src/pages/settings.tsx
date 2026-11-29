@@ -11,7 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { DeckDevices, DevicesSection } from "@/components/devices";
+import { DeckDevices, DevicesSection, EndControl, useDevices } from "@/components/devices";
 import { ThisDevice } from "@/components/this-device";
 import { installState } from "@/lib/device";
 import { sendTest, turnOff, turnOn, usePushDevices, usePushState } from "@/lib/push";
@@ -20,7 +20,14 @@ import { useDeck } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, describe, keys, queryClient, useMe, useSettings, useThemes } from "@/lib/data";
 import { relative } from "@/lib/format";
-import { stateOf } from "@/lib/pairing";
+import {
+  belowOf,
+  endingQuestion,
+  endsDevice,
+  makerWords,
+  stateOf,
+  thrownOutMaker,
+} from "@/lib/pairing";
 import {
   BUILTIN_THEMES,
   guessScheme,
@@ -81,7 +88,7 @@ export function SettingsPage({ part }: { part?: string }) {
               {which === "device" && notified && <ThisDevice admin={admin} />}
               {which === "pace" && watch && <PaceSection admin={admin} />}
               {which === "themes" && watch && <ThemesSection admin={admin} />}
-              {which === "tokens" && admin && <TokensSection />}
+              {which === "tokens" && admin && me.data && <TokensSection me={me.data} deck />}
               {which === "plugins" && watch && <PluginsSection admin={admin} />}
             </div>
           </div>
@@ -101,7 +108,7 @@ export function SettingsPage({ part }: { part?: string }) {
         <>
           <PaceSection admin={admin} />
           <ThemesSection admin={admin} />
-          {admin && <TokensSection />}
+          {admin && me.data && <TokensSection me={me.data} deck={false} />}
           <PluginsSection admin={admin} />
         </>
       )}
@@ -522,15 +529,19 @@ function AddTheme() {
   );
 }
 
-const SCOPES = Scope.options;
-
-function TokensSection() {
+function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
   const tokens = useQuery({
     queryKey: keys.tokens,
     queryFn: async () => (await client.listTokens()).tokens,
   });
+  // Sessions and passkeys too, to say what a revoke takes with it; open mode has none.
+  const { rows } = useDevices(!me.open);
+  const tree = { ...rows, tokens: tokens.data ?? [] };
+  // A token holds no more than the device that makes it, so only those scopes are offered.
+  const offered = Scope.options.filter((scope) => me.scopes.includes(scope));
   const [name, setName] = useState("");
-  const [scopes, setScopes] = useState<Scope[]>(["ask"]);
+  const [scopes, setScopes] = useState<Scope[]>(() => offered.filter((scope) => scope === "ask"));
+  const [said, setSaid] = useState<string | null>(null);
   const [project, setProject] = useState("");
   const [lane, setLane] = useState("");
   const [secret, setSecret] = useState<{ token: Token; secret: string } | null>(null);
@@ -550,10 +561,6 @@ function TokensSection() {
       void queryClient.invalidateQueries({ queryKey: keys.tokens });
     },
   });
-  const revoke = useMutation({
-    mutationFn: (id: number) => client.revokeToken({ id }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.tokens }),
-  });
 
   return (
     <Section
@@ -562,26 +569,49 @@ function TokensSection() {
     >
       <ul className="flex flex-col divide-y divide-line border-y border-line">
         {tokens.data?.length === 0 && <li className="py-2 text-dim">No tokens yet.</li>}
-        {tokens.data?.map((token) => (
-          <li key={token.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-            <span>{token.name}</span>
-            <span className="font-mono text-xs">{token.scopes.join(" ")}</span>
-            <TokenLimits token={token} />
-            <span className="text-xs text-dim">
-              made {relative(token.createdAt)}
-              {token.lastUsedAt ? `, used ${relative(token.lastUsedAt)}` : ", never used"}
-            </span>
-            <button
-              type="button"
-              className="ml-auto text-xs text-dim hover:text-danger"
-              onClick={() => revoke.mutate(token.id)}
-            >
-              Revoke
-            </button>
-          </li>
-        ))}
+        {tokens.data?.map((token) => {
+          const node = { kind: "token", id: token.id } as const;
+          const below = belowOf(node, tree);
+          const maker = makerWords(token.madeBy);
+          return (
+            <li key={token.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+              <span className="flex min-w-0 flex-1 basis-56 flex-col">
+                <span className="flex flex-wrap items-baseline gap-x-3">
+                  <span>{token.name}</span>
+                  <span className="font-mono text-xs">{token.scopes.join(" ")}</span>
+                  <TokenLimits token={token} />
+                </span>
+                <span className="text-xs text-dim">
+                  {maker ? `made ${maker}, ` : "made "}
+                  {relative(token.createdAt)}
+                  {token.lastUsedAt ? `, used ${relative(token.lastUsedAt)}` : ", never used"}
+                  {(token.descendants ?? 0) > 0 && ` · ${token.descendants} made with it`}
+                </span>
+              </span>
+              <EndControl
+                what="token"
+                deck={deck}
+                action="Revoke"
+                question={endingQuestion(
+                  "token",
+                  token,
+                  endsDevice(node, me.session?.id, tree),
+                  below,
+                )}
+                below={below}
+                run={() => client.revokeToken({ id: token.id })}
+                onEnded={setSaid}
+              />
+            </li>
+          );
+        })}
       </ul>
-      <Problem error={tokens.error ?? revoke.error} />
+      {said && (
+        <p role="status" className="text-xs text-dim">
+          {said}
+        </p>
+      )}
+      <Problem error={tokens.error} />
       {secret && (
         <div className="flex flex-col gap-2 rounded-md border border-key p-3">
           <p>
@@ -640,7 +670,7 @@ function TokensSection() {
           ask and read answers there.
         </p>
         <div className="flex flex-wrap gap-4">
-          {SCOPES.map((scope) => (
+          {offered.map((scope) => (
             <label key={scope} className="flex items-center gap-2">
               <Checkbox
                 checked={scopes.includes(scope)}
@@ -712,7 +742,7 @@ function PluginsSection({ admin }: { admin: boolean }) {
     >
       <ul className="flex flex-col divide-y divide-line border-y border-line">
         {plugins.data?.length === 0 && <li className="py-2 text-dim">No plugins installed.</li>}
-        {plugins.data?.map(({ manifest, enabled }) => (
+        {plugins.data?.map(({ manifest, enabled, madeBy }) => (
           <li key={manifest.id} className="flex items-start gap-3 py-2.5">
             <Switch
               checked={enabled}
@@ -743,6 +773,7 @@ function PluginsSection({ admin }: { admin: boolean }) {
                   .filter(Boolean)
                   .join(" · ")}
               </span>
+              <PluginMaker enabled={enabled} madeBy={madeBy} />
               {enabled &&
                 statuses.map(
                   (status) =>
@@ -777,6 +808,25 @@ function PluginsSection({ admin }: { admin: boolean }) {
       </p>
     </Section>
   );
+}
+
+/**
+ * Who installed or last changed a plugin, when the server says. A plugin left
+ * off after that device was thrown out says so; only a device maker tells
+ * this apart, so a token or passkey maker is just named.
+ */
+function PluginMaker({ enabled, madeBy }: { enabled: boolean; madeBy: unknown }) {
+  const thrown = thrownOutMaker(madeBy);
+  if (!enabled && thrown) {
+    return (
+      <span className="text-xs text-danger">
+        Off: {thrown}, which installed or last changed it, was thrown out. Turn it on again only if
+        you trust it.
+      </span>
+    );
+  }
+  const maker = makerWords(madeBy);
+  return maker ? <span className="text-xs text-dim">installed or changed {maker}</span> : null;
 }
 
 // ---------------------------------------------------------------- the deck (phones)

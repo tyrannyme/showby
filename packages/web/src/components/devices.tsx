@@ -1,31 +1,37 @@
 // Settings, Devices (D1 to D4): this device, signing in another one with a QR
 // code, a short code or a link, passkeys, and every signed-in device. Hidden
 // in open mode, where nothing signs in.
-import { type Me, type Passkey, qr, type Session } from "@showby/protocol";
+import { type Me, type Passkey, qr, type Scope, type Session, type Token } from "@showby/protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Check, Copy, Fingerprint, QrCode as QrIcon } from "lucide-react";
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Group, Section } from "@/components/rows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { client, onEvent } from "@/lib/client";
 import { can, describe, keys, queryClient } from "@/lib/data";
 import { relative } from "@/lib/format";
 import { addPasskey, passkeysHere } from "@/lib/passkeys";
 import {
+  type Below,
+  belowOf,
   countdown,
   descendantsOf,
-  endedWords,
   endingQuestion,
   endsDevice,
   howWords,
+  offersSettings,
   pairedLabel,
+  pairingScopes,
   qrPath,
   secondsLeft,
   stateOf,
   stateWords,
   stepPairing,
+  type ThrownKind,
+  throwOutWords,
   viaWords,
 } from "@/lib/pairing";
 import { passkeyProblem, supportWords } from "@/lib/webauthn";
@@ -88,10 +94,19 @@ function Problem({ error, className }: { error: unknown; className?: string }) {
   );
 }
 
+/** Throwing one out can end devices, passkeys and tokens, and switch plugins off. */
 const refresh = () => {
-  void queryClient.invalidateQueries({ queryKey: keys.sessions });
-  void queryClient.invalidateQueries({ queryKey: keys.passkeys });
+  for (const queryKey of [keys.sessions, keys.passkeys, keys.tokens, keys.plugins]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
 };
+
+/** Everything the page lists that can hang from something: for counting what goes with it. */
+export interface TreeRows {
+  sessions: Session[];
+  passkeys: Passkey[];
+  tokens: Token[];
+}
 
 // ---------------------------------------------------------------- signing in another device
 
@@ -99,9 +114,12 @@ const refresh = () => {
  * A QR code, a short code and a link that sign in one other device, once,
  * within ten minutes; and the moment it does, its name (D1, D3).
  */
-export function PairPanel({ deck }: { deck: boolean }) {
+export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Scope[] }) {
   const [state, dispatch] = useReducer(stepPairing, { phase: "idle" });
   const [now, setNow] = useState(() => Date.now());
+  const [settings, setSettings] = useState(false);
+  // Only the latest start's answer counts: a new code replaces the one before it.
+  const latest = useRef(0);
   const waiting = state.phase === "waiting";
 
   useEffect(() => {
@@ -125,17 +143,47 @@ export function PairPanel({ deck }: { deck: boolean }) {
     [],
   );
 
-  const start = () => {
+  const start = (changeSettings = settings) => {
+    const mine = ++latest.current;
     dispatch({ type: "start" });
-    client.startPairing({}).then(
+    client.startPairing({ scopes: pairingScopes(scopes, changeSettings) }).then(
       (pairing) => {
+        if (mine !== latest.current) return;
         const at = Date.now();
         setNow(at);
         dispatch({ type: "started", pairing, now: at });
       },
-      (error: unknown) => dispatch({ type: "failed", error }),
+      (error: unknown) => mine === latest.current && dispatch({ type: "failed", error }),
     );
   };
+
+  // Off by default; a code already showing is replaced by one that matches.
+  const choice = offersSettings(scopes) && (
+    <label
+      className={cn(
+        "flex cursor-pointer items-center gap-3",
+        deck ? "-mx-4 min-h-[60px] border-b border-line px-4 py-2" : "self-start",
+      )}
+    >
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={cn(deck ? "text-base leading-tight" : "text-sm")}>
+          Let it change settings too
+        </span>
+        <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>
+          Tokens, plugins, pace and held lanes. Leave off for a phone you only answer on.
+        </span>
+      </span>
+      <Switch
+        size={deck ? "lg" : "default"}
+        checked={settings}
+        disabled={state.phase === "starting"}
+        onCheckedChange={(checked) => {
+          setSettings(checked);
+          if (state.phase === "waiting") start(checked);
+        }}
+      />
+    </label>
+  );
 
   const big = deck ? "h-[52px] w-full rounded-lg text-base" : "h-9 self-start";
   const keyButton = "gap-2 bg-key text-key-foreground hover:bg-key/90";
@@ -147,10 +195,11 @@ export function PairPanel({ deck }: { deck: boolean }) {
           Show a QR code to point the other device's camera at, or a short code to type. Each works
           once, for 10 minutes.
         </p>
+        {choice}
         <Button
           className={cn(big, keyButton)}
           disabled={state.phase === "starting"}
-          onClick={start}
+          onClick={() => start()}
         >
           <QrIcon className="size-[18px]" />
           {state.phase === "starting" ? "Making a code…" : "Sign in another device"}
@@ -181,7 +230,8 @@ export function PairPanel({ deck }: { deck: boolean }) {
             "The code ran out unused, so it no longer works."
           )}
         </p>
-        <Button variant="outline" className={cn(big, "bg-raised")} onClick={start}>
+        {choice}
+        <Button variant="outline" className={cn(big, "bg-raised")} onClick={() => start()}>
           {used ? "Sign in another device" : "Make a new code"}
         </Button>
       </div>
@@ -252,6 +302,7 @@ export function PairPanel({ deck }: { deck: boolean }) {
         </div>
         {code}
         {link}
+        {choice}
         {footer}
       </div>
     );
@@ -269,6 +320,7 @@ export function PairPanel({ deck }: { deck: boolean }) {
             <span className="text-xs text-dim">Or send it the link</span>
             {link}
           </div>
+          {choice}
           {footer}
         </div>
       </div>
@@ -339,26 +391,29 @@ function RenameField({
  * Throwing something out: at once when it takes nothing with it, or after a
  * question that says how many others go with it.
  */
-function EndControl({
+export function EndControl({
   what,
   question,
   action,
   run,
+  below,
   deck,
   onEnded,
 }: {
-  what: "device" | "passkey";
+  what: ThrownKind;
   question: string | null;
   action: string;
-  run: () => Promise<{ ended: number }>;
+  run: () => Promise<{ ended: number; pluginsOff: number }>;
+  /** What the page lists below it, by kind, counted before it goes. */
+  below?: Below;
   deck: boolean;
   /** The row goes once it ends, so the list says what happened. */
   onEnded: (words: string) => void;
 }) {
   const [asking, setAsking] = useState(false);
   const end = useMutation({
-    mutationFn: run,
-    onSuccess: (done) => onEnded(endedWords(what, done.ended)),
+    mutationFn: async () => throwOutWords(what, await run(), below),
+    onSuccess: onEnded,
     onSettled: () => {
       setAsking(false);
       refresh();
@@ -477,13 +532,13 @@ function PasskeysPart({
   admin,
   deck,
   passkeys,
-  sessions,
+  rows,
 }: {
   me: Me;
   admin: boolean;
   deck: boolean;
   passkeys: Passkey[] | undefined;
-  sessions: Session[] | undefined;
+  rows: TreeRows;
 }) {
   const support = passkeysHere();
   const [said, setSaid] = useState<{ text: string; warn: boolean } | null>(null);
@@ -553,7 +608,6 @@ function PasskeysPart({
       {said.text}
     </p>
   );
-  const rows = { sessions: sessions ?? [], passkeys: passkeys ?? [] };
   const list =
     admin && passkeys ? (
       passkeys.length === 0 ? (
@@ -588,7 +642,9 @@ function PasskeysPart({
                   "passkey",
                   passkey,
                   endsDevice({ kind: "passkey", id: passkey.id }, me.session?.id, rows),
+                  belowOf({ kind: "passkey", id: passkey.id }, rows),
                 )}
+                below={belowOf({ kind: "passkey", id: passkey.id }, rows)}
                 run={() => client.removePasskey({ id: passkey.id })}
                 onEnded={(text) => setSaid({ text, warn: false })}
               />
@@ -623,7 +679,7 @@ function SessionRow({
   row: Session;
   me: Me;
   deck: boolean;
-  rows: { sessions: Session[]; passkeys: Passkey[] };
+  rows: TreeRows;
   onEnded: (words: string) => void;
 }) {
   const [renaming, setRenaming] = useState(false);
@@ -638,6 +694,7 @@ function SessionRow({
     gone && descendantsOf(row) > 0 ? `${descendantsOf(row)} still signed in from it` : null,
   ].filter(Boolean);
   const takesMe = endsDevice({ kind: "session", id: row.id }, me.session?.id, rows);
+  const below = belowOf({ kind: "session", id: row.id }, rows);
   return (
     <li
       className={cn(
@@ -677,7 +734,8 @@ function SessionRow({
           {/* On the deck the actions sit on a line of their own, under the thumb. */}
           <span
             className={cn(
-              "flex flex-wrap items-center",
+              // A question about signing it out takes a line of its own, under the row.
+              "flex flex-wrap items-center has-[[role=alertdialog]]:basis-full",
               deck ? "-ml-1 basis-full gap-x-5" : "shrink-0 gap-x-3",
             )}
           >
@@ -698,7 +756,8 @@ function SessionRow({
                 what="device"
                 deck={deck}
                 action={gone ? "Sign out everything from it" : "Sign out"}
-                question={endingQuestion("device", row, takesMe)}
+                question={endingQuestion("device", row, takesMe, below)}
+                below={below}
                 run={() => client.revokeSession({ id: row.id })}
                 onEnded={onEnded}
               />
@@ -710,17 +769,8 @@ function SessionRow({
   );
 }
 
-function SessionsPart({
-  me,
-  deck,
-  sessions,
-  passkeys,
-}: {
-  me: Me;
-  deck: boolean;
-  sessions: Session[];
-  passkeys: Passkey[];
-}) {
+function SessionsPart({ me, deck, rows }: { me: Me; deck: boolean; rows: TreeRows }) {
+  const { sessions } = rows;
   // Live ones first, this device at the top; ones that left keep their place after.
   const sorted = sessions.toSorted(
     (a, b) =>
@@ -738,14 +788,7 @@ function SessionsPart({
       )}
       <ul className={cn("flex flex-col", !deck && "divide-y divide-line border-y border-line")}>
         {sorted.map((row) => (
-          <SessionRow
-            key={row.id}
-            row={row}
-            me={me}
-            deck={deck}
-            rows={{ sessions, passkeys }}
-            onEnded={setSaid}
-          />
+          <SessionRow key={row.id} row={row} me={me} deck={deck} rows={rows} onEnded={setSaid} />
         ))}
       </ul>
     </>
@@ -754,7 +797,8 @@ function SessionsPart({
 
 // ---------------------------------------------------------------- the whole part
 
-function useDevices(admin: boolean) {
+/** The lists a throw-out is counted against; only an admin may read them. */
+export function useDevices(admin: boolean) {
   const sessions = useQuery({
     queryKey: keys.sessions,
     queryFn: async () => (await client.listSessions()).sessions,
@@ -765,14 +809,24 @@ function useDevices(admin: boolean) {
     queryFn: async () => (await client.listPasskeys()).passkeys,
     enabled: admin,
   });
-  return { sessions, passkeys };
+  const tokens = useQuery({
+    queryKey: keys.tokens,
+    queryFn: async () => (await client.listTokens()).tokens,
+    enabled: admin,
+  });
+  const rows: TreeRows = {
+    sessions: sessions.data ?? [],
+    passkeys: passkeys.data ?? [],
+    tokens: tokens.data ?? [],
+  };
+  return { sessions, passkeys, rows };
 }
 
 /** Settings, Devices on the desk: one section. */
 export function DevicesSection({ me, focus }: { me: Me; focus?: boolean }) {
   const admin = can(me.scopes, "admin");
   const pairs = can(me.scopes, "answer") || can(me.scopes, "review");
-  const { sessions, passkeys } = useDevices(admin);
+  const { sessions, passkeys, rows } = useDevices(admin);
   const current = sessions.data?.find((row) => row.current || row.id === me.session?.id);
   useEffect(() => {
     if (focus) document.getElementById("devices")?.scrollIntoView();
@@ -791,33 +845,20 @@ export function DevicesSection({ me, focus }: { me: Me; focus?: boolean }) {
       {pairs && (
         <div className="flex flex-col gap-2">
           <h3 className={sub}>Sign in another device</h3>
-          <PairPanel deck={false} />
+          <PairPanel deck={false} scopes={me.scopes} />
         </div>
       )}
       {(pairs || admin) && (
         <div className="flex flex-col gap-2">
           <h3 className={sub}>Passkeys</h3>
-          <PasskeysPart
-            me={me}
-            admin={admin}
-            deck={false}
-            passkeys={passkeys.data}
-            sessions={sessions.data}
-          />
+          <PasskeysPart me={me} admin={admin} deck={false} passkeys={passkeys.data} rows={rows} />
           <Problem error={passkeys.error} />
         </div>
       )}
       {admin && (
         <div className="flex flex-col gap-2">
           <h3 className={sub}>Signed-in devices</h3>
-          {sessions.data && (
-            <SessionsPart
-              me={me}
-              deck={false}
-              sessions={sessions.data}
-              passkeys={passkeys.data ?? []}
-            />
-          )}
+          {sessions.data && <SessionsPart me={me} deck={false} rows={rows} />}
           <Problem error={sessions.error} />
         </div>
       )}
@@ -829,7 +870,7 @@ export function DevicesSection({ me, focus }: { me: Me; focus?: boolean }) {
 export function DeckDevices({ me }: { me: Me }) {
   const admin = can(me.scopes, "admin");
   const pairs = can(me.scopes, "answer") || can(me.scopes, "review");
-  const { sessions, passkeys } = useDevices(admin);
+  const { sessions, passkeys, rows } = useDevices(admin);
   const current = sessions.data?.find((row) => row.current || row.id === me.session?.id);
   return (
     <div className="flex flex-col pb-4">
@@ -839,27 +880,19 @@ export function DeckDevices({ me }: { me: Me }) {
       {pairs && (
         <Group title="Sign in another device">
           <div className="px-4 py-4">
-            <PairPanel deck />
+            <PairPanel deck scopes={me.scopes} />
           </div>
         </Group>
       )}
       {(pairs || admin) && (
         <Group title="Passkeys">
-          <PasskeysPart
-            me={me}
-            admin={admin}
-            deck
-            passkeys={passkeys.data}
-            sessions={sessions.data}
-          />
+          <PasskeysPart me={me} admin={admin} deck passkeys={passkeys.data} rows={rows} />
           {passkeys.error ? <Problem error={passkeys.error} className="px-4 py-2" /> : null}
         </Group>
       )}
       {admin && (
         <Group title="Signed-in devices">
-          {sessions.data && (
-            <SessionsPart me={me} deck sessions={sessions.data} passkeys={passkeys.data ?? []} />
-          )}
+          {sessions.data && <SessionsPart me={me} deck rows={rows} />}
           {sessions.error ? <Problem error={sessions.error} className="px-4 py-2" /> : null}
         </Group>
       )}

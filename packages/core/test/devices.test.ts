@@ -93,6 +93,21 @@ describe("the core checks the caller inside each transaction", () => {
     expect(r.core.redeemPairing({ secret: url.split("#")[1]! }, undefined, "phone")).toBeNull();
   });
 
+  test("D1: the name the maker gave a pairing wins over the one the new device sends", () => {
+    const r = rig();
+    const laptop = personSession(r);
+    const named = r.core.startPairing(laptop, { label: "Kitchen tablet" });
+    const made = r.core.redeemPairing({ secret: named.url.split("#")[1]! }, "Chrome on Linux", "x");
+    expect(r.core.sessionInfo(made!.actor.sessionId!)?.label).toBe("Kitchen tablet");
+    const unnamed = r.core.startPairing(laptop, undefined);
+    const own = r.core.redeemPairing(
+      { secret: unnamed.url.split("#")[1]! },
+      "Chrome on Linux",
+      "x",
+    );
+    expect(r.core.sessionInfo(own!.actor.sessionId!)?.label).toBe("Chrome on Linux");
+  });
+
   test("D5: the copy holds at most 50 passkeys and refuses the next in plain words", () => {
     const r = rig();
     // Each from a session of its own token, so no one maker reaches its own bound.

@@ -1004,7 +1004,9 @@ export function createDevices(deps: DeviceDeps): {
         // A pairing whose maker no longer works is worth nothing.
         if (!works(row.parent, now)) return null;
         const scopes = JSON.parse(row.scopes) as Scope[];
-        const name = cleanLabel(label ?? row.label ?? fallback);
+        // The name the maker chose (showby signin --label) wins over the one
+        // the new device guesses for itself.
+        const name = cleanLabel(row.label ?? label ?? fallback);
         const made = createSession({
           scopes,
           project: row.project,

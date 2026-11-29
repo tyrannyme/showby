@@ -232,11 +232,8 @@ function build(spec: Spec, now: number): Ask {
  */
 export type MockMode = "open" | "remote" | "signed-out";
 
-/** Where a sample device or passkey came from. */
-type Parent =
-  | { kind: "person" }
-  | { kind: "token"; id: number; label: string }
-  | { kind: "session" | "passkey"; id: number };
+/** Where a sample device, passkey, token or plugin came from. */
+type Parent = { kind: "person" } | { kind: "session" | "passkey" | "token"; id: number };
 
 /**
  * Sessions and passkeys as the sample keeps them: each with its maker, and
@@ -248,10 +245,12 @@ type MockSession = Omit<Session, "madeBy" | "descendants" | "current" | "state">
   state: "live" | "left" | "lapsed" | "ended";
 };
 type MockPasskey = Omit<Passkey, "madeBy" | "descendants"> & { parent: Parent; ended?: boolean };
+type MockToken = Omit<Token, "madeBy" | "descendants"> & { parent: Parent; ended?: boolean };
+type Node = "session" | "passkey" | "token";
 
-/** Whether a sample row was made by the session or passkey named. */
-const madeFrom = (row: { parent: Parent }, kind: "session" | "passkey", id: number) =>
-  row.parent.kind === kind && "id" in row.parent && row.parent.id === id;
+/** Whether a sample row was made by the session, passkey or token named. */
+const madeFrom = (parent: Parent, kind: Node, id: number) =>
+  parent.kind === kind && "id" in parent && parent.id === id;
 
 /** A code the sample sign-in screen takes, besides one made on a sample device. */
 export const MOCK_CODE = "K7MW-3QXP";
@@ -318,6 +317,18 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
     },
     {
       manifest: {
+        id: "tilemap",
+        name: "Tile map",
+        version: "0.4.0",
+        description: "Shows a level's tile map with its layers.",
+        kinds: [{ kind: "tilemap", name: "Tile map", match: { ext: [".tmj"] }, price: 15 }],
+      },
+      enabled: true,
+      files: [],
+      installedAt: new Date(now - 86_400_000 * 100).toISOString(),
+    },
+    {
+      manifest: {
         id: "gltf",
         name: "glTF viewer",
         version: "1.0.1",
@@ -329,13 +340,21 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       installedAt: new Date(now - 86_400_000).toISOString(),
     },
   ];
-  let tokens: Token[] = [
+  // Who installed or last changed each plugin: the tile map came from the
+  // Android phone, so throwing that phone out switches it off.
+  const pluginMakers = new Map<string, Parent>([
+    ["frame-compare", { kind: "session", id: 3 }],
+    ["tilemap", { kind: "session", id: 2 }],
+    ["gltf", { kind: "person" }],
+  ]);
+  const tokens: MockToken[] = [
     {
       id: 1,
       name: "orchestrator",
       scopes: ["review", "watch"],
       createdAt: new Date(now - 86_400_000 * 2).toISOString(),
       lastUsedAt: new Date(now - 600_000).toISOString(),
+      parent: { kind: "person" },
     },
     {
       id: 2,
@@ -344,6 +363,15 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       project: "game",
       lane: "ui-*",
       createdAt: new Date(now - 86_400_000).toISOString(),
+      parent: { kind: "person" },
+    },
+    {
+      id: 3,
+      name: "phone shortcuts",
+      scopes: ["answer"],
+      createdAt: new Date(now - 86_400_000 * 110).toISOString(),
+      lastUsedAt: new Date(now - 86_400_000 * 2).toISOString(),
+      parent: { kind: "session", id: 2 },
     },
   ];
   // Push devices by endpoint: another of the sample person's, and this one
@@ -423,7 +451,7 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       via: "token",
       createdAt: ago(60 * 24 * 2),
       lastUsedAt: ago(60 * 5),
-      parent: { kind: "token", id: 2, label: "orchestrator" },
+      parent: { kind: "token", id: 1 },
       state: "live",
     },
   ];
@@ -446,49 +474,84 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
   ];
   /** Credential ids the fake authenticator holds, by passkey id. */
   const credentials = new Map<number, string>([[1, "bW9jay1wYXNza2V5LTE"]]);
-  let pairing: { code: string; secret: string; expiresAt: number } | null = null;
+  let pairing: {
+    code: string;
+    secret: string;
+    expiresAt: number;
+    label?: string;
+    scopes: Session["scopes"];
+  } | null = null;
   let pairingTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** Live sessions and passkeys under one, however deep, through ones that left. */
-  function descendants(kind: "session" | "passkey", id: number): number {
+  /** Live sessions, passkeys and tokens under one, however deep, through ones that left. */
+  function descendants(kind: Node, id: number): number {
     let count = 0;
     for (const each of sessions) {
-      if (each.state === "ended" || !madeFrom(each, kind, id)) continue;
+      if (each.state === "ended" || !madeFrom(each.parent, kind, id)) continue;
       count += (each.state === "live" ? 1 : 0) + descendants("session", each.id);
     }
     for (const each of passkeys) {
-      if (each.ended || !madeFrom(each, kind, id)) continue;
+      if (each.ended || !madeFrom(each.parent, kind, id)) continue;
       count += 1 + descendants("passkey", each.id);
     }
-    return count;
-  }
-
-  /** Throw out everything under one; returns how many live ones ended. */
-  function endUnder(kind: "session" | "passkey", id: number): number {
-    let count = 0;
-    for (const each of sessions) {
-      if (each.state === "ended" || !madeFrom(each, kind, id)) continue;
-      count += each.state === "live" ? 1 : 0;
-      each.state = "ended";
-      count += endUnder("session", each.id);
-    }
-    for (const each of passkeys) {
-      if (each.ended || !madeFrom(each, kind, id)) continue;
-      each.ended = true;
-      credentials.delete(each.id);
-      count += 1 + endUnder("passkey", each.id);
+    for (const each of tokens) {
+      if (each.ended || !madeFrom(each.parent, kind, id)) continue;
+      count += 1 + descendants("token", each.id);
     }
     return count;
   }
 
+  /**
+   * Throw out everything under one, and switch off the plugins any of them
+   * installed or changed; returns how many live ones ended and plugins went off.
+   */
+  function throwOut(top: Node, topId: number): { ended: number; pluginsOff: number } {
+    let pluginsOff = 0;
+    const under = (kind: Node, id: number): number => {
+      for (const plugin of plugins) {
+        const maker = pluginMakers.get(plugin.manifest.id);
+        if (plugin.enabled && maker && madeFrom(maker, kind, id)) {
+          plugin.enabled = false;
+          pluginsOff++;
+        }
+      }
+      let count = 0;
+      for (const each of sessions) {
+        if (each.state === "ended" || !madeFrom(each.parent, kind, id)) continue;
+        count += each.state === "live" ? 1 : 0;
+        each.state = "ended";
+        count += under("session", each.id);
+      }
+      for (const each of passkeys) {
+        if (each.ended || !madeFrom(each.parent, kind, id)) continue;
+        each.ended = true;
+        credentials.delete(each.id);
+        count += 1 + under("passkey", each.id);
+      }
+      for (const each of tokens) {
+        if (each.ended || !madeFrom(each.parent, kind, id)) continue;
+        each.ended = true;
+        count += 1 + under("token", each.id);
+      }
+      return count;
+    };
+    const ended = under(top, topId);
+    if (pluginsOff > 0) emit("plugin.changed");
+    if (sessions.find((each) => each.id === current)?.state === "ended") signedIn = false;
+    return { ended, pluginsOff };
+  }
+
+  /** As the server names a maker: a thrown-out device keeps its name and loses its state. */
   function madeByOf(parent: Parent): Session["madeBy"] {
     if (parent.kind === "person") return { kind: "person" };
-    if (parent.kind === "token") return { kind: "token", id: parent.id, label: parent.label };
+    if (parent.kind === "token") {
+      return { kind: "token", id: parent.id, label: tokens.find((t) => t.id === parent.id)?.name };
+    }
     if (parent.kind === "passkey") {
       const passkey = passkeys.find((each) => each.id === parent.id && !each.ended);
       return { kind: "passkey", id: parent.id, label: passkey?.label };
     }
-    const session = sessions.find((each) => each.id === parent.id && each.state !== "ended");
+    const session = sessions.find((each) => each.id === parent.id);
     return {
       kind: "session",
       id: parent.id,
@@ -506,6 +569,25 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       madeBy: madeByOf(parent),
       descendants: descendants("session", session.id),
     };
+  }
+
+  function listedToken(token: MockToken): Token {
+    const { parent, ended: _ended, ...rest } = token;
+    return {
+      ...copy(rest),
+      madeBy: madeByOf(parent),
+      descendants: descendants("token", token.id),
+    };
+  }
+
+  function listedPlugin(plugin: InstalledPlugin): InstalledPlugin {
+    const maker = pluginMakers.get(plugin.manifest.id);
+    return { ...copy(plugin), ...(maker ? { madeBy: madeByOf(maker) } : {}) };
+  }
+
+  /** Who is asking, as a maker: this device when signed in, else the person token. */
+  function caller(): Parent {
+    return mode === "remote" && signedIn ? { kind: "session", id: current } : { kind: "person" };
   }
 
   function listedPasskey(passkey: MockPasskey): Passkey {
@@ -627,13 +709,18 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
   }
 
   /** A new session for this browser, made from `parent`. */
-  function signInAs(via: Session["via"], label: string | undefined, parent: Parent) {
+  function signInAs(
+    via: Session["via"],
+    label: string | undefined,
+    parent: Parent,
+    scopes: Session["scopes"] = ALL,
+  ) {
     const id = Math.max(0, ...sessions.map((each) => each.id)) + 1;
     const at = new Date().toISOString();
     sessions.push({
       id,
       label: label ?? "Chrome on Android",
-      scopes: ALL,
+      scopes,
       via,
       createdAt: at,
       lastUsedAt: at,
@@ -869,7 +956,7 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       return { deleted: themes.length < before };
     },
     async listPlugins() {
-      return { plugins: copy(plugins) };
+      return { plugins: plugins.map(listedPlugin) };
     },
     async putPlugin(input) {
       const plugin: InstalledPlugin = {
@@ -879,15 +966,17 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
         installedAt: new Date().toISOString(),
       };
       plugins = [...plugins.filter((p) => p.manifest.id !== input.manifest.id), plugin];
+      pluginMakers.set(plugin.manifest.id, caller());
       emit("plugin.changed");
-      return copy(plugin);
+      return listedPlugin(plugin);
     },
     async setPluginEnabled({ id, enabled }) {
       const plugin = plugins.find((p) => p.manifest.id === id);
       if (!plugin) throw new ShowbyError("not_found", `There is no plugin ${id}.`);
       plugin.enabled = enabled;
+      pluginMakers.set(id, caller());
       emit("plugin.changed");
-      return copy(plugin);
+      return listedPlugin(plugin);
     },
     async deletePlugin({ id }) {
       const before = plugins.length;
@@ -896,24 +985,38 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       return { deleted: plugins.length < before };
     },
     async listTokens() {
-      return { tokens: copy(tokens) };
+      return { tokens: tokens.filter((token) => !token.ended).map(listedToken) };
     },
     async createToken(input) {
-      const token: Token = {
-        id: tokens.length + 1,
+      const held = meNow().scopes;
+      const missing = input.scopes.filter((scope) => !held.includes(scope));
+      if (missing.length > 0) {
+        throw new ShowbyError(
+          "forbidden",
+          `A token can only get scopes you hold, and you do not hold ${missing.join(", ")}.`,
+          { hint: `Ask for some of: ${held.join(", ")}.` },
+        );
+      }
+      const token: MockToken = {
+        id: Math.max(0, ...tokens.map((each) => each.id)) + 1,
         name: input.name,
         scopes: input.scopes,
         project: input.project || undefined,
         lane: input.lane || undefined,
         createdAt: new Date().toISOString(),
+        parent: caller(),
       };
-      tokens = [...tokens, token];
-      return { token: copy(token), secret: `sby_demo${Math.random().toString(36).slice(2, 14)}` };
+      tokens.push(token);
+      return {
+        token: listedToken(token),
+        secret: `sby_demo${Math.random().toString(36).slice(2, 14)}`,
+      };
     },
     async revokeToken({ id }) {
-      const before = tokens.length;
-      tokens = tokens.filter((token) => token.id !== id);
-      return { revoked: tokens.length < before };
+      const token = tokens.find((each) => each.id === id && !each.ended);
+      if (!token) return { revoked: false, ended: 0, pluginsOff: 0 };
+      token.ended = true;
+      return { revoked: true, ...throwOut("token", id) };
     },
     async pushKey() {
       return {
@@ -982,15 +1085,18 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       const from: Parent = { kind: "session", id: 3 };
       if ("secret" in request) {
         if (!pairing || request.secret !== pairing.secret) throw unusableCode();
+        const used = pairing;
         pairing = null;
-        return signInAs("pairing", request.label, from);
+        // The name the maker chose wins over the one this device guesses.
+        return signInAs("pairing", used.label ?? request.label, from, used.scopes);
       }
       const code = normalizeCode(request.code);
       const made =
         pairing && normalizeCode(pairing.code) === code && pairing.expiresAt > Date.now();
       if (!made && code !== normalizeCode(MOCK_CODE)) throw unusableCode();
+      const used = made ? pairing : null;
       if (made) pairing = null;
-      return signInAs("pairing", request.label, from);
+      return signInAs("pairing", used?.label ?? request.label, from, used?.scopes);
     },
     async passkeyOptions() {
       return {
@@ -1024,18 +1130,16 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
     async revokeSession({ id }) {
       needSignedIn();
       const session = sessions.find((each) => each.id === id && each.state !== "ended");
-      if (!session) return { revoked: false, ended: 0 };
+      if (!session) return { revoked: false, ended: 0, pluginsOff: 0 };
       if (id === current) {
         // Leaving: only this device ends; what it made stays.
         session.state = "left";
         signedIn = false;
-        return { revoked: true, ended: 0 };
+        return { revoked: true, ended: 0, pluginsOff: 0 };
       }
       // Throwing out: it and everything it made.
       session.state = "ended";
-      const ended = endUnder("session", id);
-      if (sessions.find((each) => each.id === current)?.state === "ended") signedIn = false;
-      return { revoked: true, ended };
+      return { revoked: true, ...throwOut("session", id) };
     },
     async renameSession({ id, label }) {
       needSignedIn();
@@ -1050,10 +1154,14 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       needSignedIn();
       await sleep(250);
       clearTimeout(pairingTimer);
+      const held = sessions.find((each) => each.id === current)!.scopes;
+      const scopes = input?.scopes ?? held.filter((scope) => scope !== "ask" && scope !== "admin");
       const made = {
         code: randomCode(),
         secret: randomId(24),
         expiresAt: Date.now() + PAIRING_MINUTES * 60_000,
+        label: input?.label,
+        scopes,
       };
       pairing = made;
       const maker = current;
@@ -1067,14 +1175,14 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
         sessions.push({
           id,
           label,
-          scopes: ["review", "answer", "watch", "admin"],
+          scopes,
           via: "pairing",
           createdAt: at,
           lastUsedAt: at,
           parent: { kind: "session", id: maker },
           state: "live",
         });
-        emit("device.paired", undefined, { session: id, label, scopes: ["review", "answer"] });
+        emit("device.paired", undefined, { session: id, label, scopes });
       }, 6000);
       return {
         code: made.code,
@@ -1127,12 +1235,10 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
     async removePasskey({ id }) {
       needSignedIn();
       const passkey = passkeys.find((each) => each.id === id && !each.ended);
-      if (!passkey) return { removed: false, ended: 0 };
+      if (!passkey) return { removed: false, ended: 0, pluginsOff: 0 };
       passkey.ended = true;
       credentials.delete(id);
-      const ended = endUnder("passkey", id);
-      if (sessions.find((each) => each.id === current)?.state === "ended") signedIn = false;
-      return { removed: true, ended };
+      return { removed: true, ...throwOut("passkey", id) };
     },
   };
 
