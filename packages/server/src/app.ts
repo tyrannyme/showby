@@ -323,7 +323,11 @@ export function createApp(deps: AppDeps): App {
       return Response.json(existing);
     }
     return Response.json(
-      await storeBlob(sha256, body, { register: true, declared: declaredType(c.req.raw) }),
+      await storeBlob(sha256, body, {
+        register: true,
+        declared: declaredType(c.req.raw),
+        request: c.req.raw,
+      }),
     );
   });
 
@@ -342,7 +346,7 @@ export function createApp(deps: AppDeps): App {
     const joined = joinParts(parts);
     let record: BlobRecord;
     try {
-      record = await storeBlob(sha256, joined.body, { register: true });
+      record = await storeBlob(sha256, joined.body, { register: true, request: c.req.raw });
     } catch (error) {
       // A part that vanished while being read is the real reason.
       throw joined.failure() ?? error;
@@ -399,7 +403,7 @@ export function createApp(deps: AppDeps): App {
   async function storeBlob(
     sha256: string,
     body: ReadableStream<Uint8Array>,
-    options: { register: boolean; declared?: string },
+    options: { register: boolean; declared?: string; request?: Request },
   ): Promise<BlobRecord> {
     const hasher = (deps.sha256 ?? createSha256)();
     let size = 0;
@@ -447,6 +451,8 @@ export function createApp(deps: AppDeps): App {
     const mime = found.mime ?? options.declared;
     if (mime) record.mime = mime;
     if (found.duration !== undefined) record.duration = found.duration;
+    // The upload may have taken a long time: the caller must still be allowed.
+    if (options.request) requireActor(options.request, ["ask", "admin"]);
     core.registerBlob(record);
     return record;
   }
@@ -538,8 +544,12 @@ export function createApp(deps: AppDeps): App {
       throw new ShowbyError("not_found", `There is no operation called "${name}".`);
     }
     const operation = name as OperationName;
-    const actor = requireActor(c.req.raw, null);
+    // Checked before the body is read, so a stranger cannot make the server
+    // read one, and again after it has arrived, so a body sent slowly cannot
+    // outlast a sign-out. The core checks once more inside its transaction.
+    requireActor(c.req.raw, null);
     const input = await readJson(c.req.raw);
+    const actor = requireActor(c.req.raw, null);
     if (operation === "me") return Response.json(me(actor));
     return Response.json(await run(operation, actor, input, c.req.raw));
   });

@@ -2,7 +2,7 @@
 // statements, or a step that runs single statements, so it runs on Bun's
 // SQLite and a Durable Object's alike. Add a new migration at the end; never
 // change one that has shipped.
-import { DEVICE_TABLES } from "./devices.ts";
+import { DEVICE_TABLES, DEVICE_TABLES_ENDED } from "./devices.ts";
 import type { Sql } from "./ports.ts";
 
 type Step = string | ((sql: Sql) => void);
@@ -192,6 +192,8 @@ const MIGRATIONS: Step[][] = [
   ],
   // Signed-in devices: sessions, pairings and passkeys.
   DEVICE_TABLES,
+  // Leaving keeps a device in the tree; throwing out ends what hangs below it.
+  DEVICE_TABLES_ENDED,
 ];
 
 /** The schema version this code expects. */

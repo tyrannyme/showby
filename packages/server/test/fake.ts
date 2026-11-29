@@ -107,6 +107,8 @@ export function fakeCore() {
   // sessions, pairings and passkeys, and answers their operations.
   const real = createCore({ sql: memorySql(), now: () => new Date() });
   real.migrate();
+  // The fake agent token is token 1 there too, so sessions made from it have a live maker.
+  real.createToken({ scopes: ["admin"] }, { name: "agent", scopes: ["ask"], lane: "repo/*" });
   const devices = Object.fromEntries(
     [
       "createSession",

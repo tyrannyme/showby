@@ -45,13 +45,15 @@ export class Queue extends DurableObject<ShowbyEnv> {
       // A hibernating socket is still open; getWebSockets leaves out closed ones,
       // and a phone that puts the page away drops its socket. One whose
       // sign-in has ended does not count, even before it is closed.
-      watching: (scope) =>
-        looking(
+      watching: (scope) => {
+        this.closeEnded();
+        return looking(
           ctx.getWebSockets(viewingTag(scope)),
           (socket) => ctx.getTags(socket),
           (socket) => socket.readyState === WebSocket.OPEN,
           (key) => this.app.accessValid(key),
-        ),
+        );
+      },
       background: (work) => ctx.waitUntil(work.finally(() => this.schedule())),
     });
     this.app.onChange((seq) => this.broadcast(seq));
@@ -123,6 +125,8 @@ export class Queue extends DurableObject<ShowbyEnv> {
   }
 
   private broadcast(seq: number) {
+    // A session that lapsed is noticed here; its socket gets nothing more.
+    this.closeEnded();
     const message = JSON.stringify({ seq });
     for (const socket of this.ctx.getWebSockets()) {
       try {

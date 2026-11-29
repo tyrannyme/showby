@@ -120,6 +120,15 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
 
     // Open live sockets, for telling the notifier whether the person is looking.
     const sockets = new Set<ServerWebSocket<LiveData>>();
+    /** Close every socket whose sign-in no longer works: ended, revoked or lapsed. */
+    function closeEnded() {
+      for (const ws of sockets) {
+        if (!app.accessValid(ws.data.access)) {
+          sockets.delete(ws);
+          ws.close(SIGNED_OUT, "Signed out.");
+        }
+      }
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopping = false;
     /** Run `tick` when the notifier next has something due. */
@@ -148,14 +157,11 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       pushFetch: options.pushFetch,
       sha256: nativeSha256,
       assets: createAssets(await pageSource()),
-      // A socket whose sign-in has ended does not count, even before it closes.
-      watching: (scope) =>
-        [...sockets].some(
-          (ws) =>
-            ws.readyState === 1 &&
-            ws.data.viewing.includes(scope) &&
-            app.accessValid(ws.data.access),
-        ),
+      // A socket whose sign-in has ended, or lapsed, is closed here and does not count.
+      watching: (scope) => {
+        closeEnded();
+        return [...sockets].some((ws) => ws.readyState === 1 && ws.data.viewing.includes(scope));
+      },
       // Nothing to keep alive here; when the work is done, the next tick may have moved.
       background: (work) => void work.catch(logFailure).finally(schedule),
     });
@@ -225,15 +231,13 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
     // Anything that came due while Showby was not running goes out now.
     app.tick().catch(logFailure).finally(schedule);
 
+    // A lapsed session is noticed before every broadcast; it gets nothing more.
     const unsubscribe = app.onChange((seq) => {
+      closeEnded();
       server.publish(LIVE_TOPIC, JSON.stringify({ seq }));
     });
     // A sign-out, a revoked token or a removed passkey closes its live sockets at once.
-    const stopWatchingAccess = app.onAccessEnded(() => {
-      for (const ws of sockets) {
-        if (!app.accessValid(ws.data.access)) ws.close(SIGNED_OUT, "Signed out.");
-      }
-    });
+    const stopWatchingAccess = app.onAccessEnded(closeEnded);
 
     let stopped: Promise<void> | null = null;
     return {

@@ -140,9 +140,12 @@ export async function devices(argv: string[], ctx: Context): Promise<number> {
     line(ctx.stdout, "Signed-in devices:");
     for (const s of sessions) {
       const lane = limits(s);
+      // A device that left or lapsed is listed only for what still hangs from it.
+      const gone =
+        s.state === "left" ? "  (signed out)" : s.state === "lapsed" ? "  (unused 90 days)" : "";
       line(
         ctx.stdout,
-        `${String(s.id).padStart(4)}  ${s.label}  ${s.scopes.join(",")}${lane}  by ${s.via}, last used ${s.lastUsedAt}${below(s.descendants)}`,
+        `${String(s.id).padStart(4)}  ${s.label}${gone}  ${s.scopes.join(",")}${lane}  by ${s.via}, last used ${s.lastUsedAt}${below(s.descendants)}`,
       );
     }
   }

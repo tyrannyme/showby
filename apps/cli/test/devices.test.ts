@@ -91,6 +91,7 @@ describe("showby devices", () => {
       label: "Chrome on Android",
       scopes: ["answer"],
       via: "pairing",
+      state: "live",
       createdAt: "2026-11-28T09:00:00.000Z",
       lastUsedAt: "2026-11-28T10:00:00.000Z",
       madeBy: { kind: "session", id: 1, label: "Laptop" },
@@ -129,6 +130,17 @@ describe("showby devices", () => {
     expect(await h.run(["devices"])).toBe(0);
     expect(h.out()).toContain("Chrome on Android  answer  project game  lane main  by pairing");
     expect(h.out()).toContain("Laptop  answer  project game  added");
+  });
+
+  test("D4: a device that signed out is marked, with what still hangs from it", async () => {
+    const client = fakeClient({
+      listSessions: () => ({ sessions: [{ ...sessions[0], state: "left" }] }),
+      listPasskeys: () => ({ passkeys: [] }),
+    });
+    const h = harness(client);
+    expect(await h.run(["devices"])).toBe(0);
+    expect(h.out()).toContain("Chrome on Android  (signed out)  answer");
+    expect(h.out()).toContain("(2 more end with it)");
   });
 
   test("D4: revoke signs a device out by its id", async () => {

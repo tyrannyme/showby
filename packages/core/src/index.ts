@@ -2,6 +2,10 @@ export * from "./ports.ts";
 export { createCore, VAPID_KEY } from "./core.ts";
 export { migrate, SCHEMA_VERSION } from "./schema.ts";
 export {
+  MAX_DEPTH,
+  MAX_PASSKEYS,
+  MAX_PER_MAKER,
+  MAX_SESSIONS,
   parentOf,
   type DeviceMethods,
   type Grant,

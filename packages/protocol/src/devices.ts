@@ -34,9 +34,9 @@ export const SessionVia = z.enum(["token", "pairing", "passkey"]);
 export type SessionVia = z.infer<typeof SessionVia>;
 
 /**
- * What a device or passkey now hangs from: the token or person token it came
- * from, or the session or passkey that made it. When a device signs itself
- * out or lapses, what it made moves up to its own maker, so this can change.
+ * What really made a device or passkey: the token or person token it came
+ * from, or the session or passkey that made it. It never changes, even after
+ * the maker signs itself out.
  */
 export const MadeBy = z.object({
   kind: z.enum(["person", "token", "session", "passkey"]),
@@ -44,8 +44,18 @@ export const MadeBy = z.object({
   id: z.number().int().optional(),
   /** Its name or label, when it still exists. */
   label: z.string().optional(),
+  /** For a session maker: whether it is still signed in, or has left or lapsed. */
+  state: z.enum(["live", "left", "lapsed"]).optional(),
 });
 export type MadeBy = z.infer<typeof MadeBy>;
+
+/**
+ * live    signed in and working
+ * left    it signed itself out; listed only while devices or passkeys it made still work
+ * lapsed  unused for SESSION_IDLE_DAYS; listed on the same terms
+ */
+export const SessionState = z.enum(["live", "left", "lapsed"]);
+export type SessionState = z.infer<typeof SessionState>;
 
 /** A signed-in browser. Its secret lives only in that browser's cookie. */
 export const Session = z.object({
@@ -57,12 +67,13 @@ export const Session = z.object({
   /** Restricts it to lanes, within the project, matching this pattern. */
   lane: z.string().optional(),
   via: SessionVia,
+  state: SessionState,
   createdAt: z.string(),
   lastUsedAt: z.string(),
   /** True for the session that is asking. */
   current: z.boolean().optional(),
   madeBy: MadeBy,
-  /** Live sessions and passkeys that would end with it if it were signed out from elsewhere. */
+  /** Live sessions and passkeys below it, however deep, that end if it is thrown out. */
   descendants: z.number().int().nonnegative(),
 });
 export type Session = z.infer<typeof Session>;
@@ -185,8 +196,9 @@ export const DEVICE_OPERATIONS = {
   listSessions: op("admin", None, z.object({ sessions: z.array(Session) })),
   /**
    * Sign a device out. Any session may end itself: that is leaving, and what
-   * it made moves up to its own maker. Ending another needs admin: that is
-   * throwing it out, and everything it made ends too (`ended` counts those).
+   * it made keeps working. Ending another, even one that has left or lapsed,
+   * needs admin: that is throwing it out, and everything it made ends too
+   * (`ended` counts those).
    */
   revokeSession: op(
     null,

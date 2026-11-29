@@ -2,20 +2,23 @@
 // checks secrets by their hashes; the server does what needs Web Crypto (a
 // passkey's signature, a challenge's HMAC) and the request's address.
 //
-// Every session, pairing and passkey records its parent: the token, the
-// person token, the session or the passkey that made it. Two acts end things:
+// Every session, pairing and passkey records its parent, for ever: the token,
+// the person token, the session or the passkey that made it. Two acts end
+// things:
 // - Leaving: a device signs itself out, or its session lapses after 90 days
-//   unused. Only that session ends; what it made moves up to its own parent,
-//   so the chain stays whole and can still be thrown out from above.
-// - Throwing out: signing another device out, removing a passkey, revoking a
-//   token, a new person token. That ends it and everything below it, however
-//   many levels down.
-// Unused pairings end with their maker either way.
+//   unused. Only that session stops working. It stays in the tree as a node,
+//   so what it made still hangs from it and can be thrown out with it.
+// - Throwing out: signing another device out (even one that has left or
+//   lapsed), removing a passkey, revoking a token, a new person token. That
+//   ends it and everything below it, however many levels down.
+// Something works only while it is itself live and nothing above it has been
+// thrown out. Anything that makes access checks that inside its transaction.
 import {
   CODE_ALPHABET,
   normalizeCode,
   PAIRING_MINUTES,
   type MadeBy,
+  type SessionState,
   type Passkey,
   type Scope,
   type Session,
@@ -33,8 +36,8 @@ import { sha256Hex } from "./sha256.ts";
 import { base64url } from "./util.ts";
 
 /**
- * The tables. They are one migration in schema.ts; at a merge only its place
- * in that list changes.
+ * The tables. They are migrations in schema.ts; DEVICE_TABLES has shipped, so
+ * it never changes, and later changes are further migrations below it.
  */
 export const DEVICE_TABLES: string[] = [
   `CREATE TABLE sessions (
@@ -89,15 +92,31 @@ export const DEVICE_TABLES: string[] = [
   )`,
 ];
 
+/**
+ * Leaving keeps the tree: a session that leaves is marked "left", one thrown
+ * out "thrown". Sessions ended before this change are marked thrown, which is
+ * safe: those that left had already moved what they made up a level.
+ */
+export const DEVICE_TABLES_ENDED: string[] = [
+  `ALTER TABLE sessions ADD COLUMN ended TEXT`,
+  `UPDATE sessions SET ended = 'thrown' WHERE revoked_at IS NOT NULL`,
+];
+
 /** Wrong short codes allowed, across all callers, before every code is voided. */
 export const CODE_FAILURE_LIMIT = 8;
-/** Live sessions one parent may have; past this the least recently used is ended. */
-export const MAX_SESSIONS_PER_PARENT = 20;
+/** Live sessions and passkeys one maker may have made directly. */
+export const MAX_PER_MAKER = 20;
+/** How many devices and passkeys deep a chain may grow below a token or the person token. */
+export const MAX_DEPTH = 6;
+/** Live sessions in the whole copy. */
+export const MAX_SESSIONS = 200;
+/** Passkeys in the whole copy. */
+export const MAX_PASSKEYS = 50;
 /** Pairings outstanding at once; past this the oldest goes. */
 const MAX_PAIRINGS = 20;
 /** A session's last use is written at most this often. */
 const TOUCH_MS = 60_000;
-/** Revoked and lapsed sessions are kept this long for the record, then dropped. */
+/** Thrown-out sessions are kept this long for the record, then dropped. */
 const KEEP_ENDED_DAYS = 90;
 const CODE_LENGTH = 8;
 const USER_ID_KEY = "passkey.user";
@@ -121,6 +140,7 @@ interface SessionRow {
   created_at: string;
   last_used_at: string;
   revoked_at: string | null;
+  ended: "left" | "thrown" | null;
 }
 
 interface PairingRow {
@@ -193,15 +213,20 @@ export interface NewPasskey {
 
 /** Device methods the server calls. None of them is an operation. */
 export interface DeviceMethods {
-  /** Make a session for a grant the server has checked. */
+  /** Make a session for a grant the server has checked; refused if its maker no longer works. */
   createSession(grant: Grant): SignedIn;
-  /** The actor for a session secret, or null when unknown, revoked or unused too long. */
+  /** The actor for a session secret, or null when it no longer works. */
   authenticateSession(secret: string): Actor | null;
-  /** The session's id and label, for `me`; null once it has ended or lapsed. */
+  /** The session's id and label, for `me`; null once it no longer works. */
   sessionInfo(id: number): { id: number; label: string } | null;
   /** True while a token is not revoked. */
   tokenLive(id: number): boolean;
-  /** Sign out: the session leaves, and what it made moves up to its own parent. */
+  /**
+   * Refuse with `unauthorized` unless the session or token the actor came
+   * from still works. Every operation calls it inside its transaction.
+   */
+  requireLive(actor: Actor): void;
+  /** Sign out: the session leaves. What it made keeps working. */
   endSession(id: number): void;
   /**
    * Spend a pairing's link secret or short code on a new session, or null.
@@ -220,14 +245,15 @@ export interface DeviceMethods {
   passkeyUserId(): string;
   /** Every stored credential, for `excludeCredentials`. */
   passkeyCredentials(): { id: string; transports: string[] }[];
+  /** A passkey that still works (nothing above it thrown out), or null. */
   passkeyFor(credentialId: string): StoredPasskey | null;
   /** Store a passkey the server verified. It grants the actor's scopes and limits. */
   addPasskey(actor: Actor, passkey: NewPasskey): Passkey;
-  /** Sign in with a verified passkey; null when its counter went backwards or it was removed. */
+  /** Sign in with a verified passkey; null when its counter went backwards or it no longer works. */
   passkeySignIn(id: number, signCount: number, label: string): SignedIn | null;
   /**
    * The server's person token, by a hash of it. When it differs from the last
-   * one seen, everything made from the old one ends. Called once at start.
+   * one seen, everything made from the old one is thrown out. Called once at start.
    */
   adoptPersonToken(mark: string): void;
 }
@@ -286,38 +312,162 @@ function later(iso: string, ms: number): string {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAIRING_MS = PAIRING_MINUTES * 60_000;
 
-/** Sessions in use were used after this: not revoked, and used within SESSION_IDLE_DAYS. */
+/** Sessions in use were used after this: used within SESSION_IDLE_DAYS. */
 function liveSince(now: string): string {
   return later(now, -SESSION_IDLE_DAYS * DAY_MS);
 }
 
+function split(parent: Parent): [string, number] {
+  const at = parent.indexOf(":");
+  return at < 0 ? [parent, 0] : [parent.slice(0, at), Number(parent.slice(at + 1))];
+}
+
+function stateOf(row: SessionRow, now: string): SessionState | "thrown" {
+  if (row.ended === "thrown") return "thrown";
+  if (row.ended === "left") return "left";
+  return row.last_used_at > liveSince(now) ? "live" : "lapsed";
+}
+
+function refuseLimit(message: string, hint: string): never {
+  throw new ShowbyError("conflict", message, { hint });
+}
+
+function noLongerWorks(): never {
+  throw new ShowbyError("unauthorized", "This device or token no longer works here.", {
+    hint: "It was signed out, revoked or removed. Sign in again.",
+  });
+}
+
+const SIGN_OUT_HINT =
+  "Sign out devices you no longer use (Settings → Devices, or showby devices and showby devices revoke <id>), then try again.";
+
 export function createDevices(deps: DeviceDeps): {
   handlers: DeviceHandlers;
   methods: DeviceMethods;
-  /** A token was revoked: end everything that came from it. */
+  /** A token was revoked: throw out everything that came from it. */
   revokeToken(tokenId: number, now: string): void;
 } {
   const { sql, random, emit } = deps;
   const iso = () => deps.now().toISOString();
 
-  function sessionRow(id: number, now: string): SessionRow | undefined {
-    return sql.all<SessionRow>(
-      "SELECT * FROM sessions WHERE id = ? AND revoked_at IS NULL AND last_used_at > ?",
-      id,
-      liveSince(now),
-    )[0];
+  function anySession(id: number): SessionRow | undefined {
+    return sql.all<SessionRow>("SELECT * FROM sessions WHERE id = ?", id)[0];
   }
 
-  function toSession(row: SessionRow, current?: number): Session {
+  function passkeyRow(id: number): PasskeyRow | undefined {
+    return sql.all<PasskeyRow>("SELECT * FROM passkeys WHERE id = ?", id)[0];
+  }
+
+  /**
+   * Nothing on the way up from `parent` has been thrown out. A session that
+   * left or lapsed is still a link in the chain; a missing row counts as
+   * thrown out.
+   */
+  function notThrown(parent: Parent, now: string): boolean {
+    for (let step = 0; step <= MAX_DEPTH + 2; step++) {
+      const [kind, id] = split(parent);
+      if (kind === "person") return true;
+      if (kind === "token") return methods.tokenLive(id);
+      if (kind === "session") {
+        const row = anySession(id);
+        if (!row || stateOf(row, now) === "thrown") return false;
+        parent = row.parent;
+      } else if (kind === "passkey") {
+        const row = passkeyRow(id);
+        if (!row) return false;
+        parent = row.parent;
+      } else {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /** `maker` works now: itself live (a session not left or lapsed), and nothing above thrown out. */
+  function works(maker: Parent, now: string): boolean {
+    const [kind, id] = split(maker);
+    if (kind === "session") {
+      const row = anySession(id);
+      return row !== undefined && stateOf(row, now) === "live" && notThrown(row.parent, now);
+    }
+    return notThrown(maker, now);
+  }
+
+  /** How many sessions and passkeys lie between `parent` and the token or person token above. */
+  function depthBelow(parent: Parent): number {
+    let depth = 0;
+    for (;;) {
+      const [kind, id] = split(parent);
+      if (kind !== "session" && kind !== "passkey") return depth;
+      depth++;
+      const row = kind === "session" ? anySession(id) : passkeyRow(id);
+      if (!row || depth > MAX_DEPTH + 2) return depth;
+      parent = row.parent;
+    }
+  }
+
+  /** The bounds a new session or passkey under `maker` must fit, refused in plain words. */
+  function checkRoom(maker: Parent, kind: "session" | "passkey", now: string) {
+    const direct =
+      sql.all<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM sessions WHERE parent = ? AND ended IS NULL AND last_used_at > ?",
+        maker,
+        liveSince(now),
+      )[0]!.n +
+      sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM passkeys WHERE parent = ?", maker)[0]!.n;
+    if (direct >= MAX_PER_MAKER) {
+      refuseLimit(
+        `${describe(maker)} already has ${MAX_PER_MAKER} signed-in devices and passkeys, the most it may have.`,
+        SIGN_OUT_HINT,
+      );
+    }
+    if (depthBelow(maker) + 1 > MAX_DEPTH) {
+      refuseLimit(
+        `This would be ${MAX_DEPTH + 1} devices away from the token it all came from, and a chain may be ${MAX_DEPTH} long.`,
+        "Sign the new device in from one nearer the start: paste the token, or use a device that was signed in with it.",
+      );
+    }
+    if (kind === "session") {
+      const live = sql.all<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM sessions WHERE ended IS NULL AND last_used_at > ?",
+        liveSince(now),
+      )[0]!.n;
+      if (live >= MAX_SESSIONS) {
+        refuseLimit(`This Showby already has ${MAX_SESSIONS} signed-in devices.`, SIGN_OUT_HINT);
+      }
+    } else {
+      const keys = sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM passkeys")[0]!.n;
+      if (keys >= MAX_PASSKEYS) {
+        refuseLimit(
+          `This Showby already has ${MAX_PASSKEYS} passkeys.`,
+          "Remove passkeys you no longer use (Settings → Devices, or showby devices remove-passkey <id>), then try again.",
+        );
+      }
+    }
+  }
+
+  function describe(maker: Parent): string {
+    const by = madeBy(maker, iso());
+    if (by.kind === "person") return "The person token";
+    const name = by.label ? ` "${by.label}"` : "";
+    return by.kind === "token"
+      ? `Token ${by.id}${name}`
+      : by.kind === "session"
+        ? `Device ${by.id}${name}`
+        : `Passkey ${by.id}${name}`;
+  }
+
+  function toSession(row: SessionRow, now: string, current?: number): Session {
     const session: Session = {
       id: row.id,
       label: row.label,
       scopes: JSON.parse(row.scopes) as Scope[],
       via: row.via,
+      state: stateOf(row, now) as SessionState,
       createdAt: row.created_at,
       lastUsedAt: row.last_used_at,
-      madeBy: madeBy(row.parent),
-      descendants: descendants(`session:${row.id}`),
+      madeBy: madeBy(row.parent, now),
+      descendants: descendants(`session:${row.id}`, now),
     };
     if (row.project !== null) session.project = row.project;
     if (row.lane !== null) session.lane = row.lane;
@@ -325,14 +475,14 @@ export function createDevices(deps: DeviceDeps): {
     return session;
   }
 
-  function toPasskey(row: PasskeyRow): Passkey {
+  function toPasskey(row: PasskeyRow, now: string): Passkey {
     const passkey: Passkey = {
       id: row.id,
       label: row.label,
       scopes: JSON.parse(row.scopes) as Scope[],
       createdAt: row.created_at,
-      madeBy: madeBy(row.parent),
-      descendants: descendants(`passkey:${row.id}`),
+      madeBy: madeBy(row.parent, now),
+      descendants: descendants(`passkey:${row.id}`, now),
     };
     if (row.project !== null) passkey.project = row.project;
     if (row.lane !== null) passkey.lane = row.lane;
@@ -340,92 +490,78 @@ export function createDevices(deps: DeviceDeps): {
     return passkey;
   }
 
-  /** A parent key in words for the listings. */
-  function madeBy(parent: Parent): MadeBy {
-    const [kind, value] = parent.split(":") as [MadeBy["kind"], string | undefined];
-    if (kind === "person" || value === undefined) return { kind: "person" };
-    const id = Number(value);
-    const table = kind === "token" ? "tokens" : kind === "session" ? "sessions" : "passkeys";
-    const column = kind === "token" ? "name" : "label";
-    const label = sql.all<{ label: string }>(
-      `SELECT ${column} AS label FROM ${table} WHERE id = ?`,
-      id,
-    )[0]?.label;
-    return label === undefined ? { kind, id } : { kind, id, label };
+  /** The real maker in words for the listings, even one that has left. */
+  function madeBy(parent: Parent, now: string): MadeBy {
+    const [kind, id] = split(parent);
+    if (kind === "token") {
+      const name = sql.all<{ name: string }>("SELECT name FROM tokens WHERE id = ?", id)[0]?.name;
+      return name === undefined ? { kind, id } : { kind, id, label: name };
+    }
+    if (kind === "session") {
+      const row = anySession(id);
+      if (!row) return { kind, id };
+      const state = stateOf(row, now);
+      return { kind, id, label: row.label, ...(state === "thrown" ? {} : { state }) };
+    }
+    if (kind === "passkey") {
+      const label = passkeyRow(id)?.label;
+      return label === undefined ? { kind, id } : { kind, id, label };
+    }
+    return { kind: "person" };
   }
 
-  /** Live sessions and passkeys below `parent`, however deep. */
-  function descendants(parent: Parent): number {
+  /** Live sessions and passkeys below `parent`, however deep, through sessions that left or lapsed. */
+  function descendants(parent: Parent, now: string): number {
     let count = 0;
-    for (const row of sql.all<{ id: number }>(
-      "SELECT id FROM sessions WHERE parent = ? AND revoked_at IS NULL",
+    for (const row of sql.all<SessionRow>(
+      "SELECT * FROM sessions WHERE parent = ? AND (ended IS NULL OR ended = 'left')",
       parent,
     )) {
-      count += 1 + descendants(`session:${row.id}`);
+      if (stateOf(row, now) === "live") count++;
+      count += descendants(`session:${row.id}`, now);
     }
     for (const row of sql.all<{ id: number }>("SELECT id FROM passkeys WHERE parent = ?", parent)) {
-      count += 1 + descendants(`passkey:${row.id}`);
+      count += 1 + descendants(`passkey:${row.id}`, now);
     }
     return count;
   }
 
-  /**
-   * A session leaves: it ends, its unused pairings end, and the sessions and
-   * passkeys it made move up to its own parent.
-   */
+  /** A session leaves: it stops working and its unused pairings end. What it made stays below it. */
   function leaveSession(id: number, now: string) {
-    const row = sql.all<{ parent: Parent }>(
-      "SELECT parent FROM sessions WHERE id = ? AND revoked_at IS NULL",
-      id,
-    )[0];
-    if (!row) return;
-    const key = `session:${id}`;
-    sql.run("UPDATE sessions SET revoked_at = ? WHERE id = ?", now, id);
-    sql.run("DELETE FROM pairings WHERE parent = ?", key);
     sql.run(
-      "UPDATE sessions SET parent = ? WHERE parent = ? AND revoked_at IS NULL",
-      row.parent,
-      key,
+      "UPDATE sessions SET ended = 'left', revoked_at = ? WHERE id = ? AND ended IS NULL",
+      now,
+      id,
     );
-    sql.run("UPDATE passkeys SET parent = ? WHERE parent = ?", row.parent, key);
-  }
-
-  /**
-   * Sessions unused for SESSION_IDLE_DAYS leave, as if they had signed out, so
-   * nothing below them is lost or left hanging from a session nobody can see.
-   * Each one's parent is read as it leaves, so the order does not matter.
-   */
-  function sweepLapsed(now: string) {
-    for (const row of sql.all<{ id: number }>(
-      "SELECT id FROM sessions WHERE revoked_at IS NULL AND last_used_at <= ? ORDER BY id",
-      liveSince(now),
-    )) {
-      leaveSession(row.id, now);
-    }
+    sql.run("DELETE FROM pairings WHERE parent = ?", `session:${id}`);
   }
 
   /** Throw out everything `parent` made: its pairings, sessions and passkeys, and theirs. */
   function endChildren(parent: Parent, now: string) {
     sql.run("DELETE FROM pairings WHERE parent = ?", parent);
     for (const row of sql.all<{ id: number }>(
-      "SELECT id FROM sessions WHERE parent = ? AND revoked_at IS NULL",
+      "SELECT id FROM sessions WHERE parent = ? AND (ended IS NULL OR ended = 'left')",
       parent,
     )) {
-      endSession(row.id, now);
+      throwOutSession(row.id, now);
     }
     for (const row of sql.all<{ id: number }>("SELECT id FROM passkeys WHERE parent = ?", parent)) {
       dropPasskey(row.id, now);
     }
   }
 
-  /** Throw a session out, with everything below it. */
-  function endSession(id: number, now: string) {
-    sql.run("UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", now, id);
+  /** Throw a session out, whatever its state, with everything below it. */
+  function throwOutSession(id: number, now: string) {
+    sql.run(
+      "UPDATE sessions SET ended = 'thrown', revoked_at = COALESCE(revoked_at, ?) WHERE id = ?",
+      now,
+      id,
+    );
     endChildren(`session:${id}`, now);
   }
 
   function dropPasskey(id: number, now: string): boolean {
-    const found = sql.all("SELECT id FROM passkeys WHERE id = ?", id).length > 0;
+    const found = passkeyRow(id) !== undefined;
     if (found) {
       sql.run("DELETE FROM passkeys WHERE id = ?", id);
       endChildren(`passkey:${id}`, now);
@@ -433,25 +569,25 @@ export function createDevices(deps: DeviceDeps): {
     return found;
   }
 
+  /** Drop rows nobody needs: thrown out long ago, or left or lapsed long ago with nothing below. */
+  function prune(now: string) {
+    const old = later(now, -KEEP_ENDED_DAYS * DAY_MS);
+    sql.run("DELETE FROM sessions WHERE ended = 'thrown' AND revoked_at < ?", old);
+    sql.run(
+      `DELETE FROM sessions WHERE (ended = 'left' AND revoked_at < ? OR ended IS NULL AND last_used_at < ?)
+       AND NOT EXISTS (SELECT 1 FROM sessions AS c WHERE c.parent = 'session:' || sessions.id)
+       AND NOT EXISTS (SELECT 1 FROM passkeys AS k WHERE k.parent = 'session:' || sessions.id)`,
+      old,
+      later(liveSince(now), -KEEP_ENDED_DAYS * DAY_MS),
+    );
+  }
+
   function createSession(grant: Grant): SignedIn {
     return sql.transaction(() => {
       const now = iso();
-      // Lapsed sessions leave first, so pruning old rows never cuts a chain.
-      sweepLapsed(now);
-      sql.run(
-        "DELETE FROM sessions WHERE revoked_at < ? OR last_used_at < ?",
-        later(now, -KEEP_ENDED_DAYS * DAY_MS),
-        later(liveSince(now), -KEEP_ENDED_DAYS * DAY_MS),
-      );
-      // One parent may hold only so many sessions; the least used leave.
-      const live = sql.all<{ id: number }>(
-        "SELECT id FROM sessions WHERE parent = ? AND revoked_at IS NULL AND last_used_at > ? ORDER BY last_used_at, id",
-        grant.parent,
-        liveSince(now),
-      );
-      for (const row of live.slice(0, Math.max(0, live.length - MAX_SESSIONS_PER_PARENT + 1))) {
-        leaveSession(row.id, now);
-      }
+      if (!works(grant.parent, now)) noLongerWorks();
+      prune(now);
+      checkRoom(grant.parent, "session", now);
       const secret = SESSION_PREFIX + base64url(random(32));
       const scopes = [...new Set(grant.scopes)];
       const id = sql.all<{ id: number }>(
@@ -506,10 +642,6 @@ export function createDevices(deps: DeviceDeps): {
     }
   }
 
-  function passkeyRow(id: number): PasskeyRow | undefined {
-    return sql.all<PasskeyRow>("SELECT * FROM passkeys WHERE id = ?", id)[0];
-  }
-
   function privateValue(key: string, make: () => string): string {
     return sql.transaction(() => {
       const stored = sql.all<{ value: string }>("SELECT value FROM private WHERE key = ?", key)[0];
@@ -520,33 +652,42 @@ export function createDevices(deps: DeviceDeps): {
     });
   }
 
+  /** A live session row, if `id` still works. */
+  function workingSession(id: number, now: string): SessionRow | undefined {
+    const row = anySession(id);
+    return row && stateOf(row, now) === "live" && notThrown(row.parent, now) ? row : undefined;
+  }
+
   const handlers: DeviceHandlers = {
     listSessions(actor, _input, now) {
-      sweepLapsed(now);
-      const rows = sql.all<SessionRow>(
-        "SELECT * FROM sessions WHERE revoked_at IS NULL AND last_used_at > ? ORDER BY id",
-        liveSince(now),
-      );
-      return { sessions: rows.map((row) => toSession(row, actor.sessionId)) };
+      // Live devices, and devices that left or lapsed while anything live
+      // still hangs from them, so they can be thrown out with what they made.
+      const rows = sql
+        .all<SessionRow>("SELECT * FROM sessions WHERE ended IS NULL OR ended = 'left' ORDER BY id")
+        .filter((row) => notThrown(row.parent, now))
+        .filter((row) => stateOf(row, now) === "live" || descendants(`session:${row.id}`, now) > 0);
+      return { sessions: rows.map((row) => toSession(row, now, actor.sessionId)) };
     },
 
     revokeSession(actor, input, now) {
-      if (input.id !== actor.sessionId && !actor.scopes.includes("admin")) {
+      const own = input.id === actor.sessionId;
+      if (!own && !actor.scopes.includes("admin")) {
         throw new ShowbyError(
           "forbidden",
           "Only an admin may sign out another device. Any device may sign itself out.",
           { hint: "Sign out on that device, or use one signed in with the admin scope." },
         );
       }
-      sweepLapsed(now);
-      if (!sessionRow(input.id, now)) return { revoked: false, ended: 0 };
-      // Signing itself out is leaving; signing another out is throwing it out.
-      if (input.id === actor.sessionId) {
+      const row = anySession(input.id);
+      if (!row || stateOf(row, now) === "thrown") return { revoked: false, ended: 0 };
+      // Signing itself out is leaving; signing out any other, even one that
+      // has already left or lapsed, is throwing it out.
+      if (own) {
         leaveSession(input.id, now);
         return { revoked: true, ended: 0 };
       }
-      const ended = descendants(`session:${input.id}`);
-      endSession(input.id, now);
+      const ended = descendants(`session:${input.id}`, now);
+      throwOutSession(input.id, now);
       return { revoked: true, ended };
     },
 
@@ -567,11 +708,11 @@ export function createDevices(deps: DeviceDeps): {
             : "Only an admin may rename another device.",
         );
       }
-      if (!sessionRow(id, now)) {
+      if (!workingSession(id, now)) {
         throw new ShowbyError("not_found", `There is no signed-in device ${id}.`);
       }
       sql.run("UPDATE sessions SET label = ? WHERE id = ?", cleanLabel(input.label), id);
-      return toSession(sessionRow(id, now)!, actor.sessionId);
+      return toSession(anySession(id)!, now, actor.sessionId);
     },
 
     startPairing(actor, input, now) {
@@ -592,6 +733,8 @@ export function createDevices(deps: DeviceDeps): {
         });
       }
       const parent = parentOf(actor);
+      // Refuse now rather than hand out a pairing that cannot be redeemed.
+      checkRoom(parent, "session", now);
       sql.run("DELETE FROM pairings WHERE parent = ? OR expires_at <= ?", parent, now);
       const outstanding = sql.all<{ id: number }>("SELECT id FROM pairings ORDER BY id");
       for (const row of outstanding.slice(0, Math.max(0, outstanding.length - MAX_PAIRINGS + 1))) {
@@ -618,14 +761,14 @@ export function createDevices(deps: DeviceDeps): {
     },
 
     listPasskeys(_actor, _input, now) {
-      sweepLapsed(now);
-      const rows = sql.all<PasskeyRow>("SELECT * FROM passkeys ORDER BY id");
-      return { passkeys: rows.map(toPasskey) };
+      const rows = sql
+        .all<PasskeyRow>("SELECT * FROM passkeys ORDER BY id")
+        .filter((row) => notThrown(row.parent, now));
+      return { passkeys: rows.map((row) => toPasskey(row, now)) };
     },
 
     removePasskey(_actor, input, now) {
-      sweepLapsed(now);
-      const ended = descendants(`passkey:${input.id}`);
+      const ended = descendants(`passkey:${input.id}`, now);
       const removed = dropPasskey(input.id, now);
       return { removed, ended: removed ? ended : 0 };
     },
@@ -639,11 +782,10 @@ export function createDevices(deps: DeviceDeps): {
       return sql.transaction(() => {
         const now = iso();
         const row = sql.all<SessionRow>(
-          "SELECT * FROM sessions WHERE secret_hash = ? AND revoked_at IS NULL AND last_used_at > ?",
+          "SELECT * FROM sessions WHERE secret_hash = ?",
           sha256Hex(secret),
-          liveSince(now),
         )[0];
-        if (!row) return null;
+        if (!row || !workingSession(row.id, now)) return null;
         if (Date.parse(now) - Date.parse(row.last_used_at) >= TOUCH_MS) {
           sql.run("UPDATE sessions SET last_used_at = ? WHERE id = ?", now, row.id);
         }
@@ -652,12 +794,20 @@ export function createDevices(deps: DeviceDeps): {
     },
 
     sessionInfo(id) {
-      const row = sessionRow(id, iso());
+      const row = workingSession(id, iso());
       return row ? { id: row.id, label: row.label } : null;
     },
 
     tokenLive(id) {
       return sql.all("SELECT id FROM tokens WHERE id = ? AND revoked_at IS NULL", id).length > 0;
+    },
+
+    requireLive(actor) {
+      if (actor.sessionId !== undefined) {
+        if (!workingSession(actor.sessionId, iso())) noLongerWorks();
+      } else if (actor.tokenId !== undefined) {
+        if (!methods.tokenLive(actor.tokenId)) noLongerWorks();
+      }
     },
 
     endSession(id) {
@@ -690,9 +840,10 @@ export function createDevices(deps: DeviceDeps): {
         }
         // Using either secret spends both.
         sql.run("DELETE FROM pairings WHERE id = ?", row.id);
+        // A pairing whose maker no longer works is worth nothing.
+        if (!works(row.parent, now)) return null;
         const scopes = JSON.parse(row.scopes) as Scope[];
         const name = cleanLabel(label ?? row.label ?? fallback);
-        // The new device belongs to whoever made the pairing, and ends with it.
         const made = createSession({
           scopes,
           project: row.project,
@@ -742,29 +893,28 @@ export function createDevices(deps: DeviceDeps): {
         "SELECT * FROM passkeys WHERE credential_id = ?",
         credentialId,
       )[0];
-      return row
-        ? {
-            id: row.id,
-            publicKey: row.public_key,
-            algorithm: row.algorithm,
-            signCount: row.sign_count,
-            origin: row.origin,
-            rpId: row.rp_id,
-          }
-        : null;
+      if (!row || !notThrown(row.parent, iso())) return null;
+      return {
+        id: row.id,
+        publicKey: row.public_key,
+        algorithm: row.algorithm,
+        signCount: row.sign_count,
+        origin: row.origin,
+        rpId: row.rp_id,
+      };
     },
 
     addPasskey(actor, passkey) {
       return sql.transaction(() => {
         const now = iso();
-        if (actor.sessionId !== undefined && !sessionRow(actor.sessionId, now)) {
-          throw new ShowbyError("unauthorized", "This device is no longer signed in.");
-        }
+        const parent = parentOf(actor);
+        if (!works(parent, now)) noLongerWorks();
         if (
           sql.all("SELECT id FROM passkeys WHERE credential_id = ?", passkey.credentialId).length
         ) {
           throw new ShowbyError("conflict", "That passkey is already added.");
         }
+        checkRoom(parent, "passkey", now);
         const id = sql.all<{ id: number }>(
           `INSERT INTO passkeys (credential_id, public_key, algorithm, transports, origin, rp_id, label, scopes, project, lane, sign_count, parent, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
@@ -779,20 +929,21 @@ export function createDevices(deps: DeviceDeps): {
           actor.project ?? null,
           actor.lane ?? null,
           passkey.signCount,
-          parentOf(actor),
+          parent,
           now,
         )[0]!.id;
-        return toPasskey(passkeyRow(id)!);
+        return toPasskey(passkeyRow(id)!, now);
       });
     },
 
     passkeySignIn(id, signCount, label) {
       return sql.transaction(() => {
         const row = passkeyRow(id);
-        if (!row) return null;
+        const now = iso();
+        // Checked again here, after the server's checks, in the same transaction as the write.
+        if (!row || !notThrown(row.parent, now)) return null;
         // A counter that does not go up means the key may have been copied.
         if ((row.sign_count !== 0 || signCount !== 0) && signCount <= row.sign_count) return null;
-        const now = iso();
         sql.run(
           "UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE id = ?",
           signCount,
@@ -817,10 +968,7 @@ export function createDevices(deps: DeviceDeps): {
           PERSON_MARK_KEY,
         )[0]?.value;
         if (stored === mark) return;
-        if (stored !== undefined) {
-          sweepLapsed(iso());
-          endChildren("person", iso());
-        }
+        if (stored !== undefined) endChildren("person", iso());
         sql.run(
           "INSERT INTO private (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
           PERSON_MARK_KEY,
@@ -834,7 +982,6 @@ export function createDevices(deps: DeviceDeps): {
     handlers,
     methods,
     revokeToken(tokenId, now) {
-      sweepLapsed(now);
       endChildren(`token:${tokenId}`, now);
     },
   };

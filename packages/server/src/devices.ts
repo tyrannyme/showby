@@ -218,26 +218,39 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
   }
 
   /** True once for a challenge this server made for `kind` and `binding`, before it expires. */
+  /** A challenge this server made for `kind` and `binding`, not yet expired: its nonce, or null. Writes nothing. */
+  async function readChallenge(
+    challenge: string,
+    kind: "get" | "create",
+    binding: string,
+  ): Promise<{ nonce: string; expires: string } | null> {
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      bytes = fromBase64url(challenge);
+    } catch {
+      return null;
+    }
+    if (bytes.length !== NONCE_BYTES + 8 + MAC_BYTES) return null;
+    const body = bytes.slice(0, NONCE_BYTES + 8);
+    const mac = bytes.slice(NONCE_BYTES + 8);
+    const message = signed(kind, binding, body);
+    if (!(await crypto.subtle.verify("HMAC", await key(), mac, message))) return null;
+    const expires = Number(new DataView(body.buffer).getBigUint64(NONCE_BYTES));
+    if (!(expires > ctx.now().getTime())) return null;
+    return {
+      nonce: toBase64url(body.slice(0, NONCE_BYTES)),
+      expires: new Date(expires).toISOString(),
+    };
+  }
+
+  /** True once for a challenge this server made for `kind` and `binding`, before it expires. */
   async function spendChallenge(
     challenge: string,
     kind: "get" | "create",
     binding: string,
   ): Promise<boolean> {
-    let bytes: Uint8Array<ArrayBuffer>;
-    try {
-      bytes = fromBase64url(challenge);
-    } catch {
-      return false;
-    }
-    if (bytes.length !== NONCE_BYTES + 8 + MAC_BYTES) return false;
-    const body = bytes.slice(0, NONCE_BYTES + 8);
-    const mac = bytes.slice(NONCE_BYTES + 8);
-    const message = signed(kind, binding, body);
-    if (!(await crypto.subtle.verify("HMAC", await key(), mac, message))) return false;
-    const expires = Number(new DataView(body.buffer).getBigUint64(NONCE_BYTES));
-    if (!(expires > ctx.now().getTime())) return false;
-    const nonce = toBase64url(body.slice(0, NONCE_BYTES));
-    return core.spendChallenge(nonce, new Date(expires).toISOString());
+    const read = await readChallenge(challenge, kind, binding);
+    return read !== null && core.spendChallenge(read.nonce, read.expires);
   }
 
   // A sign-in link's secret or a short code. Needs no sign-in, so every
@@ -290,9 +303,12 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
       // SHOWBY_ORIGIN is set, only there), whatever the request's headers say.
       const expected = stored?.origin ?? origin(request);
       const challenge = readClientData(clientDataJSON, "webauthn.get", expected);
-      // Spend the challenge before anything else, so each one is tried once.
-      if (!(await spendChallenge(challenge, "get", ""))) throw unusablePasskey();
-      if (!stored) throw unusablePasskey();
+      // The challenge's signature is checked for every caller alike, but it is
+      // marked spent, which writes a row, only for a credential that exists:
+      // a stranger's guesses write nothing.
+      const read = await readChallenge(challenge, "get", "");
+      if (!read || !stored) throw unusablePasskey();
+      if (!core.spendChallenge(read.nonce, read.expires)) throw unusablePasskey();
       if (ctx.publicOrigin && stored.origin !== ctx.publicOrigin) throw unusablePasskey();
       const authenticatorData = fromBase64url(body.authenticatorData);
       const data = readAuthenticatorData(authenticatorData);

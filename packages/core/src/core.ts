@@ -1511,6 +1511,9 @@ export function createCore(deps: CoreDeps): Core {
       requireScope(actor, operation.scope, name);
       const parsed = parse(operation.input as Parameters<typeof parse>[0], input);
       return sql.transaction(() => {
+        // The session or token is checked again here, atomic with the write,
+        // so nothing it held open can outlive its being signed out or revoked.
+        devices.methods.requireLive(actor);
         const now = iso();
         wakeSnoozed(now);
         return handler(actor, parsed, now);
