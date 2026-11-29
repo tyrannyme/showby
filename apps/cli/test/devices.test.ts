@@ -93,10 +93,19 @@ describe("showby devices", () => {
       via: "pairing",
       createdAt: "2026-11-28T09:00:00.000Z",
       lastUsedAt: "2026-11-28T10:00:00.000Z",
+      madeBy: { kind: "session", id: 1, label: "Laptop" },
+      descendants: 2,
     },
   ];
   const passkeys = [
-    { id: 1, label: "Laptop", scopes: ["answer"], createdAt: "2026-11-28T09:00:00.000Z" },
+    {
+      id: 1,
+      label: "Laptop",
+      scopes: ["answer"],
+      createdAt: "2026-11-28T09:00:00.000Z",
+      madeBy: { kind: "person" },
+      descendants: 0,
+    },
   ];
 
   test("D4: lists signed-in devices and passkeys by name", async () => {
@@ -107,6 +116,7 @@ describe("showby devices", () => {
     const h = harness(client);
     expect(await h.run(["devices"])).toBe(0);
     expect(h.out()).toContain("   3  Chrome on Android  answer  by pairing");
+    expect(h.out()).toContain("(2 more end with it)");
     expect(h.out()).toContain("   1  Laptop  answer  added 2026-11-28T09:00:00.000Z, never used");
   });
 
@@ -122,11 +132,20 @@ describe("showby devices", () => {
   });
 
   test("D4: revoke signs a device out by its id", async () => {
-    const client = fakeClient({ revokeSession: () => ({ revoked: true }) });
+    const client = fakeClient({ revokeSession: () => ({ revoked: true, ended: 2 }) });
     const h = harness(client);
     expect(await h.run(["devices", "revoke", "3"])).toBe(0);
     expect(client.calls).toEqual([{ method: "revokeSession", args: [{ id: 3 }] }]);
-    expect(h.out()).toContain("signed out device 3");
+    expect(h.out()).toContain(
+      "signed out device 3, and 2 other devices and passkeys that it signed in",
+    );
+  });
+
+  test("D4: remove-passkey says how many others ended with it", async () => {
+    const client = fakeClient({ removePasskey: () => ({ removed: true, ended: 1 }) });
+    const h = harness(client);
+    expect(await h.run(["devices", "remove-passkey", "1"])).toBe(0);
+    expect(h.out()).toContain("removed passkey 1, and 1 other device or passkey that came from it");
   });
 
   test("D4: without admin the listing is refused with exit 2", async () => {

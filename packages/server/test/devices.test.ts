@@ -209,7 +209,10 @@ describe("signed-in devices (D4)", () => {
       ["Firefox on Mac", true],
       ["Chrome on Android", false],
     ]);
-    expect(await laptop.client.revokeSession({ id: sessions[1]!.id })).toEqual({ revoked: true });
+    expect(await laptop.client.revokeSession({ id: sessions[1]!.id })).toEqual({
+      revoked: true,
+      ended: 0,
+    });
     expect((await refused(phone.client.me())).code).toBe("unauthorized");
     expect((await laptop.client.listSessions()).sessions).toHaveLength(1);
   });
@@ -235,7 +238,10 @@ describe("signed-in devices (D4)", () => {
       id: me.session!.id,
       label: "Reading glasses",
     });
-    expect(await mine.client.revokeSession({ id: me.session!.id })).toEqual({ revoked: true });
+    expect(await mine.client.revokeSession({ id: me.session!.id })).toEqual({
+      revoked: true,
+      ended: 0,
+    });
     expect((await refused(mine.client.me())).code).toBe("unauthorized");
   });
 
@@ -685,7 +691,7 @@ describe("passkeys (D2)", () => {
     const { key, passkey } = await register(page, -7);
     const fresh = r.browser();
     await fresh.client.passkeySignIn(await key.sign(await fresh.client.passkeyOptions(), PAGE));
-    expect(await r.person.removePasskey({ id: passkey.id })).toEqual({ removed: true });
+    expect(await r.person.removePasskey({ id: passkey.id })).toEqual({ removed: true, ended: 1 });
     expect((await refused(fresh.client.me())).code).toBe("unauthorized");
     const again = r.browser();
     const options = await again.client.passkeyOptions();
@@ -947,19 +953,173 @@ describe("what ends with its maker", () => {
     expect(await isSignedIn(person)).toBe(true);
   });
 
-  test("D4: signing out a device ends what it paired, and its unused pairing, but not its own maker", async () => {
+  test("D4: signing out the laptop leaves the phone paired from it, and the phone's passkey, working and attached to the laptop's maker", async () => {
+    const r = rig();
+    const { token, secret } = await r.person.createToken({
+      name: "laptop token",
+      scopes: ["answer", "review", "admin"],
+    });
+    const laptop = r.browser();
+    const laptopMe = await laptop.client.signIn(secret);
+    const phone = r.browser();
+    await phone.client.pair({ code: (await laptop.client.startPairing()).code });
+    const { key, passkey } = await register(phone, -7);
+    const unused = await laptop.client.startPairing();
+    expect(
+      (await r.person.listSessions()).sessions.find((each) => each.id === laptopMe.session!.id),
+    ).toMatchObject({
+      madeBy: { kind: "token", id: token.id, label: "laptop token" },
+      descendants: 2,
+    });
+
+    await laptop.client.signOut();
+    expect(await isSignedIn(laptop)).toBe(false);
+    expect(await isSignedIn(phone)).toBe(true);
+    expect((await passkeySession(r, key)).cookie()).toStartWith("sbs_");
+    // A sign-out ends the laptop's unused pairing.
+    expect((await refused(r.browser().client.pair({ secret: secretOf(unused.url) }))).code).toBe(
+      "unauthorized",
+    );
+    const phoneRow = (await r.person.listSessions()).sessions.find(
+      (each) => each.via === "pairing",
+    );
+    expect(phoneRow?.madeBy).toEqual({ kind: "token", id: token.id, label: "laptop token" });
+    const { passkeys } = await r.person.listPasskeys();
+    expect(passkeys[0]).toMatchObject({ id: passkey.id, descendants: 1 });
+
+    // The chain is still whole: revoking the token at the root ends the phone and its passkey.
+    await r.person.revokeToken({ id: token.id });
+    expect(await isSignedIn(phone)).toBe(false);
+    expect((await r.person.listPasskeys()).passkeys).toEqual([]);
+    expect((await r.person.listSessions()).sessions).toEqual([]);
+  });
+
+  test("D4: a device that signed itself out cannot reach the devices it made", async () => {
     const r = rig();
     const root = await signedInPerson(r);
     const middle = r.browser();
     await middle.client.pair({ code: (await root.client.startPairing()).code });
     const leaf = r.browser();
+    const leafMe = await leaf.client.pair({ code: (await middle.client.startPairing()).code });
+    const middleId = (await middle.client.me()).session!.id;
+    const oldCookie = middle.cookie()!;
+    expect(await middle.client.revokeSession({ id: middleId })).toEqual({
+      revoked: true,
+      ended: 0,
+    });
+    const ghost = r.browser({ cookie: oldCookie });
+    expect((await refused(ghost.client.revokeSession({ id: leafMe.session!.id }))).code).toBe(
+      "unauthorized",
+    );
+    expect((await refused(ghost.client.startPairing())).code).toBe("unauthorized");
+    expect(await isSignedIn(leaf)).toBe(true);
+    const rootId = (await root.client.me()).session!.id;
+    const { sessions } = await r.person.listSessions();
+    expect(sessions.map((each) => each.id)).not.toContain(middleId);
+    expect(sessions.find((each) => each.id === leafMe.session!.id)?.madeBy).toMatchObject({
+      kind: "session",
+      id: rootId,
+    });
+    expect(sessions.find((each) => each.id === rootId)?.descendants).toBe(1);
+  });
+
+  test("D4: a lapsed parent never makes a live child unusable, and the root can still throw the child out", async () => {
+    const r = rig();
+    const { token, secret } = await r.person.createToken({
+      name: "t",
+      scopes: ["answer", "admin"],
+    });
+    const laptop = r.browser();
+    await laptop.client.signIn(secret);
+    const phone = r.browser();
+    await phone.client.pair({ code: (await laptop.client.startPairing()).code });
+    const { key } = await register(phone, -8);
+    const day = 24 * 60 * 60;
+    r.advance(60 * day);
+    await phone.client.me();
+    // The laptop lapses at day 90; the phone is used on day 91, before anything sweeps.
+    r.advance(31 * day);
+    expect(await isSignedIn(laptop)).toBe(false);
+    expect(await isSignedIn(phone)).toBe(true);
+    expect((await passkeySession(r, key)).cookie()).toStartWith("sbs_");
+    // Throwing out from the root still reaches through the lapsed laptop.
+    await r.person.revokeToken({ id: token.id });
+    expect(await isSignedIn(phone)).toBe(false);
+    expect((await r.person.listPasskeys()).passkeys).toEqual([]);
+  });
+
+  test("D4: a lapse noticed by a sweep re-attaches what the lapsed device made", async () => {
+    const r = rig();
+    const { token, secret } = await r.person.createToken({
+      name: "t",
+      scopes: ["answer", "admin"],
+    });
+    const laptop = r.browser();
+    await laptop.client.signIn(secret);
+    const phone = r.browser();
+    await phone.client.pair({ code: (await laptop.client.startPairing()).code });
+    const day = 24 * 60 * 60;
+    for (let i = 0; i < 4; i++) {
+      r.advance(30 * day);
+      await phone.client.me();
+    }
+    // Listing sweeps: the lapsed laptop leaves, and the phone moves up to the token.
+    const { sessions } = await r.person.listSessions();
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]!.madeBy).toMatchObject({ kind: "token", id: token.id });
+    // Making new sessions prunes rows ended long ago; the phone keeps working.
+    for (let i = 0; i < 4; i++) {
+      r.advance(30 * day);
+      await phone.client.me();
+    }
+    for (let i = 0; i < 3; i++) await r.browser().client.signIn(PERSON_TOKEN);
+    expect(await isSignedIn(phone)).toBe(true);
+    await r.person.revokeToken({ id: token.id });
+    expect(await isSignedIn(phone)).toBe(false);
+  });
+
+  test("D4: throwing out a middle device ends what it made, but not its siblings or its maker", async () => {
+    const r = rig();
+    const root = await signedInPerson(r);
+    const middle = r.browser();
+    await middle.client.pair({ code: (await root.client.startPairing()).code });
+    const sibling = r.browser();
+    await sibling.client.pair({ code: (await root.client.startPairing()).code });
+    const leaf = r.browser();
     await leaf.client.pair({ code: (await middle.client.startPairing()).code });
-    const unused = await middle.client.startPairing();
-    await middle.client.signOut();
+    const { key } = await register(leaf, -7);
+    const middleId = (await middle.client.me()).session!.id;
+    expect(await root.client.revokeSession({ id: middleId })).toEqual({ revoked: true, ended: 2 });
     expect(await isSignedIn(middle)).toBe(false);
     expect(await isSignedIn(leaf)).toBe(false);
+    expect((await r.person.listPasskeys()).passkeys).toEqual([]);
+    expect(await isSignedIn(sibling)).toBe(true);
     expect(await isSignedIn(root)).toBe(true);
-    expect((await refused(r.browser().client.pair({ secret: secretOf(unused.url) }))).code).toBe(
+    const fresh = r.browser();
+    const options = await fresh.client.passkeyOptions();
+    expect((await refused(fresh.client.passkeySignIn(await key.sign(options, PAGE)))).code).toBe(
+      "unauthorized",
+    );
+  });
+
+  test("D4: a stolen device that is thrown out keeps no way in: not its passkey, not what it paired", async () => {
+    const r = rig();
+    const owner = await signedInPerson(r);
+    const stolen = r.browser();
+    await stolen.client.pair({ code: (await owner.client.startPairing()).code });
+    const { key } = await register(stolen, -7);
+    const accomplice = r.browser();
+    await accomplice.client.pair({ code: (await stolen.client.startPairing()).code });
+    const pending = await stolen.client.startPairing();
+    const stolenId = (await stolen.client.me()).session!.id;
+    expect((await owner.client.revokeSession({ id: stolenId })).ended).toBe(2);
+    for (const page of [stolen, accomplice]) expect(await isSignedIn(page)).toBe(false);
+    expect((await refused(r.browser().client.pair({ code: pending.code }))).code).toBe(
+      "unauthorized",
+    );
+    const fresh = r.browser();
+    const options = await fresh.client.passkeyOptions();
+    expect((await refused(fresh.client.passkeySignIn(await key.sign(options, PAGE)))).code).toBe(
       "unauthorized",
     );
   });

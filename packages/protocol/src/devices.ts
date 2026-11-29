@@ -33,6 +33,20 @@ const Base64url = (max: number) =>
 export const SessionVia = z.enum(["token", "pairing", "passkey"]);
 export type SessionVia = z.infer<typeof SessionVia>;
 
+/**
+ * What a device or passkey now hangs from: the token or person token it came
+ * from, or the session or passkey that made it. When a device signs itself
+ * out or lapses, what it made moves up to its own maker, so this can change.
+ */
+export const MadeBy = z.object({
+  kind: z.enum(["person", "token", "session", "passkey"]),
+  /** The token's, session's or passkey's id; absent for the person token. */
+  id: z.number().int().optional(),
+  /** Its name or label, when it still exists. */
+  label: z.string().optional(),
+});
+export type MadeBy = z.infer<typeof MadeBy>;
+
 /** A signed-in browser. Its secret lives only in that browser's cookie. */
 export const Session = z.object({
   id: z.number().int(),
@@ -47,6 +61,9 @@ export const Session = z.object({
   lastUsedAt: z.string(),
   /** True for the session that is asking. */
   current: z.boolean().optional(),
+  madeBy: MadeBy,
+  /** Live sessions and passkeys that would end with it if it were signed out from elsewhere. */
+  descendants: z.number().int().nonnegative(),
 });
 export type Session = z.infer<typeof Session>;
 
@@ -60,6 +77,9 @@ export const Passkey = z.object({
   lane: z.string().optional(),
   createdAt: z.string(),
   lastUsedAt: z.string().optional(),
+  madeBy: MadeBy,
+  /** Live sessions and passkeys that would end with it if it were removed. */
+  descendants: z.number().int().nonnegative(),
 });
 export type Passkey = z.infer<typeof Passkey>;
 
@@ -163,8 +183,16 @@ const None = z.object({}).optional();
 export const DEVICE_OPERATIONS = {
   /** Every signed-in device. */
   listSessions: op("admin", None, z.object({ sessions: z.array(Session) })),
-  /** Sign a device out. Any session may end itself; ending another needs admin. */
-  revokeSession: op(null, Id, z.object({ revoked: z.boolean() })),
+  /**
+   * Sign a device out. Any session may end itself: that is leaving, and what
+   * it made moves up to its own maker. Ending another needs admin: that is
+   * throwing it out, and everything it made ends too (`ended` counts those).
+   */
+  revokeSession: op(
+    null,
+    Id,
+    z.object({ revoked: z.boolean(), ended: z.number().int().nonnegative() }),
+  ),
   /**
    * Rename a device. Without `id`, the session that asks. A session holding
    * answer or review may rename itself; renaming another needs admin.
@@ -186,8 +214,15 @@ export const DEVICE_OPERATIONS = {
   /** Store a passkey made with those options. It grants the caller's scopes, never more. */
   passkeyRegister: op(["answer", "review"], PasskeyRegistration, Passkey),
   listPasskeys: op("admin", None, z.object({ passkeys: z.array(Passkey) })),
-  /** Remove a passkey and sign out every device that signed in with it. */
-  removePasskey: op("admin", Id, z.object({ removed: z.boolean() })),
+  /**
+   * Remove a passkey: it is thrown out, with every session and passkey that
+   * came from it, however deep (`ended` counts those).
+   */
+  removePasskey: op(
+    "admin",
+    Id,
+    z.object({ removed: z.boolean(), ended: z.number().int().nonnegative() }),
+  ),
 } as const;
 
 /**

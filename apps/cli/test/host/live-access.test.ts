@@ -97,6 +97,39 @@ describe("live sockets end with their sign-in", () => {
     expect(await within(laptopLive.closed, 300)).toBe("still open");
   });
 
+  test("D4: signing the laptop out closes its socket only; the phone it paired keeps its socket", async () => {
+    const h = await start();
+    const laptop = await h.call("/api/session", { token: PERSON_TOKEN });
+    const asLaptop = { cookie: `showby_session=${laptop.cookie}` };
+    const pairing = await h.call("/api/startPairing", {}, asLaptop);
+    const phone = await h.call("/api/pair", { code: pairing.body.code });
+    const laptopLive = await browserSocket(h, laptop.cookie!);
+    const phoneLive = await browserSocket(h, phone.cookie!);
+    await fetch(`${h.host.url}/api/session`, {
+      method: "DELETE",
+      headers: { ...asLaptop, origin: h.host.url },
+    });
+    expect(await within(laptopLive.closed)).toBe(4001);
+    expect(await within(phoneLive.closed, 300)).toBe("still open");
+  });
+
+  test("D4: throwing out the laptop closes its socket and the phone's", async () => {
+    const h = await start();
+    const laptop = await h.call("/api/session", { token: PERSON_TOKEN });
+    const pairing = await h.call(
+      "/api/startPairing",
+      {},
+      { cookie: `showby_session=${laptop.cookie}` },
+    );
+    const phone = await h.call("/api/pair", { code: pairing.body.code });
+    const laptopLive = await browserSocket(h, laptop.cookie!);
+    const phoneLive = await browserSocket(h, phone.cookie!);
+    const revoked = await h.call("/api/revokeSession", { id: laptop.body.session.id }, h.bearer());
+    expect(revoked.body).toEqual({ revoked: true, ended: 1 });
+    expect(await within(laptopLive.closed)).toBe(4001);
+    expect(await within(phoneLive.closed)).toBe(4001);
+  });
+
   test("D4: revoking a token closes the sockets of its bearer and of its sessions", async () => {
     const h = await start();
     const made = await h.call(

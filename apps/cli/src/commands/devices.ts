@@ -35,6 +35,17 @@ function limits(device: { project?: string; lane?: string }): string {
   return project + lane;
 }
 
+/** "  (3 more end with it)", or nothing when nothing hangs from it. */
+function below(descendants: number): string {
+  return descendants > 0 ? `  (${descendants} more end with it)` : "";
+}
+
+/** ", and 2 other devices and passkeys it signed in", or nothing for none. */
+function others(ended: number, how: string): string {
+  if (ended === 0) return "";
+  return `, and ${ended} other ${ended === 1 ? "device or passkey" : "devices and passkeys"} that ${how}`;
+}
+
 export async function signin(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("signin", argv, {
     label: { type: "string" },
@@ -89,17 +100,19 @@ export async function devices(argv: string[], ctx: Context): Promise<number> {
     const target = id(`devices ${verb}`, positionals[0], what);
     const { client } = await connect(ctx);
     if (verb === "revoke") {
-      const { revoked } = await client.revokeSession({ id: target });
+      const { revoked, ended } = await client.revokeSession({ id: target });
       line(
         ctx.stdout,
-        revoked ? `signed out device ${target}` : `device ${target} was not signed in`,
+        revoked
+          ? `signed out device ${target}${others(ended, "it signed in")}`
+          : `device ${target} was not signed in`,
       );
     } else {
-      const { removed } = await client.removePasskey({ id: target });
+      const { removed, ended } = await client.removePasskey({ id: target });
       line(
         ctx.stdout,
         removed
-          ? `removed passkey ${target}, and signed out the devices that used it`
+          ? `removed passkey ${target}${others(ended, "came from it")}`
           : `there is no passkey ${target}`,
       );
     }
@@ -129,7 +142,7 @@ export async function devices(argv: string[], ctx: Context): Promise<number> {
       const lane = limits(s);
       line(
         ctx.stdout,
-        `${String(s.id).padStart(4)}  ${s.label}  ${s.scopes.join(",")}${lane}  by ${s.via}, last used ${s.lastUsedAt}`,
+        `${String(s.id).padStart(4)}  ${s.label}  ${s.scopes.join(",")}${lane}  by ${s.via}, last used ${s.lastUsedAt}${below(s.descendants)}`,
       );
     }
   }
@@ -139,7 +152,7 @@ export async function devices(argv: string[], ctx: Context): Promise<number> {
       const used = p.lastUsedAt ? `last used ${p.lastUsedAt}` : "never used";
       line(
         ctx.stdout,
-        `${String(p.id).padStart(4)}  ${p.label}  ${p.scopes.join(",")}${limits(p)}  added ${p.createdAt}, ${used}`,
+        `${String(p.id).padStart(4)}  ${p.label}  ${p.scopes.join(",")}${limits(p)}  added ${p.createdAt}, ${used}${below(p.descendants)}`,
       );
     }
   }
