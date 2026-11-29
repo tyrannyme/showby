@@ -16,11 +16,13 @@ import type { Transport } from "@/lib/playback";
 import { lanePath } from "@/lib/projects";
 import { hasClock } from "@/lib/queue-view";
 import { useSize } from "@/lib/use-layout";
+import { motionMs } from "@/lib/motion";
+import { useChangedBy, usePresence } from "@/lib/use-motion";
 import { defaultAspect, MenuButton, setDeck, tabLetter, useDeckState, useMenuNotice } from "./deck";
 import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
-import { FileView, useTransportState } from "./take";
+import { Buffering, FileView, useTransportState } from "./take";
 
 // ---------------------------------------------------------------- the frame
 
@@ -115,6 +117,7 @@ export function DeskRow({
   next,
   tall,
   className,
+  pressed,
 }: {
   k: string;
   children: React.ReactNode;
@@ -127,14 +130,17 @@ export function DeskRow({
   /** As tall as a choice. */
   tall?: boolean;
   className?: string;
+  /** The answer or action just taken, by key or by pointer: it looks pressed at once. */
+  pressed?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      data-pressed={pressed ? "" : undefined}
       className={cn(
-        "flex w-full min-w-0 items-center gap-3 rounded-lg border border-line px-3 text-left text-[15px] transition-colors hover:border-dim disabled:cursor-progress disabled:border-dashed disabled:opacity-40",
+        "answer press flex w-full min-w-0 items-center gap-3 rounded-lg border border-line px-3 text-left text-[15px] hover:border-dim disabled:cursor-progress",
         tall ? "min-h-[52px]" : "min-h-11",
         "bg-raised text-foreground",
         className,
@@ -154,6 +160,9 @@ export function DeskRow({
 /** "? all keys" at the foot of the column, and the sheet it opens. */
 export function KeysFoot({ context }: { context: SheetContext }) {
   const open = useDeckState().keys;
+  // Opened or closed with "?" or Esc: at once. With a click: out of its corner.
+  const instant = useChangedBy(open) === "keyboard";
+  const sheet = usePresence(open, instant ? 0 : motionMs("fast"));
   const toggle = () => setDeck({ keys: !open });
   useKeys((event, inText) => {
     if (event.repeat) return;
@@ -182,7 +191,14 @@ export function KeysFoot({ context }: { context: SheetContext }) {
         </Key>
         all keys
       </button>
-      {open && <KeysSheet context={context} onClose={() => setDeck({ keys: false })} />}
+      {sheet.mounted && (
+        <KeysSheet
+          context={context}
+          instant={instant}
+          leaving={sheet.leaving}
+          onClose={() => setDeck({ keys: false })}
+        />
+      )}
     </>
   );
 }
@@ -191,10 +207,21 @@ export function KeysFoot({ context }: { context: SheetContext }) {
  * Every key, grouped and readable, beside the column at the foot of the take.
  * It covers no answer, and closes with Escape, "?" or a click elsewhere.
  */
-function KeysSheet({ context, onClose }: { context: SheetContext; onClose: () => void }) {
+function KeysSheet({
+  context,
+  instant,
+  leaving,
+  onClose,
+}: {
+  context: SheetContext;
+  instant: boolean;
+  leaving: boolean;
+  onClose: () => void;
+}) {
   const column = useColumnWidth();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (leaving) return;
     const away = (event: PointerEvent) => {
       const target = event.target as Element | null;
       if (box.current?.contains(target) || target?.closest("[data-keys-toggle]")) return;
@@ -202,14 +229,17 @@ function KeysSheet({ context, onClose }: { context: SheetContext; onClose: () =>
     };
     addEventListener("pointerdown", away);
     return () => removeEventListener("pointerdown", away);
-  }, [onClose]);
+  }, [onClose, leaving]);
   const groups = keySheet(context);
   return (
     <div
       ref={box}
       role="dialog"
       aria-label="Keys"
-      className="fixed bottom-4 z-40 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-md border border-line bg-raised px-[18px] py-4 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+      aria-hidden={leaving || undefined}
+      data-instant={instant ? "" : undefined}
+      data-leaving={leaving ? "" : undefined}
+      className="keys-sheet fixed bottom-4 z-40 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-md border border-line bg-raised px-[18px] py-4 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
       style={{ right: column - 8, width: `min(560px, calc(100vw - ${column + 8}px))` }}
     >
       <div className="mb-3 flex items-baseline">
@@ -426,6 +456,7 @@ export function DeskTransport({ transport }: { transport: Transport }) {
       <span className="shrink-0 font-mono tabular">
         {playhead(time)}
         <span className="text-dim"> / {playhead(duration)}</span>
+        <Buffering transport={transport} />
       </span>
       <button
         type="button"

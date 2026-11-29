@@ -23,7 +23,9 @@ import {
 } from "@/lib/data";
 import { installState, unblockHint, type InstallState, type PushState } from "@/lib/device";
 import { relative, rough } from "@/lib/format";
+import { motionMs } from "@/lib/motion";
 import { addPasskey, passkeysHere } from "@/lib/passkeys";
+import { useLast, usePresence } from "@/lib/use-motion";
 import { passkeyProblem } from "@/lib/webauthn";
 import {
   forgetLost,
@@ -48,7 +50,7 @@ function Problem({ error }: { error: unknown }) {
   if (!error) return null;
   const { message, hint } = describe(error);
   return (
-    <p className="text-xs text-danger">
+    <p className="error-in text-xs text-danger">
       {message} {hint}
     </p>
   );
@@ -355,9 +357,13 @@ export function useFirstRunScreen(): boolean {
 export function FirstRun({ deck }: { deck?: boolean }) {
   const { offer, on, done } = useFirstRun();
   const screen = useFirstRunScreen();
-  if (!offer || (deck && screen)) return null;
+  // It arrives as a notice does, and leaves faster than it came.
+  const visible = !!offer && !(deck && screen);
+  const { mounted, leaving } = usePresence(visible, motionMs("fast"));
   let body: React.ReactNode = null;
-  if (offer === "notify") {
+  if (!offer) {
+    body = null;
+  } else if (offer === "notify") {
     body = (
       <>
         <span>
@@ -396,15 +402,18 @@ export function FirstRun({ deck }: { deck?: boolean }) {
       </>
     );
   }
+  const shown = useLast(body, visible);
+  if (!mounted) return null;
   return (
     <p
       role="status"
+      data-leaving={leaving ? "" : undefined}
       className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line text-dim",
+        "notice flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line text-dim",
         deck ? "min-h-11 bg-surface py-1 pr-1 pl-4 text-[13px]" : "px-4 py-1.5 text-xs md:px-6",
       )}
     >
-      {body}
+      {shown}
       <button
         type="button"
         className={cn("ml-auto hover:text-foreground", deck && "min-h-11 px-2.5")}
@@ -509,9 +518,12 @@ export function PasskeyOffer({ deck }: { deck?: boolean }) {
     },
   });
   const answers = can(me.data?.scopes, "answer") || can(me.data?.scopes, "review");
-  if ((!offered && !said) || me.data?.open !== false || !answers || passkeysHere() !== "ok") {
-    return null;
-  }
+  const visible =
+    (offered || !!said) && me.data?.open === false && answers && passkeysHere() === "ok";
+  // It arrives as a notice does, and leaves faster than it came.
+  const { mounted, leaving } = usePresence(visible, motionMs("fast"));
+  const shownSaid = useLast(said, visible);
+  if (!mounted) return null;
   const done = () => {
     doneOfferingPasskey();
     setSaid(null);
@@ -523,14 +535,15 @@ export function PasskeyOffer({ deck }: { deck?: boolean }) {
   return (
     <p
       role="status"
+      data-leaving={leaving ? "" : undefined}
       className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line text-dim",
+        "notice flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line text-dim",
         deck ? "min-h-11 bg-surface py-1 pr-1 pl-4 text-[13px]" : "px-4 py-1.5 text-xs md:px-6",
-        said?.warn && "border-danger/45 text-foreground",
+        shownSaid?.warn && "border-danger/45 text-foreground",
       )}
     >
-      {said ? (
-        <span className="min-w-0 flex-1">{said.text}</span>
+      {shownSaid ? (
+        <span className="min-w-0 flex-1">{shownSaid.text}</span>
       ) : (
         <>
           <span className="min-w-0 flex-1 sm:flex-none">
@@ -551,7 +564,7 @@ export function PasskeyOffer({ deck }: { deck?: boolean }) {
         className={cn("ml-auto hover:text-foreground", deck && "min-h-11 px-2.5")}
         onClick={done}
       >
-        {said && !said.warn ? "Done" : "Dismiss"}
+        {shownSaid && !shownSaid.warn ? "Done" : "Dismiss"}
       </button>
     </p>
   );

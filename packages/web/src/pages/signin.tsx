@@ -1,6 +1,7 @@
 // Signing this device in (D1, D5): a short code from a device that is
 // already signed in, or a pasted token as the fallback; and /pair, which a
 // sign-in link or its QR code opens.
+import { Collapsible } from "@base-ui/react/collapsible";
 import { type Me, ShowbyError } from "@showby/protocol";
 import { cn } from "cn";
 import { Check, ChevronDown, ClipboardPaste, Fingerprint } from "lucide-react";
@@ -91,7 +92,7 @@ function CodeField({
         )}
       />
       {hint && (
-        <p className="text-sm text-danger" role="status">
+        <p className="error-in text-sm text-danger" role="status">
           {hint}
         </p>
       )}
@@ -134,69 +135,70 @@ function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }
     }
     field.current?.focus();
   };
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={cn(
-          "flex items-center gap-1.5 self-start text-dim hover:text-foreground",
-          deck ? "min-h-11 text-[15px]" : "text-sm",
-        )}
-      >
-        <ChevronDown className="size-4" />
-        Use a token instead
-      </button>
-    );
-  }
+  // Folded away until asked for; it then opens to its height, and the button that opened it goes.
   return (
-    <form className="flex flex-col gap-2" onSubmit={submit}>
-      <p className={cn("text-dim", deck ? "text-[13px] leading-normal" : "text-xs")}>
-        Paste the person token, or one made with{" "}
-        <code className="font-mono text-foreground">showby token new</code>.
-      </p>
-      <div
-        className={cn(
-          "flex items-center gap-2 rounded-lg border border-line bg-raised pr-1.5 pl-3.5 focus-within:border-key",
-          deck ? "min-h-[52px]" : "min-h-11",
-        )}
-      >
-        <input
-          ref={field}
-          type="password"
-          autoFocus
-          autoComplete="current-password"
-          value={token}
-          onChange={(event) => setToken(event.target.value)}
-          placeholder="sby_…"
-          aria-label="Token"
-          className="h-11 min-w-0 flex-1 bg-transparent font-mono text-base outline-none placeholder:text-dim"
-        />
-        {canPaste && (
-          <button
-            type="button"
-            onClick={paste}
-            className="flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm text-foreground"
-          >
-            <ClipboardPaste className="size-4" />
-            Paste
-          </button>
-        )}
-      </div>
-      <Button
-        type="submit"
-        variant="outline"
-        className={cn("rounded-lg bg-raised", deck ? "h-[52px] text-base" : "h-11")}
-        disabled={busy || !token.trim()}
-      >
-        {busy ? "Signing in…" : "Sign in with the token"}
-      </Button>
-      {error !== null && (
-        <p className="text-sm text-danger">
-          {describe(error).message} {describe(error).hint}
-        </p>
+    <Collapsible.Root open={open} onOpenChange={setOpen} className="flex flex-col">
+      {!open && (
+        <Collapsible.Trigger
+          className={cn(
+            "flex items-center gap-1.5 self-start text-dim hover:text-foreground",
+            deck ? "min-h-11 text-[15px]" : "text-sm",
+          )}
+        >
+          <ChevronDown className="size-4" />
+          Use a token instead
+        </Collapsible.Trigger>
       )}
-    </form>
+      <Collapsible.Panel className="fold">
+        <form className="flex flex-col gap-2" onSubmit={submit}>
+          <p className={cn("text-dim", deck ? "text-[13px] leading-normal" : "text-xs")}>
+            Paste the person token, or one made with{" "}
+            <code className="font-mono text-foreground">showby token new</code>.
+          </p>
+          <div
+            className={cn(
+              "flex items-center gap-2 rounded-lg border border-line bg-raised pr-1.5 pl-3.5 focus-within:border-key",
+              deck ? "min-h-[52px]" : "min-h-11",
+            )}
+          >
+            <input
+              ref={field}
+              type="password"
+              autoFocus
+              autoComplete="current-password"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              placeholder="sby_…"
+              aria-label="Token"
+              className="h-11 min-w-0 flex-1 bg-transparent font-mono text-base outline-none placeholder:text-dim"
+            />
+            {canPaste && (
+              <button
+                type="button"
+                onClick={paste}
+                className="flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm text-foreground"
+              >
+                <ClipboardPaste className="size-4" />
+                Paste
+              </button>
+            )}
+          </div>
+          <Button
+            type="submit"
+            variant="outline"
+            className={cn("rounded-lg bg-raised", deck ? "h-[52px] text-base" : "h-11")}
+            disabled={busy || !token.trim()}
+          >
+            {busy ? "Signing in…" : "Sign in with the token"}
+          </Button>
+          {error !== null && (
+            <p className="error-in text-sm text-danger">
+              {describe(error).message} {describe(error).hint}
+            </p>
+          )}
+        </form>
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 
@@ -243,7 +245,10 @@ function PasskeyButton({
         {working ? "Waiting for the passkey…" : "Sign in with a passkey"}
       </Button>
       {said && (
-        <p role="status" className={cn("text-sm", said.quiet ? "text-dim" : "text-danger")}>
+        <p
+          role="status"
+          className={cn("error-in text-sm", said.quiet ? "text-dim" : "text-danger")}
+        >
           {said.text}
         </p>
       )}
@@ -300,7 +305,7 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
       <CodeField deck={deck} busy={busy || passkeyBusy} onCode={(code) => void sendCode(code)} />
       {busy && <p className="text-sm text-dim">Signing in…</p>}
       {problem && (
-        <p className="text-sm text-danger" role="alert">
+        <p className="error-in text-sm text-danger" role="alert">
           {problem}
         </p>
       )}

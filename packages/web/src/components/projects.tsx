@@ -10,6 +10,7 @@ import { client } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient, useProjects } from "@/lib/data";
 import { focusLine, iconCommand, shapeProjects, type ProjectRow } from "@/lib/projects";
 import { sha256Hex } from "@/lib/sha256";
+import { Waiting } from "./waiting";
 
 type Change = Parameters<typeof changeProjects>[0];
 
@@ -93,7 +94,9 @@ export function ProjectList({
   return (
     <div className="flex flex-col">
       {projects.isPending && (
-        <p className={cn("text-dim", deck ? "px-5 py-3" : "px-3 py-2")}>Reading the projects…</p>
+        <Waiting className={cn("text-dim", deck ? "px-5 py-3" : "px-3 py-2")}>
+          Reading the projects…
+        </Waiting>
       )}
       {projects.isError && (
         <p className={cn("text-dim", deck ? "px-5 py-3" : "px-3 py-2")}>

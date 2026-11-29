@@ -4,6 +4,7 @@ import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useDelayed } from "@/lib/use-motion";
 import { PluginViewer } from "@/plugins";
 import { client } from "@/lib/client";
 import { playhead } from "@/lib/format";
@@ -63,6 +64,9 @@ export function FileView({
 }) {
   const file = ask.files[index]!;
   const url = client.fileUrl(ask.id, index);
+  // This view's own key in the transport's set of stalled members.
+  const self = useRef({});
+  useEffect(() => () => transport.stall(self.current, false), [transport]);
   return (
     <PluginViewer
       ask={ask}
@@ -80,11 +84,26 @@ export function FileView({
           onOpen={onOpen}
           onDuration={onDuration ? (seconds) => onDuration(index, seconds) : undefined}
           onShape={onShape ? (width, height) => onShape(index, width, height) : undefined}
+          onStall={(waiting) => transport.stall(self.current, waiting)}
           pageWidth={pageWidth}
         />
       }
     />
   );
+}
+
+/** A clip that has waited for data this long says so. */
+const BUFFERING_MS = 400;
+
+/**
+ * "buffering", beside the transport's time, while a clip has waited for data
+ * for over 400 ms. Words, at once, in the dim colour: never a spinner, since
+ * nothing loops while a take is on screen.
+ */
+export function Buffering({ transport }: { transport: Transport }) {
+  useTransportState(transport);
+  const shown = useDelayed(transport.stalled, BUFFERING_MS);
+  return shown ? <span className="font-sans text-dim"> buffering</span> : null;
 }
 
 /** Play, the playhead, a scrubber, rate, loop and the layout switch; only Space drawn as a key. */
@@ -124,6 +143,7 @@ export function TransportBar({
           </button>
           <span className="font-mono text-dim tabular">
             <span className="text-foreground">{playhead(time)}</span> / {playhead(duration)}
+            <Buffering transport={transport} />
           </span>
           <div
             ref={bar}

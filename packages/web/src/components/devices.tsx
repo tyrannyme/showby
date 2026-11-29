@@ -5,6 +5,7 @@ import { type Me, type Passkey, qr, type Scope, type Session, type Token } from 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Check, Copy, Fingerprint, QrCode as QrIcon } from "lucide-react";
+import { Collapsible } from "@base-ui/react/collapsible";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Group, Section } from "@/components/rows";
 import { Button } from "@/components/ui/button";
@@ -88,7 +89,7 @@ function Problem({ error, className }: { error: unknown; className?: string }) {
   if (!error) return null;
   const { message, hint } = describe(error);
   return (
-    <p className={cn("text-xs text-danger", className)} role="alert">
+    <p className={cn("error-in text-xs text-danger", className)} role="alert">
       {message} {hint}
     </p>
   );
@@ -218,7 +219,7 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
           className={cn(
             "flex items-center gap-2",
             deck ? "text-[17px]" : "text-base",
-            !used && "text-dim",
+            used ? "rise-in" : "text-dim",
           )}
         >
           {used && <Check className="size-5 shrink-0" />}
@@ -295,36 +296,51 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
 
   if (deck) {
     return (
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col items-center gap-2">
-          <QrCode text={pairing.url} size={232} />
-          <span className="text-[13px] text-dim">Point the other device's camera here</span>
-        </div>
-        {code}
-        {link}
-        {choice}
-        {footer}
-      </div>
-    );
-  }
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-start gap-5">
-        <div className="flex flex-col items-center gap-1.5">
-          <QrCode text={pairing.url} size={184} />
-          <span className="text-xs text-dim">Point its camera here</span>
-        </div>
-        <div className="flex min-w-0 flex-1 basis-64 flex-col gap-4">
-          {code}
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-dim">Or send it the link</span>
-            {link}
+      <Unfold>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col items-center gap-2">
+            <QrCode text={pairing.url} size={232} />
+            <span className="text-[13px] text-dim">Point the other device's camera here</span>
           </div>
+          {code}
+          {link}
           {choice}
           {footer}
         </div>
+      </Unfold>
+    );
+  }
+  return (
+    <Unfold>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-start gap-5">
+          <div className="flex flex-col items-center gap-1.5">
+            <QrCode text={pairing.url} size={184} />
+            <span className="text-xs text-dim">Point its camera here</span>
+          </div>
+          <div className="flex min-w-0 flex-1 basis-64 flex-col gap-4">
+            {code}
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-dim">Or send it the link</span>
+              {link}
+            </div>
+            {choice}
+            {footer}
+          </div>
+        </div>
       </div>
-    </div>
+    </Unfold>
+  );
+}
+
+/** What opens to its height as it appears, as the code and QR code do: a fold with nothing to click. */
+function Unfold({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(true), []);
+  return (
+    <Collapsible.Root open={open}>
+      <Collapsible.Panel className="fold">{children}</Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 

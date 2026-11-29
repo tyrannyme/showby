@@ -126,6 +126,26 @@
   --dim: #8c8c8c;
 }
 
+/*
+ * Motion (docs/architecture.md, "Motion"): three durations and two curves,
+ * used by everything that moves. They are not theme tokens: a theme sets
+ * colour, type and space, and motion is how the page behaves, the same in
+ * every theme. The one switch is the person's own prefers-reduced-motion.
+ * Set on html rather than :root, apart from the theme tokens a theme may set.
+ */
+html {
+  /* A press, a small exit, a text swap, a field's colours. */
+  --motion-fast: 120ms;
+  /* A notice or popover in; sheet and view exits; a zoom step. */
+  --motion-base: 160ms;
+  /* A sheet or the full-size view in; the empty room. */
+  --motion-slow: 240ms;
+  /* Enters, leaves, answers a press. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Panels travelling from an edge. */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
 @layer components {
   /* A field open for typing: set into the surface, with the accent's ring and caret, so it never
      reads as one of the buttons around it. */
@@ -134,6 +154,337 @@
     background-color: var(--background);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
     caret-color: var(--accent);
+  }
+
+  /* ------------------------------------------------------------ motion
+     Only transform and opacity move (a fold's height is the one exception).
+     Whatever the keyboard opens or closes carries data-instant. */
+
+  [data-instant] {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+  /* Opened by a key, it is there from the first frame, not one frame later. */
+  [data-instant][data-starting-style] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  /* Something pressable: a press scales it, its colours ease. The scale is for a
+     pointer or a finger only (html[data-input], lib/motion.ts). */
+  .press {
+    transition:
+      transform var(--motion-fast) var(--ease-out),
+      border-color var(--motion-fast) ease,
+      background-color var(--motion-fast) ease,
+      color var(--motion-fast) ease;
+  }
+  :root:not([data-input="keyboard"]) .press:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  /* A button: the same press, a little deeper. Its focus ring and border never ease. */
+  .button-press {
+    transition:
+      transform var(--motion-fast) var(--ease-out),
+      background-color var(--motion-fast) ease,
+      color var(--motion-fast) ease;
+  }
+  :root:not([data-input="keyboard"]) .button-press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  /* The answer given looks pressed at once, by key or by pointer: a state, not a motion. */
+  .press[data-pressed] {
+    border-color: var(--dim);
+    background-color: var(--line);
+    transition-property: transform;
+  }
+  /* While an answer travels, the other answers dim, but only after 300 ms
+     (useDelayed), so a quick answer never shows it. Back at once. */
+  [data-waiting] .answer:not([data-pressed]) {
+    opacity: 0.4;
+    cursor: progress;
+    transition: opacity var(--motion-base) var(--ease-out);
+  }
+
+  /* The next ask after a click or a tap: its words and answers come up in place.
+     Never the take. A key or a press finishes it at once (data-arrive goes). */
+  [data-arrive] .arrive {
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+  @starting-style {
+    [data-arrive] .arrive {
+      opacity: 0;
+    }
+  }
+
+  /* An ask arriving into the empty room: the new screen comes up, before anything plays. */
+  .screen-in {
+    transition: opacity var(--motion-slow) var(--ease-out);
+  }
+  @starting-style {
+    .screen-in {
+      opacity: 0;
+    }
+  }
+
+  /* A slim line saying what happened, or offering something: a status arriving. */
+  .notice {
+    transition:
+      opacity var(--motion-base) var(--ease-out),
+      transform var(--motion-base) var(--ease-out);
+  }
+  @starting-style {
+    .notice {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+  .notice[data-leaving] {
+    opacity: 0;
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+  /* A later answer keeps the line; only its words change. */
+  .notice-text {
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+  @starting-style {
+    .notice-text {
+      opacity: 0;
+    }
+  }
+  /* A line already on screen, drawn again under the next ask, stays as it was. */
+  @starting-style {
+    .notice[data-steady] {
+      opacity: 1;
+      transform: none;
+    }
+    .notice-text[data-steady] {
+      opacity: 1;
+    }
+  }
+
+  /* Words that say the page is waiting: only after 300 ms (Waiting), then they fade in. */
+  .wait-in {
+    transition: opacity var(--motion-base) var(--ease-out);
+  }
+  @starting-style {
+    .wait-in {
+      opacity: 0;
+    }
+  }
+
+  /* A sheet comes from its edge and goes back to it, faster than it came. */
+  .sheet {
+    transition: transform var(--motion-slow) var(--ease-drawer);
+  }
+  .sheet[data-side="bottom"]:is([data-starting-style], [data-ending-style]) {
+    transform: translateY(100%);
+  }
+  .sheet[data-side="top"]:is([data-starting-style], [data-ending-style]) {
+    transform: translateY(-100%);
+  }
+  .sheet[data-side="right"]:is([data-starting-style], [data-ending-style]) {
+    transform: translateX(100%);
+  }
+  .sheet[data-side="left"]:is([data-starting-style], [data-ending-style]) {
+    transform: translateX(-100%);
+  }
+  .sheet[data-ending-style] {
+    transition-duration: var(--motion-base);
+  }
+  /* Under a finger it follows with no easing at all. */
+  .sheet[data-dragging] {
+    transition: none;
+  }
+  .sheet-backdrop {
+    transition: opacity var(--motion-slow) var(--ease-out);
+  }
+  .sheet-backdrop:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+  }
+  .sheet-backdrop[data-ending-style] {
+    transition-duration: var(--motion-base);
+  }
+
+  /* The keys sheet, opened with a click: out of its corner, by the "? all keys" it came from. */
+  .keys-sheet {
+    transform-origin: bottom right;
+    transition:
+      opacity var(--motion-base) var(--ease-out),
+      transform var(--motion-base) var(--ease-out);
+  }
+  @starting-style {
+    .keys-sheet {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+  .keys-sheet[data-leaving] {
+    opacity: 0;
+    transform: scale(0.97);
+    transition-duration: var(--motion-fast);
+    pointer-events: none;
+  }
+
+  /* A popover, out of its trigger. */
+  .pop {
+    transform-origin: var(--transform-origin);
+    transition:
+      opacity var(--motion-base) var(--ease-out),
+      transform var(--motion-base) var(--ease-out);
+  }
+  .pop:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  .pop[data-ending-style] {
+    transition-duration: var(--motion-fast);
+  }
+
+  /* A click or double tap zooms in one step; keys, the wheel, a pinch and a drag stay direct. */
+  .zoom-step {
+    transition: transform var(--motion-base) var(--ease-out);
+  }
+
+  /* The empty room: the backdrop fades in once it has loaded, and the words rise. */
+  .backdrop-in {
+    opacity: 0;
+    transition: opacity var(--motion-slow) var(--ease-out);
+  }
+  .backdrop-in[data-loaded] {
+    opacity: 1;
+  }
+  .rise {
+    transition:
+      opacity var(--motion-slow) var(--ease-out),
+      transform var(--motion-slow) var(--ease-out);
+  }
+  @starting-style {
+    .rise {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  .rise:nth-child(2) {
+    transition-delay: 50ms;
+  }
+  .rise:nth-child(n + 3) {
+    transition-delay: 100ms;
+  }
+
+  /* "Write a line" opened with a tap: its colours ease and what comes with it fades in. */
+  .field-open[data-tapped] {
+    transition:
+      border-color var(--motion-fast) ease,
+      box-shadow var(--motion-fast) ease,
+      background-color var(--motion-fast) ease;
+  }
+  .tap-in {
+    transition: opacity var(--motion-base) var(--ease-out);
+  }
+  @starting-style {
+    .tap-in {
+      opacity: 0;
+    }
+  }
+
+  /* A fold opens to its height and closes faster; its chevron turns with it. */
+  .fold {
+    height: var(--collapsible-panel-height);
+    overflow: hidden;
+    transition:
+      height var(--motion-base) var(--ease-out),
+      opacity var(--motion-base) var(--ease-out);
+  }
+  .fold:is([data-starting-style], [data-ending-style]) {
+    height: 0;
+    opacity: 0;
+  }
+  .fold[data-ending-style] {
+    transition-duration: var(--motion-fast);
+  }
+  .fold-chevron {
+    transition: transform var(--motion-base) var(--ease-out);
+  }
+  [data-panel-open] > .fold-chevron {
+    transform: rotate(90deg);
+  }
+
+  /* A device signed in, or a first word of success: it rises into place. */
+  .rise-in {
+    transition:
+      opacity var(--motion-slow) var(--ease-out),
+      transform var(--motion-slow) var(--ease-out);
+  }
+  @starting-style {
+    .rise-in {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  /* An error fades in. It never shakes. */
+  .error-in {
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+  @starting-style {
+    .error-in {
+      opacity: 0;
+    }
+  }
+
+  /* Less motion, asked for: nothing moves or scales. What is left is a short fade, or nothing. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-input="keyboard"]) .press:active:not(:disabled),
+    :root:not([data-input="keyboard"]) .button-press:active:not(:disabled) {
+      transform: none;
+    }
+    .notice,
+    .rise,
+    .rise-in,
+    .keys-sheet,
+    .keys-sheet[data-leaving],
+    .pop:is([data-starting-style], [data-ending-style]) {
+      transform: none;
+    }
+    @starting-style {
+      .notice,
+      .rise,
+      .rise-in,
+      .keys-sheet {
+        transform: none;
+      }
+    }
+    .rise,
+    .rise:nth-child(n) {
+      transition: opacity var(--motion-base) var(--ease-out);
+    }
+    .screen-in {
+      transition-duration: var(--motion-base);
+    }
+    .sheet:not([data-dragging]) {
+      transition: opacity var(--motion-base) var(--ease-out);
+    }
+    .sheet[data-side]:is([data-starting-style], [data-ending-style]) {
+      transform: none;
+      opacity: 0;
+    }
+    .sheet[data-ending-style],
+    .sheet-backdrop[data-ending-style] {
+      transition-duration: var(--motion-fast);
+    }
+    .sheet-backdrop {
+      transition-duration: var(--motion-base);
+    }
+    .zoom-step,
+    .fold-chevron {
+      transition: none;
+    }
+    .fold {
+      transition: opacity var(--motion-fast) var(--ease-out);
+    }
+    .fold:is([data-starting-style], [data-ending-style]) {
+      height: var(--collapsible-panel-height);
+    }
   }
 }
 

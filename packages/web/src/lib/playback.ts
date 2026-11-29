@@ -49,6 +49,7 @@ export class Transport implements Playback {
   #anchorTime = 0;
   #anchorAt = 0;
   #members = new Set<Joined>();
+  #stalled = new Set<object>();
   #listeners = new Set<() => void>();
   #stop: (() => void) | undefined;
   #version = 0;
@@ -78,6 +79,19 @@ export class Transport implements Playback {
       if (Number.isFinite(member.duration)) longest = Math.max(longest, member.duration);
     }
     return longest;
+  }
+
+  /** True while a member waits for data to play on (its media's `waiting`). */
+  get stalled() {
+    return this.#stalled.size > 0;
+  }
+
+  /** A member's media waits for data (`waiting`), or plays on again. */
+  stall(member: object, waiting: boolean) {
+    const was = this.stalled;
+    if (waiting) this.#stalled.add(member);
+    else this.#stalled.delete(member);
+    if (this.stalled !== was) this.#emit();
   }
 
   /** Grows on every change listeners hear of; a stable snapshot for React. */
@@ -209,6 +223,7 @@ export class Transport implements Playback {
     this.#stop = undefined;
     this.#playing = false;
     this.#members.clear();
+    this.#stalled.clear();
     this.#listeners.clear();
   }
 

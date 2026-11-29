@@ -224,3 +224,13 @@ Avoid glows, gradient wordmarks, glass cards and pill chips.
 - When a pause or a focus empties the window, the page says so in its own words with the way out; the person's words never replace that.
 
 On a phone (a touch screen whose short side is under 600 px, or any window under 768 px wide) the page uses the deck layout instead of the desk (M1). The take runs full width at its own shape, and every answer is a row at least 52 px tall at the bottom, under the thumb. There is no top bar: a menu button opens a sheet from the bottom with the counts, the projects and the places. Notices and the focus sit in a slim line above the take.
+
+### Motion
+
+Motion is there to confirm a press, show where something came from, and keep a change from jarring. It is never decoration on the take.
+
+- **The take never moves.** The next take, flipping files, holding to compare, the playhead and the frames change at once: a crossfade would blend two takes, and telling them apart is the judgement.
+- **The keyboard path is instant.** Choice keys, moving along the window, `-`, `?`, Enter and Esc are pressed hundreds of times a day, so what they open, close or bring is there at once. Many changes move only when a pointer or a finger made them. One mechanism decides it: `lib/motion.ts` notes the last input (a key, a pointer, a touch; a click no pointer made, as from a screen reader or a switch, counts as a key) and `useChangedBy` reads it at the moment of a change. Whatever the keyboard opens carries `data-instant`.
+- **Nothing loops while a take is on screen.** No spinner, pulse, rolling number or zoom inertia. Waiting words appear only after 300 ms, and a stalled clip says "buffering" in words.
+- **Tokens.** Three durations (`--motion-fast` 120 ms, `--motion-base` 160 ms, `--motion-slow` 240 ms) and two curves (`--ease-out`, `--ease-drawer`), in `styles.css` beside the theme tokens. Themes cannot change them. Exits take the next duration down. Only `transform` and `opacity` move, a fold's height excepted, and always as CSS transitions (or WAAPI where a measured rectangle is needed), so a change halfway reverses from where it is. No motion holds up input: the next key or tap is taken while anything still moves.
+- **Reduced motion.** Under `prefers-reduced-motion: reduce` nothing moves or scales; what is left is a short fade, or nothing.

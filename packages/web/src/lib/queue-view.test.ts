@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Ask, QueueView } from "@showby/protocol";
 import { clock, playhead, rough } from "./format.ts";
-import { askShape, layoutFor, moveFocus, shapeQueue, shouldReportDuration } from "./queue-view.ts";
+import {
+  askShape,
+  layoutFor,
+  moveFocus,
+  noticeShows,
+  shapeQueue,
+  shouldReportDuration,
+} from "./queue-view.ts";
 
 function ask(id: number, kinds: string[] = ["clip"]): Ask {
   return {
@@ -118,5 +125,22 @@ describe("shaping the queue", () => {
     expect(rough(30)).toBe("under a minute");
     expect(rough(0)).toBe("nothing");
     expect(rough(5400)).toBe("about 1.5 h");
+  });
+});
+
+describe("the line saying what just happened", () => {
+  test('"Answered #131" waits while #131 is still on screen', () => {
+    expect(noticeShows({ after: 131 }, 131)).toBe(false);
+  });
+
+  test("it arrives with the ask that follows", () => {
+    expect(noticeShows({ after: 131 }, 132)).toBe(true);
+    // The window emptied: it shows over the empty room.
+    expect(noticeShows({ after: 131 }, null)).toBe(true);
+  });
+
+  test("a line about no answer, as an error, shows at once", () => {
+    expect(noticeShows({}, 131)).toBe(true);
+    expect(noticeShows(null, 131)).toBe(false);
   });
 });

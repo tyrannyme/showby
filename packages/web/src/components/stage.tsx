@@ -2,7 +2,7 @@
 // take (its transport, layout, focus and full-size view) and the keys that
 // play and inspect it.
 import type { Ask } from "@showby/protocol";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyAction } from "@/lib/keys";
 import { stepRate, type Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
@@ -39,6 +39,11 @@ export interface StageState {
   /** Open the full-size view on a file, when its kind has one. */
   openFull: (index: number) => void;
   closeFull: () => void;
+  /**
+   * Set by the open full-size view: called as it is about to close, while it is
+   * still on screen, so it can measure where its picture is and go back from there.
+   */
+  beforeClose: React.RefObject<(() => void) | null>;
   /** The zoom and spot of the full-size view, kept while moving between files (R2). */
   view: View;
   setView: (view: View) => void;
@@ -82,7 +87,11 @@ export function useStage(ask: Ask): StageState {
     },
     [ask, full],
   );
-  const closeFull = useCallback(() => setFull(null), []);
+  const beforeClose = useRef<(() => void) | null>(null);
+  const closeFull = useCallback(() => {
+    beforeClose.current?.();
+    setFull(null);
+  }, []);
 
   const handle = (action: KeyAction): boolean => {
     switch (action.type) {
@@ -127,6 +136,7 @@ export function useStage(ask: Ask): StageState {
     full,
     openFull,
     closeFull,
+    beforeClose,
     view,
     setView,
     toggleLayout,

@@ -24,6 +24,7 @@ import {
   Smartphone,
   X,
 } from "lucide-react";
+import { Collapsible } from "@base-ui/react/collapsible";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -34,6 +35,7 @@ import { actionFor, choiceKey } from "@/lib/keys";
 import { stageHeight } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
+import { useChangedBy } from "@/lib/use-motion";
 import { focusLabel, lanePath } from "@/lib/projects";
 import { hasClock } from "@/lib/queue-view";
 import { hasFullView } from "@/lib/zoom";
@@ -43,7 +45,8 @@ import { FocusWords, ProjectList } from "./projects";
 import { useKeys } from "./stage";
 import { FirstRun, PasskeyOffer, useOfferWaiting } from "./this-device";
 import type { StageState } from "./stage";
-import { FileView, fileTitle, useTransportState } from "./take";
+import { Buffering, FileView, fileTitle, useTransportState } from "./take";
+import { Waiting } from "./waiting";
 
 // ---------------------------------------------------------------- shared state
 
@@ -259,18 +262,32 @@ export function DeckNotice({
   action,
   onAction,
   onDismiss,
+  leaving,
+  textKey,
+  steady,
+  sameWords,
 }: {
   tone: "plain" | "warn";
   children: React.ReactNode;
   action?: string;
   onAction?: () => void;
   onDismiss?: () => void;
+  /** On its way out (usePresence): it fades. */
+  leaving?: boolean;
+  /** Changes with what it says, so a later line keeps its place and only its words fade in. */
+  textKey?: React.Key;
+  /** Already on screen (useLine): drawn again under a new ask, it does not arrive again. */
+  steady?: boolean;
+  /** Its words did not change either. */
+  sameWords?: boolean;
 }) {
   return (
     <div
       role="status"
+      data-leaving={leaving ? "" : undefined}
+      data-steady={steady ? "" : undefined}
       className={cn(
-        "flex min-h-11 shrink-0 items-center gap-2.5 border-b bg-surface pr-1 pl-4 text-[13px]",
+        "notice flex min-h-11 shrink-0 items-center gap-2.5 border-b bg-surface pr-1 pl-4 text-[13px]",
         tone === "warn" ? "border-danger/45 text-foreground" : "border-line text-dim",
       )}
     >
@@ -279,7 +296,13 @@ export function DeckNotice({
       ) : (
         <CheckMark />
       )}
-      <span className="flex-1 py-1.5 leading-snug">{children}</span>
+      <span
+        key={textKey}
+        data-steady={sameWords ? "" : undefined}
+        className="notice-text flex-1 py-1.5 leading-snug"
+      >
+        {children}
+      </span>
       {action && (
         <button
           type="button"
@@ -378,6 +401,7 @@ export function ChoiceRow({
   thumb,
   compact,
   desk,
+  pressed,
 }: {
   index: number;
   label: string;
@@ -388,15 +412,18 @@ export function ChoiceRow({
   compact?: boolean;
   /** The desk's column: the letter as a key cap, as every answer key is shown there. */
   desk?: boolean;
+  /** The answer just given, by key or by pointer: it looks pressed at once. */
+  pressed?: boolean;
 }) {
   return (
     <button
       type="button"
       data-choice={index}
+      data-pressed={pressed ? "" : undefined}
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "flex w-full items-center rounded-lg border border-line bg-raised text-left transition-colors active:border-dim active:bg-line disabled:cursor-progress disabled:border-dashed disabled:opacity-40",
+        "answer press flex w-full items-center rounded-lg border border-line bg-raised text-left active:border-dim active:bg-line disabled:cursor-progress",
         desk
           ? "min-h-[52px] gap-3 px-3 hover:border-dim"
           : compact
@@ -437,6 +464,7 @@ export function Cell({
   onClick,
   disabled,
   compact,
+  pressed,
 }: {
   icon: React.ReactNode;
   label: string;
@@ -445,14 +473,17 @@ export function Cell({
   onClick: () => void;
   disabled?: boolean;
   compact?: boolean;
+  /** The answer just given: it looks pressed at once. */
+  pressed?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      data-pressed={pressed ? "" : undefined}
       className={cn(
-        "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line bg-raised px-1 text-foreground transition-colors active:border-dim active:bg-line disabled:cursor-progress disabled:border-dashed disabled:opacity-40 [&_svg]:size-[19px]",
+        "answer press relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line bg-raised px-1 text-foreground active:border-dim active:bg-line disabled:cursor-progress [&_svg]:size-[19px]",
         compact ? "min-h-[52px] text-[11.5px] [&_svg]:size-[17px]" : "min-h-14 text-[12.5px]",
       )}
     >
@@ -565,6 +596,7 @@ export function DeckTransport({ transport }: { transport: Transport }) {
       <span className="ml-1.5 shrink-0 font-mono text-xs tabular">
         {playhead(time)}
         <span className="text-dim"> / {playhead(duration)}</span>
+        <Buffering transport={transport} />
       </span>
       <IconButton
         label={loop ? "Looping; play once" : "Playing once; loop"}
@@ -898,7 +930,11 @@ export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <ul className="flex flex-col">
-      {asks.isPending && <li className="px-5 py-3 text-dim">Reading the asks put back…</li>}
+      {asks.isPending && (
+        <Waiting as="li" className="px-5 py-3 text-dim">
+          Reading the asks put back…
+        </Waiting>
+      )}
       {asks.isError && <li className="px-5 py-3 text-dim">{describe(asks.error).message}</li>}
       {asks.data?.length === 0 && <li className="px-5 py-3 text-dim">Nothing is put back.</li>}
       {problem && <li className="px-5 py-2 text-sm text-danger">{problem}</li>}
@@ -1000,6 +1036,8 @@ export function MenuSheet({
   desk?: boolean;
 }) {
   const { menu, onScreen } = useDeckState();
+  // Opened or closed by a key ("-", Esc): at once. By a click or a tap: from its edge.
+  const instant = useChangedBy(menu) === "keyboard";
   const [location, navigate] = useLocation();
   const updated = useUpdateReady();
   const [putBack, setPutBack] = useState(false);
@@ -1077,6 +1115,8 @@ export function MenuSheet({
       <SheetContent
         side={desk ? "right" : "bottom"}
         showCloseButton={false}
+        instant={instant}
+        onDragClose={desk ? undefined : close}
         data-own-keys=""
         onKeyDown={(event) => {
           if (desk && event.key === "-" && !(event.target instanceof HTMLInputElement)) {
@@ -1102,7 +1142,10 @@ export function MenuSheet({
             </IconButton>
           </div>
         ) : (
-          <div className="flex justify-center pb-2.5">
+          <div
+            data-sheet-handle=""
+            className="-mt-2 flex cursor-grab touch-none justify-center pt-2 pb-2.5 active:cursor-grabbing"
+          >
             <span className="h-1 w-9 rounded-full bg-dim/60" />
           </div>
         )}
@@ -1117,12 +1160,14 @@ export function MenuSheet({
             )}
           </div>
         )}
-        {counts}
-        {putBack && (
-          <div className="border-b border-line">
-            <PutBackList onDone={close} />
-          </div>
-        )}
+        <Collapsible.Root open={putBack}>
+          {counts}
+          <Collapsible.Panel className="fold">
+            <div className="border-b border-line">
+              <PutBackList onDone={close} />
+            </div>
+          </Collapsible.Panel>
+        </Collapsible.Root>
         {desk && view && view.window.length > 0 && (
           <WindowList
             view={view}

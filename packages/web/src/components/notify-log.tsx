@@ -2,6 +2,7 @@
 // why anything was not, so "why did I not get a notification?" has an answer.
 // Read when opened, and again on a change to the settings or the queue while
 // open (stale.ts); never polled.
+import { Collapsible } from "@base-ui/react/collapsible";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
@@ -9,26 +10,22 @@ import { useState } from "react";
 import { client } from "@/lib/client";
 import { describe, keys, useSettings } from "@/lib/data";
 import { logLine } from "@/lib/notify-log";
+import { Waiting } from "./waiting";
 
 const PAGE = 20;
 
 export function RecentNotifications() {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-col gap-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        className="-mx-1 flex items-center gap-1.5 self-start px-1 text-left text-sm hover:text-foreground"
-        onClick={() => setOpen((was) => !was)}
-      >
-        <ChevronRight
-          className={cn("size-4 shrink-0 text-dim transition-transform", open && "rotate-90")}
-        />
+    <Collapsible.Root open={open} onOpenChange={setOpen} className="flex flex-col gap-2">
+      <Collapsible.Trigger className="-mx-1 flex items-center gap-1.5 self-start px-1 text-left text-sm hover:text-foreground">
+        <ChevronRight className="fold-chevron size-4 shrink-0 text-dim" />
         Recent notifications
-      </button>
-      {open && <LogList />}
-    </div>
+      </Collapsible.Trigger>
+      <Collapsible.Panel className="fold">
+        <LogList />
+      </Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 
@@ -43,12 +40,12 @@ function LogList() {
   if (log.error) {
     const { message, hint } = describe(log.error);
     return (
-      <p className="text-xs text-danger">
+      <p className="error-in text-xs text-danger">
         {message} {hint}
       </p>
     );
   }
-  if (!log.data) return <p className="text-xs text-dim">Reading the log…</p>;
+  if (!log.data) return <Waiting className="text-xs text-dim">Reading the log…</Waiting>;
   if (log.data.length === 0) {
     return (
       <p className="text-xs text-dim">

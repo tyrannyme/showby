@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
 import { peaks as measurePeaks, type Peak } from "@/lib/waveform";
+import { Waiting } from "./waiting";
 
 export interface ViewerProps {
   ask: Ask;
@@ -22,6 +23,23 @@ export interface ViewerProps {
   onShape?: (width: number, height: number) => void;
   /** Pages: draw the page this many CSS pixels wide and scale it to fit. */
   pageWidth?: number;
+  /** A clip or sound waits for data to play on (`waiting`), or plays on again. */
+  onStall?: (waiting: boolean) => void;
+}
+
+/** The media events that say it waits for data, and the ones that say it no longer does. */
+function stallHandlers(onStall?: (waiting: boolean) => void) {
+  if (!onStall) return {};
+  const on = () => onStall(true);
+  const off = () => onStall(false);
+  return {
+    onWaiting: on,
+    onPlaying: off,
+    onCanPlay: off,
+    onSeeked: off,
+    onPause: off,
+    onEmptied: off,
+  };
 }
 
 function reportShape(width: number, height: number, onShape?: ViewerProps["onShape"]) {
@@ -89,7 +107,15 @@ function Unplayable({ file, url }: { file: TakeFile; url: string }) {
   );
 }
 
-export function ClipViewer({ file, url, playback, focused, onDuration, onShape }: ViewerProps) {
+export function ClipViewer({
+  file,
+  url,
+  playback,
+  focused,
+  onDuration,
+  onShape,
+  onStall,
+}: ViewerProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   useJoin(ref, playback, onDuration);
@@ -101,6 +127,7 @@ export function ClipViewer({ file, url, playback, focused, onDuration, onShape }
       muted={!focused}
       playsInline
       preload="auto"
+      {...stallHandlers(onStall)}
       onError={() => setFailed(true)}
       onLoadedMetadata={(event) =>
         reportShape(event.currentTarget.videoWidth, event.currentTarget.videoHeight, onShape)
@@ -115,6 +142,8 @@ export function PictureViewer({ file, url, onOpen, onShape }: ViewerProps) {
   return (
     <img
       src={url}
+      // The full-size view finds the picture here, to grow from it and go back to it.
+      data-stage-picture={url}
       alt={file.label ?? file.name}
       className={cn("size-full object-contain", onOpen && "cursor-zoom-in")}
       draggable={false}
@@ -130,7 +159,7 @@ function readVar(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-export function SoundViewer({ file, url, playback, focused, onDuration }: ViewerProps) {
+export function SoundViewer({ file, url, playback, focused, onDuration, onStall }: ViewerProps) {
   const audio = useRef<HTMLAudioElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -209,6 +238,7 @@ export function SoundViewer({ file, url, playback, focused, onDuration }: Viewer
         src={url}
         muted={!focused}
         preload="auto"
+        {...stallHandlers(onStall)}
         onError={() => setFailed(true)}
       />
       {failed ? (
@@ -216,9 +246,9 @@ export function SoundViewer({ file, url, playback, focused, onDuration }: Viewer
       ) : (
         <div ref={box} className="relative min-h-24 flex-1">
           {wave === null && (
-            <p className="absolute inset-0 flex items-center justify-center text-dim">
+            <Waiting className="absolute inset-0 flex items-center justify-center text-dim">
               Reading the sound…
-            </p>
+            </Waiting>
           )}
           {wave?.length === 0 && (
             <p className="absolute inset-0 flex items-center justify-center text-dim">

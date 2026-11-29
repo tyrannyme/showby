@@ -66,6 +66,20 @@ export function shapeQueue(
   };
 }
 
+/**
+ * Whether the line saying what just happened shows now. "Answered #131"
+ * belongs to the ask that follows: it waits while #131 is still on screen, and
+ * arrives with the next ask in the same frame. A line about no answer (an
+ * error, a replacement) shows at once.
+ */
+export function noticeShows(
+  notice: { after?: number } | null,
+  onScreen: number | null | undefined,
+): boolean {
+  if (!notice) return false;
+  return notice.after === undefined || notice.after !== onScreen;
+}
+
 /** The id to move to with the previous/next keys, wrapping round the window. */
 export function moveFocus(window: Ask[], index: number, by: number): number | null {
   if (window.length === 0) return null;

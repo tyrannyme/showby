@@ -33,6 +33,7 @@ import { relative } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
 import { Thumb } from "./deck";
 import { ProjectIcon } from "./project-icon";
+import { Waiting } from "./waiting";
 
 // ---------------------------------------------------------------- data
 
@@ -288,10 +289,13 @@ export function EmptyScene({
   footer = 0,
   after,
   onLook,
+  rise,
 }: {
   backdrop: Backdrop | undefined;
   words: SceneWords;
   deck?: boolean;
+  /** The queue's empty room as it appears: the words rise into place (docs/architecture.md, "Motion"). */
+  rise?: boolean;
   /** Under the words: the plugin slot. */
   below?: React.ReactNode;
   className?: string;
@@ -318,6 +322,8 @@ export function EmptyScene({
         }
       : null;
   const look = useBackdropLook(backdrop, area, box);
+  // The backdrop fades in once it has loaded, rather than popping in late.
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const lookKey = `${look.scrim}|${look.contrast}|${look.rendering}|${look.needed}`;
   useEffect(() => {
     onLook?.(look);
@@ -347,6 +353,7 @@ export function EmptyScene({
       <h1
         className={cn(
           "font-semibold tracking-[-0.025em] text-balance text-foreground",
+          rise && "rise",
           deck
             ? "max-w-[15ch] text-[34px] leading-[1.06]"
             : "max-w-[22ch] text-[clamp(2.25rem,4vw,4rem)] leading-[1.02]",
@@ -357,13 +364,18 @@ export function EmptyScene({
       <p
         className={cn(
           "mt-3 max-w-[44ch] leading-[1.45] text-pretty",
+          rise && "rise",
           deck ? "text-[16px]" : "text-[17px] md:mt-4",
           backdrop ? "text-foreground" : "text-dim",
         )}
       >
         {words.line}
       </p>
-      {words.action}
+      {words.action && rise ? (
+        <div className="rise flex flex-col">{words.action}</div>
+      ) : (
+        words.action
+      )}
       {below}
     </div>
   );
@@ -383,7 +395,9 @@ export function EmptyScene({
             src={backdrop.url}
             alt=""
             draggable={false}
-            className="pointer-events-none absolute inset-0 -z-10 size-full select-none"
+            onLoad={() => setLoadedUrl(backdrop.url)}
+            data-loaded={loadedUrl === backdrop.url ? "" : undefined}
+            className="backdrop-in pointer-events-none absolute inset-0 -z-10 size-full select-none"
             style={{
               objectFit: backdrop.fit,
               objectPosition: anchorPosition(backdrop.anchor),
@@ -465,7 +479,9 @@ export function LastAnswers({ deck }: { deck?: boolean }) {
   return (
     <section aria-label="Your last answers">
       <ListHead>Your last answers</ListHead>
-      {answers.isPending && <p className="px-5 pb-3 text-sm text-dim">Reading your answers…</p>}
+      {answers.isPending && (
+        <Waiting className="px-5 pb-3 text-sm text-dim">Reading your answers…</Waiting>
+      )}
       {answers.data?.length === 0 && (
         <p className="px-5 pb-4 text-sm text-dim">
           Nothing answered yet. Your answers will show here.

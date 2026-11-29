@@ -17,6 +17,7 @@ import { describe, keys, useProjects } from "@/lib/data";
 import { clock, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName } from "@/lib/keys";
 import { lanePath, searchFilter } from "@/lib/projects";
+import { Waiting } from "@/components/waiting";
 
 const STATES = AskState.options;
 
@@ -353,7 +354,7 @@ export function RecordPage() {
 
 export function RecordAskPage({ id }: { id: number }) {
   const detail = useQuery({ queryKey: keys.ask(id), queryFn: () => client.getAsk({ id }) });
-  if (detail.isPending) return <p className="p-6 text-dim">Loading ask #{id}…</p>;
+  if (detail.isPending) return <Waiting className="p-6 text-dim">Loading ask #{id}…</Waiting>;
   if (detail.isError) {
     const { message, hint } = describe(detail.error);
     return (

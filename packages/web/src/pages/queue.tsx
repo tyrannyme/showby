@@ -47,7 +47,16 @@ import { client, onEvent } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient, useMe, useProjects } from "@/lib/data";
 import { relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
-import { moveFocus, shapeQueue, shouldReportDuration, type QueueScreen } from "@/lib/queue-view";
+import {
+  moveFocus,
+  noticeShows,
+  shapeQueue,
+  shouldReportDuration,
+  type QueueScreen,
+} from "@/lib/queue-view";
+import { lastInput, motionMs, type InputKind } from "@/lib/motion";
+import { useChangedBy, useDelayed, useLine } from "@/lib/use-motion";
+import { Waiting } from "@/components/waiting";
 import type { LayoutMode } from "@/lib/layout";
 import { useLayout, useSize } from "@/lib/use-layout";
 import { usePushState } from "@/lib/push";
@@ -63,7 +72,15 @@ import {
   useBackdrop,
 } from "@/components/empty";
 
-type Notice = { tone: "plain" | "warn"; text: string; back?: number };
+type Notice = {
+  /** Grows with each line, so a later line changes only its words. */
+  id: number;
+  tone: "plain" | "warn";
+  text: string;
+  back?: number;
+  /** The ask it is about, answered or put back: the line waits for the ask that follows. */
+  after?: number;
+};
 
 /** Where the deck stands in the window, for its top bar. */
 interface Position {
@@ -102,7 +119,13 @@ export function QueuePage() {
   const [lastIndex, setLastIndex] = useState(0);
   const [outside, setOutside] = useState<Ask | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const lines = useRef(0);
+  const say = (line: Omit<Notice, "id">) => setNotice({ ...line, id: ++lines.current });
   const drafts = useRef(new Map<number, string>());
+  // How the last answer was given: after a click or a tap, the next ask's words come up in place.
+  const arrival = useRef<{ from: number; by: InputKind } | null>(null);
+  // The empty room was on screen: an ask arriving into it comes up as a whole.
+  const emptyShown = useRef(false);
 
   const screen: QueueScreen | null = queue.data
     ? shapeQueue(queue.data, focusId, lastIndex, outside)
@@ -127,6 +150,7 @@ export function QueuePage() {
   const replaced = async (oldId: number, replacedBy?: number) => {
     if (handled.current.has(oldId)) return;
     handled.current.add(oldId);
+    arrival.current = null;
     let next = replacedBy;
     if (next === undefined) next = (await client.getAsk({ id: oldId })).ask.replacedBy;
     if (next === undefined) return;
@@ -135,7 +159,7 @@ export function QueuePage() {
     const draft = drafts.current.get(oldId);
     if (draft && !drafts.current.has(next)) drafts.current.set(next, draft);
     setFocusId(next);
-    setNotice({
+    say({
       tone: "warn",
       text: `Ask #${oldId} was replaced by #${next} while it was on screen. This is the new one.`,
     });
@@ -177,6 +201,7 @@ export function QueuePage() {
   );
 
   const answer = async (ask: Ask, verdict: VerdictInput) => {
+    arrival.current = { from: ask.id, by: lastInput() };
     try {
       const after = await client.answer({ id: ask.id, verdict });
       drafts.current.delete(ask.id);
@@ -187,9 +212,13 @@ export function QueuePage() {
       }
       if (verdict.kind === "not_now") {
         const back = after.snoozedUntil ? ` It returns ${relative(after.snoozedUntil)}.` : "";
-        setNotice({ tone: "plain", text: `Put #${ask.id} back.${back}`, back: ask.id });
+        say({ tone: "plain", text: `Put #${ask.id} back.${back}`, back: ask.id, after: ask.id });
       } else {
-        setNotice({ tone: "plain", text: `Answered #${ask.id}: ${verdictWords(ask, verdict)}.` });
+        say({
+          tone: "plain",
+          text: `Answered #${ask.id}: ${verdictWords(ask, verdict)}.`,
+          after: ask.id,
+        });
       }
     } catch (error) {
       if (error instanceof ShowbyError && error.code === "superseded") {
@@ -197,7 +226,7 @@ export function QueuePage() {
         return;
       }
       const { message, hint } = describe(error);
-      setNotice({ tone: "warn", text: hint ? `${message} ${hint}` : message });
+      say({ tone: "warn", text: hint ? `${message} ${hint}` : message });
     } finally {
       await queryClient.invalidateQueries({ queryKey: keys.queue });
     }
@@ -207,12 +236,31 @@ export function QueuePage() {
     if (!screen) return;
     const next = moveFocus(screen.strip, screen.index, by);
     if (next === null) return;
+    arrival.current = null;
     setOutside(null);
     setFocusId(next);
     setLastIndex(screen.strip.findIndex((ask) => ask.id === next));
   };
 
-  if (queue.isPending) return <p className="p-6 text-dim">Loading the queue…</p>;
+  // The line says what happened to the ask before: it waits while that ask is on screen,
+  // keeping the line as it was, and arrives with the ask that follows.
+  const onScreen = current?.id ?? null;
+  const waitingLine = notice !== null && !noticeShows(notice, onScreen);
+  const lastLine = useRef<Notice | null>(null);
+  const shownLine = waitingLine ? lastLine.current : notice;
+  lastLine.current = shownLine;
+  const line = useLine(shownLine, motionMs("fast"));
+  const arrivedBy =
+    current && arrival.current && arrival.current.from !== current.id
+      ? arrival.current.by
+      : undefined;
+  const fromEmpty = !!current && emptyShown.current;
+  useEffect(() => {
+    emptyShown.current = !!queue.data && !current;
+    if (current && arrival.current && arrival.current.from !== current.id) arrival.current = null;
+  });
+
+  if (queue.isPending) return <Waiting className="p-6 text-dim">Loading the queue…</Waiting>;
   if (queue.isError) {
     const { message, hint } = describe(queue.error);
     return (
@@ -232,23 +280,27 @@ export function QueuePage() {
     onMove: move,
   };
   // The line saying what just happened: at the top of the deck, at the top of the desk's column.
-  const said = notice && (
+  const said = line.line && (
     <DeckNotice
-      tone={notice.tone}
-      action={notice.back !== undefined ? "Bring back" : undefined}
+      tone={line.line.tone}
+      leaving={line.leaving}
+      steady={line.steady}
+      sameWords={line.sameWords}
+      textKey={line.line.id}
+      action={line.line.back !== undefined ? "Bring back" : undefined}
       onAction={async () => {
-        const id = notice.back!;
+        const id = line.line!.back!;
         try {
           await bringBack(id);
-          setNotice({ tone: "plain", text: `Brought #${id} back.` });
+          say({ tone: "plain", text: `Brought #${id} back.` });
         } catch (error) {
           const { message, hint } = describe(error);
-          setNotice({ tone: "warn", text: hint ? `${message} ${hint}` : message });
+          say({ tone: "warn", text: hint ? `${message} ${hint}` : message });
         }
       }}
       onDismiss={() => setNotice(null)}
     >
-      {notice.text}
+      {line.line.text}
     </DeckNotice>
   );
   const focusBar = <FocusBar focus={queue.data.focus} paused={queue.data.paused} />;
@@ -262,6 +314,8 @@ export function QueuePage() {
       onMove={move}
       along={along}
       layout={layout}
+      arrivedBy={arrivedBy}
+      fromEmpty={fromEmpty}
       top={
         deck ? undefined : (
           <>
@@ -327,6 +381,8 @@ function AskScreen({
   onMove,
   along,
   layout,
+  arrivedBy,
+  fromEmpty,
   top,
 }: {
   ask: Ask;
@@ -337,6 +393,10 @@ function AskScreen({
   /** Where this ask stands in the window. */
   along: Position;
   layout: LayoutMode;
+  /** How the answer before it was given: after a pointer, its words come up in place. */
+  arrivedBy?: InputKind;
+  /** It arrived into the empty room: the whole screen comes up. */
+  fromEmpty?: boolean;
   /** The desk's column: the focus and the last thing said, under its top. */
   top?: React.ReactNode;
 }) {
@@ -344,6 +404,27 @@ function AskScreen({
   const stage = useStage(ask);
   const [text, setText] = useState(draft);
   const [typing, setTypingNow] = useState(false);
+  // "Write a line" opened with a tap eases into a field; with "/", it is one at once.
+  const typingBy = useChangedBy(typing);
+  const tapped = typing && typingBy !== "keyboard";
+  // How it came: decided once, as it arrives.
+  const [entry] = useState(() =>
+    fromEmpty ? "room" : arrivedBy && arrivedBy !== "keyboard" ? "pointer" : null,
+  );
+  const [arriving, setArriving] = useState(entry === "pointer");
+  useEffect(() => {
+    if (!arriving) return;
+    // A key or a press while its words come up finishes it at once.
+    const end = () => setArriving(false);
+    const timer = setTimeout(end, motionMs("fast") + 40);
+    addEventListener("keydown", end, true);
+    addEventListener("pointerdown", end, true);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener("keydown", end, true);
+      removeEventListener("pointerdown", end, true);
+    };
+  }, [arriving]);
   // Leaving the field waits a moment, so a tap on Send or "or with A" lands
   // before the buttons under the thumb change back.
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -354,24 +435,30 @@ function AskScreen({
   };
   useEffect(() => () => clearTimeout(leaving.current), []);
   const [busy, setBusy] = useState(false);
+  // The answer given looks pressed at once; the others dim only if it takes a while.
+  const [pressed, setPressed] = useState<string | null>(null);
+  const waiting = useDelayed(busy);
   const input = useRef<HTMLInputElement>(null);
   const reported = useRef(new Set<number>());
 
-  const submit = async (verdict: VerdictInput) => {
+  const submit = async (verdict: VerdictInput, which?: string) => {
     if (busy) return;
     setBusy(true);
+    setPressed(which ?? null);
     try {
       await onAnswer(verdict);
     } finally {
       setBusy(false);
+      setPressed(null);
     }
   };
   const line = text.trim() ? { text: text.trim() } : {};
-  const choose = (index: number) => void submit({ kind: "choice", choice: index, ...line });
-  const none = () => void submit({ kind: "none", ...line });
-  const notNow = () => void submit({ kind: "not_now" });
+  const choose = (index: number) =>
+    void submit({ kind: "choice", choice: index, ...line }, `choice:${index}`);
+  const none = () => void submit({ kind: "none", ...line }, "none");
+  const notNow = () => void submit({ kind: "not_now" }, "notNow");
   const sendText = () => {
-    if (text.trim()) void submit({ kind: "text", text: text.trim() });
+    if (text.trim()) void submit({ kind: "text", text: text.trim() }, "text");
   };
 
   useKeys((event, inText) => {
@@ -440,37 +527,51 @@ function AskScreen({
     onDraft(value);
   };
 
+  const frame = (body: React.ReactNode) => (
+    <div
+      className={cn("flex min-h-0 flex-1 flex-col", entry === "room" && "screen-in")}
+      data-arrive={arriving ? "" : undefined}
+    >
+      {body}
+    </div>
+  );
+
   if (layout !== "desk") {
     return (
       <>
         {view}
-        <DeckAsk
-          ask={ask}
-          stage={stage}
-          along={along}
-          sideways={sideways}
-          onDuration={onDuration}
-          answers={
-            <DeckAnswers
-              ref={input}
-              ask={ask}
-              stage={stage}
-              text={text}
-              onText={onText}
-              onChoice={choose}
-              onNone={none}
-              onNotNow={notNow}
-              onSubmitText={sendText}
-              onWrite={() => input.current?.focus()}
-              onAnswer={submit}
-              busy={busy}
-              typing={typing}
-              onTyping={setTyping}
-              compact={sideways}
-            />
-          }
-          typing={typing}
-        />
+        {frame(
+          <DeckAsk
+            ask={ask}
+            stage={stage}
+            along={along}
+            sideways={sideways}
+            onDuration={onDuration}
+            answers={
+              <DeckAnswers
+                ref={input}
+                ask={ask}
+                stage={stage}
+                text={text}
+                onText={onText}
+                onChoice={choose}
+                onNone={none}
+                onNotNow={notNow}
+                onSubmitText={sendText}
+                onWrite={() => input.current?.focus()}
+                onAnswer={submit}
+                busy={busy}
+                waiting={waiting}
+                pressed={pressed}
+                typing={typing}
+                tapped={tapped}
+                onTyping={setTyping}
+                compact={sideways}
+              />
+            }
+            typing={typing}
+          />,
+        )}
       </>
     );
   }
@@ -478,39 +579,44 @@ function AskScreen({
   return (
     <>
       {view}
-      <DeskFrame
-        take={<DeskTake stage={stage} onDuration={onDuration} />}
-        column={
-          <>
-            <ColumnTop right={`${along.waiting} waiting`}>
-              <Along tight index={along.index} count={along.count} onMove={along.onMove} />
-            </ColumnTop>
-            {top}
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <ColumnQuestion ask={ask} />
-              <div className="flex flex-col gap-3 px-5 pt-3 pb-3 empty:hidden">
-                <PluginPanels slot="ask.below" ask={ask} />
-                <PluginPanels slot="queue.side" />
+      {frame(
+        <DeskFrame
+          take={<DeskTake stage={stage} onDuration={onDuration} />}
+          column={
+            <>
+              <ColumnTop right={`${along.waiting} waiting`}>
+                <Along tight index={along.index} count={along.count} onMove={along.onMove} />
+              </ColumnTop>
+              {top}
+              <div className="arrive min-h-0 flex-1 overflow-y-auto">
+                <ColumnQuestion ask={ask} />
+                <div className="flex flex-col gap-3 px-5 pt-3 pb-3 empty:hidden">
+                  <PluginPanels slot="ask.below" ask={ask} />
+                  <PluginPanels slot="queue.side" />
+                </div>
               </div>
-            </div>
-            <DeskAnswers
-              ref={input}
-              ask={ask}
-              stage={stage}
-              text={text}
-              onText={onText}
-              onChoice={choose}
-              onNone={none}
-              onNotNow={notNow}
-              onSubmitText={sendText}
-              onAnswer={submit}
-              busy={busy}
-              typing={typing}
-              onTyping={setTyping}
-            />
-          </>
-        }
-      />
+              <DeskAnswers
+                ref={input}
+                ask={ask}
+                stage={stage}
+                text={text}
+                onText={onText}
+                onChoice={choose}
+                onNone={none}
+                onNotNow={notNow}
+                onSubmitText={sendText}
+                onAnswer={submit}
+                busy={busy}
+                waiting={waiting}
+                pressed={pressed}
+                typing={typing}
+                tapped={tapped}
+                onTyping={setTyping}
+              />
+            </>
+          }
+        />,
+      )}
     </>
   );
 }
@@ -522,12 +628,15 @@ function AskScreen({
  */
 const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite" | "compact">>(
   function DeskAnswers(props, ref) {
-    const { ask, stage, text, busy, typing } = props;
+    const { ask, stage, text, busy, typing, tapped, pressed } = props;
     const choices = ask.choices.length > 0;
     const several = ask.files.length > 1;
     const withText = text.trim() !== "";
     return (
-      <div className="flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3">
+      <div
+        data-waiting={props.waiting ? "" : undefined}
+        className="arrive flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3"
+      >
         <PluginControls ask={ask} playback={stage.transport} onAnswer={props.onAnswer} />
         {ask.choices.map((choice, index) => {
           const file = several ? choice.file : undefined;
@@ -539,6 +648,7 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
               label={choiceName(ask, index)}
               onClick={() => props.onChoice(index)}
               disabled={busy}
+              pressed={pressed === `choice:${index}`}
               onScreen={file !== undefined && stage.layout === "flip" && file === stage.focus}
               thumb={
                 file !== undefined ? (
@@ -549,13 +659,20 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
           );
         })}
         {choices && (
-          <DeskRow k={KEYS.none} onClick={props.onNone} disabled={busy}>
+          <DeskRow
+            k={KEYS.none}
+            onClick={props.onNone}
+            disabled={busy}
+            pressed={pressed === "none"}
+          >
             None of these
           </DeskRow>
         )}
         <label
+          data-pressed={pressed === "text" ? "" : undefined}
+          data-tapped={tapped ? "" : undefined}
           className={cn(
-            "flex w-full items-center gap-3 rounded-lg border px-3 has-disabled:cursor-progress has-disabled:border-dashed has-disabled:opacity-40",
+            "answer flex w-full items-center gap-3 rounded-lg border px-3 has-disabled:cursor-progress",
             choices ? "min-h-11" : "min-h-[52px]",
             typing ? "field-open" : "border-line bg-raised hover:border-dim",
           )}
@@ -590,14 +707,22 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
               onMouseDown={keepFocus}
               onClick={props.onSubmitText}
               disabled={busy}
-              className="shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground disabled:opacity-40"
+              className={cn(
+                "shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground",
+                tapped && "tap-in",
+              )}
             >
               Send
             </button>
           )}
         </label>
         {typing && (
-          <p className="-mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-dim pointer-coarse:hidden">
+          <p
+            className={cn(
+              "-mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-dim pointer-coarse:hidden",
+              tapped && "tap-in",
+            )}
+          >
             <span className="flex items-center gap-1.5">
               <Key>{KEYS.submit}</Key> send
             </span>
@@ -616,6 +741,7 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
           k={KEYS.notNow}
           onClick={props.onNotNow}
           disabled={busy}
+          pressed={pressed === "notNow"}
           icon={<Clock />}
           className="mt-1"
         >
@@ -672,12 +798,12 @@ function DeckAsk({
             {position}
           </div>
           {!typing && (
-            <div className="shrink-0 px-3.5 pb-1">
+            <div className="arrive shrink-0 px-3.5 pb-1">
               <Meta ask={ask} ago={false} />
               <h1 className="mt-1 text-[15px] leading-[1.3] font-medium">{ask.question}</h1>
             </div>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="arrive min-h-0 flex-1 overflow-y-auto">
             {!typing && ask.note && <p className="px-3.5 text-[13px] text-dim">{ask.note}</p>}
             {!typing && (
               <div className="px-3.5 pt-2 empty:hidden">
@@ -685,7 +811,7 @@ function DeckAsk({
               </div>
             )}
           </div>
-          <div ref={panel} className="shrink-0">
+          <div ref={panel} className="arrive shrink-0">
             {answers}
           </div>
         </div>
@@ -712,7 +838,7 @@ function DeckAsk({
         limit={{ width: room.width, height: stageRoom }}
         onDuration={onDuration}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="arrive min-h-0 flex-1 overflow-y-auto">
         <Question ask={ask} oneLine={typing} />
         {!typing && (
           <div className="flex flex-col gap-3 px-4 pb-3 empty:hidden">
@@ -721,7 +847,7 @@ function DeckAsk({
           </div>
         )}
       </div>
-      <div ref={panel} className="shrink-0">
+      <div ref={panel} className="arrive shrink-0">
         {answers}
       </div>
     </div>
@@ -743,7 +869,13 @@ interface DeckAnswersProps {
   onWrite: () => void;
   onAnswer: (verdict: VerdictInput) => Promise<void>;
   busy: boolean;
+  /** The answer has been travelling a while (useDelayed): the others dim. */
+  waiting: boolean;
+  /** Which answer was given: "choice:0", "none", "notNow" or "text". */
+  pressed: string | null;
   typing: boolean;
+  /** The field was opened with a tap, not with "/". */
+  tapped: boolean;
   onTyping: (typing: boolean) => void;
   /** The narrow column of a phone on its side. */
   compact: boolean;
@@ -760,13 +892,14 @@ const keepFocus = (event: React.PointerEvent | React.MouseEvent) => event.preven
  */
 const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
   function DeckAnswers(props, ref) {
-    const { ask, stage, text, busy, typing, compact } = props;
+    const { ask, stage, text, busy, typing, tapped, pressed, compact } = props;
     const choices = ask.choices.length > 0;
     const several = ask.files.length > 1;
     const withText = text.trim() !== "";
     const showField = typing || !choices || withText;
     return (
       <div
+        data-waiting={props.waiting ? "" : undefined}
         className={cn(
           "flex flex-col",
           compact
@@ -791,6 +924,7 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
                 label={choiceName(ask, index)}
                 onClick={() => props.onChoice(index)}
                 disabled={busy}
+                pressed={pressed === `choice:${index}`}
                 compact={compact}
                 onScreen={file !== undefined && file === stage.focus}
                 thumb={
@@ -802,8 +936,12 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
             );
           })}
         <label
+          data-pressed={pressed === "text" ? "" : undefined}
+          data-tapped={tapped ? "" : undefined}
           className={cn(
-            showField ? "flex items-center gap-2 rounded-lg border pr-1.5 pl-3.5" : "sr-only",
+            showField
+              ? "answer flex items-center gap-2 rounded-lg border pr-1.5 pl-3.5"
+              : "sr-only",
             typing ? "field-open min-h-[52px]" : "min-h-12 border-line bg-raised",
           )}
         >
@@ -828,7 +966,11 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
               onMouseDown={keepFocus}
               onClick={props.onSubmitText}
               disabled={busy || !withText}
-              className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-key px-3 text-sm font-semibold text-key-foreground disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
+              className={cn(
+                "flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-key px-3 text-sm font-semibold text-key-foreground disabled:cursor-progress",
+                !busy && "disabled:opacity-40",
+                tapped && "tap-in",
+              )}
             >
               <Send className="size-4" />
               Send
@@ -836,7 +978,7 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
           )}
         </label>
         {typing && choices && (
-          <div className="flex items-center gap-2">
+          <div className={cn("flex items-center gap-2", tapped && "tap-in")}>
             <span className="mr-0.5 shrink-0 text-xs text-dim">or with</span>
             {ask.choices.map((_, index) => (
               <button
@@ -846,7 +988,8 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
                 onMouseDown={keepFocus}
                 onClick={() => props.onChoice(index)}
                 disabled={busy}
-                className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-sm disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
+                data-pressed={pressed === `choice:${index}` ? "" : undefined}
+                className="answer press flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-sm disabled:cursor-progress"
               >
                 <span className="font-mono text-[13px] font-semibold text-key">
                   {choiceKey(index)}
@@ -865,6 +1008,7 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
                 k={KEYS.none}
                 onClick={props.onNone}
                 disabled={busy}
+                pressed={pressed === "none"}
                 compact={compact}
               />
             )}
@@ -884,6 +1028,7 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
               k={KEYS.notNow}
               onClick={props.onNotNow}
               disabled={busy}
+              pressed={pressed === "notNow"}
               compact={compact}
             />
           </div>
@@ -995,7 +1140,7 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNo
     // the notices that no longer sit above a take, and the lists.
     return (
       <DeskFrame
-        take={<EmptyScene backdrop={shown} words={words} below={<EmptyPanels />} />}
+        take={<EmptyScene backdrop={shown} words={words} below={<EmptyPanels />} rise />}
         column={
           <>
             <ColumnTop right="0 in front" />
@@ -1024,6 +1169,7 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNo
         backdrop={shown}
         words={words}
         deck
+        rise
         footer={clear}
         below={<EmptyPanels />}
         after={

@@ -6,10 +6,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
 import { queryClient } from "./lib/data.ts";
+import { watchInput } from "./lib/motion.ts";
 import { startPwa } from "./lib/pwa.ts";
 import "./styles.css";
 
 startPwa();
+// Before the page listens to anything: which input drives it, key or pointer.
+watchInput();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -3,12 +3,27 @@
 // answers, whose keys alone are drawn as keys; the rest are in the keys sheet. Moving between files keeps the zoom and the spot (R2), and the
 // answer keys keep working, so a person can open, compare and answer without
 // closing it by hand. The maths lives in lib/zoom.ts; this only wires it.
+//
+// Opened with a click or a tap, a picture grows from its own place on the
+// stage and, closed the same way, goes back to wherever that place is now;
+// opened or closed with a key, the view is there or gone at once (lib/fly.ts).
 import { Dialog } from "@base-ui/react/dialog";
 import { cn } from "cn";
 import { X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  containedRect,
+  readMatrix,
+  transformCss,
+  transformOver,
+  viewMotion,
+  type Rect,
+} from "@/lib/fly";
 import { KEYS, viewActionFor, type ViewAction } from "@/lib/keys";
+import { lastInput, motionEase, motionMs, reducedMotion, type InputKind } from "@/lib/motion";
 import { useSize } from "@/lib/use-layout";
+import { useChangedBy } from "@/lib/use-motion";
 import {
   fitScale,
   isFit,
@@ -53,63 +68,194 @@ export function FullView({
 }) {
   const toText = useRef(false);
   const box = useRef<HTMLDivElement>(null);
-  useBackCloses(stage.full !== null, stage.closeFull);
+  const open = stage.full !== null;
+  const openedBy = useChangedBy(open);
+  // The view closed, still going back to the stage: drawn apart from the
+  // dialog, which has already gone, so nothing waits on it.
+  const [ghost, setGhost] = useState<Ghost | null>(null);
+  useEffect(() => {
+    if (open) setGhost(null);
+  }, [open]);
+  useBackCloses(open, stage.closeFull);
   return (
-    <Dialog.Root
-      open={stage.full !== null}
-      onOpenChange={(open) => {
-        if (!open) stage.closeFull();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Popup
-          className="viewing-room fixed inset-0 z-50 flex flex-col bg-stage text-foreground outline-none"
-          initialFocus={box}
-          finalFocus={() => {
-            if (toText.current) {
-              toText.current = false;
-              return textInput?.current ?? true;
-            }
-            // Something outside took the focus as the view closed, such as a
-            // field opened by a key: leave it there.
-            const active = document.activeElement;
-            return !active || active === document.body || !!active.closest(".viewing-room");
-          }}
-        >
-          {stage.full !== null && (
-            <Room
-              box={box}
-              stage={stage}
-              index={stage.full}
-              answers={
-                textInput
-                  ? [
-                      ...answers,
-                      {
-                        k: KEYS.text,
-                        label: "Write a line",
-                        quiet: true,
-                        act: () => {
-                          toText.current = true;
-                          stage.closeFull();
+    <>
+      <Dialog.Root
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) stage.closeFull();
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Popup
+            className="viewing-room fixed inset-0 z-50 flex flex-col text-foreground outline-none"
+            initialFocus={box}
+            finalFocus={() => {
+              if (toText.current) {
+                toText.current = false;
+                return textInput?.current ?? true;
+              }
+              // Something outside took the focus as the view closed, such as a
+              // field opened by a key: leave it there.
+              const active = document.activeElement;
+              return !active || active === document.body || !!active.closest(".viewing-room");
+            }}
+          >
+            {stage.full !== null && (
+              <Room
+                box={box}
+                stage={stage}
+                index={stage.full}
+                openedBy={openedBy}
+                onGhost={setGhost}
+                answers={
+                  textInput
+                    ? [
+                        ...answers,
+                        {
+                          k: KEYS.text,
+                          label: "Write a line",
+                          quiet: true,
+                          act: () => {
+                            toText.current = true;
+                            stage.closeFull();
+                          },
                         },
-                      },
-                    ]
-                  : answers
-              }
-              onText={
-                textInput
-                  ? () => {
-                      toText.current = true;
-                      stage.closeFull();
-                    }
-                  : undefined
-              }
-            />
-          )}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+                      ]
+                    : answers
+                }
+                onText={
+                  textInput
+                    ? () => {
+                        toText.current = true;
+                        stage.closeFull();
+                      }
+                    : undefined
+                }
+              />
+            )}
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
+      {ghost && !open && <GhostView ghost={ghost} onDone={() => setGhost(null)} />}
+    </>
+  );
+}
+
+/** What the view leaves behind as it closes, to finish going back. */
+interface Ghost {
+  mode: "fly" | "fade" | "surround";
+  ms: number;
+  /** The surround's opacity as it closed: less than 1 when closed while still opening. */
+  surround: number;
+  picture?: {
+    url: string;
+    image: Size;
+    /** Where it is now, in the window: a transform from its top left corner. */
+    from: Transform;
+    /** Where it goes: its place on the stage, when it flies. */
+    to?: Transform;
+    crisp: boolean;
+    /** The stage picture, hidden until this one lands on it. */
+    origin: HTMLElement | null;
+  };
+}
+
+const holds = new WeakMap<HTMLElement, number>();
+
+/**
+ * Hides the stage's picture while its copy moves over it, until every hold on
+ * it is let go: a view closed while still opening hands its hold to the ghost.
+ */
+function holdHidden(element: HTMLElement): () => void {
+  holds.set(element, (holds.get(element) ?? 0) + 1);
+  element.style.visibility = "hidden";
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    const left = (holds.get(element) ?? 1) - 1;
+    holds.set(element, left);
+    if (left <= 0) element.style.visibility = "";
+  };
+}
+
+/** The stage's own picture of a file, where the view grows from and goes back to. */
+function stagePicture(url: string): HTMLImageElement | null {
+  return document.querySelector<HTMLImageElement>(`img[data-stage-picture="${CSS.escape(url)}"]`);
+}
+
+/** Where the stage shows its picture now: the picture's rectangle inside its box. */
+function stageRect(element: HTMLImageElement): Rect | null {
+  const box = element.getBoundingClientRect();
+  if (box.width <= 0 || box.height <= 0 || !element.naturalWidth) return null;
+  return containedRect(box, { width: element.naturalWidth, height: element.naturalHeight });
+}
+
+function overWindow(rect: Rect, image: Size): Transform {
+  return transformOver(rect, { left: 0, top: 0, width: innerWidth, height: innerHeight }, image);
+}
+
+/** The view going back: the surround fades and the picture flies to its place, or fades. */
+function GhostView({ ghost, onDone }: { ghost: Ghost; onDone: () => void }) {
+  const surround = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLImageElement>(null);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useLayoutEffect(() => {
+    const timing = { duration: ghost.ms, easing: motionEase("out"), fill: "forwards" as const };
+    const animations = [
+      surround.current!.animate([{ opacity: ghost.surround }, { opacity: 0 }], timing),
+    ];
+    const shown = ghost.picture;
+    let release = () => {};
+    if (shown && picture.current) {
+      if (ghost.mode === "fly" && shown.to) {
+        if (shown.origin) release = holdHidden(shown.origin);
+        animations.push(
+          picture.current.animate(
+            [{ transform: transformCss(shown.from) }, { transform: transformCss(shown.to) }],
+            timing,
+          ),
+        );
+      } else {
+        animations.push(picture.current.animate([{ opacity: 1 }, { opacity: 0 }], timing));
+      }
+    }
+    let live = true;
+    void Promise.all(animations.map((animation) => animation.finished)).then(
+      () => live && done.current(),
+      () => {},
+    );
+    return () => {
+      live = false;
+      for (const animation of animations) animation.cancel();
+      release();
+    };
+  }, [ghost]);
+  return createPortal(
+    <div aria-hidden className="viewing-room pointer-events-none fixed inset-0 z-50">
+      <div
+        ref={surround}
+        className="absolute inset-0 bg-stage"
+        style={{ opacity: ghost.surround }}
+      />
+      {ghost.picture && (
+        <img
+          ref={picture}
+          src={ghost.picture.url}
+          alt=""
+          draggable={false}
+          className="absolute top-0 left-0 max-w-none origin-top-left"
+          style={{
+            width: ghost.picture.image.width,
+            height: ghost.picture.image.height,
+            transform: transformCss(ghost.picture.from),
+            imageRendering: ghost.picture.crisp ? "pixelated" : undefined,
+          }}
+        />
+      )}
+    </div>,
+    document.body,
   );
 }
 
@@ -138,24 +284,130 @@ function Room({
   box,
   stage,
   index,
+  openedBy,
+  onGhost,
   answers,
   onText,
 }: {
   box: React.RefObject<HTMLDivElement | null>;
   stage: StageState;
   index: number;
+  /** The input that opened the view: a key opens it at once. */
+  openedBy: InputKind;
+  onGhost: (ghost: Ghost) => void;
   answers: ViewAnswer[];
   onText?: () => void;
 }) {
   const { ask, transport } = stage;
   useTransportState(transport);
-  const room = useSize(box);
-  const [sizes, setSizes] = useState<Record<number, Size>>({});
+  const measured = useSize(box);
+  // Measured once before the first paint too, so a picture can grow from its
+  // place on the stage from the very first frame.
+  const [first, setFirst] = useState<Size | null>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (element) setFirst({ width: element.clientWidth, height: element.clientHeight });
+  }, [box]);
+  const room = measured.width > 0 ? measured : (first ?? measured);
+  // The stage's picture is already loaded: its size is known before this one loads.
+  const [sizes, setSizes] = useState<Record<number, Size>>(() => {
+    const origin = stagePicture(client.fileUrl(ask.id, index));
+    return origin?.naturalWidth
+      ? { [index]: { width: origin.naturalWidth, height: origin.naturalHeight } }
+      : {};
+  });
   const file = ask.files[index]!;
   const image = sizes[index];
   const picture = file.kind === "picture";
   const several = ask.files.length > 1;
   const t = picture && image && room.width > 0 ? toTransform(stage.view, room, image) : null;
+  const surround = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const shownPicture = useRef<HTMLImageElement>(null);
+  const opening = useRef<Animation[]>([]);
+  const started = useRef(false);
+  // A click on the zoom (or 100 %, or fit) moves in one short step; nothing else does.
+  const [stepping, setStepping] = useState(false);
+  useEffect(() => {
+    if (!stepping) return;
+    const timer = setTimeout(() => setStepping(false), motionMs("base") + 40);
+    return () => clearTimeout(timer);
+  }, [stepping, stage.view]);
+
+  // Opening: from the picture's place on the stage, or the surround fading in around a clip.
+  useLayoutEffect(() => {
+    if (started.current) return;
+    const url = client.fileUrl(ask.id, index);
+    const origin = picture ? stagePicture(url) : null;
+    const from = origin ? stageRect(origin) : null;
+    const mode = viewMotion({ by: openedBy, reduced: reducedMotion(), picture, origin: !!from });
+    if (mode === "fly" && (!t || !image || !shownPicture.current || !box.current)) return;
+    started.current = true;
+    if (mode === "instant") return;
+    const ms = motionMs(mode === "fly" ? "slow" : "base");
+    const timing = { duration: ms, easing: motionEase("out"), fill: "backwards" as const };
+    const fading = [surround.current, bar.current, mode === "fade" ? box.current : null];
+    const animations = fading
+      .filter((element): element is HTMLDivElement => !!element)
+      .map((element) => element.animate([{ opacity: 0 }, { opacity: 1 }], timing));
+    if (mode === "fly" && from && t && image && origin) {
+      const where = box.current!.getBoundingClientRect();
+      animations.push(
+        shownPicture.current!.animate(
+          [
+            { transform: transformCss(transformOver(from, where, image)) },
+            { transform: transformCss(t) },
+          ],
+          timing,
+        ),
+      );
+      const release = holdHidden(origin);
+      void Promise.all(animations.map((animation) => animation.finished))
+        .catch(() => {})
+        .finally(release);
+    }
+    opening.current = animations;
+  });
+  useEffect(
+    () => () => {
+      for (const animation of opening.current) animation.cancel();
+    },
+    [],
+  );
+
+  // Closing: measured here, while still on screen, then handed to the ghost.
+  useLayoutEffect(() => {
+    const capture = () => {
+      const by = lastInput();
+      const reduced = reducedMotion();
+      const url = client.fileUrl(ask.id, index);
+      const origin = picture ? stagePicture(url) : null;
+      const target = origin ? stageRect(origin) : null;
+      const zoomed = !!t && !!image && !isFit(t.scale, room, image);
+      const mode = viewMotion({ by, reduced, picture, origin: !!target, zoomed });
+      if (mode === "instant") return;
+      const ms = motionMs(mode === "surround" || (mode === "fade" && reduced) ? "fast" : "base");
+      const surroundNow = surround.current ? Number(getComputedStyle(surround.current).opacity) : 1;
+      let shown: Ghost["picture"];
+      const element = shownPicture.current;
+      if (picture && image && element && t) {
+        const now = element.getBoundingClientRect();
+        shown = {
+          url,
+          image,
+          from: overWindow(now, image),
+          to: mode === "fly" && target ? overWindow(target, image) : undefined,
+          crisp: t.scale >= 2,
+          origin: mode === "fly" ? origin : null,
+        };
+      }
+      onGhost({ mode, ms, surround: surroundNow, picture: shown });
+    };
+    stage.beforeClose.current = capture;
+    return () => {
+      if (stage.beforeClose.current === capture) stage.beforeClose.current = null;
+    };
+  });
 
   const flip = (to: number) => {
     stage.setFocus(to);
@@ -163,6 +415,9 @@ function Room({
   };
   const apply = (next: Transform) => {
     if (image) stage.setView(toView(next, room, image));
+  };
+  const step = () => {
+    if (lastInput() !== "keyboard") setStepping(true);
   };
   const centre = { x: room.width / 2, y: room.height / 2 };
 
@@ -191,7 +446,7 @@ function Room({
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col"
+      className="relative flex min-h-0 flex-1 flex-col"
       onKeyDown={(event) => {
         const action = viewActionFor(event, {
           files: ask.files.length,
@@ -211,6 +466,7 @@ function Room({
           ? "Click or press plus to zoom, drag to pan, Escape to close."
           : "Escape to close."}
       </Dialog.Description>
+      <div ref={surround} aria-hidden className="absolute inset-0 bg-stage" />
       <div ref={box} tabIndex={-1} className="relative min-h-0 flex-1 overflow-hidden outline-none">
         {ask.files.map((each, at) =>
           each.kind === "picture" ? (
@@ -224,6 +480,9 @@ function Room({
               image={sizes[at]}
               onImage={(size) => setSizes((current) => ({ ...current, [at]: size }))}
               onView={stage.setView}
+              imageRef={at === index ? shownPicture : undefined}
+              stepping={at === index && stepping}
+              onStep={(on) => (on ? step() : setStepping(false))}
               onClose={stage.closeFull}
               onSwipe={several ? (by) => flip(stepFile(index, by, ask.files.length)) : undefined}
             />
@@ -235,12 +494,16 @@ function Room({
         )}
       </div>
       <Bar
+        barRef={bar}
         stage={stage}
         index={index}
         t={t}
         image={image}
         onFlip={flip}
-        onActual={() => act({ type: "actual" })}
+        onActual={() => {
+          step();
+          act({ type: "actual" });
+        }}
         answers={answers}
       />
     </div>
@@ -267,6 +530,9 @@ function ZoomPicture({
   image,
   onImage,
   onView,
+  imageRef,
+  stepping,
+  onStep,
   onClose,
   onSwipe,
 }: {
@@ -278,6 +544,10 @@ function ZoomPicture({
   image?: Size;
   onImage: (size: Size) => void;
   onView: (view: StageState["view"]) => void;
+  imageRef?: React.RefObject<HTMLImageElement | null>;
+  /** A click's zoom step is moving: the picture eases to its new zoom. */
+  stepping: boolean;
+  onStep: (on: boolean) => void;
   onClose: () => void;
   onSwipe?: (by: 1 | -1) => void;
 }) {
@@ -317,12 +587,12 @@ function ZoomPicture({
   const set = (next: Transform) => {
     if (image) onView(toView(next, room, image));
   };
-  const begin = () => {
+  const begin = (start = t) => {
     const points = [...pointers.current.values()];
-    if (!t) return;
+    if (!start) return;
     gesture.current = {
       kind: points.length >= 2 ? "pinch" : "drag",
-      start: t,
+      start,
       from: points.slice(0, 2),
       moved: gesture.current?.moved ?? false,
     };
@@ -342,10 +612,35 @@ function ZoomPicture({
       )}
       onPointerDown={(event) => {
         if (event.button !== 0 && event.pointerType === "mouse") return;
+        // A press on the picture while it is still growing finishes the growing at
+        // once, so a zoom or a drag starts from where it lands. A press beside it
+        // (to close) leaves it be, so the picture goes back from where it is.
+        const growing = (imageRef?.current?.getAnimations() ?? []).filter(
+          (animation) => !(animation instanceof CSSTransition),
+        );
+        if (growing.length > 0) {
+          const box = imageRef!.current!.getBoundingClientRect();
+          const inside =
+            event.clientX >= box.left &&
+            event.clientX <= box.right &&
+            event.clientY >= box.top &&
+            event.clientY <= box.bottom;
+          if (inside) for (const animation of growing) animation.finish();
+        }
         event.currentTarget.setPointerCapture(event.pointerId);
         pointers.current.set(event.pointerId, local(event));
         if (pointers.current.size === 1) gesture.current = null;
-        begin();
+        // Caught mid-step, a drag starts from where the picture is, not where it was going.
+        let from = t;
+        if (stepping && imageRef?.current && image) {
+          const now = readMatrix(getComputedStyle(imageRef.current).transform);
+          if (now) {
+            from = now;
+            onView(toView(now, room, image));
+          }
+          onStep(false);
+        }
+        begin(from);
       }}
       onPointerMove={(event) => {
         const g = gesture.current;
@@ -397,6 +692,7 @@ function ZoomPicture({
         // A click zooms at once, and the second click of a double one does
         // nothing more; a finger zooms on a double tap only.
         if (event.pointerType === "mouse" ? double : !double) return;
+        onStep(true);
         set(zoomAt(t, toggleScale(t.scale, fitScale(room, image)), at, room, image));
       }}
       onPointerCancel={(event) => {
@@ -405,6 +701,7 @@ function ZoomPicture({
       }}
     >
       <img
+        ref={imageRef}
         src={url}
         alt={shown ? alt : ""}
         draggable={false}
@@ -417,13 +714,14 @@ function ZoomPicture({
         }
         // Drawn at its own size and moved and scaled only by a transform, so
         // the browser never shrinks it first and a zoom touches no layout.
-        className="absolute top-0 left-0 max-w-none origin-top-left"
+        className={cn("absolute top-0 left-0 max-w-none origin-top-left", stepping && "zoom-step")}
         style={{
           width: image?.width,
           height: image?.height,
           visibility: t ? undefined : "hidden",
-          transform: t ? `translate(${t.x}px, ${t.y}px) scale(${t.scale})` : undefined,
-          imageRendering: crisp ? "pixelated" : undefined,
+          transform: t ? transformCss(t) : undefined,
+          // Crisp pixels once a step has landed, never while it moves.
+          imageRendering: crisp && !stepping ? "pixelated" : undefined,
         }}
       />
     </div>
@@ -432,6 +730,7 @@ function ZoomPicture({
 
 /** The thin bar: the files, the zoom and the picture's size, the answers, and close. */
 function Bar({
+  barRef,
   stage,
   index,
   t,
@@ -440,6 +739,7 @@ function Bar({
   onActual,
   answers,
 }: {
+  barRef: React.RefObject<HTMLDivElement | null>;
   stage: StageState;
   index: number;
   t: Transform | null;
@@ -452,7 +752,10 @@ function Bar({
   const several = ask.files.length > 1;
   const actual = !!t && Math.abs(t.scale - 1) < 1e-6;
   return (
-    <div className="flex shrink-0 flex-col gap-1 border-t border-line/60 bg-stage pr-[max(env(safe-area-inset-right),0.75rem)] pb-[max(env(safe-area-inset-bottom),0.375rem)] pl-[max(env(safe-area-inset-left),0.75rem)] pt-1.5 text-xs">
+    <div
+      ref={barRef}
+      className="relative flex shrink-0 flex-col gap-1 border-t border-line/60 bg-stage pr-[max(env(safe-area-inset-right),0.75rem)] pb-[max(env(safe-area-inset-bottom),0.375rem)] pl-[max(env(safe-area-inset-left),0.75rem)] pt-1.5 text-xs"
+    >
       {transport.duration > 0 && (
         <TransportBar transport={transport} files={1} layout="flip" onLayout={() => {}} />
       )}
