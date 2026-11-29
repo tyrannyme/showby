@@ -42,6 +42,7 @@ export async function serve(argv: string[], ctx: Context): Promise<number> {
     dataDir: values.data ? resolve(ctx.cwd, values.data) : join(dir, "data"),
     personToken,
     pushContact: ctx.env.SHOWBY_PUSH_CONTACT || undefined,
+    publicOrigin: ctx.env.SHOWBY_ORIGIN || undefined,
     version: VERSION,
   });
   const own = normalizeUrl(host.url);

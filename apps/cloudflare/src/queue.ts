@@ -6,13 +6,19 @@ import { PATHS, ShowbyError } from "@showby/protocol";
 import { type App, createApp, viewingScopes } from "@showby/server";
 import pkg from "../package.json" with { type: "json" };
 import { createBlobs } from "./blobs.ts";
+import { accessTag, endedSockets, looking, viewingTag } from "./live.ts";
 import { sameOrigin } from "./origin.ts";
 import { createSql } from "./sql.ts";
 
-export type ShowbyEnv = Env & { SHOWBY_PERSON_TOKEN?: string; SHOWBY_PUSH_CONTACT?: string };
+export type ShowbyEnv = Env & {
+  SHOWBY_PERSON_TOKEN?: string;
+  SHOWBY_PUSH_CONTACT?: string;
+  /** The address the page is opened at, such as https://showby.example. */
+  SHOWBY_ORIGIN?: string;
+};
 
-/** The tag on a live socket whose browser shows the person this scope. */
-const viewingTag = (scope: "answer" | "review") => `viewing:${scope}`;
+/** The close code for a socket whose sign-in has ended. */
+const SIGNED_OUT = 4001;
 
 export class Queue extends DurableObject<ShowbyEnv> {
   private readonly core: Core;
@@ -35,13 +41,39 @@ export class Queue extends DurableObject<ShowbyEnv> {
       // server's Hasher is synchronous, so the default hasher is used.
       assets: (request) => env.ASSETS.fetch(request),
       pushContact: env.SHOWBY_PUSH_CONTACT,
+      publicOrigin: env.SHOWBY_ORIGIN || undefined,
       // A hibernating socket is still open; getWebSockets leaves out closed ones,
-      // and a phone that puts the page away drops its socket.
+      // and a phone that puts the page away drops its socket. One whose
+      // sign-in has ended does not count, even before it is closed.
       watching: (scope) =>
-        ctx.getWebSockets(viewingTag(scope)).some((socket) => socket.readyState === WebSocket.OPEN),
+        looking(
+          ctx.getWebSockets(viewingTag(scope)),
+          (socket) => ctx.getTags(socket),
+          (socket) => socket.readyState === WebSocket.OPEN,
+          (key) => this.app.accessValid(key),
+        ),
       background: (work) => ctx.waitUntil(work.finally(() => this.schedule())),
     });
     this.app.onChange((seq) => this.broadcast(seq));
+    this.app.onAccessEnded(() => this.closeEnded());
+    // Sockets that hibernated through a restart, such as a new person token.
+    this.closeEnded();
+  }
+
+  /** Close every live socket whose session or token no longer works. */
+  private closeEnded() {
+    const sockets = endedSockets(
+      this.ctx.getWebSockets(),
+      (socket) => this.ctx.getTags(socket),
+      (key) => this.app.accessValid(key),
+    );
+    for (const socket of sockets) {
+      try {
+        socket.close(SIGNED_OUT, "Signed out.");
+      } catch {
+        // Already closing.
+      }
+    }
   }
 
   /** Set the alarm for when the notifier next has something due, or clear it. */
@@ -82,7 +114,10 @@ export class Queue extends DurableObject<ShowbyEnv> {
       return Response.json(wrong.toBody(), { status: wrong.status });
     }
     const { 0: client, 1: server } = new WebSocketPair();
-    this.ctx.acceptWebSocket(server, viewingScopes(request, actor).map(viewingTag));
+    this.ctx.acceptWebSocket(server, [
+      ...viewingScopes(request, actor).map(viewingTag),
+      accessTag(this.app.accessKey(actor)),
+    ]);
     server.send(JSON.stringify({ seq: this.core.lastSeq() }));
     return new Response(null, { status: 101, webSocket: client });
   }

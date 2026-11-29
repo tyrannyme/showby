@@ -132,37 +132,36 @@ export async function importPublicKey(spki: Uint8Array<ArrayBuffer>, algorithm: 
 }
 
 /**
- * An ECDSA signature as WebAuthn sends it (DER: SEQUENCE of two INTEGERs) in
- * the fixed r||s form Web Crypto verifies, each half `size` bytes.
+ * An ECDSA signature as WebAuthn sends it, in the fixed r||s form Web Crypto
+ * verifies, each half `size` bytes. Only canonical DER is taken: a SEQUENCE
+ * of two positive INTEGERs in minimal form, short lengths, nothing after.
+ * Low S is not required, as WebAuthn does not require it.
  */
 export function derToRaw(der: Uint8Array, size = 32): Uint8Array<ArrayBuffer> {
-  let at = 0;
-  const byte = () => {
-    if (at >= der.length) fail("signature ends early");
-    return der[at++]!;
-  };
-  const length = () => {
-    const first = byte();
-    if (first < 0x80) return first;
-    const count = first & 0x7f;
-    if (count === 0 || count > 2) fail("signature length is malformed");
-    let value = 0;
-    for (let i = 0; i < count; i++) value = (value << 8) | byte();
-    return value;
-  };
-  if (byte() !== 0x30) fail("signature is not a DER sequence");
-  if (length() !== der.length - at) fail("signature sequence length is wrong");
+  // Two integers of at most size + 1 bytes each, with their headers, fit a
+  // short-form length for P-256; a long form is never canonical here.
+  if (der.length < 8 || der[0] !== 0x30 || der[1] !== der.length - 2 || der[1]! >= 0x80) {
+    fail("signature is not a canonical DER sequence");
+  }
   const out = new Uint8Array(size * 2);
+  let at = 2;
   for (const half of [0, 1]) {
-    if (byte() !== 0x02) fail("signature part is not an integer");
-    const count = length();
-    if (count === 0 || at + count > der.length) fail("signature integer is malformed");
-    let value = der.subarray(at, at + count);
+    if (der[at] !== 0x02) fail("signature part is not an integer");
+    const count = der[at + 1]!;
+    at += 2;
+    if (count === 0 || count >= 0x80 || at + count > der.length) {
+      fail("signature integer length is malformed");
+    }
+    const value = der.subarray(at, at + count);
     at += count;
-    // A leading zero only keeps the integer positive; drop it, then pad.
-    while (value.length > 1 && value[0] === 0) value = value.subarray(1);
-    if (value.length > size) fail("signature integer is too long");
-    out.set(value, half * size + size - value.length);
+    if (value[0]! & 0x80) fail("signature integer is negative");
+    // A leading zero is allowed only to keep a top bit from reading as negative.
+    if (value[0] === 0 && count > 1 && !(value[1]! & 0x80)) {
+      fail("signature integer is not minimal");
+    }
+    const magnitude = value[0] === 0 ? value.subarray(1) : value;
+    if (magnitude.length > size) fail("signature integer is too long");
+    out.set(magnitude, half * size + size - magnitude.length);
   }
   if (at !== der.length) fail("signature has trailing bytes");
   return out;

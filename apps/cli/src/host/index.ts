@@ -21,6 +21,8 @@ export interface LocalHostOptions {
   personToken?: string;
   /** VAPID's contact for push services, from SHOWBY_PUSH_CONTACT: a mailto: or https: URL. */
   pushContact?: string;
+  /** The address the page is opened at, from SHOWBY_ORIGIN, such as https://showby.example. */
+  publicOrigin?: string;
   /** How push services are reached. Tests pass a stand-in; defaults to fetch. */
   pushFetch?: (request: Request) => Promise<Response>;
   version: string;
@@ -41,10 +43,15 @@ export const REMOTE_IDLE_SECONDS = 120;
 /** setTimeout's longest wait; a later tick is simply rescheduled. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
-/** What each live socket records: what its browser shows the person, if anything. */
+/** What each live socket records: what its browser shows the person, and what let it in. */
 interface LiveData {
   viewing: ("answer" | "review")[];
+  /** The app's accessKey for the session or token that opened it. */
+  access: string;
 }
+
+/** The close code for a socket whose sign-in has ended. */
+const SIGNED_OUT = 4001;
 
 function nativeSha256(): Hasher {
   const hasher = new Bun.CryptoHasher("sha256");
@@ -137,11 +144,18 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       open: !options.remote,
       personToken: options.remote ? options.personToken : undefined,
       pushContact: options.pushContact,
+      publicOrigin: options.publicOrigin,
       pushFetch: options.pushFetch,
       sha256: nativeSha256,
       assets: createAssets(await pageSource()),
+      // A socket whose sign-in has ended does not count, even before it closes.
       watching: (scope) =>
-        [...sockets].some((ws) => ws.readyState === 1 && ws.data.viewing.includes(scope)),
+        [...sockets].some(
+          (ws) =>
+            ws.readyState === 1 &&
+            ws.data.viewing.includes(scope) &&
+            app.accessValid(ws.data.access),
+        ),
       // Nothing to keep alive here; when the work is done, the next tick may have moved.
       background: (work) => void work.catch(logFailure).finally(schedule),
     });
@@ -178,7 +192,8 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
           if (!actor) {
             return refuse(401, "unauthorized", "Sign in with a token to follow live changes.");
           }
-          if (self.upgrade(request, { data: { viewing: viewingScopes(request, actor) } })) {
+          const data = { viewing: viewingScopes(request, actor), access: app.accessKey(actor) };
+          if (self.upgrade(request, { data })) {
             return undefined;
           }
           return refuse(400, "invalid", "Open /api/live as a WebSocket.");
@@ -213,6 +228,12 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
     const unsubscribe = app.onChange((seq) => {
       server.publish(LIVE_TOPIC, JSON.stringify({ seq }));
     });
+    // A sign-out, a revoked token or a removed passkey closes its live sockets at once.
+    const stopWatchingAccess = app.onAccessEnded(() => {
+      for (const ws of sockets) {
+        if (!app.accessValid(ws.data.access)) ws.close(SIGNED_OUT, "Signed out.");
+      }
+    });
 
     let stopped: Promise<void> | null = null;
     return {
@@ -222,6 +243,7 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
           stopping = true;
           clearTimeout(timer);
           unsubscribe();
+          stopWatchingAccess();
           await server.stop(true);
           sql.close();
           lock.release();

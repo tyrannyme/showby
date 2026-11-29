@@ -207,11 +207,12 @@ Showby is running at http://100.101.102.103:4747
 Or keep it on loopback and let `tailscale serve` forward to it, which also gives it HTTPS at the machine's tailnet name:
 
 ```sh
+export SHOWBY_ORIGIN=https://<machine>.<tailnet>.ts.net   # the address you will open
 showby serve --remote
 tailscale serve --bg 4747     # then use https://<machine>.<tailnet>.ts.net
 ```
 
-A LAN address works with `--host` too, but anyone on that network can then reach it. Without `--remote`, Showby refuses to listen anywhere but loopback. Notifications need the HTTPS address, so use `tailscale serve` if you want them; `SHOWBY_PUSH_CONTACT`, if set, is the `mailto:` or `https:` contact push services see.
+A LAN address works with `--host` too, but anyone on that network can then reach it. Without `--remote`, Showby refuses to listen anywhere but loopback. Notifications need the HTTPS address, so use `tailscale serve` if you want them; `SHOWBY_PUSH_CONTACT`, if set, is the `mailto:` or `https:` contact push services see. Behind `tailscale serve` or any proxy, set `SHOWBY_ORIGIN` to the address you open: sign-in links name it, and passkeys work only there. Without it, Showby uses the `Host` header and never trusts `X-Forwarded-Host`.
 
 On a machine where you run commands as yourself, save the login:
 
@@ -221,7 +222,7 @@ saved the login for http://100.101.102.103:4747 in ~/.local/share/showby/login.j
 checked: Showby answers there, served by the showby command; this token has the scopes ask, review, answer, watch, admin
 ```
 
-Sign in on your other devices without typing a secret. `showby signin` prints a link, its QR code and a short code; open the link, scan the code with a phone's camera, or type the short code on Showby's sign-in page. Each works once, for 10 minutes. A device that is already signed in can do the same from Settings → Devices. Pasting the person token on the sign-in page still works, for the very first sign-in.
+Sign in on your other devices without typing a secret. `showby signin` prints a link, its QR code and a short code; open the link, scan the code with a phone's camera, or type the short code on Showby's sign-in page. Each works once, for 10 minutes. A device that is already signed in can do the same from Settings → Devices. Pasting the person token on the sign-in page still works, for the very first sign-in. If someone types eight wrong codes, every outstanding code stops working, but links and QR codes keep working. Signing a device out also signs out every device it signed in, and removing a passkey signs out every device that came from it.
 
 Give each agent its own token, never the person token. `--project` limits which projects it may ask in, and `--lane` which lanes within them:
 

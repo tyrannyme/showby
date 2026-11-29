@@ -4,9 +4,11 @@ import {
   type CoreOperationName,
   createSha256,
   type Grant,
+  parentOf,
   PERSON,
   probe,
   sha256Hex,
+  type SignedIn,
 } from "@showby/core";
 import {
   type Actor,
@@ -24,7 +26,13 @@ import {
 } from "@showby/protocol";
 import { Hono } from "hono";
 import type { App, AppDeps } from "./contract.ts";
-import { clearedCookie, deviceLabel, mountDevices, sessionCookie } from "./devices.ts";
+import {
+  clearedCookie,
+  deviceLabel,
+  mountDevices,
+  normalizeOrigin,
+  sessionCookie,
+} from "./devices.ts";
 import { createNotifier, ORIGIN_KEY } from "./push/notifier.ts";
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -39,10 +47,31 @@ const WAITING_OPERATIONS = new Set<OperationName>(["inbox", "events"]);
 export function createApp(deps: AppDeps): App {
   const { core, blobs } = deps;
   const closed = !deps.open && !usablePersonToken(deps.personToken);
+  const now = deps.now ?? (() => new Date());
+  const publicOrigin = deps.publicOrigin ? normalizeOrigin(deps.publicOrigin) : undefined;
+  const personMark = closed || deps.open ? null : sha256Hex(deps.personToken!);
   // A new person token ends the sessions and passkeys made from the old one.
-  if (!deps.open && !closed) core.adoptPersonToken(sha256Hex(deps.personToken!));
+  if (personMark) core.adoptPersonToken(personMark);
   /** Requests whose old token cookie was just turned into a session. */
   const upgraded = new WeakMap<Request, Actor>();
+  /**
+   * Old token cookies spent in the last minute, by a hash of the token, so the
+   * same cookie arriving again before the browser stores the new one gets the
+   * same session, not another.
+   */
+  const recentUpgrades = new Map<string, { made: SignedIn; at: number }>();
+  const accessListeners = new Set<() => void>();
+
+  /** Some access may have ended: the host checks its live sockets. */
+  function accessEnded() {
+    for (const listener of accessListeners) {
+      try {
+        listener();
+      } catch (error) {
+        console.error("An access listener failed:", error);
+      }
+    }
+  }
 
   // The change bus: listeners from the host, and requests held open by `wait`.
   const listeners = new Set<(seq: number) => void>();
@@ -127,7 +156,17 @@ export function createApp(deps: AppDeps): App {
     if (!old || old.startsWith(SESSION_PREFIX)) return null;
     const actor = actorForSecret(old);
     if (!actor) return null;
-    const made = core.createSession(grantOf(actor, deviceLabel(request.headers.get("user-agent"))));
+    const at = now().getTime();
+    for (const [key, entry] of recentUpgrades) {
+      if (at - entry.at > OLD_COOKIE_REUSE_MS) recentUpgrades.delete(key);
+    }
+    const key = sha256Hex(old);
+    let made = recentUpgrades.get(key)?.made;
+    if (!made || !core.sessionInfo(made.actor.sessionId!)) {
+      made = core.createSession(grantOf(actor, deviceLabel(request.headers.get("user-agent"))));
+      recentUpgrades.set(key, { made, at });
+      accessEnded();
+    }
     upgraded.set(request, made.actor);
     return sessionCookie(made.secret, isHttps(request));
   }
@@ -214,6 +253,9 @@ export function createApp(deps: AppDeps): App {
     isHttps,
     me,
     changed: () => noticeChanges(),
+    ended: accessEnded,
+    publicOrigin,
+    now,
   });
 
   // Pasting a token: the first sign-in, and the fallback (D5). The cookie
@@ -245,7 +287,10 @@ export function createApp(deps: AppDeps): App {
     const request = c.req.raw;
     const secret = deps.open ? null : readCookie(request, SESSION_COOKIE);
     const actor = secret ? core.authenticateSession(secret) : null;
-    if (actor?.sessionId !== undefined) core.endSession(actor.sessionId);
+    if (actor?.sessionId !== undefined) {
+      core.endSession(actor.sessionId);
+      accessEnded();
+    }
     return new Response(null, {
       status: 204,
       headers: { "Set-Cookie": clearedCookie(isHttps(request)) },
@@ -527,6 +572,7 @@ export function createApp(deps: AppDeps): App {
       }
     }
     noticeChanges();
+    if (ENDING_OPERATIONS.has(name)) accessEnded();
     const wait = isRecord(input) && typeof input.wait === "number" ? input.wait : 0;
     if (!WAITING_OPERATIONS.has(name) || !(wait > 0)) return output;
     const deadline = Date.now() + Math.min(wait, MAX_WAIT_SECONDS) * 1000;
@@ -568,6 +614,24 @@ export function createApp(deps: AppDeps): App {
       noticeChanges(false);
     },
     nextTick: () => notifier.nextTick(),
+    accessKey(actor) {
+      if (deps.open) return "open";
+      if (actor.sessionId !== undefined) return `session:${actor.sessionId}`;
+      if (actor.tokenId !== undefined) return `token:${actor.tokenId}`;
+      return `person:${personMark ?? ""}`;
+    },
+    accessValid(key) {
+      if (deps.open) return key === "open";
+      if (closed) return false;
+      const [kind, value = ""] = splitKey(key);
+      if (kind === "session") return core.sessionInfo(Number(value)) !== null;
+      if (kind === "token") return core.tokenLive(Number(value));
+      return kind === "person" && value === personMark;
+    },
+    onAccessEnded(listener) {
+      accessListeners.add(listener);
+      return () => accessListeners.delete(listener);
+    },
   };
 }
 
@@ -579,10 +643,20 @@ function grantOf(actor: Actor, label: string): Grant {
     lane: actor.lane ?? null,
     via: "token",
     label,
-    tokenId: actor.tokenId ?? null,
-    person: actor.tokenId === undefined,
+    parent: parentOf(actor),
   };
 }
+
+/** "session:12" as ["session", "12"]. */
+function splitKey(key: string): [string, string] {
+  const at = key.indexOf(":");
+  return at < 0 ? [key, ""] : [key.slice(0, at), key.slice(at + 1)];
+}
+
+/** Operations that can end someone's access. */
+const ENDING_OPERATIONS = new Set<OperationName>(["revokeSession", "revokeToken", "removePasskey"]);
+/** How long the same old token cookie keeps getting the same new session. */
+const OLD_COOKIE_REUSE_MS = 60_000;
 
 /** Routes that set the cookie themselves, so an old cookie is not replaced there. */
 const SIGN_IN_PATHS = new Set(["/api/session", "/api/pair", "/api/passkey/verify"]);

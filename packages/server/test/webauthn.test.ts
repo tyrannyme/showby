@@ -37,11 +37,28 @@ describe("an ES256 signature from DER to r||s", () => {
     expect(raw[63]).toBe(1);
   });
 
-  test("D2: a needless run of zeros is tolerated as long as the value fits", () => {
-    const der = new Uint8Array([0x30, 8, 0x02, 3, 0, 0, 5, 0x02, 1, 7]);
-    const raw = derToRaw(der);
-    expect(raw[31]).toBe(5);
-    expect(raw[63]).toBe(7);
+  test("D2: only canonical DER is taken: no needless zeros, negatives or trailing bytes", () => {
+    const loose = [
+      // A needless leading zero before a byte without its top bit.
+      bytes(0x30, 8, 0x02, 3, 0, 0, 5, 0x02, 1, 7),
+      bytes(0x30, 7, 0x02, 2, 0, 5, 0x02, 1, 7),
+      // Zero written as 00 00, and as an empty integer.
+      bytes(0x30, 7, 0x02, 2, 0, 0, 0x02, 1, 7),
+      bytes(0x30, 5, 0x02, 0, 0x02, 1, 7),
+      // A negative integer.
+      bytes(0x30, 6, 0x02, 1, 0x85, 0x02, 1, 7),
+      // A long-form length.
+      bytes(0x30, 0x81, 6, 0x02, 1, 5, 0x02, 1, 7),
+      // Trailing bytes inside and outside the sequence.
+      bytes(0x30, 7, 0x02, 1, 5, 0x02, 1, 7, 0),
+      bytes(0x30, 6, 0x02, 1, 5, 0x02, 1, 7, 0),
+      // 33 bytes of value with no top bit set (too long, not minimal).
+      new Uint8Array([0x30, 38, 0x02, 33, 1, ...new Uint8Array(32).fill(1), 0x02, 1, 1]),
+    ];
+    for (const der of loose) expect(() => derToRaw(der)).toThrow();
+    expect(derToRaw(bytes(0x30, 6, 0x02, 1, 5, 0x02, 1, 7))[31]).toBe(5);
+    // Zero itself is the single byte 00.
+    expect(derToRaw(bytes(0x30, 6, 0x02, 1, 0, 0x02, 1, 7))[31]).toBe(0);
   });
 
   test("D2: any r||s survives the trip through DER, whatever its leading bytes", () => {

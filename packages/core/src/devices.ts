@@ -1,6 +1,11 @@
 // Signed-in devices: sessions, pairings and passkeys. The core stores and
 // checks secrets by their hashes; the server does what needs Web Crypto (a
-// passkey's signature) and the request's address (a link, a relying party).
+// passkey's signature, a challenge's HMAC) and the request's address.
+//
+// Every session, pairing and passkey records its parent: the token, the
+// person token, the session or the passkey that made it. Ending a parent (a
+// sign-out, a revoked token, a removed passkey, a new person token) ends
+// everything below it, however many levels down.
 import {
   CODE_ALPHABET,
   normalizeCode,
@@ -34,30 +39,25 @@ export const DEVICE_TABLES: string[] = [
     lane TEXT,
     secret_hash TEXT NOT NULL UNIQUE,
     via TEXT NOT NULL,
-    token_id INTEGER,
-    passkey_id INTEGER,
-    from_person INTEGER NOT NULL,
+    parent TEXT NOT NULL,
     created_at TEXT NOT NULL,
     last_used_at TEXT NOT NULL,
     revoked_at TEXT
   )`,
-  `CREATE INDEX sessions_token ON sessions (token_id)`,
-  `CREATE INDEX sessions_passkey ON sessions (passkey_id)`,
+  `CREATE INDEX sessions_parent ON sessions (parent)`,
   `CREATE TABLE pairings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    caller TEXT NOT NULL,
+    parent TEXT NOT NULL,
     scopes TEXT NOT NULL,
     project TEXT,
     lane TEXT,
     label TEXT,
     secret_hash TEXT NOT NULL UNIQUE,
     code_hash TEXT UNIQUE,
-    token_id INTEGER,
-    passkey_id INTEGER,
-    from_person INTEGER NOT NULL,
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL
   )`,
+  `CREATE INDEX pairings_parent ON pairings (parent)`,
   `CREATE TABLE pairing_failures (at TEXT NOT NULL)`,
   `CREATE TABLE passkeys (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,34 +65,30 @@ export const DEVICE_TABLES: string[] = [
     public_key TEXT NOT NULL,
     algorithm INTEGER NOT NULL,
     transports TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    rp_id TEXT NOT NULL,
     label TEXT NOT NULL,
     scopes TEXT NOT NULL,
     project TEXT,
     lane TEXT,
     sign_count INTEGER NOT NULL,
-    token_id INTEGER,
-    from_person INTEGER NOT NULL,
+    parent TEXT NOT NULL,
     created_at TEXT NOT NULL,
     last_used_at TEXT
   )`,
-  `CREATE TABLE passkey_challenges (
-    challenge_hash TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    caller TEXT,
+  `CREATE INDEX passkeys_parent ON passkeys (parent)`,
+  `CREATE TABLE spent_challenges (
+    nonce TEXT PRIMARY KEY,
     expires_at TEXT NOT NULL
   )`,
 ];
 
 /** Wrong short codes allowed, across all callers, before every code is voided. */
 export const CODE_FAILURE_LIMIT = 8;
-/** How long a passkey challenge lasts. */
-export const CHALLENGE_SECONDS = 300;
-/** Sign-in challenges anyone may hold at once; past this the oldest goes. */
-export const MAX_SIGNIN_CHALLENGES = 100;
+/** Live sessions one parent may have; past this the least recently used is ended. */
+export const MAX_SESSIONS_PER_PARENT = 20;
 /** Pairings outstanding at once; past this the oldest goes. */
-const MAX_PAIRINGS = 50;
-/** Registration challenges outstanding at once; one per caller as well. */
-const MAX_REGISTER_CHALLENGES = 20;
+const MAX_PAIRINGS = 20;
 /** A session's last use is written at most this often. */
 const TOUCH_MS = 60_000;
 /** Revoked and lapsed sessions are kept this long for the record, then dropped. */
@@ -100,6 +96,13 @@ const KEEP_ENDED_DAYS = 90;
 const CODE_LENGTH = 8;
 const USER_ID_KEY = "passkey.user";
 const PERSON_MARK_KEY = "person.mark";
+const CHALLENGE_KEY = "passkey.challenge-key";
+
+/**
+ * Who made something: "person" (the person token), "token:<id>",
+ * "session:<id>" or "passkey:<id>".
+ */
+export type Parent = string;
 
 interface SessionRow {
   id: number;
@@ -108,9 +111,7 @@ interface SessionRow {
   project: string | null;
   lane: string | null;
   via: SessionVia;
-  token_id: number | null;
-  passkey_id: number | null;
-  from_person: number;
+  parent: Parent;
   created_at: string;
   last_used_at: string;
   revoked_at: string | null;
@@ -118,13 +119,11 @@ interface SessionRow {
 
 interface PairingRow {
   id: number;
+  parent: Parent;
   scopes: string;
   project: string | null;
   lane: string | null;
   label: string | null;
-  token_id: number | null;
-  passkey_id: number | null;
-  from_person: number;
   expires_at: string;
 }
 
@@ -134,35 +133,27 @@ interface PasskeyRow {
   public_key: string;
   algorithm: number;
   transports: string;
+  origin: string;
+  rp_id: string;
   label: string;
   scopes: string;
   project: string | null;
   lane: string | null;
   sign_count: number;
-  token_id: number | null;
-  from_person: number;
+  parent: Parent;
   created_at: string;
   last_used_at: string | null;
 }
 
-/**
- * Where an actor's authority came from: a token, a passkey, or the person's
- * own token. Ending the source ends everything made from it.
- */
-interface Source {
-  tokenId: number | null;
-  passkeyId: number | null;
-  person: boolean;
-}
-
-/** What a new session may do, and where its authority came from. */
-export interface Grant extends Partial<Source> {
+/** What a session made by pasting a token may do, and who made it. */
+export interface Grant {
   scopes: readonly Scope[];
   /** The project pattern the grant was limited to, if any. */
   project?: string | null;
   lane?: string | null;
   via: SessionVia;
   label: string;
+  parent: Parent;
 }
 
 /** A new session: its secret, for the cookie only, and who it acts as. */
@@ -177,6 +168,9 @@ export interface StoredPasskey {
   publicKey: string;
   algorithm: number;
   signCount: number;
+  /** The exact origin it was added at, and its relying party id. */
+  origin: string;
+  rpId: string;
 }
 
 /** What the server has verified about a new passkey. */
@@ -187,6 +181,8 @@ export interface NewPasskey {
   transports: string[];
   label: string;
   signCount: number;
+  origin: string;
+  rpId: string;
 }
 
 /** Device methods the server calls. None of them is an operation. */
@@ -195,9 +191,11 @@ export interface DeviceMethods {
   createSession(grant: Grant): SignedIn;
   /** The actor for a session secret, or null when unknown, revoked or unused too long. */
   authenticateSession(secret: string): Actor | null;
-  /** The session's id and label, for `me`. */
+  /** The session's id and label, for `me`; null once it has ended or lapsed. */
   sessionInfo(id: number): { id: number; label: string } | null;
-  /** Sign out: revoke a session. */
+  /** True while a token is not revoked. */
+  tokenLive(id: number): boolean;
+  /** Sign out: end a session and everything it made. */
   endSession(id: number): void;
   /**
    * Spend a pairing's link secret or short code on a new session, or null.
@@ -208,23 +206,22 @@ export interface DeviceMethods {
     label: string | undefined,
     fallback: string,
   ): SignedIn | null;
-  /** A fresh passkey challenge, base64url. Registration ties it to the caller. */
-  passkeyChallenge(kind: "get" | "create", actor?: Actor): string;
-  /** Spend a challenge: true once, if it was issued for this kind and caller and has not run out. */
-  takeChallenge(challenge: string, kind: "get" | "create", actor?: Actor): boolean;
+  /** The key passkey challenges are signed with, base64url, made once. */
+  challengeKey(): string;
+  /** Mark a challenge's nonce used: true the first time, false ever after (until it expires). */
+  spendChallenge(nonce: string, expiresAt: string): boolean;
   /** The id the person's passkeys are made under, base64url, made once. */
   passkeyUserId(): string;
   /** Every stored credential, for `excludeCredentials`. */
   passkeyCredentials(): { id: string; transports: string[] }[];
   passkeyFor(credentialId: string): StoredPasskey | null;
-  /** Store a passkey the server verified. It grants the actor's scopes. */
+  /** Store a passkey the server verified. It grants the actor's scopes and limits. */
   addPasskey(actor: Actor, passkey: NewPasskey): Passkey;
   /** Sign in with a verified passkey; null when its counter went backwards or it was removed. */
   passkeySignIn(id: number, signCount: number, label: string): SignedIn | null;
   /**
    * The server's person token, by a hash of it. When it differs from the last
-   * one seen, everything made from the old one ends: its sessions, pairings
-   * and passkeys. Called once at start.
+   * one seen, everything made from the old one ends. Called once at start.
    */
   adoptPersonToken(mark: string): void;
 }
@@ -251,8 +248,8 @@ export interface DeviceDeps {
   emit: (type: EventType, at: string, extra?: { data?: unknown }) => void;
 }
 
-/** One key per caller, so a new pairing replaces the caller's unused one. */
-function callerKey(actor: Actor): string {
+/** Who an actor is, as the parent of what it makes. */
+export function parentOf(actor: Actor): Parent {
   if (actor.sessionId !== undefined) return `session:${actor.sessionId}`;
   if (actor.tokenId !== undefined) return `token:${actor.tokenId}`;
   return "person";
@@ -292,6 +289,18 @@ function toPasskey(row: PasskeyRow): Passkey {
   return passkey;
 }
 
+function toActor(row: {
+  id: number;
+  scopes: string;
+  project: string | null;
+  lane: string | null;
+}): Actor {
+  const actor: Actor = { scopes: JSON.parse(row.scopes) as Scope[], sessionId: row.id };
+  if (row.project !== null) actor.project = row.project;
+  if (row.lane !== null) actor.lane = row.lane;
+  return actor;
+}
+
 function later(iso: string, ms: number): string {
   return new Date(Date.parse(iso) + ms).toISOString();
 }
@@ -321,61 +330,76 @@ export function createDevices(deps: DeviceDeps): {
     )[0];
   }
 
-  /** Where an actor's authority came from, so ending that ends what it made. */
-  function sourceOf(actor: Actor, now: string): Source {
-    if (actor.sessionId !== undefined) {
-      const row = sessionRow(actor.sessionId, now);
-      return {
-        tokenId: row?.token_id ?? null,
-        passkeyId: row?.passkey_id ?? null,
-        person: row?.from_person === 1,
-      };
+  /** End everything `parent` made: its pairings, sessions and passkeys, and theirs. */
+  function endChildren(parent: Parent, now: string) {
+    sql.run("DELETE FROM pairings WHERE parent = ?", parent);
+    for (const row of sql.all<{ id: number }>(
+      "SELECT id FROM sessions WHERE parent = ? AND revoked_at IS NULL",
+      parent,
+    )) {
+      endSession(row.id, now);
     }
-    return { tokenId: actor.tokenId ?? null, passkeyId: null, person: actor.tokenId === undefined };
+    for (const row of sql.all<{ id: number }>("SELECT id FROM passkeys WHERE parent = ?", parent)) {
+      dropPasskey(row.id, now);
+    }
+  }
+
+  function endSession(id: number, now: string) {
+    sql.run("UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", now, id);
+    endChildren(`session:${id}`, now);
+  }
+
+  function dropPasskey(id: number, now: string): boolean {
+    const found = sql.all("SELECT id FROM passkeys WHERE id = ?", id).length > 0;
+    if (found) {
+      sql.run("DELETE FROM passkeys WHERE id = ?", id);
+      endChildren(`passkey:${id}`, now);
+    }
+    return found;
   }
 
   function createSession(grant: Grant): SignedIn {
     return sql.transaction(() => {
       const now = iso();
-      const ended = later(now, -KEEP_ENDED_DAYS * DAY_MS);
       sql.run(
         "DELETE FROM sessions WHERE revoked_at < ? OR last_used_at < ?",
-        ended,
+        later(now, -KEEP_ENDED_DAYS * DAY_MS),
         later(liveSince(now), -KEEP_ENDED_DAYS * DAY_MS),
       );
+      // One parent may hold only so many sessions; the least used give way.
+      const live = sql.all<{ id: number }>(
+        "SELECT id FROM sessions WHERE parent = ? AND revoked_at IS NULL AND last_used_at > ? ORDER BY last_used_at, id",
+        grant.parent,
+        liveSince(now),
+      );
+      for (const row of live.slice(0, Math.max(0, live.length - MAX_SESSIONS_PER_PARENT + 1))) {
+        endSession(row.id, now);
+      }
       const secret = SESSION_PREFIX + base64url(random(32));
       const scopes = [...new Set(grant.scopes)];
       const id = sql.all<{ id: number }>(
-        `INSERT INTO sessions (label, scopes, project, lane, secret_hash, via, token_id, passkey_id, from_person, created_at, last_used_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO sessions (label, scopes, project, lane, secret_hash, via, parent, created_at, last_used_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         cleanLabel(grant.label),
         JSON.stringify(scopes),
         grant.project ?? null,
         grant.lane ?? null,
         sha256Hex(secret),
         grant.via,
-        grant.tokenId ?? null,
-        grant.passkeyId ?? null,
-        grant.person ? 1 : 0,
+        grant.parent,
         now,
         now,
       )[0]!.id;
-      const actor: Actor = { scopes, sessionId: id };
-      if (grant.project) actor.project = grant.project;
-      if (grant.lane) actor.lane = grant.lane;
-      return { secret, actor };
+      return {
+        secret,
+        actor: toActor({
+          id,
+          scopes: JSON.stringify(scopes),
+          project: grant.project ?? null,
+          lane: grant.lane ?? null,
+        }),
+      };
     });
-  }
-
-  function endSessions(where: string, value: number, now: string) {
-    sql.run(
-      `UPDATE sessions SET revoked_at = ? WHERE ${where} = ? AND revoked_at IS NULL`,
-      now,
-      value,
-    );
-    // A session that ends takes its unused pairing with it.
-    if (where === "id") sql.run("DELETE FROM pairings WHERE caller = ?", `session:${value}`);
-    else sql.run(`DELETE FROM pairings WHERE ${where} = ?`, value);
   }
 
   function makeCode(): { code: string; hash: string } {
@@ -409,13 +433,14 @@ export function createDevices(deps: DeviceDeps): {
     return sql.all<PasskeyRow>("SELECT * FROM passkeys WHERE id = ?", id)[0];
   }
 
-  function removePasskey(id: number, now: string): boolean {
-    const removed = passkeyRow(id) !== undefined;
-    if (removed) {
-      sql.run("DELETE FROM passkeys WHERE id = ?", id);
-      endSessions("passkey_id", id, now);
-    }
-    return removed;
+  function privateValue(key: string, make: () => string): string {
+    return sql.transaction(() => {
+      const stored = sql.all<{ value: string }>("SELECT value FROM private WHERE key = ?", key)[0];
+      if (stored) return stored.value;
+      const value = make();
+      sql.run("INSERT INTO private (key, value) VALUES (?, ?)", key, value);
+      return value;
+    });
   }
 
   const handlers: DeviceHandlers = {
@@ -436,7 +461,7 @@ export function createDevices(deps: DeviceDeps): {
         );
       }
       const live = sessionRow(input.id, now) !== undefined;
-      if (live) endSessions("id", input.id, now);
+      if (live) endSession(input.id, now);
       return { revoked: live };
     },
 
@@ -478,12 +503,11 @@ export function createDevices(deps: DeviceDeps): {
       }
       if (scopes.length === 0) {
         throw new ShowbyError("invalid", "A device signed in this way could do nothing.", {
-          hint: "Name the scopes it should have, such as --scope ask.",
+          hint: "Name the scopes it should have, such as --scope answer.",
         });
       }
-      const caller = callerKey(actor);
-      const from = sourceOf(actor, now);
-      sql.run("DELETE FROM pairings WHERE caller = ? OR expires_at <= ?", caller, now);
+      const parent = parentOf(actor);
+      sql.run("DELETE FROM pairings WHERE parent = ? OR expires_at <= ?", parent, now);
       const outstanding = sql.all<{ id: number }>("SELECT id FROM pairings ORDER BY id");
       for (const row of outstanding.slice(0, Math.max(0, outstanding.length - MAX_PAIRINGS + 1))) {
         sql.run("DELETE FROM pairings WHERE id = ?", row.id);
@@ -492,18 +516,15 @@ export function createDevices(deps: DeviceDeps): {
       const { code, hash } = makeCode();
       const expiresAt = later(now, PAIRING_MS);
       sql.run(
-        `INSERT INTO pairings (caller, scopes, project, lane, label, secret_hash, code_hash, token_id, passkey_id, from_person, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        caller,
+        `INSERT INTO pairings (parent, scopes, project, lane, label, secret_hash, code_hash, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        parent,
         JSON.stringify(scopes),
         actor.project ?? null,
         actor.lane ?? null,
         input?.label ?? null,
         sha256Hex(secret),
         hash,
-        from.tokenId,
-        from.passkeyId,
-        from.person ? 1 : 0,
         now,
         expiresAt,
       );
@@ -517,7 +538,7 @@ export function createDevices(deps: DeviceDeps): {
     },
 
     removePasskey(_actor, input, now) {
-      return { removed: removePasskey(input.id, now) };
+      return { removed: dropPasskey(input.id, now) };
     },
   };
 
@@ -537,10 +558,7 @@ export function createDevices(deps: DeviceDeps): {
         if (Date.parse(now) - Date.parse(row.last_used_at) >= TOUCH_MS) {
           sql.run("UPDATE sessions SET last_used_at = ? WHERE id = ?", now, row.id);
         }
-        const actor: Actor = { scopes: JSON.parse(row.scopes) as Scope[], sessionId: row.id };
-        if (row.project !== null) actor.project = row.project;
-        if (row.lane !== null) actor.lane = row.lane;
-        return actor;
+        return toActor(row);
       });
     },
 
@@ -549,8 +567,12 @@ export function createDevices(deps: DeviceDeps): {
       return row ? { id: row.id, label: row.label } : null;
     },
 
+    tokenLive(id) {
+      return sql.all("SELECT id FROM tokens WHERE id = ? AND revoked_at IS NULL", id).length > 0;
+    },
+
     endSession(id) {
-      sql.transaction(() => endSessions("id", id, iso()));
+      sql.transaction(() => endSession(id, iso()));
     },
 
     redeemPairing(request, label, fallback) {
@@ -581,15 +603,14 @@ export function createDevices(deps: DeviceDeps): {
         sql.run("DELETE FROM pairings WHERE id = ?", row.id);
         const scopes = JSON.parse(row.scopes) as Scope[];
         const name = cleanLabel(label ?? row.label ?? fallback);
+        // The new device belongs to whoever made the pairing, and ends with it.
         const made = createSession({
           scopes,
           project: row.project,
           lane: row.lane,
           via: "pairing",
           label: name,
-          tokenId: row.token_id,
-          passkeyId: row.passkey_id,
-          person: row.from_person === 1,
+          parent: row.parent,
         });
         emit("device.paired", now, {
           data: { session: made.actor.sessionId, label: name, scopes },
@@ -598,60 +619,25 @@ export function createDevices(deps: DeviceDeps): {
       });
     },
 
-    passkeyChallenge(kind, actor) {
-      return sql.transaction(() => {
-        const now = iso();
-        sql.run("DELETE FROM passkey_challenges WHERE expires_at <= ?", now);
-        const caller = kind === "create" && actor ? callerKey(actor) : null;
-        if (caller) sql.run("DELETE FROM passkey_challenges WHERE caller = ?", caller);
-        // Anyone may ask for a sign-in challenge, so the table is capped and
-        // the oldest gives way: it cannot be filled, and a real sign-in only
-        // needs its challenge to live for the few seconds it takes.
-        const cap = kind === "get" ? MAX_SIGNIN_CHALLENGES : MAX_REGISTER_CHALLENGES;
-        const held = sql.all<{ challenge_hash: string }>(
-          "SELECT challenge_hash FROM passkey_challenges WHERE kind = ? ORDER BY expires_at, rowid",
-          kind,
-        );
-        for (const row of held.slice(0, Math.max(0, held.length - cap + 1))) {
-          sql.run("DELETE FROM passkey_challenges WHERE challenge_hash = ?", row.challenge_hash);
-        }
-        const challenge = base64url(random(32));
-        sql.run(
-          "INSERT INTO passkey_challenges (challenge_hash, kind, caller, expires_at) VALUES (?, ?, ?, ?)",
-          sha256Hex(challenge),
-          kind,
-          caller,
-          later(now, CHALLENGE_SECONDS * 1000),
-        );
-        return challenge;
-      });
+    challengeKey() {
+      return privateValue(CHALLENGE_KEY, () => base64url(random(32)));
     },
 
-    takeChallenge(challenge, kind, actor) {
+    spendChallenge(nonce, expiresAt) {
       return sql.transaction(() => {
-        const hash = sha256Hex(challenge);
-        const row = sql.all<{ kind: string; caller: string | null; expires_at: string }>(
-          "SELECT kind, caller, expires_at FROM passkey_challenges WHERE challenge_hash = ?",
-          hash,
-        )[0];
-        if (!row) return false;
-        sql.run("DELETE FROM passkey_challenges WHERE challenge_hash = ?", hash);
-        const caller = kind === "create" && actor ? callerKey(actor) : null;
-        return row.kind === kind && row.caller === caller && row.expires_at > iso();
+        const now = iso();
+        if (expiresAt <= now) return false;
+        sql.run("DELETE FROM spent_challenges WHERE expires_at <= ?", now);
+        if (sql.all("SELECT nonce FROM spent_challenges WHERE nonce = ?", nonce).length > 0) {
+          return false;
+        }
+        sql.run("INSERT INTO spent_challenges (nonce, expires_at) VALUES (?, ?)", nonce, expiresAt);
+        return true;
       });
     },
 
     passkeyUserId() {
-      return sql.transaction(() => {
-        const stored = sql.all<{ value: string }>(
-          "SELECT value FROM private WHERE key = ?",
-          USER_ID_KEY,
-        )[0];
-        if (stored) return stored.value;
-        const id = base64url(random(16));
-        sql.run("INSERT INTO private (key, value) VALUES (?, ?)", USER_ID_KEY, id);
-        return id;
-      });
+      return privateValue(USER_ID_KEY, () => base64url(random(16)));
     },
 
     passkeyCredentials() {
@@ -673,6 +659,8 @@ export function createDevices(deps: DeviceDeps): {
             publicKey: row.public_key,
             algorithm: row.algorithm,
             signCount: row.sign_count,
+            origin: row.origin,
+            rpId: row.rp_id,
           }
         : null;
     },
@@ -680,26 +668,29 @@ export function createDevices(deps: DeviceDeps): {
     addPasskey(actor, passkey) {
       return sql.transaction(() => {
         const now = iso();
+        if (actor.sessionId !== undefined && !sessionRow(actor.sessionId, now)) {
+          throw new ShowbyError("unauthorized", "This device is no longer signed in.");
+        }
         if (
           sql.all("SELECT id FROM passkeys WHERE credential_id = ?", passkey.credentialId).length
         ) {
           throw new ShowbyError("conflict", "That passkey is already added.");
         }
-        const from = sourceOf(actor, now);
         const id = sql.all<{ id: number }>(
-          `INSERT INTO passkeys (credential_id, public_key, algorithm, transports, label, scopes, project, lane, sign_count, token_id, from_person, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+          `INSERT INTO passkeys (credential_id, public_key, algorithm, transports, origin, rp_id, label, scopes, project, lane, sign_count, parent, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
           passkey.credentialId,
           passkey.publicKey,
           passkey.algorithm,
           JSON.stringify(passkey.transports),
+          passkey.origin,
+          passkey.rpId,
           cleanLabel(passkey.label),
           JSON.stringify([...new Set(actor.scopes)]),
           actor.project ?? null,
           actor.lane ?? null,
           passkey.signCount,
-          from.tokenId,
-          from.person ? 1 : 0,
+          parentOf(actor),
           now,
         )[0]!.id;
         return toPasskey(passkeyRow(id)!);
@@ -725,9 +716,7 @@ export function createDevices(deps: DeviceDeps): {
           lane: row.lane,
           via: "passkey",
           label,
-          tokenId: row.token_id,
-          passkeyId: row.id,
-          person: row.from_person === 1,
+          parent: `passkey:${row.id}`,
         });
       });
     },
@@ -739,19 +728,7 @@ export function createDevices(deps: DeviceDeps): {
           PERSON_MARK_KEY,
         )[0]?.value;
         if (stored === mark) return;
-        if (stored !== undefined) {
-          const now = iso();
-          sql.run(
-            "UPDATE sessions SET revoked_at = ? WHERE from_person = 1 AND revoked_at IS NULL",
-            now,
-          );
-          sql.run("DELETE FROM pairings WHERE from_person = 1");
-          for (const row of sql.all<{ id: number }>(
-            "SELECT id FROM passkeys WHERE from_person = 1",
-          )) {
-            removePasskey(row.id, now);
-          }
-        }
+        if (stored !== undefined) endChildren("person", iso());
         sql.run(
           "INSERT INTO private (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
           PERSON_MARK_KEY,
@@ -765,13 +742,7 @@ export function createDevices(deps: DeviceDeps): {
     handlers,
     methods,
     revokeToken(tokenId, now) {
-      endSessions("token_id", tokenId, now);
-      for (const row of sql.all<{ id: number }>(
-        "SELECT id FROM passkeys WHERE token_id = ?",
-        tokenId,
-      )) {
-        removePasskey(row.id, now);
-      }
+      endChildren(`token:${tokenId}`, now);
     },
   };
 }

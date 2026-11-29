@@ -13,6 +13,7 @@ The Wrangler config is `wrangler.jsonc` at the repository root, not in this fold
 
 - **One secret, `SHOWBY_PERSON_TOKEN`.** Until it is set to a real secret, the copy refuses everything, the page included (W6).
 - **One optional setting, `SHOWBY_PUSH_CONTACT`,** for notifications; see [below](#notifications).
+- **One more optional setting, `SHOWBY_ORIGIN`,** the address the page is opened at. Set it if you use a custom domain or more than one address: sign-in links then name it, and passkeys work only there. Without it, Showby uses the request's `Host`, which on Cloudflare is the address you opened.
 
 Plugins are files in R2, served from `/plugins/<id>/`, the same as on your own machine (X5).
 
@@ -49,7 +50,7 @@ showby login https://showby.<your-subdomain>.workers.dev --token <person token>
 showby token new my-agent --scope ask --scope watch --project my-game   # give this one to an agent
 ```
 
-`ask` lets the agent ask, read its answers and withdraw, and `--project` keeps it to that project (`*` matches any run, and `--lane` narrows it to some lanes within the project). `watch` adds `showby status` and lets its waker clear wakes for withdrawn or replaced asks, but it can read every project's asks; to keep projects apart, give `--scope ask` only. On another machine, an agent needs only `showby login <url> --token <agent token>`, or `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment. To answer, sign in on the page. Paste the person token once, on your computer. For every other device, run `showby signin` and scan its picture, type its short code, or open its link; or use Settings → Devices on a signed-in device. A passkey added there then signs you in with a fingerprint, a face or the device's PIN. `showby devices` lists the signed-in devices, and `showby devices revoke <id>` signs one out.
+`ask` lets the agent ask, read its answers and withdraw, and `--project` keeps it to that project (`*` matches any run, and `--lane` narrows it to some lanes within the project). `watch` adds `showby status` and lets its waker clear wakes for withdrawn or replaced asks, but it can read every project's asks; to keep projects apart, give `--scope ask` only. On another machine, an agent needs only `showby login <url> --token <agent token>`, or `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment. To answer, sign in on the page. Paste the person token once, on your computer. For every other device, run `showby signin` and scan its picture, type its short code, or open its link; or use Settings → Devices on a signed-in device. A passkey added there then signs you in with a fingerprint, a face or the device's PIN. `showby devices` lists the signed-in devices, and `showby devices revoke <id>` signs one out, with every device it signed in.
 
 ## Notifications
 

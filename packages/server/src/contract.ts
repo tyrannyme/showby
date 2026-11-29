@@ -44,8 +44,15 @@ export interface AppDeps {
   background?: (work: Promise<unknown>) => void;
   /** How the server reaches push services. Defaults to the global fetch. */
   pushFetch?: (request: Request) => Promise<Response>;
-  /** The clock the notifier reads. Defaults to the system clock. */
+  /** The clock the notifier and passkey challenges read. Defaults to the system clock. */
   now?: () => Date;
+  /**
+   * The address the page is opened at, such as "https://showby.example"
+   * (SHOWBY_ORIGIN). When set, it is the only origin passkeys work at and the
+   * one sign-in links name. When not set, the Host header is used, never
+   * X-Forwarded-Host.
+   */
+  publicOrigin?: string;
 }
 
 export interface App {
@@ -59,6 +66,19 @@ export interface App {
   tick(): Promise<void>;
   /** When `tick` should next run, or null when nothing is waiting on time. */
   nextTick(): Date | null;
+  /**
+   * What gave an actor access, as a short string a host keeps with each live
+   * socket: "session:<id>", "token:<id>", "person:<mark>" or "open".
+   */
+  accessKey(actor: Actor): string;
+  /** True while that access still works. A host closes a socket whose access does not. */
+  accessValid(key: string): boolean;
+  /**
+   * Call `listener` when some access may have ended: a sign-out, a revoked
+   * session or token, a removed passkey. The host then checks its sockets
+   * with `accessValid`. Returns unsubscribe.
+   */
+  onAccessEnded(listener: () => void): () => void;
 }
 
 /**

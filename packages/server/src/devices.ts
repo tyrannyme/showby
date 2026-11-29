@@ -1,7 +1,7 @@
 // Signing in a device: the session cookie, sign-in links and codes, and
 // passkeys. The core stores; this checks what needs the request's address or
 // Web Crypto, and sets the cookie.
-import type { Core, SignedIn } from "@showby/core";
+import { type Core, parentOf, type SignedIn } from "@showby/core";
 import {
   type Actor,
   type Me,
@@ -33,6 +33,8 @@ import {
 /** Browsers keep a cookie at most 400 days; a session lapses sooner, after 90 unused. */
 const COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
 const PASSKEY_TIMEOUT_MS = 5 * 60 * 1000;
+/** How long a passkey challenge may be used. */
+export const CHALLENGE_MS = 5 * 60 * 1000;
 
 export interface DeviceContext {
   core: Core;
@@ -42,6 +44,11 @@ export interface DeviceContext {
   me(actor: Actor): Me;
   /** Something changed in the record: tell the waiters. */
   changed(): void;
+  /** A session may have ended (a cap gave way): the host checks its sockets. */
+  ended(): void;
+  /** The copy's public origin (SHOWBY_ORIGIN), normalised, when set. */
+  publicOrigin?: string;
+  now(): Date;
 }
 
 export function sessionCookie(secret: string, secure: boolean): string {
@@ -85,18 +92,6 @@ export function deviceLabel(userAgent: string | null): string {
   return browser ?? system ?? "A browser";
 }
 
-/**
- * The host the request came to, as the browser sees it. Behind a proxy in
- * remote mode, X-Forwarded-Host; in open mode a header like that is ignored.
- */
-export function publicHost(request: Request, open: boolean): string {
-  const forwarded = open
-    ? undefined
-    : request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-  const host = forwarded || request.headers.get("host") || safeUrl(request.url)?.host || "";
-  return host.toLowerCase();
-}
-
 function safeUrl(url: string): URL | null {
   try {
     return new URL(url);
@@ -105,10 +100,15 @@ function safeUrl(url: string): URL | null {
   }
 }
 
-/** The host name without its port: the relying party id. */
-function hostName(host: string): string {
-  if (host.startsWith("[")) return host.slice(0, host.indexOf("]") + 1);
-  return host.split(":")[0] ?? host;
+/** A public origin as configured, such as "https://showby.example", or a refusal. */
+export function normalizeOrigin(value: string): string {
+  const url = safeUrl(value.trim());
+  if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) {
+    throw new Error(
+      `SHOWBY_ORIGIN must be the address the page is opened at, such as https://showby.example; "${value}" is not one.`,
+    );
+  }
+  return url.origin;
 }
 
 const unusablePasskey = () =>
@@ -150,25 +150,94 @@ function parseOrInvalid<T>(
   return result.data as T;
 }
 
+/** The relying party id for an origin: its host name, without the port. */
+function rpIdOf(pageOrigin: string): string {
+  return safeUrl(pageOrigin)?.hostname ?? "";
+}
+
+function signed(kind: string, binding: string, body: Uint8Array): Uint8Array<ArrayBuffer> {
+  const label = new TextEncoder().encode(`${kind}\n${binding}\n`);
+  const message = new Uint8Array(label.length + body.length);
+  message.set(label);
+  message.set(body, label.length);
+  return message;
+}
+
+const NONCE_BYTES = 16;
+const MAC_BYTES = 32;
+
 export function mountDevices(app: Hono, ctx: DeviceContext) {
   const { core } = ctx;
 
   /**
-   * The page's origin. The browser's Origin header gives the scheme, but only
-   * when it names the very host the request came to; otherwise the scheme is
-   * worked out as for the cookie.
+   * The page's origin. SHOWBY_ORIGIN when it is set. Otherwise the Host
+   * header, never X-Forwarded-Host, with the scheme from the browser's Origin
+   * header when that names the same host, or else as for the cookie.
    */
   function origin(request: Request): string {
-    const host = publicHost(request, ctx.open);
+    if (ctx.publicOrigin) return ctx.publicOrigin;
+    const host = (request.headers.get("host") ?? safeUrl(request.url)?.host ?? "").toLowerCase();
     const header = safeUrl(request.headers.get("origin") ?? "");
     if (header && header.host.toLowerCase() === host) return header.origin;
     return `${ctx.isHttps(request) ? "https" : "http"}://${host}`;
   }
 
   function signedIn(made: SignedIn, request: Request): Response {
+    ctx.ended();
     return Response.json(ctx.me(made.actor), {
       headers: { "Set-Cookie": sessionCookie(made.secret, ctx.isHttps(request)) },
     });
+  }
+
+  // Challenges are stateless: a nonce and an expiry, signed with a key kept
+  // in the core. Making one writes nothing, so nobody can flush them; a used
+  // one is remembered only when a verify call spends it.
+  let hmacKey: Promise<CryptoKey> | undefined;
+  function key(): Promise<CryptoKey> {
+    hmacKey ??= crypto.subtle.importKey(
+      "raw",
+      fromBase64url(core.challengeKey()),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign", "verify"],
+    );
+    return hmacKey;
+  }
+
+  async function makeChallenge(kind: "get" | "create", binding: string): Promise<string> {
+    const body = new Uint8Array(NONCE_BYTES + 8);
+    body.set(crypto.getRandomValues(new Uint8Array(NONCE_BYTES)));
+    new DataView(body.buffer).setBigUint64(NONCE_BYTES, BigInt(ctx.now().getTime() + CHALLENGE_MS));
+    const mac = new Uint8Array(
+      await crypto.subtle.sign("HMAC", await key(), signed(kind, binding, body)),
+    );
+    const out = new Uint8Array(body.length + MAC_BYTES);
+    out.set(body);
+    out.set(mac, body.length);
+    return toBase64url(out);
+  }
+
+  /** True once for a challenge this server made for `kind` and `binding`, before it expires. */
+  async function spendChallenge(
+    challenge: string,
+    kind: "get" | "create",
+    binding: string,
+  ): Promise<boolean> {
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      bytes = fromBase64url(challenge);
+    } catch {
+      return false;
+    }
+    if (bytes.length !== NONCE_BYTES + 8 + MAC_BYTES) return false;
+    const body = bytes.slice(0, NONCE_BYTES + 8);
+    const mac = bytes.slice(NONCE_BYTES + 8);
+    const message = signed(kind, binding, body);
+    if (!(await crypto.subtle.verify("HMAC", await key(), mac, message))) return false;
+    const expires = Number(new DataView(body.buffer).getBigUint64(NONCE_BYTES));
+    if (!(expires > ctx.now().getTime())) return false;
+    const nonce = toBase64url(body.slice(0, NONCE_BYTES));
+    return core.spendChallenge(nonce, new Date(expires).toISOString());
   }
 
   // A sign-in link's secret or a short code. Needs no sign-in, so every
@@ -181,8 +250,11 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
       await ctx.readJson(request),
       "{ secret } from a sign-in link, or { code }",
     );
-    const label = body.label;
-    const made = core.redeemPairing(body, label, deviceLabel(request.headers.get("user-agent")));
+    const made = core.redeemPairing(
+      body,
+      body.label,
+      deviceLabel(request.headers.get("user-agent")),
+    );
     if (!made) throw unusableCode();
     ctx.changed();
     return signedIn(made, request);
@@ -193,8 +265,8 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
     const request = c.req.raw;
     await ctx.readJson(request);
     const options: PasskeyRequestOptions = {
-      challenge: core.passkeyChallenge("get"),
-      rpId: hostName(publicHost(request, ctx.open)),
+      challenge: await makeChallenge("get", ""),
+      rpId: rpIdOf(origin(request)),
       timeout: PASSKEY_TIMEOUT_MS,
       userVerification: "required",
       allowCredentials: [],
@@ -213,17 +285,21 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
     let made: SignedIn | null = null;
     try {
       const clientDataJSON = fromBase64url(body.clientDataJSON);
-      const challenge = readClientData(clientDataJSON, "webauthn.get", origin(request));
-      // Spend the challenge before anything else, so each one is tried once.
-      if (!core.takeChallenge(challenge, "get")) throw unusablePasskey();
       const stored = core.passkeyFor(body.credentialId);
+      // A passkey works only at the exact origin it was added at (and, when
+      // SHOWBY_ORIGIN is set, only there), whatever the request's headers say.
+      const expected = stored?.origin ?? origin(request);
+      const challenge = readClientData(clientDataJSON, "webauthn.get", expected);
+      // Spend the challenge before anything else, so each one is tried once.
+      if (!(await spendChallenge(challenge, "get", ""))) throw unusablePasskey();
       if (!stored) throw unusablePasskey();
+      if (ctx.publicOrigin && stored.origin !== ctx.publicOrigin) throw unusablePasskey();
       const authenticatorData = fromBase64url(body.authenticatorData);
       const data = readAuthenticatorData(authenticatorData);
-      await checkAuthenticatorData(data, hostName(publicHost(request, ctx.open)));
-      const key = await importPublicKey(fromBase64url(stored.publicKey), stored.algorithm);
+      await checkAuthenticatorData(data, stored.rpId);
+      const publicKey = await importPublicKey(fromBase64url(stored.publicKey), stored.algorithm);
       await verifySignature(
-        key,
+        publicKey,
         stored.algorithm,
         authenticatorData,
         clientDataJSON,
@@ -242,8 +318,8 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
     request: Request,
   ): Promise<PasskeyCreationOptions> {
     return {
-      challenge: core.passkeyChallenge("create", actor),
-      rp: { id: hostName(publicHost(request, ctx.open)), name: "Showby" },
+      challenge: await makeChallenge("create", parentOf(actor)),
+      rp: { id: rpIdOf(origin(request)), name: "Showby" },
       user: { id: core.passkeyUserId(), name: "showby", displayName: "Showby" },
       pubKeyCredParams: ALGORITHMS.map((alg) => ({ type: "public-key" as const, alg })),
       timeout: PASSKEY_TIMEOUT_MS,
@@ -265,24 +341,28 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
    * The browser's public key is taken as it says, which is safe here: the
    * browser registering it is already signed in with at least the scopes the
    * passkey will grant, and no attestation is asked for, so nothing more
-   * could be learned from the attestation object.
+   * could be learned from the attestation object. The origin it is added at
+   * is the person's real one for the same reason, and the passkey is bound to
+   * it.
    */
   async function passkeyRegister(actor: Actor, input: unknown, request: Request) {
     const body = OPERATIONS.passkeyRegister.input.parse(input) as PasskeyRegistration;
+    const pageOrigin = origin(request);
+    const rpId = rpIdOf(pageOrigin);
     let clientDataJSON: Uint8Array<ArrayBuffer>;
     let challenge: string;
     try {
       clientDataJSON = fromBase64url(body.clientDataJSON);
-      challenge = readClientData(clientDataJSON, "webauthn.create", origin(request));
+      challenge = readClientData(clientDataJSON, "webauthn.create", pageOrigin);
     } catch (error) {
       throw refuse(error instanceof Error ? error.message : "its client data is not right");
     }
-    if (!core.takeChallenge(challenge, "create", actor)) {
-      throw refuse("its challenge was not issued to this device, was used, or ran out");
+    if (!(await spendChallenge(challenge, "create", parentOf(actor)))) {
+      throw refuse("its challenge was not made for this device, was used, or ran out");
     }
     try {
       const data = readAuthenticatorData(fromBase64url(body.authenticatorData));
-      await checkAuthenticatorData(data, hostName(publicHost(request, ctx.open)));
+      await checkAuthenticatorData(data, rpId);
       const credentialId = fromBase64url(body.credentialId);
       if (!data.credentialId || !equalBytes(data.credentialId, credentialId)) {
         throw new Error("the credential id does not match the authenticator data");
@@ -295,6 +375,8 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
         transports: body.transports ?? [],
         label: labelFor(request, body.label),
         signCount: data.signCount,
+        origin: pageOrigin,
+        rpId,
       });
     } catch (error) {
       if (error instanceof ShowbyError) throw error;
@@ -323,7 +405,7 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
       return passkeyRegister(actor, input, request);
     },
 
-    /** A pairing's path made into a link at the address the caller used. */
+    /** A pairing's path made into a link at the page's origin. */
     pairingUrl(path: string, request: Request): string {
       return origin(request) + path;
     },

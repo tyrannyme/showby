@@ -176,10 +176,11 @@ export const DEVICE_OPERATIONS = {
   ),
   /**
    * Make a link and a short code that sign in one new device, once, within
-   * PAIRING_MINUTES. Grants only scopes the caller holds. A new pairing from
-   * the same caller replaces its unused one.
+   * PAIRING_MINUTES. It is for the person's own devices, so it needs answer
+   * or review. Grants only scopes and limits the caller holds. A new pairing
+   * from the same caller replaces its unused one.
    */
-  startPairing: op(null, PairingInput, Pairing),
+  startPairing: op(["answer", "review"], PairingInput, Pairing),
   /** The options for navigator.credentials.create. Needs a person-level caller. */
   passkeyRegisterOptions: op(["answer", "review"], None, PasskeyCreationOptions),
   /** Store a passkey made with those options. It grants the caller's scopes, never more. */

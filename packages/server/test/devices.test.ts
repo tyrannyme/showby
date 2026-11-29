@@ -11,6 +11,7 @@ import {
 } from "@showby/protocol";
 import { MAX_JSON_BYTES, createApp } from "../src/app.ts";
 import type { AppDeps } from "../src/contract.ts";
+import { fromBase64url, toBase64url } from "../src/webauthn.ts";
 import { type Algorithm, softAuthenticator } from "./authenticator.ts";
 import { appFetch, memoryBlobs, PERSON_TOKEN, sha256Hex } from "./fake.ts";
 import { memorySql } from "./sqlite.ts";
@@ -413,7 +414,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect(me).toMatchObject({ scopes: ["ask", "answer"], lane: "repo/*" });
     const askOnly = await r.person.createToken({ name: "a", scopes: ["ask"] });
     const narrow = createClient({ baseUrl: PAGE, token: askOnly.secret, fetch: appFetch(r.app) });
-    expect((await refused(narrow.startPairing())).code).toBe("invalid");
+    expect((await refused(narrow.startPairing())).code).toBe("forbidden");
   });
 
   test("a paired device cannot pair another with more than it holds", async () => {
@@ -428,7 +429,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect((await r.browser().client.pair({ code: next.code })).scopes).toEqual(["answer"]);
   });
 
-  test("the link names the address the terminal reached, through a proxy in remote mode", async () => {
+  test("the link names the Host the terminal reached, and never trusts X-Forwarded-Host", async () => {
     const r = rig();
     const response = await r.app.fetch(
       new Request("http://127.0.0.1:4747/api/startPairing", {
@@ -436,12 +437,12 @@ describe("sign-in links and short codes (D1, D3)", () => {
         headers: {
           Authorization: `Bearer ${PERSON_TOKEN}`,
           "X-Forwarded-Proto": "https",
-          "X-Forwarded-Host": "showby.example",
+          "X-Forwarded-Host": "evil.example",
         },
       }),
     );
     expect(((await response.json()) as { url: string }).url).toStartWith(
-      "https://showby.example/pair#",
+      "https://127.0.0.1:4747/pair#",
     );
     const direct = createClient({
       baseUrl: "http://127.0.0.1:4747",
@@ -449,6 +450,23 @@ describe("sign-in links and short codes (D1, D3)", () => {
       fetch: appFetch(r.app),
     });
     expect((await direct.startPairing()).url).toStartWith("http://127.0.0.1:4747/pair#");
+  });
+
+  test("with SHOWBY_ORIGIN set, links name it whatever the request's headers say", async () => {
+    const r = rig({ publicOrigin: "https://showby.example/" });
+    const direct = createClient({
+      baseUrl: "http://127.0.0.1:4747",
+      token: PERSON_TOKEN,
+      fetch: appFetch(r.app),
+    });
+    expect((await direct.startPairing()).url).toStartWith("https://showby.example/pair#");
+    const options = await r.app.fetch(
+      new Request("http://127.0.0.1:4747/api/passkey/options", {
+        method: "POST",
+        headers: { Host: "evil.example" },
+      }),
+    );
+    expect(((await options.json()) as { rpId: string }).rpId).toBe("showby.example");
   });
 });
 
@@ -677,17 +695,77 @@ describe("passkeys (D2)", () => {
     expect((await page.client.me()).scopes).toContain("admin");
   });
 
-  test("an anonymous caller cannot fill the challenge store, and a real sign-in still works", async () => {
+  test("an anonymous flood of challenges writes nothing and cannot make a real sign-in fail", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     const { key } = await register(page, -7);
     const fresh = r.browser();
+    const mine = await fresh.client.passkeyOptions();
+    const changes = () => r.sql.all<{ n: number }>("SELECT total_changes() AS n")[0]!.n;
+    const before = changes();
+    const spent = r.count("spent_challenges");
     for (let i = 0; i < 500; i++) {
       await r.app.fetch(new Request(`${PAGE}/api/passkey/options`, { method: "POST" }));
     }
-    expect(r.count("passkey_challenges")).toBeLessThanOrEqual(100);
+    expect(changes()).toBe(before);
+    await fresh.client.passkeySignIn(await key.sign(mine, PAGE));
+    expect(r.count("spent_challenges")).toBe(spent + 1);
+  });
+
+  test("D2: a challenge this server did not make, or made for registering, does not sign in", async () => {
+    const r = rig();
+    const page = await signedInPerson(r);
+    const { key } = await register(page, -7);
+    const forged = toBase64url(crypto.getRandomValues(new Uint8Array(56)));
+    const options = await r.browser().client.passkeyOptions();
+    const fresh = r.browser();
+    const tryWith = async (challenge: string) =>
+      refused(fresh.client.passkeySignIn(await key.sign({ ...options, challenge }, PAGE)));
+    expect((await tryWith(forged)).code).toBe("unauthorized");
+    const registering = (await page.client.passkeyRegisterOptions()).challenge;
+    expect((await tryWith(registering)).code).toBe("unauthorized");
+    // A tampered expiry breaks the signature.
+    const bytes = fromBase64url(options.challenge);
+    bytes[20]! ^= 0xff;
+    expect((await tryWith(toBase64url(bytes))).code).toBe("unauthorized");
+  });
+
+  test("D2: a passkey works only at the exact origin it was added at", async () => {
+    const r = rig();
+    const page = await signedInPerson(r);
+    const { key } = await register(page, -7);
+    // A page at another port of the same host name, sent with a matching Host.
+    const other = "https://showby.example:8443";
+    const elsewhere = r.browser({ origin: other });
+    const options = await elsewhere.client.passkeyOptions();
+    expect(
+      (await refused(elsewhere.client.passkeySignIn(await key.sign(options, other)))).code,
+    ).toBe("unauthorized");
+    // X-Forwarded-Host does not move the relying party either.
+    const forwarded = await r.app.fetch(
+      new Request(`${PAGE}/api/passkey/options`, {
+        method: "POST",
+        headers: { "X-Forwarded-Host": "evil.example" },
+      }),
+    );
+    expect(((await forwarded.json()) as { rpId: string }).rpId).toBe("showby.example");
+  });
+
+  test("D2: with SHOWBY_ORIGIN set, a passkey added at another origin does not sign in", async () => {
+    const shared = { sql: memorySql(), clock: { at: Date.parse("2026-11-28T09:00:00.000Z") } };
+    const before = rig({}, shared);
+    const page = await signedInPerson(before);
+    const { key } = await register(page, -7);
+    const after = rig({ publicOrigin: "https://showby.other.example" }, shared);
+    const fresh = browser(after.app, { origin: "https://showby.other.example" });
     const options = await fresh.client.passkeyOptions();
-    await fresh.client.passkeySignIn(await key.sign(options, PAGE));
+    expect(
+      (
+        await refused(
+          fresh.client.passkeySignIn(await key.sign(options, "https://showby.other.example")),
+        )
+      ).code,
+    ).toBe("unauthorized");
   });
 });
 
@@ -806,6 +884,149 @@ describe("project limits carry over (D1, D2, D5)", () => {
     expect((await refused(fresh.client.inbox({ project: "other", lane: "main" }))).code).toBe(
       "forbidden",
     );
+  });
+});
+
+const isSignedIn = async (page: { client: ShowbyClient }) =>
+  page.client.me().then(
+    () => true,
+    () => false,
+  );
+
+async function passkeySession(
+  r: ReturnType<typeof rig>,
+  key: Awaited<ReturnType<typeof softAuthenticator>>,
+) {
+  const page = r.browser();
+  await page.client.passkeySignIn(await key.sign(await page.client.passkeyOptions(), PAGE));
+  return page;
+}
+
+describe("what ends with its maker", () => {
+  test("D2: a passkey added from a passkey session ends when that first passkey is removed", async () => {
+    const r = rig();
+    const person = await signedInPerson(r);
+    const { key: a, passkey: first } = await register(person, -7);
+    const sa = await passkeySession(r, a);
+    const { key: b } = await register(sa, -8);
+    const sb = await passkeySession(r, b);
+    await r.person.removePasskey({ id: first.id });
+    expect(await isSignedIn(sa)).toBe(false);
+    expect(await isSignedIn(sb)).toBe(false);
+    expect((await r.person.listPasskeys()).passkeys).toEqual([]);
+    const fresh = r.browser();
+    const options = await fresh.client.passkeyOptions();
+    expect((await refused(fresh.client.passkeySignIn(await b.sign(options, PAGE)))).code).toBe(
+      "unauthorized",
+    );
+    expect(await isSignedIn(person)).toBe(true);
+  });
+
+  test("D4: revoking a token ends a chain four levels deep: session, paired device, passkey, its session and its pairing", async () => {
+    const r = rig();
+    const { token, secret } = await r.person.createToken({
+      name: "t",
+      scopes: ["answer", "admin"],
+    });
+    const t1 = r.browser();
+    await t1.client.signIn(secret);
+    const p1 = r.browser();
+    await p1.client.pair({ code: (await t1.client.startPairing()).code });
+    const { key } = await register(p1, -7);
+    const sc = await passkeySession(r, key);
+    const p2 = r.browser();
+    await p2.client.pair({ code: (await sc.client.startPairing()).code });
+    const unused = await p2.client.startPairing();
+    const person = await signedInPerson(r);
+    await r.person.revokeToken({ id: token.id });
+    for (const page of [t1, p1, sc, p2]) expect(await isSignedIn(page)).toBe(false);
+    expect((await r.person.listPasskeys()).passkeys).toEqual([]);
+    expect((await refused(r.browser().client.pair({ code: unused.code }))).code).toBe(
+      "unauthorized",
+    );
+    expect(await isSignedIn(person)).toBe(true);
+  });
+
+  test("D4: signing out a device ends what it paired, and its unused pairing, but not its own maker", async () => {
+    const r = rig();
+    const root = await signedInPerson(r);
+    const middle = r.browser();
+    await middle.client.pair({ code: (await root.client.startPairing()).code });
+    const leaf = r.browser();
+    await leaf.client.pair({ code: (await middle.client.startPairing()).code });
+    const unused = await middle.client.startPairing();
+    await middle.client.signOut();
+    expect(await isSignedIn(middle)).toBe(false);
+    expect(await isSignedIn(leaf)).toBe(false);
+    expect(await isSignedIn(root)).toBe(true);
+    expect((await refused(r.browser().client.pair({ secret: secretOf(unused.url) }))).code).toBe(
+      "unauthorized",
+    );
+  });
+
+  test("D4: ending a leaf first, then the root, leaves nothing behind", async () => {
+    const r = rig();
+    const root = await signedInPerson(r);
+    const { key, passkey } = await register(root, -7);
+    const viaKey = await passkeySession(r, key);
+    const paired = r.browser();
+    await paired.client.pair({ code: (await viaKey.client.startPairing()).code });
+    await paired.client.signOut();
+    expect(await isSignedIn(viaKey)).toBe(true);
+    await r.person.revokeSession({ id: (await root.client.me()).session!.id });
+    expect(await isSignedIn(root)).toBe(false);
+    expect(await isSignedIn(viaKey)).toBe(false);
+    expect((await r.person.listPasskeys()).passkeys.map((each) => each.id)).not.toContain(
+      passkey.id,
+    );
+    expect((await r.person.listSessions()).sessions).toEqual([]);
+  });
+
+  test("D4: a new person token ends a passkey chain made from the old one", async () => {
+    const shared = { sql: memorySql(), clock: { at: Date.parse("2026-11-28T09:00:00.000Z") } };
+    const before = rig({}, shared);
+    const root = await signedInPerson(before);
+    const { key } = await register(root, -7);
+    const viaKey = await passkeySession(before, key);
+    const newToken = "another-person-secret-0123456789";
+    const after = rig({ personToken: newToken }, shared);
+    expect(await isSignedIn(browser(after.app, { cookie: viaKey.cookie()! }))).toBe(false);
+    const person = createClient({ baseUrl: PAGE, token: newToken, fetch: appFetch(after.app) });
+    expect((await person.listPasskeys()).passkeys).toEqual([]);
+  });
+});
+
+describe("bounds on sessions", () => {
+  test("D5: an ask-only token cannot pair, and one token holds at most 20 live sessions", async () => {
+    const r = rig();
+    const { secret } = await r.person.createToken({ name: "agent", scopes: ["ask"], lane: "a/*" });
+    const agent = createClient({ baseUrl: PAGE, token: secret, fetch: appFetch(r.app) });
+    expect((await refused(agent.startPairing({ scopes: ["ask"] }))).code).toBe("forbidden");
+    const first = r.browser();
+    await first.client.signIn(secret);
+    for (let i = 0; i < 30; i++) await r.browser().client.signIn(secret);
+    expect(
+      r.sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM sessions WHERE revoked_at IS NULL")[0]!.n,
+    ).toBe(20);
+    // The least recently used gave way.
+    expect((await refused(first.client.me())).code).toBe("unauthorized");
+  });
+
+  test("D5: the same old token cookie within a minute gets the same session, not another", async () => {
+    const r = rig();
+    const { secret } = await r.person.createToken({ name: "old", scopes: ["review"] });
+    const cookies = new Set<string>();
+    for (let i = 0; i < 5; i++) {
+      const old = r.browser({ cookie: secret });
+      await old.client.me();
+      cookies.add(old.cookie()!);
+    }
+    expect(cookies.size).toBe(1);
+    expect(r.count("sessions")).toBe(1);
+    r.advance(61);
+    const later = r.browser({ cookie: secret });
+    await later.client.me();
+    expect(r.count("sessions")).toBe(2);
   });
 });
 
