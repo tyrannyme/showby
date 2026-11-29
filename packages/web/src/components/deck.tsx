@@ -1014,7 +1014,10 @@ function MenuItem({
 
 /** True when the menu holds something new for the person: an offer or a new version. */
 export function useMenuNotice(): boolean {
-  return useUpdateReady() || useOfferWaiting();
+  // Both hooks run on every render: `a() || b()` would skip b's hooks once an update is ready.
+  const update = useUpdateReady();
+  const offer = useOfferWaiting();
+  return update || offer;
 }
 
 /**
