@@ -262,7 +262,6 @@ export function DeckNotice({
   action,
   onAction,
   onDismiss,
-  leaving,
   textKey,
   steady,
   sameWords,
@@ -272,8 +271,6 @@ export function DeckNotice({
   action?: string;
   onAction?: () => void;
   onDismiss?: () => void;
-  /** On its way out (usePresence): it fades. */
-  leaving?: boolean;
   /** Changes with what it says, so a later line keeps its place and only its words fade in. */
   textKey?: React.Key;
   /** Already on screen (useLine): drawn again under a new ask, it does not arrive again. */
@@ -284,7 +281,6 @@ export function DeckNotice({
   return (
     <div
       role="status"
-      data-leaving={leaving ? "" : undefined}
       data-steady={steady ? "" : undefined}
       className={cn(
         "notice flex min-h-11 shrink-0 items-center gap-2.5 border-b bg-surface pr-1 pl-4 text-[13px]",

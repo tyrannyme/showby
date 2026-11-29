@@ -1,6 +1,6 @@
 // The page's side of layout.ts: which layout applies now, the room an element
 // has, and the visual viewport, which shrinks when the on-screen keyboard rises.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { layoutMode, type LayoutMode } from "./layout.ts";
 
 function coarse(): boolean {
@@ -37,6 +37,18 @@ export function useDeck(): boolean {
 /** The size of an element, kept current. */
 export function useSize(ref: React.RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 });
+  // Measured once before the first paint too, so what is sized from it (a take)
+  // is never drawn for a frame at nothing and then jumps to its size.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const style = getComputedStyle(element);
+    const width =
+      element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const height =
+      element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (width > 0 || height > 0) setSize({ width, height });
+  }, [ref]);
   useEffect(() => {
     const element = ref.current;
     if (!element) return;

@@ -143,7 +143,7 @@ export function FullView({
 
 /** What the view leaves behind as it closes, to finish going back. */
 interface Ghost {
-  mode: "fly" | "fade" | "surround";
+  mode: "fly" | "fade";
   ms: number;
   /** The surround's opacity as it closed: less than 1 when closed while still opening. */
   surround: number;
@@ -195,7 +195,11 @@ function overWindow(rect: Rect, image: Size): Transform {
   return transformOver(rect, { left: 0, top: 0, width: innerWidth, height: innerHeight }, image);
 }
 
-/** The view going back: the surround fades and the picture flies to its place, or fades. */
+/**
+ * The view going back. Flying, the surround fades as the picture lands on its
+ * place. Fading, the surround stays opaque while the picture fades, then goes,
+ * so the stage's copy never shows beside it.
+ */
 function GhostView({ ghost, onDone }: { ghost: Ghost; onDone: () => void }) {
   const surround = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
@@ -203,9 +207,10 @@ function GhostView({ ghost, onDone }: { ghost: Ghost; onDone: () => void }) {
   done.current = onDone;
   useLayoutEffect(() => {
     const timing = { duration: ghost.ms, easing: motionEase("out"), fill: "forwards" as const };
-    const animations = [
-      surround.current!.animate([{ opacity: ghost.surround }, { opacity: 0 }], timing),
-    ];
+    const animations =
+      ghost.mode === "fly"
+        ? [surround.current!.animate([{ opacity: ghost.surround }, { opacity: 0 }], timing)]
+        : [];
     const shown = ghost.picture;
     let release = () => {};
     if (shown && picture.current) {
@@ -300,15 +305,7 @@ function Room({
 }) {
   const { ask, transport } = stage;
   useTransportState(transport);
-  const measured = useSize(box);
-  // Measured once before the first paint too, so a picture can grow from its
-  // place on the stage from the very first frame.
-  const [first, setFirst] = useState<Size | null>(null);
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (element) setFirst({ width: element.clientWidth, height: element.clientHeight });
-  }, [box]);
-  const room = measured.width > 0 ? measured : (first ?? measured);
+  const room = useSize(box);
   // The stage's picture is already loaded: its size is known before this one loads.
   const [sizes, setSizes] = useState<Record<number, Size>>(() => {
     const origin = stagePicture(client.fileUrl(ask.id, index));
@@ -345,8 +342,14 @@ function Room({
     started.current = true;
     if (mode === "instant") return;
     const ms = motionMs(mode === "fly" ? "slow" : "base");
+    // Only a flying picture lets the page show through the surround: its stage copy is hidden.
     const timing = { duration: ms, easing: motionEase("out"), fill: "backwards" as const };
-    const fading = [surround.current, bar.current, mode === "fade" ? box.current : null];
+    const fading =
+      mode === "fly"
+        ? [surround.current, bar.current]
+        : mode === "fade"
+          ? [bar.current, box.current]
+          : [bar.current];
     const animations = fading
       .filter((element): element is HTMLDivElement => !!element)
       .map((element) => element.animate([{ opacity: 0 }, { opacity: 1 }], timing));
@@ -385,8 +388,9 @@ function Room({
       const target = origin ? stageRect(origin) : null;
       const zoomed = !!t && !!image && !isFit(t.scale, room, image);
       const mode = viewMotion({ by, reduced, picture, origin: !!target, zoomed });
-      if (mode === "instant") return;
-      const ms = motionMs(mode === "surround" || (mode === "fade" && reduced) ? "fast" : "base");
+      // A clip or a page closes at once: its copy must never show beside the stage's.
+      if (mode === "instant" || mode === "bar") return;
+      const ms = motionMs(mode === "fade" && reduced ? "fast" : "base");
       const surroundNow = surround.current ? Number(getComputedStyle(surround.current).opacity) : 1;
       let shown: Ghost["picture"];
       const element = shownPicture.current;
@@ -401,7 +405,7 @@ function Room({
           origin: mode === "fly" ? origin : null,
         };
       }
-      onGhost({ mode, ms, surround: surroundNow, picture: shown });
+      onGhost({ mode, ms, surround: mode === "fade" ? 1 : surroundNow, picture: shown });
     };
     stage.beforeClose.current = capture;
     return () => {

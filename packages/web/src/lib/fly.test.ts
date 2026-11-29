@@ -91,12 +91,12 @@ describe("how the full-size view opens and closes", () => {
     expect(viewMotion({ ...picture, by: "pointer", origin: false })).toBe("fade");
   });
 
-  test("a clip or a page is never scaled: only the surround fades", () => {
-    expect(viewMotion({ ...picture, picture: false, by: "pointer" })).toBe("surround");
+  test("a clip or a page is never scaled or faded, nor its surround: only the bar fades in", () => {
+    expect(viewMotion({ ...picture, picture: false, by: "pointer" })).toBe("bar");
+    expect(viewMotion({ ...picture, picture: false, by: "touch", reduced: true })).toBe("bar");
   });
 
   test("with reduced motion, nothing moves or scales: a fade", () => {
     expect(viewMotion({ ...picture, by: "pointer", reduced: true })).toBe("fade");
-    expect(viewMotion({ ...picture, picture: false, by: "touch", reduced: true })).toBe("fade");
   });
 });

@@ -54,11 +54,17 @@ export function readMatrix(css: string): Transform | null {
 }
 
 /**
- * How the full-size view opens or closes. After a key, at once. With reduced
- * motion, a fade. A picture with its place on the stage known flies to and
- * from it, unless it is zoomed in as it closes (it fades: flying a detail back
- * into a thumbnail tells nothing). Anything else (a clip, a page) shows at once
- * while only the surround fades: a clip is never scaled.
+ * How the full-size view opens or closes. Never with two copies of a take on
+ * screen in any frame:
+ * - "instant": after a key, it is there or gone at once.
+ * - "fly": a picture whose place on the stage is known grows from it and goes
+ *   back to it; the stage's own copy is hidden meanwhile, and the surround fades.
+ * - "fade": a picture with reduced motion asked for, with no place to fly to,
+ *   or zoomed in as it closes (flying a detail back into a thumbnail tells
+ *   nothing). The surround is opaque from the first frame to the last, so the
+ *   stage's copy never shows through it; only the picture and the bar fade.
+ * - "bar": a clip or a page. It and its surround are there at once (a clip is
+ *   never scaled or faded); only the bar fades in, and it closes at once.
  */
 export function viewMotion({
   by,
@@ -72,10 +78,9 @@ export function viewMotion({
   picture: boolean;
   origin: boolean;
   zoomed?: boolean;
-}): "instant" | "fade" | "fly" | "surround" {
+}): "instant" | "fade" | "fly" | "bar" {
   if (by === "keyboard") return "instant";
-  if (reduced) return "fade";
-  if (!picture) return "surround";
-  if (!origin || zoomed) return "fade";
+  if (!picture) return "bar";
+  if (reduced || !origin || zoomed) return "fade";
   return "fly";
 }

@@ -44,7 +44,7 @@ export function ReviewPage() {
   const [focusId, setFocusId] = useState<number | null>(null);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const lines = useRef(0);
-  const line = useLine(notice, motionMs("fast"));
+  const line = useLine(notice);
   // How the last ask was dealt with: after a click or a tap, the next one's words come up in place.
   const [arrival, setArrival] = useState<{ from: number; by: InputKind } | null>(null);
   const asks = held.data ?? [];
@@ -78,7 +78,6 @@ export function ReviewPage() {
         {line.line && (
           <DeckNotice
             tone="plain"
-            leaving={line.leaving}
             steady={line.steady}
             sameWords={line.sameWords}
             textKey={line.line.id}
@@ -116,7 +115,6 @@ export function ReviewPage() {
   const said = line.line && (
     <DeckNotice
       tone="plain"
-      leaving={line.leaving}
       steady={line.steady}
       sameWords={line.sameWords}
       textKey={line.line.id}

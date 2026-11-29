@@ -48,25 +48,17 @@ export function usePresence(show: boolean, exitMs: number): { mounted: boolean; 
 
 /**
  * A slim line saying what happened: it arrives, later lines keep its place and
- * change only their words, and it leaves faster than it came. `steady` says the
- * line was already on screen (so a line drawn afresh, under a new ask, does not
- * arrive again); `sameWords` says its words did not change either.
+ * change only their words. It leaves in the frame it is dismissed, so nothing
+ * under it waits to move. `steady` says the line was already on screen (so a
+ * line drawn afresh, under a new ask, does not arrive again); `sameWords` says
+ * its words did not change either.
  */
-export function useLine<T extends { id: number }>(shown: T | null, exitMs: number) {
-  const { mounted, leaving } = usePresence(shown !== null, exitMs);
-  const line = useLast(shown, shown !== null);
+export function useLine<T extends { id: number }>(shown: T | null) {
   const before = useRef<{ id: number | null; visible: boolean }>({ id: null, visible: false });
-  const steady = before.current.visible && !leaving;
-  const sameWords = steady && before.current.id === line?.id;
+  const steady = before.current.visible && shown !== null;
+  const sameWords = steady && before.current.id === shown?.id;
   useEffect(() => {
-    before.current = { id: line?.id ?? null, visible: mounted && !leaving };
+    before.current = { id: shown?.id ?? null, visible: shown !== null };
   });
-  return { line: mounted ? line : null, leaving, steady, sameWords };
-}
-
-/** The last value given while `keep` was true, to draw something that is leaving. */
-export function useLast<T>(value: T, keep: boolean): T {
-  const last = useRef(value);
-  if (keep) last.current = value;
-  return last.current;
+  return { line: shown, steady, sameWords };
 }

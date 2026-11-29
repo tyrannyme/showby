@@ -249,7 +249,7 @@ export function QueuePage() {
   const lastLine = useRef<Notice | null>(null);
   const shownLine = waitingLine ? lastLine.current : notice;
   lastLine.current = shownLine;
-  const line = useLine(shownLine, motionMs("fast"));
+  const line = useLine(shownLine);
   const arrivedBy =
     current && arrival.current && arrival.current.from !== current.id
       ? arrival.current.by
@@ -283,7 +283,6 @@ export function QueuePage() {
   const said = line.line && (
     <DeckNotice
       tone={line.line.tone}
-      leaving={line.leaving}
       steady={line.steady}
       sameWords={line.sameWords}
       textKey={line.line.id}
@@ -411,12 +410,13 @@ function AskScreen({
   const [entry] = useState(() =>
     fromEmpty ? "room" : arrivedBy && arrivedBy !== "keyboard" ? "pointer" : null,
   );
-  const [arriving, setArriving] = useState(entry === "pointer");
+  // Into the empty room it comes the same way: its words and answers come up, the take is there at once.
+  const [arriving, setArriving] = useState(entry !== null);
   useEffect(() => {
     if (!arriving) return;
     // A key or a press while its words come up finishes it at once.
     const end = () => setArriving(false);
-    const timer = setTimeout(end, motionMs("fast") + 40);
+    const timer = setTimeout(end, motionMs(entry === "room" ? "slow" : "fast") + 40);
     addEventListener("keydown", end, true);
     addEventListener("pointerdown", end, true);
     return () => {
@@ -529,8 +529,8 @@ function AskScreen({
 
   const frame = (body: React.ReactNode) => (
     <div
-      className={cn("flex min-h-0 flex-1 flex-col", entry === "room" && "screen-in")}
-      data-arrive={arriving ? "" : undefined}
+      className="flex min-h-0 flex-1 flex-col"
+      data-arrive={arriving ? (entry === "room" ? "room" : "") : undefined}
     >
       {body}
     </div>
@@ -707,10 +707,7 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
               onMouseDown={keepFocus}
               onClick={props.onSubmitText}
               disabled={busy}
-              className={cn(
-                "shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground",
-                tapped && "tap-in",
-              )}
+              className="shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground"
             >
               Send
             </button>
@@ -969,7 +966,6 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
               className={cn(
                 "flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-key px-3 text-sm font-semibold text-key-foreground disabled:cursor-progress",
                 !busy && "disabled:opacity-40",
-                tapped && "tap-in",
               )}
             >
               <Send className="size-4" />

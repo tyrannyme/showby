@@ -217,14 +217,9 @@ html {
     }
   }
 
-  /* An ask arriving into the empty room: the new screen comes up, before anything plays. */
-  .screen-in {
-    transition: opacity var(--motion-slow) var(--ease-out);
-  }
-  @starting-style {
-    .screen-in {
-      opacity: 0;
-    }
+  /* An ask arriving into the empty room: the same, a little slower. The take is there at once. */
+  [data-arrive="room"] .arrive {
+    transition-duration: var(--motion-slow);
   }
 
   /* A slim line saying what happened, or offering something: a status arriving. */
@@ -238,10 +233,6 @@ html {
       opacity: 0;
       transform: translateY(-4px);
     }
-  }
-  .notice[data-leaving] {
-    opacity: 0;
-    transition: opacity var(--motion-fast) var(--ease-out);
   }
   /* A later answer keeps the line; only its words change. */
   .notice-text {
@@ -260,6 +251,17 @@ html {
     }
     .notice-text[data-steady] {
       opacity: 1;
+    }
+  }
+
+  /* Inside a sheet, a line comes with the sheet: the sheet's own motion is enough. */
+  .sheet :is(.notice, .notice-text) {
+    transition: none;
+  }
+  @starting-style {
+    .sheet :is(.notice, .notice-text) {
+      opacity: 1;
+      transform: none;
     }
   }
 
@@ -306,22 +308,18 @@ html {
     transition-duration: var(--motion-base);
   }
 
-  /* The keys sheet, opened with a click: out of its corner, by the "? all keys" it came from. */
+  /* The keys sheet, opened with a click, fades in. It sits beside the column, not on its
+     trigger, so it does not scale: there is no true point for it to grow from. */
   .keys-sheet {
-    transform-origin: bottom right;
-    transition:
-      opacity var(--motion-base) var(--ease-out),
-      transform var(--motion-base) var(--ease-out);
+    transition: opacity var(--motion-base) var(--ease-out);
   }
   @starting-style {
     .keys-sheet {
       opacity: 0;
-      transform: scale(0.97);
     }
   }
   .keys-sheet[data-leaving] {
     opacity: 0;
-    transform: scale(0.97);
     transition-duration: var(--motion-fast);
     pointer-events: none;
   }
@@ -388,20 +386,13 @@ html {
     }
   }
 
-  /* A fold opens to its height and closes faster; its chevron turns with it. */
+  /* A fold takes its room at once (no layout moves over time), and what it holds fades in.
+     It closes at once. Its chevron turns with it. */
   .fold {
-    height: var(--collapsible-panel-height);
-    overflow: hidden;
-    transition:
-      height var(--motion-base) var(--ease-out),
-      opacity var(--motion-base) var(--ease-out);
+    transition: opacity var(--motion-base) var(--ease-out);
   }
-  .fold:is([data-starting-style], [data-ending-style]) {
-    height: 0;
+  .fold[data-starting-style] {
     opacity: 0;
-  }
-  .fold[data-ending-style] {
-    transition-duration: var(--motion-fast);
   }
   .fold-chevron {
     transition: transform var(--motion-base) var(--ease-out);
@@ -441,16 +432,13 @@ html {
     .notice,
     .rise,
     .rise-in,
-    .keys-sheet,
-    .keys-sheet[data-leaving],
     .pop:is([data-starting-style], [data-ending-style]) {
       transform: none;
     }
     @starting-style {
       .notice,
       .rise,
-      .rise-in,
-      .keys-sheet {
+      .rise-in {
         transform: none;
       }
     }
@@ -458,7 +446,7 @@ html {
     .rise:nth-child(n) {
       transition: opacity var(--motion-base) var(--ease-out);
     }
-    .screen-in {
+    [data-arrive="room"] .arrive {
       transition-duration: var(--motion-base);
     }
     .sheet:not([data-dragging]) {
@@ -479,11 +467,38 @@ html {
     .fold-chevron {
       transition: none;
     }
-    .fold {
-      transition: opacity var(--motion-fast) var(--ease-out);
-    }
-    .fold:is([data-starting-style], [data-ending-style]) {
-      height: var(--collapsible-panel-height);
+  }
+
+  /* After a key, nothing moves: whatever a key changes is there at once. html[data-input] is
+     the page's one answer to "key or pointer?" (lib/motion.ts). Sheets and the full-size view
+     take the same answer through data-instant. The next ask's fade is set only after a
+     pointer, and an ask arriving into the empty room is the system's doing, not a key's. */
+  :root[data-input="keyboard"]
+    :is(
+      .notice,
+      .notice-text,
+      .rise,
+      .rise-in,
+      .error-in,
+      .backdrop-in,
+      .fold,
+      .fold-chevron,
+      .press,
+      .button-press,
+      .tap-in,
+      .field-open,
+      [data-waiting] .answer,
+      [data-slot="switch"],
+      [data-slot="switch-thumb"],
+      [data-slot="checkbox"]
+    ) {
+    transition: none !important;
+  }
+  @starting-style {
+    :root[data-input="keyboard"]
+      :is(.notice, .notice-text, .rise, .rise-in, .error-in, .tap-in, .fold) {
+      opacity: 1;
+      transform: none;
     }
   }
 }
