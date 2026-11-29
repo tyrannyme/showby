@@ -8,6 +8,21 @@ export const Line = z.string().trim().min(1).max(2000);
 
 export const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 
+/**
+ * A project: what a lane belongs to, such as a game or a tool. It exists from
+ * its first ask. No "/" (the pair prints as "<project>/<lane>") and no "*"
+ * (patterns use it).
+ */
+export const ProjectName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[^/*]+$/, 'A project name has no "/" and no "*".');
+
+/** The project an ask goes to when it names none. */
+export const DEFAULT_PROJECT = "default";
+
 /** What a token may do. The person holds all of them. */
 export const Scope = z.enum(["ask", "review", "answer", "watch", "admin"]);
 export type Scope = z.infer<typeof Scope>;
@@ -58,8 +73,9 @@ export type AskState = z.infer<typeof AskState>;
  * queued   first in its lane, waiting for room in the window
  * behind   waiting behind its lane's first ask
  * snoozed  put back with "not now" until `snoozedUntil`
+ * paused   held back because its project is paused, or another project has the focus
  */
-export const Place = z.enum(["window", "queued", "behind", "snoozed"]);
+export const Place = z.enum(["window", "queued", "behind", "snoozed", "paused"]);
 export type Place = z.infer<typeof Place>;
 
 /** The longest "not now": a year. */
@@ -99,6 +115,8 @@ export type Verdict = z.infer<typeof Verdict>;
 
 export const Ask = z.object({
   id: z.number().int(),
+  project: z.string(),
+  /** The lane within its project. */
   lane: z.string(),
   question: z.string(),
   /** What the take is for. */
@@ -136,6 +154,9 @@ export const FileInput = z.object({
 export type FileInput = z.infer<typeof FileInput>;
 
 export const AskInput = z.object({
+  /** Defaults to "default", so a script that names only a lane still works. */
+  project: ProjectName.default(DEFAULT_PROJECT),
+  /** The lane within the project. */
   lane: z.string().trim().min(1).max(200),
   question: Line,
   note: z.string().max(2000).optional(),
@@ -177,6 +198,7 @@ export type AskDetail = z.infer<typeof AskDetail>;
 /** What a lane receives: an answer, or a return from the reviewer. */
 export const Letter = z.object({
   id: z.number().int(),
+  project: z.string(),
   lane: z.string(),
   askId: z.number().int(),
   question: z.string(),
@@ -205,6 +227,9 @@ export const EVENT_TYPES = [
   "settings.changed",
   "theme.changed",
   "plugin.changed",
+  "project.paused",
+  "project.resumed",
+  "focus.changed",
 ] as const;
 export const EventType = z.enum(EVENT_TYPES);
 export type EventType = z.infer<typeof EventType>;
@@ -215,6 +240,7 @@ export const ShowbyEvent = z.object({
   at: z.string(),
   type: EventType,
   askId: z.number().int().optional(),
+  project: z.string().optional(),
   lane: z.string().optional(),
   data: z.unknown().optional(),
 });
@@ -237,7 +263,10 @@ export const Settings = z.object({
     /** A clip or sound whose length is unknown, or a kind nothing prices. */
     unknown: z.number().nonnegative(),
   }),
-  /** Lanes held for a second look. `*` matches any run of characters. */
+  /**
+   * Lanes held for a second look, matched against "<project>/<lane>": "game/*"
+   * holds a whole project. `*` matches any run of characters.
+   */
   heldLanes: z.array(z.string()),
   /** How long "not now" puts an ask back. */
   notNowMinutes: z.number().positive().max(NOT_NOW_MAX_MINUTES),
@@ -270,10 +299,14 @@ export const QueueView = z.object({
   /** In front of the person now, oldest first. */
   window: z.array(Ask),
   windowPrice: z.number(),
-  /** Open asks not in the window and not snoozed. */
+  /** Open asks not in the window, not snoozed and not paused. */
   waiting: z.object({ count: z.number().int(), price: z.number() }),
   snoozed: z.number().int(),
+  /** Open asks held back because their project is paused or another has the focus. */
+  paused: z.number().int(),
   held: z.number().int(),
+  /** The project whose asks alone may enter the window, or null. */
+  focus: z.string().nullable(),
 });
 export type QueueView = z.infer<typeof QueueView>;
 
@@ -281,7 +314,9 @@ export const Token = z.object({
   id: z.number().int(),
   name: z.string(),
   scopes: z.array(Scope),
-  /** Restricts "ask" to lanes matching this pattern. `*` matches any run. */
+  /** Restricts "ask" to projects matching this pattern. `*` matches any run. */
+  project: z.string().optional(),
+  /** Restricts "ask" to lanes, within the project, matching this pattern. */
   lane: z.string().optional(),
   createdAt: z.string(),
   lastUsedAt: z.string().optional(),
@@ -291,12 +326,14 @@ export type Token = z.infer<typeof Token>;
 export const TokenInput = z.object({
   name: z.string().trim().min(1).max(100),
   scopes: z.array(Scope).min(1),
-  lane: z.string().optional(),
+  project: z.string().trim().min(1).max(100).optional(),
+  lane: z.string().trim().min(1).max(200).optional(),
 });
 export type TokenInput = z.infer<typeof TokenInput>;
 
 export const Me = z.object({
   scopes: z.array(Scope),
+  project: z.string().optional(),
   lane: z.string().optional(),
   host: z.enum(["local", "cloudflare"]),
   /** True on the person's own machine, where nothing needs a token. */
@@ -304,6 +341,22 @@ export const Me = z.object({
   version: z.string(),
 });
 export type Me = z.infer<typeof Me>;
+
+/** A project and how its asks stand. */
+export const ProjectSummary = z.object({
+  name: z.string(),
+  /** Its asks wait and stay out of the window. */
+  paused: z.boolean(),
+  /** Only its asks enter the window. */
+  focused: z.boolean(),
+  /** Open asks, wherever they stand. */
+  open: z.number().int(),
+  inWindow: z.number().int(),
+  held: z.number().int(),
+  createdAt: z.string(),
+  lastAskAt: z.string().optional(),
+});
+export type ProjectSummary = z.infer<typeof ProjectSummary>;
 
 export const Theme = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),

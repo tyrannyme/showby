@@ -5,8 +5,8 @@ import { refusal, rig } from "./helpers.ts";
 describe("second look", () => {
   test("S1: asks from lanes matching heldLanes are held and out of the queue", () => {
     const r = rig();
-    r.core.putSettings(PERSON, { heldLanes: ["game/*", "exact"] });
-    const held = r.ask({ lane: "game/walk" }).ask;
+    r.core.putSettings(PERSON, { heldLanes: ["game/*", "default/exact"] });
+    const held = r.ask({ project: "game", lane: "walk" }).ask;
     const exact = r.ask({ lane: "exact" }).ask;
     const free = r.ask({ lane: "gamey" }).ask;
     expect([held.state, exact.state, free.state]).toEqual(["held", "held", "open"]);

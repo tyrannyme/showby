@@ -41,7 +41,7 @@ describe("operations", () => {
     for (const name of Object.keys(OPERATIONS)) {
       if (name === "me") continue;
       await (client as unknown as Record<string, (input: unknown) => Promise<unknown>>)[name]!(
-        name === "inbox" ? { lane: "repo/main" } : { id: 1, ids: [] },
+        name === "inbox" ? { project: "repo", lane: "main" } : { id: 1, ids: [] },
       ).catch(() => undefined);
     }
     const routed = new Set(state.calls.map((entry) => entry.name));
@@ -206,7 +206,7 @@ describe("remote mode", () => {
     const agent = createClient({ baseUrl: ORIGIN, token: AGENT_TOKEN, fetch: appFetch(app) });
     expect(await agent.me()).toMatchObject({
       scopes: ["ask"],
-      lane: "repo/*",
+      project: "repo",
       open: false,
       host: "cloudflare",
     });
@@ -522,7 +522,7 @@ describe("waiting", () => {
     const changes: number[] = [];
     app.onChange((seq) => changes.push(seq));
     const started = Date.now();
-    const waiting = client.inbox({ lane: "repo/main", wait: 10 });
+    const waiting = client.inbox({ project: "repo", lane: "main", wait: 10 });
     await Bun.sleep(30);
     await client.answer({ id: 1, verdict: { kind: "none" } });
     const { letters } = await waiting;
@@ -535,7 +535,7 @@ describe("waiting", () => {
     const { app } = setup();
     const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
     const started = Date.now();
-    const { letters } = await client.inbox({ lane: "repo/main", wait: 0.2 });
+    const { letters } = await client.inbox({ project: "repo", lane: "main", wait: 0.2 });
     expect(letters).toEqual([]);
     expect(Date.now() - started).toBeGreaterThanOrEqual(190);
   });
@@ -543,7 +543,7 @@ describe("waiting", () => {
   test("B1: a change for another lane does not end the wait early", async () => {
     const { app, state } = setup();
     const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
-    const waiting = client.inbox({ lane: "other/lane", wait: 0.3 });
+    const waiting = client.inbox({ project: "other", lane: "lane", wait: 0.3 });
     await Bun.sleep(20);
     await client.answer({ id: 1, verdict: { kind: "none" } });
     expect((await waiting).letters).toEqual([]);
@@ -566,7 +566,7 @@ describe("waiting", () => {
     const waiting = app.fetch(
       new Request(`${ORIGIN}/api/inbox`, {
         method: "POST",
-        body: JSON.stringify({ lane: "repo/main", wait: 10 }),
+        body: JSON.stringify({ project: "repo", lane: "main", wait: 10 }),
         signal: controller.signal,
       }),
     );

@@ -3,7 +3,14 @@
 // about them. What it last told is kept in the core, so a restart neither
 // repeats a notification nor loses one.
 import { type Core, type PushTarget, VAPID_KEY } from "@showby/core";
-import { type Actor, badgeCount, type PushPayload, type QueueView } from "@showby/protocol";
+import {
+  type Actor,
+  type Ask,
+  badgeCount,
+  DEFAULT_PROJECT,
+  type PushPayload,
+  type QueueView,
+} from "@showby/protocol";
 import { sendPush, type PushFetch, type PushOutcome } from "./send.ts";
 import { generateVapidKeys, type VapidKeys } from "./vapid.ts";
 
@@ -159,7 +166,10 @@ export function createNotifier(deps: NotifierDeps): Notifier {
         ids: queue.window.map((ask) => ask.id),
         payload: () => ({
           kind: "queue",
-          title: waiting === 1 ? "An ask is waiting" : `${waiting} asks are waiting`,
+          title: named(
+            queue.window,
+            waiting === 1 ? "an ask is waiting" : `${waiting} asks are waiting`,
+          ),
           body: `${clip(queue.window[0]?.question ?? "")} (${rough(queue.windowPrice)})`,
           url: URL_OF.queue,
           tag: TAG_OF.queue,
@@ -169,11 +179,13 @@ export function createNotifier(deps: NotifierDeps): Notifier {
         ids: held.map((ask) => ask.id),
         payload: () => ({
           kind: "held",
-          title:
+          title: named(
+            held,
             held.length === 1
-              ? "An ask is held for a second look"
+              ? "an ask is held for a second look"
               : `${held.length} asks are held for a second look`,
-          body: held[0] ? `${held[0].lane}: ${clip(held[0].question)}` : "",
+          ),
+          body: held[0] ? `${held[0].project}/${held[0].lane}: ${clip(held[0].question)}` : "",
           url: URL_OF.held,
           tag: TAG_OF.held,
         }),
@@ -320,6 +332,20 @@ export function createNotifier(deps: NotifierDeps): Notifier {
 function retryAfter(attempts: number, asked: number, now: Date): string {
   const backoff = Math.min(60 * 2 ** (attempts - 1), MAX_BACKOFF_SECONDS);
   return new Date(now.getTime() + Math.max(backoff, asked) * 1000).toISOString();
+}
+
+/**
+ * A title that names the project when every ask belongs to the same one (J6),
+ * such as "game: 3 asks are waiting". The default project is not named, so a
+ * Showby that never uses projects reads as before.
+ */
+function named(asks: readonly Ask[], title: string): string {
+  const projects = new Set(asks.map((ask) => ask.project));
+  const [only] = projects;
+  if (projects.size === 1 && only !== undefined && only !== DEFAULT_PROJECT) {
+    return `${only}: ${title}`;
+  }
+  return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
 function clip(text: string): string {

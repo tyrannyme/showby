@@ -56,8 +56,8 @@ describe("who may do what", () => {
 
   test("W5: a lane-restricted token learns nothing about another lane's asks or letters", () => {
     const r = rig();
-    const agent: Actor = { scopes: ["ask"], lane: "game/*" };
-    const theirs = r.ask({ lane: "secret/plan" }).ask;
+    const agent: Actor = { scopes: ["ask"], project: "game" };
+    const theirs = r.ask({ project: "secret", lane: "plan" }).ask;
     const missing = theirs.id + 100;
 
     // Withdrawing theirs reads exactly like withdrawing an ask that does not exist.
@@ -72,20 +72,20 @@ describe("who may do what", () => {
 
     // Acking their letter acks nothing and leaves it for them.
     r.core.answer(PERSON, { id: theirs.id, verdict: { kind: "none" } });
-    const letter = r.core.inbox(PERSON, { lane: "secret/plan" }).letters[0]!;
+    const letter = r.core.inbox(PERSON, { project: "secret", lane: "plan" }).letters[0]!;
     expect(r.core.ack(agent, { ids: [letter.id, missing] })).toEqual({ acked: 0 });
-    expect(r.core.inbox(PERSON, { lane: "secret/plan" }).letters).toHaveLength(1);
+    expect(r.core.inbox(PERSON, { project: "secret", lane: "plan" }).letters).toHaveLength(1);
 
     // --after naming their ask warns as if there were no such ask.
-    const result = r.ask({ lane: "game/walk", thing: "t", after: theirs.id }, agent);
+    const result = r.ask({ project: "game", lane: "walk", thing: "t", after: theirs.id }, agent);
     expect(result.replaced).toEqual([]);
     expect(result.warnings.join(" ")).not.toContain("secret");
     expect(result.warnings).toContain(`There is no ask ${theirs.id}, so --after replaced nothing.`);
 
     // Another lane the token may use is named only by its own id, never its lane.
-    const other = r.ask({ lane: "game/run", thing: "u" }, agent).ask;
-    const moved = r.ask({ lane: "game/walk", thing: "v", after: other.id }, agent);
-    expect(moved.warnings.join(" ")).not.toContain("game/run");
+    const other = r.ask({ project: "game", lane: "run", thing: "u" }, agent).ask;
+    const moved = r.ask({ project: "game", lane: "walk", thing: "v", after: other.id }, agent);
+    expect(moved.warnings.join(" ")).not.toContain("run");
     expect(moved.warnings.join(" ")).toContain("another lane");
   });
 

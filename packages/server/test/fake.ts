@@ -34,7 +34,7 @@ export function fakeCore() {
     plugins: new Map<string, FakeFile>(),
     private: new Map<string, string>(),
     tokens: new Map<string, Actor>([
-      [AGENT_TOKEN, { scopes: ["ask"], lane: "repo/*", tokenId: 1 }],
+      [AGENT_TOKEN, { scopes: ["ask"], project: "repo", tokenId: 1 }],
     ]),
   };
 
@@ -62,7 +62,8 @@ export function fakeCore() {
       state.seq++;
       state.letters.push({
         id: state.letters.length + 1,
-        lane: "repo/main",
+        project: "repo",
+        lane: "main",
         askId: input.id,
         question: "Ship it?",
         kind: "verdict",
@@ -75,6 +76,7 @@ export function fakeCore() {
         letters: state.letters.filter(
           (letter) =>
             !letter.acked &&
+            letter.project === (input.project ?? "default") &&
             letter.lane === input.lane &&
             (input.ask === undefined || letter.askId === input.ask),
         ),

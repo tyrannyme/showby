@@ -129,6 +129,7 @@ export function createApp(deps: AppDeps): App {
   function me(actor: Actor): Me {
     return {
       scopes: [...actor.scopes],
+      project: actor.project,
       lane: actor.lane,
       host: deps.host,
       open: deps.open,

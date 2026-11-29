@@ -140,7 +140,7 @@ describe("answering", () => {
 
   test("R7: a verdict on a held, withdrawn or returned ask is refused with conflict", () => {
     const r = rig();
-    r.core.putSettings(PERSON, { heldLanes: ["lane-a"] });
+    r.core.putSettings(PERSON, { heldLanes: ["default/lane-a"] });
     const held = r.ask({ thing: "h" }).ask;
     const returned = r.ask({ thing: "r" }).ask;
     r.core.return(PERSON, { id: returned.id, reason: "Broken frames" });

@@ -1,9 +1,42 @@
 // The tables, as a list of migrations. Each migration is a list of single
-// statements, so it runs on Bun's SQLite and a Durable Object's alike. Add a
-// new migration at the end; never change one that has shipped.
+// statements, or a step that runs single statements, so it runs on Bun's
+// SQLite and a Durable Object's alike. Add a new migration at the end; never
+// change one that has shipped.
 import type { Sql } from "./ports.ts";
 
-const MIGRATIONS: string[][] = [
+type Step = string | ((sql: Sql) => void);
+
+/**
+ * The SQL that splits a column holding "<project>/<lane>" at its first slash.
+ * Only a value with a usable project before the slash (1 to 100 characters, no
+ * "*") and something after it is split; anything else stays a lane of the
+ * default project.
+ */
+const SPLITS = (column: string) =>
+  `instr(${column}, '/') > 1 AND instr(${column}, '/') <= 101 AND instr(${column}, '/') < length(${column}) AND instr(substr(${column}, 1, instr(${column}, '/') - 1), '*') = 0 AND trim(substr(${column}, 1, instr(${column}, '/') - 1)) = substr(${column}, 1, instr(${column}, '/') - 1)`;
+const PROJECT_OF = (column: string) => `substr(${column}, 1, instr(${column}, '/') - 1)`;
+const LANE_OF = (column: string) => `substr(${column}, instr(${column}, '/') + 1)`;
+
+/**
+ * Old held-lane patterns matched the whole lane, which was "<project>/<lane>"
+ * by habit; they are now matched against that same string, so a pattern with a
+ * slash keeps its meaning. One without a slash matched asks that now belong to
+ * the default project, so it gains "default/" in front.
+ */
+function migrateHeldLanes(sql: Sql) {
+  const row = sql.all<{ value: string }>("SELECT value FROM settings WHERE id = 1")[0];
+  if (!row) return;
+  const settings = JSON.parse(row.value) as { heldLanes?: unknown };
+  if (!Array.isArray(settings.heldLanes)) return;
+  settings.heldLanes = settings.heldLanes.map((pattern: unknown) =>
+    typeof pattern === "string" && !pattern.includes("/") && !/^\*+$/.test(pattern)
+      ? `default/${pattern}`
+      : pattern,
+  );
+  sql.run("UPDATE settings SET value = ? WHERE id = 1", JSON.stringify(settings));
+}
+
+const MIGRATIONS: Step[][] = [
   [
     `CREATE TABLE asks (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -122,12 +155,47 @@ const MIGRATIONS: string[][] = [
       value TEXT NOT NULL
     )`,
   ],
+  // Projects (J1, J2): every lane belongs to one. Existing lanes split at
+  // their first slash, as "showby/main" was the habit for "<repository>/<branch>".
+  [
+    `CREATE TABLE projects (
+      name TEXT PRIMARY KEY,
+      paused INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE focus (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      project TEXT NOT NULL
+    )`,
+    `ALTER TABLE asks ADD COLUMN project TEXT NOT NULL DEFAULT 'default'`,
+    `UPDATE asks SET project = ${PROJECT_OF("lane")}, lane = ${LANE_OF("lane")} WHERE ${SPLITS("lane")}`,
+    `DROP INDEX asks_lane_state`,
+    `CREATE INDEX asks_project_lane_state ON asks (project, lane, state)`,
+    `ALTER TABLE letters ADD COLUMN project TEXT NOT NULL DEFAULT 'default'`,
+    `UPDATE letters SET project = ${PROJECT_OF("lane")}, lane = ${LANE_OF("lane")} WHERE ${SPLITS("lane")}`,
+    `DROP INDEX letters_lane`,
+    `CREATE INDEX letters_project_lane ON letters (project, lane, acked_at)`,
+    `ALTER TABLE events ADD COLUMN project TEXT`,
+    `UPDATE events SET project = ${PROJECT_OF("lane")}, lane = ${LANE_OF("lane")} WHERE lane IS NOT NULL AND ${SPLITS("lane")}`,
+    `UPDATE events SET project = 'default' WHERE lane IS NOT NULL AND project IS NULL`,
+    // A token's lane pattern with a slash becomes a project pattern and a lane
+    // pattern; "repo/*" needs no lane pattern at all. One without a slash keeps
+    // to the default project, so no token can do more than it could before,
+    // except a pattern of only "*", which matched everything and still does.
+    `ALTER TABLE tokens ADD COLUMN project TEXT`,
+    `UPDATE tokens SET project = ${PROJECT_OF("lane")}, lane = NULLIF(${LANE_OF("lane")}, '*') WHERE lane IS NOT NULL AND instr(lane, '/') > 1`,
+    `UPDATE tokens SET project = 'default' WHERE lane IS NOT NULL AND project IS NULL AND trim(lane, '*') <> ''`,
+    `UPDATE tokens SET lane = NULL WHERE project IS NULL AND lane IS NOT NULL`,
+    `INSERT INTO projects (name, paused, created_at) SELECT project, 0, MIN(created_at) FROM asks GROUP BY project`,
+    migrateHeldLanes,
+  ],
 ];
 
 /** The schema version this code expects. */
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
-export function migrate(sql: Sql): void {
+/** Bring the tables up to `target`, the latest unless a test asks for an older schema. */
+export function migrate(sql: Sql, target = SCHEMA_VERSION): void {
   sql.transaction(() => {
     sql.run("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");
     const row = sql.all<{ version: number }>("SELECT version FROM schema_version LIMIT 1")[0];
@@ -138,8 +206,11 @@ export function migrate(sql: Sql): void {
         `The data was written by a newer Showby (schema ${version}, this one knows ${SCHEMA_VERSION}). Update Showby.`,
       );
     }
-    for (; version < SCHEMA_VERSION; version++) {
-      for (const statement of MIGRATIONS[version]!) sql.run(statement);
+    for (; version < target; version++) {
+      for (const step of MIGRATIONS[version]!) {
+        if (typeof step === "string") sql.run(step);
+        else step(sql);
+      }
       sql.run("UPDATE schema_version SET version = ?", version + 1);
     }
   });

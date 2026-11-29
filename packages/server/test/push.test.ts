@@ -73,8 +73,11 @@ function rig(options: { sql?: Sql; clock?: { at: number } } = {}) {
         new TextEncoder().encode(`${lane}/${question}/${Math.random()}`),
       );
       core.registerBlob({ sha256: blob, size: 10, mime: "image/png" });
+      // "intern/one" is the lane "one" of the project "intern".
+      const slash = lane.indexOf("/");
       const { ask } = await person.ask({
-        lane,
+        project: slash > 0 ? lane.slice(0, slash) : undefined,
+        lane: slash > 0 ? lane.slice(slash + 1) : lane,
         question,
         thing: question,
         files: [{ name: "dot.png", blob }],
@@ -346,7 +349,7 @@ describe("when to send", () => {
     expect(r.service.to(reviewer.endpoint).map((m) => m.payload)).toEqual([
       {
         kind: "held",
-        title: "An ask is held for a second look",
+        title: "intern: an ask is held for a second look",
         body: "intern/one: Ready for the person?",
         url: "/review",
         waiting: 1,
@@ -401,6 +404,68 @@ describe("when to send", () => {
     // A device that answers and reviews shows what the person's page shows.
     expect(r.service.to(both.endpoint).at(-1)!.payload.waiting).toBe(page(["answer", "review"])!);
     expect(r.service.to(both.endpoint).at(-1)!.payload.waiting).toBe(3);
+  });
+
+  test("J6: a paused project's asks notify no one, and resuming it notifies, naming it", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    await r.ask("Walk A?", "game/walk");
+    await r.settle();
+    expect(r.service.to(endpoint).map((m) => m.payload.title)).toEqual(["game: an ask is waiting"]);
+
+    await r.person.setProject({ name: "game", paused: true });
+    r.advance(10);
+    await r.ask("Run B?", "game/run");
+    await r.settle();
+    await r.app.tick();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+    expect(r.app.nextTick()).toBeNull();
+
+    await r.person.setProject({ name: "game", paused: false });
+    await r.settle();
+    const last = r.service.to(endpoint).at(-1)!.payload;
+    expect(r.service.to(endpoint)).toHaveLength(2);
+    expect(last).toMatchObject({
+      title: "game: 2 asks are waiting",
+      body: "Walk A? (under a minute)",
+    });
+    expect(last.waiting).toBe(2);
+  });
+
+  test("J6: with a focus, only the focused project's asks notify, and the badge leaves the rest out", async () => {
+    const r = rig();
+    await r.ask("Tool first?", "tool/main");
+    await r.person.setFocus({ project: "tool" });
+    const { endpoint } = await r.device();
+    await r.ask("Game?", "game/main");
+    await r.settle();
+    expect(r.service.received).toHaveLength(0);
+
+    r.advance(10);
+    await r.ask("Tool second?", "tool/side");
+    await r.settle();
+    const [message] = r.service.to(endpoint).map((m) => m.payload);
+    expect(message).toMatchObject({
+      title: "tool: 2 asks are waiting",
+      body: "Tool first? (under a minute)",
+    });
+    // One message for the whole window; the game ask is held back by the focus.
+    expect(message!.waiting).toBe(2);
+    expect((await r.person.queue()).paused).toBe(1);
+  });
+
+  test("J6: a window of several projects names none", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    await r.ask("Game?", "game/main");
+    await r.ask("Tool?", "tool/main");
+    await r.settle();
+    r.advance(5);
+    await r.app.tick();
+    expect(r.service.to(endpoint).map((m) => m.payload.title)).toEqual([
+      "game: an ask is waiting",
+      "2 asks are waiting",
+    ]);
   });
 
   test("N1: a service worker's own calls, with the page's Origin and the cookie, are accepted", async () => {

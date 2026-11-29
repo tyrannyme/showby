@@ -182,7 +182,7 @@ describe("the window", () => {
   test("Q3: a released ask counts from its release", () => {
     const r = rig();
     r.core.putSettings(PERSON, { windowSeconds: 5, heldLanes: ["held/*"] });
-    const held = r.ask({ lane: "held/x" }).ask;
+    const held = r.ask({ project: "held", lane: "x" }).ask;
     r.advance(10);
     const open = r.ask({ lane: "free" }).ask;
     r.advance(10);
@@ -194,7 +194,7 @@ describe("the window", () => {
 
   test("Q4: the queue reports what waits, what is snoozed and what is held", () => {
     const r = rig();
-    r.core.putSettings(PERSON, { heldLanes: ["h"] });
+    r.core.putSettings(PERSON, { heldLanes: ["default/h"] });
     r.ask({ lane: "h" });
     const a = r.ask({ lane: "a", thing: "1", files: [clip(r, 10)] }).ask;
     r.ask({ lane: "a", thing: "2", files: [clip(r, 20)] });

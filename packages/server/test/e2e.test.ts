@@ -20,7 +20,7 @@ test("B1 B2: an agent asks with a file, the person answers, the agent reads and 
   });
   const person = createClient({ baseUrl: ORIGIN, token: PERSON_TOKEN, fetch: appFetch(app) });
 
-  const { secret } = await person.createToken({ name: "agent", scopes: ["ask"], lane: "repo/*" });
+  const { secret } = await person.createToken({ name: "agent", scopes: ["ask"], project: "repo" });
   const agent = createClient({ baseUrl: ORIGIN, token: secret, fetch: appFetch(app) });
 
   const png = new Uint8Array([
@@ -33,7 +33,8 @@ test("B1 B2: an agent asks with a file, the person answers, the agent reads and 
   expect(await agent.hasBlob(sha)).toBe(true);
 
   const { ask } = await agent.ask({
-    lane: "repo/main",
+    project: "repo",
+    lane: "main",
     question: "Is the dot centred?",
     thing: "dot",
     files: [{ name: "dot.png", blob: sha }],
@@ -49,16 +50,16 @@ test("B1 B2: an agent asks with a file, the person answers, the agent reads and 
   expect(file.headers.get("content-type")).toBe("image/png");
   expect(new Uint8Array(await file.arrayBuffer())).toEqual(png.slice(0, 8));
 
-  const waiting = agent.inbox({ lane: "repo/main", wait: 10 });
+  const waiting = agent.inbox({ project: "repo", lane: "main", wait: 10 });
   expect((await person.queue()).window.map((entry) => entry.id)).toEqual([ask.id]);
   await person.answer({ id: ask.id, verdict: { kind: "text", text: "Yes" } });
 
   const { letters } = await waiting;
   expect(letters).toHaveLength(1);
   expect(letters[0]).toMatchObject({ askId: ask.id, kind: "verdict" });
-  expect((await agent.inbox({ lane: "repo/main" })).letters).toHaveLength(1);
+  expect((await agent.inbox({ project: "repo", lane: "main" })).letters).toHaveLength(1);
   expect(await agent.ack({ ids: [letters[0]!.id] })).toEqual({ acked: 1 });
-  expect((await agent.inbox({ lane: "repo/main" })).letters).toEqual([]);
+  expect((await agent.inbox({ project: "repo", lane: "main" })).letters).toEqual([]);
 });
 
 test("H4: a take uploaded in parts can be asked about and read across a part boundary", async () => {
@@ -81,7 +82,8 @@ test("H4: a take uploaded in parts can be asked about and read across a part bou
   expect(await client.hasBlob(sha)).toBe(true);
 
   const { ask } = await client.ask({
-    lane: "repo/main",
+    project: "repo",
+    lane: "main",
     question: "Does the long take hold up?",
     thing: "long",
     files: [{ name: "long.bin", blob: sha }],

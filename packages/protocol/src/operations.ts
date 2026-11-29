@@ -7,11 +7,14 @@ import {
   AskInput,
   AskResult,
   AskState,
+  DEFAULT_PROJECT,
   InstalledPlugin,
   Letter,
   Line,
   Me,
   PluginInput,
+  ProjectName,
+  ProjectSummary,
   PushDevice,
   PushSubscriptionInput,
   QueueView,
@@ -65,6 +68,8 @@ export const OPERATIONS = {
   inbox: op(
     "ask",
     z.object({
+      /** Defaults to "default", as when asking. */
+      project: ProjectName.default(DEFAULT_PROJECT),
       lane: z.string(),
       /** Only letters about this ask. */
       ask: z.number().int().optional(),
@@ -102,6 +107,8 @@ export const OPERATIONS = {
     "watch",
     z
       .object({
+        project: z.string().optional(),
+        /** The lane within its project; give `project` too, or it matches that lane in any project. */
         lane: z.string().optional(),
         state: AskState.optional(),
         thing: z.string().optional(),
@@ -123,6 +130,17 @@ export const OPERATIONS = {
       })
       .optional(),
     z.object({ events: z.array(ShowbyEvent), next: z.number().int() }),
+  ),
+
+  // Projects. One exists from its first ask; none is ever deleted.
+  listProjects: op("watch", None, z.object({ projects: z.array(ProjectSummary) })),
+  /** Pause or resume a project. Pausing the focused project lifts the focus. */
+  setProject: op("answer", z.object({ name: z.string(), paused: z.boolean() }), ProjectSummary),
+  /** Let only one project's asks into the window, or null for all. Focusing a paused project resumes it. */
+  setFocus: op(
+    "answer",
+    z.object({ project: z.string().nullable() }),
+    z.object({ focus: z.string().nullable() }),
   ),
 
   // Settings, themes, plugins, tokens
@@ -171,7 +189,9 @@ export type Output<K extends OperationName> = z.output<(typeof OPERATIONS)[K]["o
 /** Who is calling. The server builds this from a token, or grants every scope in open mode. */
 export interface Actor {
   scopes: readonly Scope[];
-  /** Lane pattern an "ask" token is restricted to. */
+  /** Project pattern an "ask" token is restricted to. */
+  project?: string;
+  /** Lane pattern, within the project, an "ask" token is restricted to. */
   lane?: string;
   tokenId?: number;
 }

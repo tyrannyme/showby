@@ -21,6 +21,7 @@ import {
   type Output,
   type PluginFile,
   type PluginManifest,
+  type ProjectSummary,
   type PushDevice,
   type Scope,
   type Settings,
@@ -37,7 +38,7 @@ import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
 import { base64url, matchesPattern, parse } from "./util.ts";
-import { computeWindow, type WindowView } from "./window.ts";
+import { computeWindow, type Visibility, type WindowView } from "./window.ts";
 import { mimeFromName } from "./probe/index.ts";
 
 type Parsed<K extends OperationName> = ReturnType<(typeof OPERATIONS)[K]["input"]["parse"]>;
@@ -47,6 +48,7 @@ type Handlers = {
 
 interface AskRow {
   id: number;
+  project: string;
   lane: string;
   question: string;
   note: string | null;
@@ -85,6 +87,7 @@ interface VerdictRow {
 
 interface LetterRow {
   id: number;
+  project: string;
   lane: string;
   ask_id: number;
   kind: "verdict" | "return";
@@ -99,6 +102,7 @@ interface EventRow {
   at: string;
   type: EventType;
   ask_id: number | null;
+  project: string | null;
   lane: string | null;
   data: string | null;
 }
@@ -107,6 +111,7 @@ interface TokenRow {
   id: number;
   name: string;
   scopes: string;
+  project: string | null;
   lane: string | null;
   created_at: string;
   last_used_at: string | null;
@@ -225,17 +230,38 @@ function toPushTarget(row: PushRow): PushTarget {
   };
 }
 
-/** Whether a lane-restricted token can see `lane`. */
-function canSeeLane(actor: Actor, lane: string): boolean {
-  return actor.lane === undefined || matchesPattern(actor.lane, lane);
+interface LanePlace {
+  project: string;
+  lane: string;
 }
 
-function requireLane(actor: Actor, lane: string) {
-  if (actor.lane === undefined || matchesPattern(actor.lane, lane)) return;
+/** The project and lane of a row, for an event. */
+function at(row: LanePlace): LanePlace {
+  return { project: row.project, lane: row.lane };
+}
+
+/** Whether a token restricted to a project or lane pattern can see this lane (J7). */
+function canSeeLane(actor: Actor, where: LanePlace): boolean {
+  return (
+    (actor.project === undefined || matchesPattern(actor.project, where.project)) &&
+    (actor.lane === undefined || matchesPattern(actor.lane, where.lane))
+  );
+}
+
+function requireLane(actor: Actor, where: LanePlace) {
+  if (canSeeLane(actor, where)) return;
+  const allowed = [
+    actor.project === undefined ? undefined : `projects matching "${actor.project}"`,
+    actor.lane === undefined ? undefined : `lanes matching "${actor.lane}"`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
   throw new ShowbyError(
     "forbidden",
-    `This token may only use lanes matching "${actor.lane}", and "${lane}" does not.`,
-    { hint: "Use a lane that matches the token's pattern, or a token made for this lane." },
+    `This token may only use ${allowed}, and "${where.project}/${where.lane}" does not match.`,
+    {
+      hint: "Ask with a project and lane that match the token's patterns (--project and --lane), or use a token made for this one.",
+    },
   );
 }
 
@@ -276,6 +302,7 @@ function toFile(row: FileRow): TakeFile {
 function toEvent(row: EventRow): ShowbyEvent {
   const event: ShowbyEvent = { seq: row.seq, at: row.at, type: row.type };
   if (row.ask_id !== null) event.askId = row.ask_id;
+  if (row.project !== null) event.project = row.project;
   if (row.lane !== null) event.lane = row.lane;
   if (row.data !== null) event.data = JSON.parse(row.data);
   return event;
@@ -288,6 +315,7 @@ function toToken(row: TokenRow): Token {
     scopes: JSON.parse(row.scopes) as Scope[],
     createdAt: row.created_at,
   };
+  if (row.project !== null) token.project = row.project;
   if (row.lane !== null) token.lane = row.lane;
   if (row.last_used_at !== null) token.lastUsedAt = row.last_used_at;
   return token;
@@ -344,13 +372,14 @@ export function createCore(deps: CoreDeps): Core {
   function emit(
     type: EventType,
     at: string,
-    extra: { askId?: number; lane?: string; data?: unknown } = {},
+    extra: { askId?: number; project?: string; lane?: string; data?: unknown } = {},
   ) {
     sql.run(
-      "INSERT INTO events (at, type, ask_id, lane, data) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO events (at, type, ask_id, project, lane, data) VALUES (?, ?, ?, ?, ?, ?)",
       at,
       type,
       extra.askId ?? null,
+      extra.project ?? null,
       extra.lane ?? null,
       extra.data === undefined ? null : JSON.stringify(extra.data),
     );
@@ -410,11 +439,12 @@ export function createCore(deps: CoreDeps): Core {
 
   function openAsks() {
     return sql
-      .all<Pick<AskRow, "id" | "lane" | "price" | "queued_at" | "snoozed_until">>(
-        "SELECT id, lane, price, queued_at, snoozed_until FROM asks WHERE state = 'open'",
+      .all<Pick<AskRow, "id" | "project" | "lane" | "price" | "queued_at" | "snoozed_until">>(
+        "SELECT id, project, lane, price, queued_at, snoozed_until FROM asks WHERE state = 'open'",
       )
       .map((r) => ({
         id: r.id,
+        project: r.project,
         lane: r.lane,
         price: r.price,
         queuedAt: r.queued_at,
@@ -422,8 +452,71 @@ export function createCore(deps: CoreDeps): Core {
       }));
   }
 
+  function focusNow(): string | null {
+    return (
+      one(sql.all<{ project: string }>("SELECT project FROM focus WHERE id = 1"))?.project ?? null
+    );
+  }
+
+  function visibility(): Visibility {
+    const paused = sql.all<{ name: string }>("SELECT name FROM projects WHERE paused = 1");
+    return { paused: new Set(paused.map((r) => r.name)), focus: focusNow() };
+  }
+
   function windowNow(now: string): WindowView {
-    return computeWindow(openAsks(), loadSettings(), now);
+    return computeWindow(openAsks(), loadSettings(), now, visibility());
+  }
+
+  interface ProjectRow {
+    name: string;
+    paused: number;
+    created_at: string;
+  }
+
+  function projectRow(name: string): ProjectRow {
+    const row = one(sql.all<ProjectRow>("SELECT * FROM projects WHERE name = ?", name));
+    if (!row) {
+      throw new ShowbyError(
+        "not_found",
+        `There is no project "${name}". A project exists from its first ask.`,
+        {
+          hint: "See the projects with: showby projects",
+        },
+      );
+    }
+    return row;
+  }
+
+  function summarize(rows: ProjectRow[], now: string): ProjectSummary[] {
+    const view = windowNow(now);
+    const focus = focusNow();
+    const counts = new Map<string, { open: number; held: number; last: string | null }>();
+    for (const r of sql.all<{ project: string; open: number; held: number; last: string | null }>(
+      `SELECT project, SUM(state = 'open') AS open, SUM(state = 'held') AS held, MAX(created_at) AS last
+       FROM asks GROUP BY project`,
+    )) {
+      counts.set(r.project, { open: r.open, held: r.held, last: r.last });
+    }
+    const inWindow = new Map<string, number>();
+    for (const ask of openAsks()) {
+      if (view.places.get(ask.id) === "window") {
+        inWindow.set(ask.project, (inWindow.get(ask.project) ?? 0) + 1);
+      }
+    }
+    return rows.map((row) => {
+      const c = counts.get(row.name);
+      const summary: ProjectSummary = {
+        name: row.name,
+        paused: row.paused === 1,
+        focused: focus === row.name,
+        open: c?.open ?? 0,
+        inWindow: inWindow.get(row.name) ?? 0,
+        held: c?.held ?? 0,
+        createdAt: row.created_at,
+      };
+      if (c?.last) summary.lastAskAt = c.last;
+      return summary;
+    });
   }
 
   function toAsk(row: AskRow, view: WindowView): Ask {
@@ -432,6 +525,7 @@ export function createCore(deps: CoreDeps): Core {
       .map(toFile);
     const ask: Ask = {
       id: row.id,
+      project: row.project,
       lane: row.lane,
       question: row.question,
       choices: JSON.parse(row.choices) as Choice[],
@@ -461,6 +555,7 @@ export function createCore(deps: CoreDeps): Core {
     const ask = askRow(row.ask_id);
     const letter: Letter = {
       id: row.id,
+      project: row.project,
       lane: row.lane,
       askId: row.ask_id,
       question: ask.question,
@@ -502,8 +597,8 @@ export function createCore(deps: CoreDeps): Core {
 
   /** Snoozes whose time has passed end now: the ask rejoins the line at that time. */
   function wakeSnoozed(now: string) {
-    const due = sql.all<{ id: number; lane: string; snoozed_until: string }>(
-      "SELECT id, lane, snoozed_until FROM asks WHERE state IN ('open', 'held') AND snoozed_until IS NOT NULL AND snoozed_until <= ? ORDER BY snoozed_until, id",
+    const due = sql.all<{ id: number; project: string; lane: string; snoozed_until: string }>(
+      "SELECT id, project, lane, snoozed_until FROM asks WHERE state IN ('open', 'held') AND snoozed_until IS NOT NULL AND snoozed_until <= ? ORDER BY snoozed_until, id",
       now,
     );
     for (const row of due) {
@@ -512,7 +607,7 @@ export function createCore(deps: CoreDeps): Core {
         row.snoozed_until,
         row.id,
       );
-      emit("ask.unsnoozed", now, { askId: row.id, lane: row.lane, data: { by: "time" } });
+      emit("ask.unsnoozed", now, { askId: row.id, ...at(row), data: { by: "time" } });
     }
   }
 
@@ -527,7 +622,8 @@ export function createCore(deps: CoreDeps): Core {
     },
   ) {
     sql.run(
-      "INSERT INTO letters (lane, ask_id, kind, verdict_id, choice_label, reason, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO letters (project, lane, ask_id, kind, verdict_id, choice_label, reason, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      row.project,
       row.lane,
       row.id,
       letter.kind,
@@ -581,12 +677,13 @@ export function createCore(deps: CoreDeps): Core {
         open: false,
         version: "0.0.0",
       };
+      if (actor.project !== undefined) me.project = actor.project;
       if (actor.lane !== undefined) me.lane = actor.lane;
       return me;
     },
 
     ask(actor, input, now) {
-      requireLane(actor, input.lane);
+      requireLane(actor, input);
       const settings = loadSettings();
       const kinds = pluginKinds(enabledManifests());
 
@@ -613,7 +710,8 @@ export function createCore(deps: CoreDeps): Core {
 
       const warnings: string[] = [];
       const unanswered = sql.all<AskRow>(
-        `SELECT * FROM asks WHERE lane = ? AND ${UNANSWERED} ORDER BY id`,
+        `SELECT * FROM asks WHERE project = ? AND lane = ? AND ${UNANSWERED} ORDER BY id`,
+        input.project,
         input.lane,
       );
       const replaced = unanswered.filter(
@@ -622,12 +720,12 @@ export function createCore(deps: CoreDeps): Core {
       if (input.after !== undefined && !replaced.some((r) => r.id === input.after)) {
         const found = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", input.after));
         // An ask outside the token's lanes is as good as missing.
-        const named = found && canSeeLane(actor, found.lane) ? found : undefined;
+        const named = found && canSeeLane(actor, found) ? found : undefined;
         warnings.push(
           !named
             ? `There is no ask ${input.after}, so --after replaced nothing.`
-            : named.lane !== input.lane
-              ? `Ask ${input.after} is in another lane, not "${input.lane}", so --after replaced nothing.`
+            : named.lane !== input.lane || named.project !== input.project
+              ? `Ask ${input.after} is in another lane, not ${input.project}/${input.lane}, so --after replaced nothing.`
               : `Ask ${input.after} is ${named.state}, so --after replaced nothing.`,
         );
       }
@@ -641,7 +739,7 @@ export function createCore(deps: CoreDeps): Core {
       if (unanswered.length - replaced.length >= limit) {
         throw new ShowbyError(
           "lane_full",
-          `Lane "${input.lane}" already has ${unanswered.length} unanswered asks (${ids(unanswered.map((r) => r.id))}), its limit of ${limit}.`,
+          `Lane ${input.project}/${input.lane} already has ${unanswered.length} unanswered asks (${ids(unanswered.map((r) => r.id))}), its limit of ${limit}.`,
           {
             hint:
               input.thing === undefined
@@ -651,7 +749,15 @@ export function createCore(deps: CoreDeps): Core {
         );
       }
 
-      const held = settings.heldLanes.some((p) => matchesPattern(p, input.lane));
+      const held = settings.heldLanes.some((p) =>
+        matchesPattern(p, `${input.project}/${input.lane}`),
+      );
+      // A project exists from its first ask (J2).
+      sql.run(
+        "INSERT INTO projects (name, paused, created_at) VALUES (?, 0, ?) ON CONFLICT (name) DO NOTHING",
+        input.project,
+        now,
+      );
       // A replacement keeps the "not now" given to what it replaces (A8).
       const snoozes = replaced
         .map((r) => r.snoozed_until)
@@ -662,8 +768,9 @@ export function createCore(deps: CoreDeps): Core {
       const price = files.reduce((sum, f) => sum + f.price, 0);
 
       const inserted = sql.all<{ id: number }>(
-        `INSERT INTO asks (lane, question, note, thing, choices, state, price, created_at, queued_at, snoozed_until, replaces)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO asks (project, lane, question, note, thing, choices, state, price, created_at, queued_at, snoozed_until, replaces)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        input.project,
         input.lane,
         input.question,
         input.note ?? null,
@@ -694,7 +801,7 @@ export function createCore(deps: CoreDeps): Core {
       }
       emit("ask.created", now, {
         askId: id,
-        lane: input.lane,
+        ...at(input),
         data: {
           question: input.question,
           thing: input.thing,
@@ -704,16 +811,16 @@ export function createCore(deps: CoreDeps): Core {
       });
       for (const old of replaced) {
         sql.run("UPDATE asks SET state = 'superseded', replaced_by = ? WHERE id = ?", id, old.id);
-        emit("ask.superseded", now, { askId: old.id, lane: old.lane, data: { replacedBy: id } });
+        emit("ask.superseded", now, { askId: old.id, ...at(old), data: { replacedBy: id } });
       }
-      if (held) emit("ask.held", now, { askId: id, lane: input.lane });
+      if (held) emit("ask.held", now, { askId: id, ...at(input) });
       return { ask: askById(id, now), replaced: replaced.map((r) => r.id), warnings };
     },
 
     withdraw(actor, input, now) {
       const row = askRow(input.id);
       // An ask outside the token's lanes is answered as if it did not exist.
-      if (!canSeeLane(actor, row.lane)) throw noSuchAsk(input.id);
+      if (!canSeeLane(actor, row)) throw noSuchAsk(input.id);
       if (row.state !== "open" && row.state !== "held") {
         throw new ShowbyError(
           "conflict",
@@ -724,14 +831,14 @@ export function createCore(deps: CoreDeps): Core {
         );
       }
       sql.run("UPDATE asks SET state = 'withdrawn' WHERE id = ?", row.id);
-      emit("ask.withdrawn", now, { askId: row.id, lane: row.lane });
+      emit("ask.withdrawn", now, { askId: row.id, ...at(row) });
       return askById(row.id, now);
     },
 
     inbox(actor, input) {
-      requireLane(actor, input.lane);
-      const params: SqlValue[] = [input.lane];
-      let query = "SELECT * FROM letters WHERE lane = ? AND acked_at IS NULL";
+      requireLane(actor, input);
+      const params: SqlValue[] = [input.project, input.lane];
+      let query = "SELECT * FROM letters WHERE project = ? AND lane = ? AND acked_at IS NULL";
       if (input.ask !== undefined) {
         query += " AND ask_id = ?";
         params.push(input.ask);
@@ -743,13 +850,13 @@ export function createCore(deps: CoreDeps): Core {
       let acked = 0;
       for (const id of new Set(input.ids)) {
         const row = one(
-          sql.all<{ lane: string; acked_at: string | null }>(
-            "SELECT lane, acked_at FROM letters WHERE id = ?",
+          sql.all<{ project: string; lane: string; acked_at: string | null }>(
+            "SELECT project, lane, acked_at FROM letters WHERE id = ?",
             id,
           ),
         );
         // A letter outside the token's lanes is skipped as if it did not exist.
-        if (!row || !canSeeLane(actor, row.lane) || row.acked_at !== null) continue;
+        if (!row || !canSeeLane(actor, row) || row.acked_at !== null) continue;
         sql.run("UPDATE letters SET acked_at = ? WHERE id = ?", now, id);
         acked++;
       }
@@ -762,9 +869,11 @@ export function createCore(deps: CoreDeps): Core {
       let count = 0;
       let price = 0;
       let snoozed = 0;
+      let paused = 0;
       for (const ask of openAsks()) {
         const place = view.places.get(ask.id);
         if (place === "snoozed") snoozed++;
+        else if (place === "paused") paused++;
         else if (place !== "window") {
           count++;
           price += ask.price;
@@ -773,7 +882,15 @@ export function createCore(deps: CoreDeps): Core {
       const held = one(
         sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM asks WHERE state = 'held'"),
       )!.n;
-      return { window, windowPrice: view.windowPrice, waiting: { count, price }, snoozed, held };
+      return {
+        window,
+        windowPrice: view.windowPrice,
+        waiting: { count, price },
+        snoozed,
+        paused,
+        held,
+        focus: focusNow(),
+      };
     },
 
     answer(_actor, input, now) {
@@ -783,7 +900,7 @@ export function createCore(deps: CoreDeps): Core {
       if (verdict.kind === "not_now") {
         const until = addMinutes(now, verdict.minutes ?? loadSettings().notNowMinutes);
         sql.run("UPDATE asks SET snoozed_until = ? WHERE id = ?", until, row.id);
-        emit("ask.snoozed", now, { askId: row.id, lane: row.lane, data: { until } });
+        emit("ask.snoozed", now, { askId: row.id, ...at(row), data: { until } });
         return askById(row.id, now);
       }
       const choiceLabel = checkVerdict(row, verdict);
@@ -801,7 +918,7 @@ export function createCore(deps: CoreDeps): Core {
       addLetter(row, now, { kind: "verdict", verdictId, choiceLabel });
       emit("ask.answered", now, {
         askId: row.id,
-        lane: row.lane,
+        ...at(row),
         data: { verdict, choiceLabel },
       });
       return askById(row.id, now);
@@ -814,7 +931,7 @@ export function createCore(deps: CoreDeps): Core {
         throw new ShowbyError("conflict", `Ask ${row.id} is not snoozed.`);
       }
       sql.run("UPDATE asks SET snoozed_until = NULL, queued_at = ? WHERE id = ?", now, row.id);
-      emit("ask.unsnoozed", now, { askId: row.id, lane: row.lane, data: { by: "person" } });
+      emit("ask.unsnoozed", now, { askId: row.id, ...at(row), data: { by: "person" } });
       return askById(row.id, now);
     },
 
@@ -850,7 +967,7 @@ export function createCore(deps: CoreDeps): Core {
       if (after.price !== row.price) {
         emit("ask.repriced", now, {
           askId: row.id,
-          lane: row.lane,
+          ...at(row),
           data: { from: row.price, to: after.price },
         });
       }
@@ -885,7 +1002,7 @@ export function createCore(deps: CoreDeps): Core {
       );
       emit("ask.released", now, {
         askId: row.id,
-        lane: row.lane,
+        ...at(row),
         data: question === row.question ? {} : { question, was: row.question },
       });
       return askById(row.id, now);
@@ -908,7 +1025,7 @@ export function createCore(deps: CoreDeps): Core {
         row.id,
       );
       addLetter(row, now, { kind: "return", reason: input.reason });
-      emit("ask.returned", now, { askId: row.id, lane: row.lane, data: { reason: input.reason } });
+      emit("ask.returned", now, { askId: row.id, ...at(row), data: { reason: input.reason } });
       return askById(row.id, now);
     },
 
@@ -942,6 +1059,10 @@ export function createCore(deps: CoreDeps): Core {
     listAsks(_actor, input, now) {
       const where: string[] = [];
       const params: SqlValue[] = [];
+      if (input?.project !== undefined) {
+        where.push("project = ?");
+        params.push(input.project);
+      }
       if (input?.lane !== undefined) {
         where.push("lane = ?");
         params.push(input.lane);
@@ -980,6 +1101,52 @@ export function createCore(deps: CoreDeps): Core {
         limit,
       );
       return { events: rows.map(toEvent), next: rows.at(-1)?.seq ?? after };
+    },
+
+    listProjects(_actor, _input, now) {
+      return {
+        projects: summarize(sql.all<ProjectRow>("SELECT * FROM projects ORDER BY name"), now),
+      };
+    },
+
+    setProject(_actor, input, now) {
+      const row = projectRow(input.name);
+      if ((row.paused === 1) !== input.paused) {
+        sql.run("UPDATE projects SET paused = ? WHERE name = ?", input.paused ? 1 : 0, row.name);
+        emit(input.paused ? "project.paused" : "project.resumed", now, { project: row.name });
+        // Pausing the focused project lifts the focus, so the window never
+        // empties because both were set: the last thing the person did wins.
+        if (input.paused && focusNow() === row.name) {
+          sql.run("DELETE FROM focus WHERE id = 1");
+          emit("focus.changed", now, { data: { focus: null, was: row.name } });
+        }
+      }
+      return summarize([projectRow(row.name)], now)[0]!;
+    },
+
+    setFocus(_actor, input, now) {
+      const was = focusNow();
+      if (input.project === null) {
+        if (was !== null) {
+          sql.run("DELETE FROM focus WHERE id = 1");
+          emit("focus.changed", now, { data: { focus: null, was } });
+        }
+        return { focus: null };
+      }
+      const row = projectRow(input.project);
+      // Focusing a paused project resumes it: the person asked to see it.
+      if (row.paused === 1) {
+        sql.run("UPDATE projects SET paused = 0 WHERE name = ?", row.name);
+        emit("project.resumed", now, { project: row.name });
+      }
+      if (was !== row.name) {
+        sql.run(
+          "INSERT INTO focus (id, project) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET project = excluded.project",
+          row.name,
+        );
+        emit("focus.changed", now, { project: row.name, data: { focus: row.name, was } });
+      }
+      return { focus: row.name };
     },
 
     getSettings() {
@@ -1130,9 +1297,10 @@ export function createCore(deps: CoreDeps): Core {
       const secret = TOKEN_PREFIX + base64url(random(32));
       const scopes = [...new Set(input.scopes)];
       const id = sql.all<{ id: number }>(
-        "INSERT INTO tokens (name, scopes, lane, secret_hash, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO tokens (name, scopes, project, lane, secret_hash, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
         input.name,
         JSON.stringify(scopes),
+        input.project ?? null,
         input.lane ?? null,
         sha256Hex(secret),
         now,
@@ -1248,6 +1416,7 @@ export function createCore(deps: CoreDeps): Core {
         if (!row) return null;
         sql.run("UPDATE tokens SET last_used_at = ? WHERE id = ?", iso(), row.id);
         const actor: Actor = { scopes: JSON.parse(row.scopes) as Scope[], tokenId: row.id };
+        if (row.project !== null) actor.project = row.project;
         if (row.lane !== null) actor.lane = row.lane;
         return actor;
       });

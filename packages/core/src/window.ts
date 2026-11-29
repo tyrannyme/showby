@@ -1,9 +1,10 @@
-// Which open asks are in front of the person. Pure: it takes the open asks
-// and the settings and returns every ask's place.
+// Which open asks are in front of the person. Pure: it takes the open asks,
+// the settings and which projects may be seen, and returns every ask's place.
 import type { Place, Settings } from "@showby/protocol";
 
 export interface OpenAsk {
   id: number;
+  project: string;
   lane: string;
   price: number;
   queuedAt: string;
@@ -22,21 +23,42 @@ function byLine(a: OpenAsk, b: OpenAsk): number {
   return a.id - b.id;
 }
 
-export function computeWindow(asks: OpenAsk[], settings: Settings, now: string): WindowView {
+/** Which projects may put asks in the window (J4, J5). */
+export interface Visibility {
+  paused: ReadonlySet<string>;
+  /** When set, only this project's asks enter. */
+  focus: string | null;
+}
+
+const EVERY_PROJECT: Visibility = { paused: new Set(), focus: null };
+
+export function computeWindow(
+  asks: OpenAsk[],
+  settings: Settings,
+  now: string,
+  visibility: Visibility = EVERY_PROJECT,
+): WindowView {
   const places = new Map<number, Place>();
   const awake: OpenAsk[] = [];
   for (const ask of asks) {
     if (ask.snoozedUntil !== null && ask.snoozedUntil > now) places.set(ask.id, "snoozed");
-    else awake.push(ask);
+    else if (
+      visibility.paused.has(ask.project) ||
+      (visibility.focus !== null && ask.project !== visibility.focus)
+    ) {
+      places.set(ask.id, "paused");
+    } else awake.push(ask);
   }
   awake.sort(byLine);
 
   // Each lane's first `laneFront` asks are candidates; the rest wait behind them.
+  // A lane is a lane within its project.
   const perLane = new Map<string, number>();
   const candidates: OpenAsk[] = [];
   for (const ask of awake) {
-    const seen = perLane.get(ask.lane) ?? 0;
-    perLane.set(ask.lane, seen + 1);
+    const key = `${ask.project}\u0000${ask.lane}`;
+    const seen = perLane.get(key) ?? 0;
+    perLane.set(key, seen + 1);
     if (seen < settings.laneFront) candidates.push(ask);
     else places.set(ask.id, "behind");
   }

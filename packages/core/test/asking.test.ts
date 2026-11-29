@@ -54,7 +54,7 @@ describe("asking", () => {
 
   test("A3: held and snoozed asks count against the limit; answered ones do not", () => {
     const r = rig();
-    r.core.putSettings(PERSON, { heldLanes: ["lane-a"] });
+    r.core.putSettings(PERSON, { heldLanes: ["default/lane-a"] });
     r.ask({ thing: "held" });
     r.core.putSettings(PERSON, { heldLanes: [] });
     const open = r.ask({ thing: "open" }).ask;
@@ -94,7 +94,7 @@ describe("asking", () => {
 
   test("A4: a held ask is replaced too", () => {
     const r = rig();
-    r.core.putSettings(PERSON, { heldLanes: ["lane-*"] });
+    r.core.putSettings(PERSON, { heldLanes: ["default/lane-*"] });
     const first = r.ask({ thing: "logo" }).ask;
     expect(first.state).toBe("held");
     const second = r.ask({ thing: "logo" });
