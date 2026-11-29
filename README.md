@@ -73,21 +73,36 @@ ask 2 is open, in front of the person now
 
 From then on, when the agent has something you must judge by eye or ear, it runs `showby ask` like the one above. The project comes from the repository it runs in and the lane from the branch, so an agent on `main` of `my-game` asks in `my-game/main`. A project needs no setting up: it exists from its first ask.
 
-**4. Answer it.** Open http://127.0.0.1:4747. The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now.
+**4. Answer it.** Open http://127.0.0.1:4747. The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now. `?` lists every key.
+
+<p align="center"><img alt="The desk screen on ask 142 from game/ui-polish: three intro clips, Bars, Fractal and Sweep, fill the left, and the column on the right holds the question Which intro reads best on the title screen?, its note, and the answers A Bars, B Fractal, C Sweep, 0 None of these, / Write a line and Not now, each beside its key." src="docs/images/desk.webp" width="880"></p>
 
 **5. The agent reads the answer.**
 
+<p align="center"><img alt="A terminal session: showby ask with three intro clips as options Bars, Fractal and Sweep opens ask 2 in front of the person; then showby answers prints that the person chose Fractal with the note Calm, and it holds on the logo; a second showby answers prints no answers yet." src="docs/images/command-line.png" width="693"></p>
+
+<details>
+<summary>The same session as text</summary>
+
 ```console
+$ showby ask "Which intro reads best on the title screen?" \
+    intro-bars.webm intro-fractal.webm intro-sweep.webm \
+    --options --label Bars --label Fractal --label Sweep --thing title-intro
+ask 2 is open, in front of the person now
+  lane: game/ui-polish
+  choices: Bars, Fractal, Sweep
 $ showby answers
-ask 2: chose "B"
-  note: B, the orange holds up at thumbnail size
-  question: Which cover reads better at small size?
-  thing: cover
-  lane: my-game/main
-  at: 2026-11-29T00:21:11.332Z
+ask 2: chose "Fractal"
+  note: Calm, and it holds on the logo
+  question: Which intro reads best on the title screen?
+  thing: title-intro
+  lane: game/ui-polish
+  at: 2026-11-29T07:05:03.344Z
 $ showby answers
 no answers yet
 ```
+
+</details>
 
 `showby answers` prints each answer once and then marks it read.
 
@@ -95,7 +110,9 @@ no answers yet
 
 ### Several options side by side
 
-`--options` makes each file a choice, labelled A, B, C or by `--label`. `--choice` adds a choice that is not a file, such as "neither". On the page the options sit side by side and play in step; `\` flips between side by side and one at a time in place.
+`--options` makes each file a choice, labelled A, B, C or by `--label`. `--choice` adds a choice that is not a file, such as "neither". On the page the options sit side by side and play in step; `\` flips between side by side and one at a time in place. Click a take, or press `Enter`, to see it full size, with the answers still along the bottom.
+
+<p align="center"><img alt="The Fractal clip of the same ask open full size, filling the window, with the play bar, the files 1 Bars, 2 Fractal and 3 Sweep, and the answers A Bars, B Fractal, C Sweep, 0 None of these, Not now and / Write a line along the bottom." src="docs/images/full-size.webp" width="880"></p>
 
 ```console
 $ showby ask "Which cover?" cover-a.png cover-b.png --options --label Blue --label Orange --choice "Neither, try warmer" --thing cover
@@ -186,6 +203,8 @@ returned ask 10 to lane intern/sprites
 
 The page has the same view, with `R` to release, `E` to reword and `X` to return.
 
+<p align="center"><img alt="The Second look on the page, 1 of 2 held: two clips side by side, Warm and Cold, and beside them the held ask Pick the lighting for level 3 from game/levels, its choices, and R Release to the queue, E Reword then release, X Return with a reason." src="docs/images/second-look.webp" width="880"></p>
+
 ### Several projects
 
 One Showby serves every project you work on. The project comes from the repository, or from `--project` and `SHOWBY_PROJECT`; inside a git worktree it is the repository the worktree belongs to, not the worktree's own folder. Every ask shows its project, and the pace numbers, themes and plugins are shared by all of them.
@@ -204,6 +223,10 @@ focused on my-game: only its asks enter the window until you run: showby focus -
 A paused project's agents can still ask, and answers already given still reach them; its asks simply wait. A focus lets only one project's asks in. Neither changes an ask's place in line, so when you resume or lift the focus, each ask rejoins where its age puts it. Pausing the focused project lifts the focus, and focusing a paused project resumes it, so the two never leave the window empty between them. Notifications follow both, and name the project when every ask waiting belongs to one, such as "my-game: 3 asks are waiting".
 
 A project can have an icon, shown wherever the page names it and on its notifications. Agents add one with `showby project icon <file>`, preferring the project's own icon, logo or favicon, and `showby ask` reminds them once a day when a project has none. An icon you choose on the page is yours: agents cannot replace it. Removing one (`showby project icon --clear`) tells agents you want none, and they stop being reminded. Icons are PNG, JPEG, WebP or SVG files of at most 256 KB.
+
+On the page, the menu (`-`) shows the same: what waits, the asks in front, and each project with its icon, Pause and Focus.
+
+<p align="center"><img alt="The menu open over the desk: 4 waiting, 0 put back, 1 paused, 2 held; five asks in front, each with its number, project icon, question and price; and the projects game and site with their icons and tools, paused, with no icon yet, each with Pause or Resume and Focus." src="docs/images/menu.webp" width="880"></p>
 
 ## Running it somewhere else
 
@@ -238,6 +261,8 @@ checked: Showby answers there, served by the showby command; this token has the 
 ```
 
 Sign in on your other devices without typing a secret. `showby signin` prints a link, its QR code and a short code; open the link, scan the code with a phone's camera, or type the short code on Showby's sign-in page. Each works once, for 10 minutes. A device that is already signed in can do the same from Settings → Devices. Pasting the person token on the sign-in page still works, for the very first sign-in. The new device gets your scopes without `ask` and without `admin`: it can answer, review and look at everything, turn notifications on and add a passkey for itself, but not make tokens, install plugins or sign other devices out. Add `--admin` (or name scopes with `--scope`) if it should. If someone types eight wrong codes, every outstanding code stops working, but links and QR codes keep working. Signing out on a device, or leaving it unused for 90 days, ends only that device: the phone you paired from your laptop keeps working when the laptop signs out. Signing a device out from another one, removing a passkey or revoking a token throws it out: it ends, and so does every device and passkey that came from it, even if it had already signed out itself, so a device that signed out still shows in Settings → Devices while anything it made works. Limits never sign a device out to make room: past 20 devices from one device or token, or 200 in all, a new one is refused with a message saying which to sign out, and signing in with the person token always still works. A token made from a device ends when that device is thrown out, and plugins it installed are switched off.
+
+<p align="center"><img alt="Settings, Devices: this device, Chrome on Mac, with Sign out, and Sign in another device with a QR code, the short code to type, the link to send, a switch to let it change settings too, and Works once, 10:00 left." src="docs/images/devices.png" width="770"></p>
 
 Give each agent its own token, never the person token. `--project` limits which projects it may ask in, and `--lane` which lanes within them:
 
@@ -275,6 +300,12 @@ The page installs as an app, so a phone can show it full screen, put a badge on 
 
 Sign the phone in first. Sign in on your computer once, with the person token, then run `showby signin` there, or open Settings → Devices, and scan the picture with the phone's camera (or type the short code it shows). Where the phone supports it, add a passkey from Settings → Devices, and from then on sign in with your fingerprint, face or the phone's PIN. Each signed-in device is listed under Settings → Devices and `showby devices`, and can be signed out from another.
 
+<p align="center">
+  <img alt="The sign-in screen on a phone: Sign in with a passkey, or enter a code made on a device that is signed in, or use a token instead." src="docs/images/phone-signin.png" width="300">
+  &nbsp;&nbsp;
+  <img alt="Ask 142 on a phone: the Bars clip full width with its play bar, tabs for A Bars, B Fractal and C Sweep, the question, and an answer row for each under the thumb, then None of these, Write a line and Not now." src="docs/images/phone-answer.webp" width="300">
+</p>
+
 Then open Settings and tap Turn on notifications on each device. You get one notification when asks arrive in front of you, not one for each ask, and at most one every five minutes (the gap); what arrives during the gap is sent when it ends, unless you have answered it by then. Nothing is sent while you are actually using Showby on some device: its page in front, its window focused, and touched, clicked or typed in within the last two minutes. A tab merely left open, on another monitor or behind other windows, does not count, so your phone still hears. If an ask lands just as you walk away, it is sent once you have gone. `showby notify` shows which devices are in use right now. A reviewer's device hears about held asks the same way.
 
 Notifications need HTTPS. Your Cloudflare copy has it already; a remote-mode server needs `tailscale serve` in front of it ([above](#on-another-machine-over-a-private-network)). A plain `http://` LAN address cannot send them.
@@ -299,6 +330,8 @@ a test went to 1 device
 **Themes.** Showby ships `room` (dark, the default) and `paper` (light). A theme sets the colours, the two font families, the corner radius and the spacing unit; it never changes the layout. The easiest way to get one is to ask your agent, in a sentence such as:
 
 > Make an Apple inspired theme for my Showby, in light and dark, and switch to it.
+
+<p align="center"><img alt="The desk in the light theme, paper: the forest backdrop picture on the left, and on the right the question Is this forest backdrop ready to ship? with the answers A Ship it, B Needs another pass, None of these, Write a line and Not now." src="docs/images/paper.webp" width="880"></p>
 
 The agent follows `showby theme --help` and [docs/themes.md](docs/themes.md). By hand, it is three steps; anything you leave out of the file comes from the built-in theme:
 

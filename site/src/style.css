@@ -476,6 +476,10 @@ section > h2 {
 .shot.phone.small {
   width: min(280px, 70vw);
 }
+/* A part of the menu, at its own size. */
+.shot.panel {
+  max-width: 420px;
+}
 
 /* What else it does. */
 .feature {
@@ -755,12 +759,6 @@ section > h2 {
   }
   section > h2 {
     font-size: 1.5rem;
-  }
-  /* The strip at a readable size: its right end, with the counts. */
-  .strip img {
-    height: 44px;
-    object-fit: cover;
-    object-position: right center;
   }
   /* The hero's recording already shows this ask on a phone at this width. */
   .wide-only {

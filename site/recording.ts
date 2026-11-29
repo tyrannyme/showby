@@ -8,73 +8,21 @@
 // Needs Chrome (or Chromium), ffmpeg with libvpx-vp9 and libopenh264, and
 // ImageMagick (`magick`). The build does not need any of them: the recordings
 // it writes are committed with the other captures.
-import { mkdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { root } from "./assets.ts";
 import { launch, type Page, type Viewport } from "./cdp.ts";
+import { clipsReady, click, find, key, needs, run, scratch, servePage, toAsk } from "./shots.ts";
 
-const dist = join(root, "packages", "web", "dist");
 const out = join(import.meta.dir, "src", "captures");
-const work = join(import.meta.dir, ".recording");
 
 /** The desk at a size whose words stay legible when the hero shows it at about 800 px. */
 const DESK: Viewport = { width: 1120, height: 700, scale: 2 };
 /** A phone, short enough that the take, the question and the answers fill it. */
 const PHONE: Viewport = { width: 390, height: 700, scale: 2, mobile: true };
 
-function run(command: string[]): void {
-  const result = Bun.spawnSync(command, { cwd: root, stdout: "ignore", stderr: "pipe" });
-  if (result.exitCode !== 0) throw new Error(`${command.join(" ")} failed:\n${result.stderr}`);
-}
-
-for (const tool of ["ffmpeg", "magick"]) {
-  if (!Bun.which(tool)) throw new Error(`${tool} is needed to encode the recordings.`);
-}
-
-run(["bun", "run", "--filter", "@showby/web", "build"]);
-rmSync(work, { recursive: true, force: true });
-mkdirSync(work, { recursive: true });
-
-// The page is a single-page app: every path that is not a file gets index.html.
-const server = Bun.serve({
-  port: 0,
-  hostname: "127.0.0.1",
-  async fetch(request) {
-    const path = decodeURIComponent(new URL(request.url).pathname);
-    if (path.includes("..")) return new Response("No.", { status: 400 });
-    const file = Bun.file(join(dist, path));
-    if (path !== "/" && (await file.exists())) return new Response(file);
-    return new Response(Bun.file(join(dist, "index.html")));
-  },
-});
-const base = `http://127.0.0.1:${server.port}`;
-
-/**
- * Where the first button or link whose text or label matches sits, in CSS
- * pixels; with `lowest`, the one lowest on the screen, such as an answer row.
- */
-async function find(page: Page, text: string, lowest = false): Promise<{ x: number; y: number }> {
-  const at = await page.eval<{ x: number; y: number } | null>(`(() => {
-    const want = ${JSON.stringify(text)};
-    const all = [...document.querySelectorAll("button, a")].filter((el) => el.offsetParent);
-    if (${lowest}) all.reverse();
-    const hit = all.find((el) => el.getAttribute("aria-label") === want)
-      ?? all.find((el) => el.innerText.replace(/\\s+/g, " ").trim().startsWith(want));
-    if (!hit) return null;
-    const r = hit.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  })()`);
-  if (!at) throw new Error(`Nothing to press named "${text}".`);
-  return at;
-}
-
-async function click(page: Page, text: string): Promise<void> {
-  const { x, y } = await find(page, text);
-  for (const event of ["mousePressed", "mouseReleased"]) {
-    const params = { type: event, x, y, button: "left", clickCount: 1 };
-    await page.send("Input.dispatchMouseEvent", params);
-  }
-}
+needs("ffmpeg", "magick");
+const work = scratch("recording");
+const { base, stop } = servePage();
 
 /** A finger on the button for a moment, so its pressed look shows. */
 async function tap(page: Page, text: string, lowest = false): Promise<void> {
@@ -82,20 +30,6 @@ async function tap(page: Page, text: string, lowest = false): Promise<void> {
   await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
   await Bun.sleep(140);
   await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-}
-
-/** One key, with Alt held when `alt` is set. */
-async function key(page: Page, letter: string, alt = false): Promise<void> {
-  const code = /^[a-z]$/i.test(letter) ? `Key${letter.toUpperCase()}` : "Slash";
-  const keyCode = letter === "/" ? 191 : letter.toUpperCase().charCodeAt(0);
-  const modifiers = alt ? 1 : 0;
-  const common = { key: letter, code, windowsVirtualKeyCode: keyCode, modifiers };
-  await page.send("Input.dispatchKeyEvent", {
-    type: "keyDown",
-    ...common,
-    ...(alt ? {} : { text: letter }),
-  });
-  await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...common });
 }
 
 async function type(page: Page, text: string): Promise<void> {
@@ -219,15 +153,9 @@ try {
   await phone.until(`document.body.innerText.includes("Turn on notifications")`);
   await click(phone, "Not now");
   await phone.until(`!document.body.innerText.includes("Bring back")`, 30000);
-  for (let tries = 0; tries < 6; tries++) {
-    if (await phone.eval<boolean>(`document.body.innerText.includes("Which intro reads best")`))
-      break;
-    await click(phone, "Next");
-    await Bun.sleep(500);
-  }
-  await phone.until(`[...document.querySelectorAll("video")].every((v) => v.readyState >= 2)`);
+  await toAsk(phone, "Which intro reads best");
+  await clipsReady(phone);
   await click(phone, "Play");
-  await Bun.sleep(600);
   await record(phone, "hero-phone", 720, async () => {
     await Bun.sleep(1700);
     await tap(phone, "B Fractal");
@@ -242,15 +170,11 @@ try {
   // A desk: ask #142, a line typed, B with Alt to send it with Fractal, then the next ask.
   const desk = await browser.open(DESK);
   await desk.goto(`${base}/?mock`);
-  await desk.until(`document.body.innerText.includes("#142")`);
-  if (await desk.eval<boolean>(`document.body.innerText.includes("Dismiss")`)) {
-    await click(desk, "Dismiss");
-  }
-  await click(desk, "#142");
-  await desk.until(`document.querySelectorAll("video").length === 3`);
-  await desk.until(`[...document.querySelectorAll("video")].every((v) => v.readyState >= 2)`);
-  await click(desk, "Play");
-  await Bun.sleep(400);
+  await toAsk(desk, "Which intro reads best");
+  // Only the take's clips: the answer rows show small ones of their own.
+  await desk.until(`document.querySelectorAll('[aria-label="The take"] video').length === 3`);
+  await clipsReady(desk);
+  await click(desk, "Play", 400);
   await record(desk, "hero-desk", 1680, async () => {
     await Bun.sleep(2200);
     await key(desk, "/");
@@ -265,6 +189,6 @@ try {
   await desk.close();
 } finally {
   await browser.close();
-  server.stop(true);
+  stop();
   rmSync(work, { recursive: true, force: true });
 }

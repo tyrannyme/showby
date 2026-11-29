@@ -51,6 +51,8 @@ bun test
 
 Tests run on Linux, macOS and Windows; formatting, lint and types on Linux. `bun run fmt` fixes formatting.
 
+After a change to the page, `bun run site/readme.ts` remakes the README's pictures in `docs/images` and `bun run site/captures.ts` the site's stills (`bun run site/recording.ts` its recordings); each needs Chrome and ImageMagick, and the build needs neither.
+
 ## Tests carry requirement ids
 
 A test that covers a product requirement starts its name with the requirement's id, so anyone can find what proves a rule:
