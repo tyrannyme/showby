@@ -388,6 +388,10 @@ export const ERROR_CODES = {
   missing_blob: 409,
   /** W6: this copy has no tokens set, so it refuses everything. */
   closed: 503,
+  /** Something failed inside the server; the request itself was fine. */
+  internal: 500,
+  /** The client could not reach the server, or could not read its answer. */
+  unreachable: 503,
 } as const;
 export type ErrorCode = keyof typeof ERROR_CODES;
 

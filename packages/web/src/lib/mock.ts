@@ -1,0 +1,595 @@
+// A ShowbyClient over sample data held in memory, for demos, screenshots and
+// tests. The page uses it when the address has `?mock`. Its media lives in
+// /mock/ beside the page.
+import {
+  DEFAULT_SETTINGS,
+  ShowbyError,
+  type Ask,
+  type AskDetail,
+  type AskState,
+  type InstalledPlugin,
+  type Input,
+  type Settings,
+  type ShowbyClient,
+  type ShowbyEvent,
+  type TakeFile,
+  type Theme,
+  type Token,
+  type Verdict,
+} from "@showby/protocol";
+
+const MEDIA: Record<string, { url: string; mime: string; duration?: number }> = {
+  "clip-a": { url: "/mock/clip-a.webm", mime: "video/webm", duration: 6 },
+  "clip-b": { url: "/mock/clip-b.webm", mime: "video/webm", duration: 6 },
+  "clip-c": { url: "/mock/clip-c.webm", mime: "video/webm", duration: 6 },
+  sound: { url: "/mock/sound.ogg", mime: "audio/ogg", duration: 8 },
+  picture: { url: "/mock/picture.jpg", mime: "image/jpeg" },
+  page: { url: "/mock/page.html", mime: "text/html" },
+  notes: { url: "/mock/page.html", mime: "text/plain" },
+};
+
+type Spec = {
+  id: number;
+  lane: string;
+  question: string;
+  note?: string;
+  thing?: string;
+  choices?: string[];
+  /** Each choice is shown by the file of the same index. */
+  choiceFiles?: boolean;
+  files: { media: keyof typeof MEDIA; name: string; kind: string; label?: string }[];
+  state: AskState;
+  minutesAgo: number;
+};
+
+const PRICE = DEFAULT_SETTINGS.price;
+
+const copy = <T>(value: T): T => structuredClone(value);
+
+function priceOf(kind: string, duration?: number): number {
+  if (kind === "clip") return duration === undefined ? PRICE.unknown : duration + PRICE.clipExtra;
+  if (kind === "sound") return duration === undefined ? PRICE.unknown : duration + PRICE.soundExtra;
+  if (kind === "picture") return PRICE.picture;
+  if (kind === "page") return PRICE.page;
+  return PRICE.unknown;
+}
+
+const SPECS: Spec[] = [
+  {
+    id: 131,
+    lane: "game/ui-polish",
+    question: "Does the pause menu fade feel right?",
+    thing: "pause-menu-fade",
+    choices: ["Yes", "Too slow"],
+    files: [{ media: "clip-c", name: "pause-fade.webm", kind: "clip" }],
+    state: "answered",
+    minutesAgo: 220,
+  },
+  {
+    id: 136,
+    lane: "game/ui-polish",
+    question: "Which intro reads best on the title screen?",
+    thing: "title-intro",
+    choices: ["Bars", "Fractal", "Sweep"],
+    choiceFiles: true,
+    files: [
+      { media: "clip-a", name: "intro-bars.webm", kind: "clip" },
+      { media: "clip-b", name: "intro-fractal.webm", kind: "clip" },
+    ],
+    state: "superseded",
+    minutesAgo: 90,
+  },
+  {
+    id: 139,
+    lane: "art/icons",
+    question: "Is the save icon readable at 16 px?",
+    thing: "save-icon",
+    files: [{ media: "picture", name: "save-16.jpg", kind: "picture" }],
+    state: "returned",
+    minutesAgo: 70,
+  },
+  {
+    id: 142,
+    lane: "game/ui-polish",
+    question: "Which intro reads best on the title screen?",
+    note: "Plays once when the game starts. It should feel calm, not busy.",
+    thing: "title-intro",
+    choices: ["Bars", "Fractal", "Sweep"],
+    choiceFiles: true,
+    files: [
+      { media: "clip-a", name: "intro-bars.webm", kind: "clip", label: "Bars" },
+      { media: "clip-b", name: "intro-fractal.webm", kind: "clip", label: "Fractal" },
+      { media: "clip-c", name: "intro-sweep.webm", kind: "clip", label: "Sweep" },
+    ],
+    state: "open",
+    minutesAgo: 34,
+  },
+  {
+    id: 145,
+    lane: "art/backgrounds",
+    question: "Is this forest backdrop ready to ship?",
+    note: "Level 2, behind the parallax layers.",
+    thing: "forest-backdrop",
+    choices: ["Ship it", "Needs another pass"],
+    files: [{ media: "picture", name: "forest-backdrop.jpg", kind: "picture" }],
+    state: "open",
+    minutesAgo: 21,
+  },
+  {
+    id: 147,
+    lane: "audio/sfx",
+    question: "Does this chime fit the menu confirm?",
+    thing: "menu-confirm-chime",
+    files: [{ media: "sound", name: "confirm-chime.ogg", kind: "sound" }],
+    state: "open",
+    minutesAgo: 12,
+  },
+  {
+    id: 150,
+    lane: "web/landing",
+    question: "Does the hero look right on a desktop screen?",
+    thing: "landing-hero",
+    choices: ["Looks right", "Spacing is off", "Wrong colours"],
+    files: [{ media: "page", name: "index.html", kind: "page" }],
+    state: "open",
+    minutesAgo: 6,
+  },
+  {
+    id: 151,
+    lane: "game/levels",
+    question: "Pick the lighting for level 3",
+    note: "Both renders use the same camera path.",
+    thing: "level-3-lighting",
+    choices: ["Warm", "Cold"],
+    choiceFiles: true,
+    files: [
+      { media: "clip-b", name: "level3-warm.webm", kind: "clip", label: "Warm" },
+      { media: "clip-c", name: "level3-cold.webm", kind: "clip", label: "Cold" },
+    ],
+    state: "held",
+    minutesAgo: 4,
+  },
+  {
+    id: 152,
+    lane: "art/icons",
+    question: "Is the new save icon readable at 16 px?",
+    thing: "save-icon",
+    files: [{ media: "picture", name: "save-16-v2.jpg", kind: "picture" }],
+    state: "held",
+    minutesAgo: 2,
+  },
+  {
+    id: 153,
+    lane: "tools/export",
+    question: "Is this export log what you expected?",
+    thing: "export-log",
+    files: [{ media: "notes", name: "export.log", kind: "file" }],
+    state: "open",
+    minutesAgo: 1,
+  },
+];
+
+function build(spec: Spec, now: number): Ask {
+  const at = new Date(now - spec.minutesAgo * 60_000).toISOString();
+  const files: TakeFile[] = spec.files.map((file, index) => {
+    const media = MEDIA[file.media]!;
+    return {
+      index,
+      name: file.name,
+      label: file.label,
+      blob: index.toString(16).padStart(64, "a"),
+      size: 120_000 + index * 4_000,
+      mime: media.mime,
+      kind: file.kind,
+      duration: media.duration,
+      price: priceOf(file.kind, media.duration),
+    };
+  });
+  return {
+    id: spec.id,
+    lane: spec.lane,
+    question: spec.question,
+    note: spec.note,
+    thing: spec.thing,
+    choices: (spec.choices ?? []).map((label, index) => ({
+      label,
+      file: spec.choiceFiles ? index : undefined,
+    })),
+    files,
+    state: spec.state,
+    place: spec.state === "open" ? "window" : undefined,
+    price: files.reduce((sum, file) => sum + file.price, 0),
+    createdAt: at,
+    queuedAt: at,
+  };
+}
+
+/** A client over sample data, plus a way to follow its events and to stage R7. */
+export function createMockClient(now = Date.now()) {
+  const asks = new Map<number, Ask>();
+  const media = new Map<string, string>();
+  const verdicts: Verdict[] = [];
+  const history = new Map<number, { seq: number; at: string; type: string; data?: unknown }[]>();
+  const events: ShowbyEvent[] = [];
+  const listeners = new Set<(event: ShowbyEvent) => void>();
+  let settings: Settings = structuredClone({
+    ...DEFAULT_SETTINGS,
+    heldLanes: ["game/levels", "art/*"],
+  });
+  let themes: Theme[] = [
+    { id: "room", name: "Room", scheme: "dark", tokens: {}, builtin: true },
+    { id: "paper", name: "Paper", scheme: "light", tokens: {}, builtin: true },
+    {
+      id: "slate",
+      name: "Slate",
+      scheme: "dark",
+      tokens: { background: "#202226", surface: "#26282d", accent: "#7cc4fa" },
+    },
+  ];
+  let plugins: InstalledPlugin[] = [
+    {
+      manifest: {
+        id: "frame-compare",
+        name: "Frame compare",
+        version: "0.2.0",
+        description: "A wipe between two clips, for spotting small differences.",
+        controls: [{ id: "wipe", name: "Wipe", kinds: ["clip"] }],
+      },
+      enabled: true,
+      files: [],
+      installedAt: new Date(now - 86_400_000 * 3).toISOString(),
+    },
+    {
+      manifest: {
+        id: "gltf",
+        name: "glTF viewer",
+        version: "1.0.1",
+        description: "Shows .glb models you can turn.",
+        kinds: [{ kind: "model", name: "3D model", match: { ext: [".glb"] }, price: 20 }],
+      },
+      enabled: false,
+      files: [],
+      installedAt: new Date(now - 86_400_000).toISOString(),
+    },
+  ];
+  let tokens: Token[] = [
+    {
+      id: 1,
+      name: "orchestrator",
+      scopes: ["review", "watch"],
+      createdAt: new Date(now - 86_400_000 * 2).toISOString(),
+      lastUsedAt: new Date(now - 600_000).toISOString(),
+    },
+    {
+      id: 2,
+      name: "ui agents",
+      scopes: ["ask"],
+      lane: "game/*",
+      createdAt: new Date(now - 86_400_000).toISOString(),
+    },
+  ];
+  let nextId = 160;
+  let seq = 0;
+
+  for (const spec of SPECS) {
+    const ask = build(spec, now);
+    asks.set(ask.id, ask);
+    spec.files.forEach((file, index) => media.set(`${ask.id}/${index}`, MEDIA[file.media]!.url));
+    history.set(ask.id, [{ seq: ++seq, at: ask.createdAt, type: "ask.created" }]);
+  }
+  link(136, 142);
+  const pause = asks.get(131)!;
+  answerAsk(pause, { kind: "choice", choice: 0, text: "Feels calm." }, false);
+  asks.get(139)!.returnReason = "The icon is blurred at 16 px; export it at 1x.";
+  link(139, 152);
+
+  function link(old: number, next: number) {
+    asks.get(old)!.replacedBy = next;
+    asks.get(next)!.replaces = old;
+  }
+
+  function emit(type: ShowbyEvent["type"], ask?: Ask, data?: unknown) {
+    const event: ShowbyEvent = {
+      seq: ++seq,
+      at: new Date().toISOString(),
+      type,
+      askId: ask?.id,
+      lane: ask?.lane,
+      data,
+    };
+    events.push(event);
+    if (ask) history.get(ask.id)?.push({ seq: event.seq, at: event.at, type, data });
+    // Let the caller's promise settle first, as a server would.
+    setTimeout(() => listeners.forEach((listener) => listener(event)), 0);
+  }
+
+  function answerAsk(ask: Ask, answer: Verdict["answer"], announce = true) {
+    const verdict: Verdict = {
+      id: verdicts.length + 1,
+      askId: ask.id,
+      at: new Date().toISOString(),
+      answer,
+    };
+    verdicts.push(verdict);
+    ask.state = "answered";
+    ask.place = undefined;
+    ask.verdict = verdict;
+    if (announce) emit("ask.answered", ask, { verdict });
+  }
+
+  function get(id: number): Ask {
+    const ask = asks.get(id);
+    if (!ask) throw new ShowbyError("not_found", `There is no ask ${id}.`);
+    return ask;
+  }
+
+  function sorted(filter: (ask: Ask) => boolean) {
+    return [...asks.values()].filter(filter).toSorted((a, b) => a.id - b.id);
+  }
+
+  const client: ShowbyClient = {
+    async me() {
+      return {
+        scopes: ["ask", "review", "answer", "watch", "admin"],
+        host: "local",
+        open: true,
+        version: "0.0.0-demo",
+      };
+    },
+    async ask(input: Input<"ask">) {
+      const id = nextId++;
+      const ask: Ask = {
+        id,
+        lane: input.lane,
+        question: input.question,
+        note: input.note,
+        thing: input.thing,
+        choices: input.choices ?? [],
+        files: [],
+        state: "open",
+        place: "window",
+        price: 0,
+        createdAt: new Date().toISOString(),
+        queuedAt: new Date().toISOString(),
+      };
+      asks.set(id, ask);
+      history.set(id, []);
+      emit("ask.created", ask);
+      return { ask: copy(ask), replaced: [], warnings: [] };
+    },
+    async withdraw({ id }) {
+      const ask = get(id);
+      ask.state = "withdrawn";
+      emit("ask.withdrawn", ask);
+      return copy(ask);
+    },
+    async inbox() {
+      return { letters: [] };
+    },
+    async ack({ ids }) {
+      return { acked: ids.length };
+    },
+    async queue() {
+      const open = sorted((ask) => ask.state === "open");
+      const awake = open.filter(
+        (ask) => !ask.snoozedUntil || Date.parse(ask.snoozedUntil) < Date.now(),
+      );
+      const window: Ask[] = [];
+      let price = 0;
+      for (const ask of awake) {
+        if (window.length > 0 && price + ask.price > settings.windowSeconds) break;
+        window.push(ask);
+        price += ask.price;
+      }
+      const waiting = awake.length - window.length;
+      return {
+        window: copy(window),
+        windowPrice: price,
+        waiting: { count: waiting + 4, price: 380 },
+        snoozed: open.length - awake.length,
+        held: sorted((ask) => ask.state === "held").length,
+      };
+    },
+    async answer({ id, verdict }) {
+      const ask = get(id);
+      if (ask.state === "superseded") {
+        throw new ShowbyError("superseded", `Ask ${id} was replaced by ask ${ask.replacedBy}.`, {
+          replacedBy: ask.replacedBy,
+          hint: "Answer the ask that replaced it.",
+        });
+      }
+      if (ask.state !== "open")
+        throw new ShowbyError("conflict", `Ask ${id} is ${ask.state}, not open.`);
+      if (verdict.kind === "not_now") {
+        const minutes = verdict.minutes ?? settings.notNowMinutes;
+        ask.snoozedUntil = new Date(Date.now() + minutes * 60_000).toISOString();
+        ask.place = "snoozed";
+        emit("ask.snoozed", ask);
+      } else {
+        answerAsk(ask, verdict);
+      }
+      return copy(ask);
+    },
+    async unsnooze({ id }) {
+      const ask = get(id);
+      ask.snoozedUntil = undefined;
+      ask.place = "window";
+      emit("ask.unsnoozed", ask);
+      return copy(ask);
+    },
+    async setDuration({ id, index, duration }) {
+      const ask = get(id);
+      const file = ask.files[index];
+      if (file) file.duration = duration;
+      return copy(ask);
+    },
+    async held() {
+      return { asks: copy(sorted((ask) => ask.state === "held")) };
+    },
+    async release({ id, question }) {
+      const ask = get(id);
+      if (ask.state !== "held") throw new ShowbyError("conflict", `Ask ${id} is not held.`);
+      ask.state = "open";
+      ask.place = "window";
+      if (question) ask.question = question;
+      ask.queuedAt = new Date().toISOString();
+      emit("ask.released", ask, question ? { question } : undefined);
+      return copy(ask);
+    },
+    async return({ id, reason }) {
+      const ask = get(id);
+      if (ask.state !== "held") throw new ShowbyError("conflict", `Ask ${id} is not held.`);
+      ask.state = "returned";
+      ask.returnReason = reason;
+      emit("ask.returned", ask, { reason });
+      return copy(ask);
+    },
+    async getAsk({ id }): Promise<AskDetail> {
+      const ask = get(id);
+      const chain = sorted(
+        (other) => !!ask.thing && other.thing === ask.thing && other.lane === ask.lane,
+      );
+      return {
+        ask: copy(ask),
+        verdicts: copy(verdicts.filter((verdict) => verdict.askId === id)),
+        history: copy(history.get(id) ?? []),
+        takes: chain.length > 0 ? chain.map((other) => other.id) : [id],
+      };
+    },
+    async listAsks(input = {}) {
+      const limit = input.limit ?? 50;
+      const all = sorted(
+        (ask) =>
+          (!input.lane || ask.lane === input.lane) &&
+          (!input.state || ask.state === input.state) &&
+          (!input.thing || ask.thing === input.thing) &&
+          (input.before === undefined || ask.id < input.before),
+      ).toReversed();
+      const page = all.slice(0, limit);
+      return {
+        asks: copy(page),
+        next: all.length > limit ? page[page.length - 1]!.id : undefined,
+      };
+    },
+    async events(input = {}) {
+      const after = input.after ?? 0;
+      const found = events.filter((event) => event.seq > after).slice(0, input.limit ?? 500);
+      return { events: copy(found), next: found.at(-1)?.seq ?? after };
+    },
+    async getSettings() {
+      return copy(settings);
+    },
+    async putSettings(input) {
+      settings = { ...settings, ...input } as Settings;
+      emit("settings.changed");
+      return copy(settings);
+    },
+    async listThemes() {
+      return { themes: copy(themes) };
+    },
+    async putTheme(theme) {
+      themes = [...themes.filter((other) => other.id !== theme.id), theme];
+      emit("theme.changed");
+      return copy(theme);
+    },
+    async deleteTheme({ id }) {
+      const before = themes.length;
+      themes = themes.filter((theme) => theme.id !== id || theme.builtin);
+      emit("theme.changed");
+      return { deleted: themes.length < before };
+    },
+    async listPlugins() {
+      return { plugins: copy(plugins) };
+    },
+    async putPlugin(input) {
+      const plugin: InstalledPlugin = {
+        manifest: input.manifest,
+        enabled: false,
+        files: [],
+        installedAt: new Date().toISOString(),
+      };
+      plugins = [...plugins.filter((p) => p.manifest.id !== input.manifest.id), plugin];
+      emit("plugin.changed");
+      return copy(plugin);
+    },
+    async setPluginEnabled({ id, enabled }) {
+      const plugin = plugins.find((p) => p.manifest.id === id);
+      if (!plugin) throw new ShowbyError("not_found", `There is no plugin ${id}.`);
+      plugin.enabled = enabled;
+      emit("plugin.changed");
+      return copy(plugin);
+    },
+    async deletePlugin({ id }) {
+      const before = plugins.length;
+      plugins = plugins.filter((p) => p.manifest.id !== id);
+      emit("plugin.changed");
+      return { deleted: plugins.length < before };
+    },
+    async listTokens() {
+      return { tokens: copy(tokens) };
+    },
+    async createToken(input) {
+      const token: Token = {
+        id: tokens.length + 1,
+        name: input.name,
+        scopes: input.scopes,
+        lane: input.lane || undefined,
+        createdAt: new Date().toISOString(),
+      };
+      tokens = [...tokens, token];
+      return { token: copy(token), secret: `sby_demo${Math.random().toString(36).slice(2, 14)}` };
+    },
+    async revokeToken({ id }) {
+      const before = tokens.length;
+      tokens = tokens.filter((token) => token.id !== id);
+      return { revoked: tokens.length < before };
+    },
+    async hasBlob() {
+      return true;
+    },
+    async putBlob(sha256) {
+      return { sha256, size: 0 };
+    },
+    fileUrl: (askId, index) => media.get(`${askId}/${index}`) ?? "/mock/missing",
+    pluginUrl: (pluginId, path) => `/plugins/${pluginId}/${path}`,
+    async signIn() {
+      return client.me();
+    },
+    async signOut() {},
+  };
+
+  return {
+    client,
+    onEvent(listener: (event: ShowbyEvent) => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    /** R7: replace an unanswered ask with a new one about the same thing, as an agent would. */
+    supersede(id: number) {
+      const old = get(id);
+      const ask: Ask = {
+        ...copy(old),
+        id: nextId++,
+        question: old.question,
+        replaces: old.id,
+        createdAt: new Date().toISOString(),
+        queuedAt: new Date().toISOString(),
+      };
+      asks.set(ask.id, ask);
+      old.files.forEach((_, index) =>
+        media.set(`${ask.id}/${index}`, media.get(`${old.id}/${index}`)!),
+      );
+      history.set(ask.id, []);
+      old.state = "superseded";
+      old.place = undefined;
+      old.replacedBy = ask.id;
+      emit("ask.created", ask);
+      emit("ask.superseded", old, { replacedBy: ask.id });
+      return ask.id;
+    },
+  };
+}
+
+export type MockShowby = ReturnType<typeof createMockClient>;

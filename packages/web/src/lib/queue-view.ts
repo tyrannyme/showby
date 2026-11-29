@@ -1,0 +1,93 @@
+// Shapes the server's QueueView into what the queue page draws: the ask on
+// screen, the strip of the rest of the window, and the counts (Q4).
+import type { Ask, QueueView } from "@showby/protocol";
+import { rough } from "./format.ts";
+
+export interface QueueScreen {
+  /** The ask on screen, or null when the window is empty. */
+  current: Ask | null;
+  /** Its position in the window, or -1 when it is shown from outside it. */
+  index: number;
+  strip: Ask[];
+  counts: {
+    window: number;
+    waiting: number;
+    snoozed: number;
+    held: number;
+    /** A rough time for what waits behind the window. */
+    waitingTime: string;
+  };
+}
+
+/**
+ * Which ask to show. The one the person was looking at stays on screen while
+ * it is in the window; when it leaves (answered, put back), the next one in its
+ * place takes over. An ask shown from outside the window (a replacement, R7)
+ * stays until the person moves on.
+ */
+export function shapeQueue(
+  view: QueueView,
+  focusId: number | null,
+  lastIndex = 0,
+  outside: Ask | null = null,
+): QueueScreen {
+  const window = view.window;
+  let index = focusId === null ? -1 : window.findIndex((ask) => ask.id === focusId);
+  let current: Ask | null = index >= 0 ? window[index]! : null;
+  if (!current && outside && outside.id === focusId) {
+    current = outside;
+    index = -1;
+  } else if (!current && window.length > 0) {
+    index = Math.min(Math.max(lastIndex, 0), window.length - 1);
+    current = window[index]!;
+  }
+  return {
+    current,
+    index,
+    strip: window,
+    counts: {
+      window: window.length,
+      waiting: view.waiting.count,
+      snoozed: view.snoozed,
+      held: view.held,
+      waitingTime: rough(view.waiting.price),
+    },
+  };
+}
+
+/** The id to move to with the previous/next keys, wrapping round the window. */
+export function moveFocus(window: Ask[], index: number, by: number): number | null {
+  if (window.length === 0) return null;
+  const from = index < 0 ? (by > 0 ? -1 : 0) : index;
+  const next = (((from + by) % window.length) + window.length) % window.length;
+  return window[next]!.id;
+}
+
+export type Layout = "side" | "flip";
+
+/** The shape of an ask, for remembering a layout per shape: "clip,clip,clip". */
+export function askShape(ask: Pick<Ask, "files">): string {
+  return ask.files.map((file) => file.kind).join(",");
+}
+
+/** Side by side unless the person chose otherwise for this shape. */
+export function layoutFor(
+  ask: Pick<Ask, "files">,
+  remembered: Record<string, Layout | undefined>,
+): Layout {
+  return remembered[askShape(ask)] ?? "side";
+}
+
+/** The kinds the transport can drive. */
+export function hasClock(kind: string): boolean {
+  return kind === "clip" || kind === "sound";
+}
+
+/**
+ * Whether the page should report a length: when it differs from what the ask
+ * recorded by more than a tenth of a second, or the ask had none.
+ */
+export function shouldReportDuration(recorded: number | undefined, real: number): boolean {
+  if (!Number.isFinite(real) || real <= 0) return false;
+  return recorded === undefined || Math.abs(recorded - real) > 0.1;
+}

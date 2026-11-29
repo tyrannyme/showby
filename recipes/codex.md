@@ -1,0 +1,41 @@
+# Codex
+
+Checked with codex-cli 0.172.0 on Linux, 2026-11-28.
+
+## 1. Paste this into `AGENTS.md`
+
+> When you have made something a person must judge by eye or ear (a picture, a clip, a sound, a page), or need a decision only they can make, ask through Showby instead of in chat: `showby ask "<one question>" <files…> --thing <name>`, adding `--options` when each file is one choice. Use the same `--thing` when you redo it, so the new ask replaces the old one. Then carry on with other work and check with `showby answers`, which prints your answers and marks them read, or wait for one with `showby wait --ask <id>`. If you have nothing left to do, stop instead, and add this to the last ask before you stop, so you are woken when it is answered: `--wake "codex exec resume -c sandbox_mode=workspace-write $CODEX_THREAD_ID \"Showby has an answer for you. Run showby answers and carry on.\""`. When you are woken, run `showby answers` and act on what it says.
+
+## 2. Let Codex reach Showby
+
+Codex's `workspace-write` sandbox blocks the network, the loopback address included, and writes outside the workspace. Checked: inside it, `curl http://127.0.0.1:<port>/` failed and a file outside the workspace could not be written. `showby` needs both, so add this to `~/.codex/config.toml`, with Showby's data folder written out in full (`~/.local/share/showby` on Linux, `~/Library/Application Support/showby` on macOS, `%LOCALAPPDATA%\showby` on Windows, or `SHOWBY_HOME`):
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+writable_roots = ["/full/path/to/showby/data"]
+```
+
+Checked with the same keys given as `-c` overrides: loopback and the outside folder both worked.
+
+Start Showby yourself, with `showby serve` in its own terminal, before the agent asks. Otherwise the first `showby` command starts the server and its waker from inside the sandbox, where they would stay.
+
+## 3. How it is woken
+
+The agent runs `showby ask --wake` itself, so its shell expands `$CODEX_THREAD_ID` and the stored command names the session. When the answer arrives, the waker runs that command in the folder where the agent asked.
+
+- **The session id.** Codex sets `CODEX_THREAD_ID` in every command it runs. Checked: inside `codex exec`, it matched the `thread_id` that `--json` reported.
+- **The resume.** `codex exec resume <id> "<prompt>"` adds a turn to that same session and exits. Checked: the resumed run reported the same `thread_id`, remembered the earlier turn, and answered the new prompt.
+- **Permissions.** A resumed session does not keep its sandbox; `codex exec` starts read-only. Checked: a session started with `-s workspace-write` came back read-only. `codex exec resume` has no `--sandbox` flag, so the wake sets it with `-c sandbox_mode=workspace-write`. Checked: with it, the resumed session could write files again. `codex exec` never stops to ask for approval, so anything outside the sandbox fails.
+
+## 4. A session that is still open
+
+Codex refuses to resume a session another process holds: `thread … already has an active writer`, with exit code 1. Checked twice: while a `codex exec` turn was running, and while the session sat idle in an open `codex resume` terminal. So a wake never runs a second copy. The waker tries up to 5 times in all over about a minute, then gives up and records it under `wakes/failed`. The answer is not lost: it stays unread until something runs `showby answers`, so in the open session, run it (or ask the agent to).
+
+## On Windows
+
+Codex runs commands in PowerShell there, so the variable and the inner quotes are written differently (not yet checked on Windows):
+
+```
+--wake "codex exec resume -c sandbox_mode=workspace-write $env:CODEX_THREAD_ID `"Showby has an answer for you. Run showby answers and carry on.`""
+```

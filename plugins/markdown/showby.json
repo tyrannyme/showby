@@ -1,0 +1,15 @@
+{
+  "id": "markdown",
+  "name": "Markdown",
+  "version": "1.0.0",
+  "description": "Shows Markdown files as formatted text. HTML inside a file stays text and pictures become links.",
+  "entry": "index.js",
+  "kinds": [
+    {
+      "kind": "doc",
+      "name": "Markdown",
+      "match": { "ext": [".md", ".markdown"], "mime": ["text/markdown", "text/x-markdown"] },
+      "price": 30
+    }
+  ]
+}

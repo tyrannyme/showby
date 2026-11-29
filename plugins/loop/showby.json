@@ -1,0 +1,8 @@
+{
+  "id": "loop",
+  "name": "Loop",
+  "version": "1.0.0",
+  "description": "Play one stretch of a clip or sound over and over: mark where it starts and ends, by key or click.",
+  "entry": "index.js",
+  "controls": [{ "id": "loop", "name": "A/B loop", "kinds": ["clip", "sound"] }]
+}

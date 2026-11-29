@@ -1,0 +1,106 @@
+import { describe, expect, test } from "bun:test";
+import type { Ask, QueueView } from "@showby/protocol";
+import { clock, playhead, rough } from "./format.ts";
+import { askShape, layoutFor, moveFocus, shapeQueue, shouldReportDuration } from "./queue-view.ts";
+
+function ask(id: number, kinds: string[] = ["clip"]): Ask {
+  return {
+    id,
+    lane: "lane",
+    question: `Question ${id}?`,
+    choices: [],
+    files: kinds.map((kind, index) => ({
+      index,
+      name: `${index}`,
+      blob: "0".repeat(64),
+      size: 1,
+      mime: "video/webm",
+      kind,
+      price: 10,
+    })),
+    state: "open",
+    place: "window",
+    price: 10,
+    createdAt: "2026-11-28T10:00:00Z",
+    queuedAt: "2026-11-28T10:00:00Z",
+  };
+}
+
+function view(ids: number[]): QueueView {
+  return {
+    window: ids.map((id) => ask(id)),
+    windowPrice: ids.length * 10,
+    waiting: { count: 5, price: 420 },
+    snoozed: 1,
+    held: 2,
+  };
+}
+
+describe("shaping the queue", () => {
+  test("R1: the first ask in the window is on screen by default", () => {
+    const screen = shapeQueue(view([3, 4, 5]), null);
+    expect(screen.current?.id).toBe(3);
+    expect(screen.strip.map((a) => a.id)).toEqual([3, 4, 5]);
+  });
+
+  test("Q4: counts and a rough time for what waits", () => {
+    const { counts } = shapeQueue(view([3]), null);
+    expect(counts).toEqual({
+      window: 1,
+      waiting: 5,
+      snoozed: 1,
+      held: 2,
+      waitingTime: "about 7 min",
+    });
+  });
+
+  test("the ask in focus stays while it is in the window", () => {
+    expect(shapeQueue(view([3, 4, 5]), 4).current?.id).toBe(4);
+  });
+
+  test("after an answer, the next ask takes the same place", () => {
+    const screen = shapeQueue(view([3, 5]), 4, 1);
+    expect(screen.current?.id).toBe(5);
+    expect(shapeQueue(view([3]), 4, 1).current?.id).toBe(3);
+    expect(shapeQueue(view([]), 4, 1).current).toBeNull();
+  });
+
+  test("R7: a replacing ask outside the window stays on screen", () => {
+    const replacement = ask(9);
+    const screen = shapeQueue(view([3]), 9, 0, replacement);
+    expect(screen.current?.id).toBe(9);
+    expect(screen.index).toBe(-1);
+  });
+
+  test("moving along the strip wraps round", () => {
+    const window = view([3, 4, 5]).window;
+    expect(moveFocus(window, 2, 1)).toBe(3);
+    expect(moveFocus(window, 0, -1)).toBe(5);
+    expect(moveFocus(window, -1, 1)).toBe(3);
+    expect(moveFocus([], 0, 1)).toBeNull();
+  });
+
+  test("R2: the layout is remembered per shape of ask", () => {
+    const three = ask(1, ["clip", "clip", "clip"]);
+    expect(askShape(three)).toBe("clip,clip,clip");
+    expect(layoutFor(three, {})).toBe("side");
+    expect(layoutFor(three, { "clip,clip,clip": "flip" })).toBe("flip");
+    expect(layoutFor(ask(2, ["picture"]), { "clip,clip,clip": "flip" })).toBe("side");
+  });
+
+  test("a length is reported only when it differs", () => {
+    expect(shouldReportDuration(undefined, 6)).toBe(true);
+    expect(shouldReportDuration(6, 6.04)).toBe(false);
+    expect(shouldReportDuration(5, 6)).toBe(true);
+    expect(shouldReportDuration(5, Number.NaN)).toBe(false);
+  });
+
+  test("times read as times", () => {
+    expect(clock(65)).toBe("1:05");
+    expect(clock(3725)).toBe("1:02:05");
+    expect(playhead(3.24)).toBe("0:03.2");
+    expect(rough(30)).toBe("under a minute");
+    expect(rough(0)).toBe("nothing");
+    expect(rough(5400)).toBe("about 1.5 h");
+  });
+});

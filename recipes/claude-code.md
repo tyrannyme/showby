@@ -1,0 +1,37 @@
+# Claude Code
+
+Checked with Claude Code 2.1.332 on Linux, 2026-11-28.
+
+## 1. Paste this into `CLAUDE.md`
+
+> When you have made something a person must judge by eye or ear (a picture, a clip, a sound, a page), or need a decision only they can make, ask through Showby instead of in chat: `showby ask "<one question>" <files…> --thing <name>`, adding `--options` when each file is one choice. Use the same `--thing` when you redo it, so the new ask replaces the old one. Then carry on with other work and check with `showby answers`, which prints your answers and marks them read, or wait for one with `showby wait --ask <id>`. If you have nothing left to do, stop instead, and add this to the last ask before you stop, so you are woken when it is answered: `--wake "claude agents --json | grep -q $CLAUDE_CODE_SESSION_ID && exit 1; claude --resume $CLAUDE_CODE_SESSION_ID -p \"Showby has an answer for you. Run showby answers and carry on.\" --permission-mode acceptEdits"`. When you are woken, run `showby answers` and act on what it says.
+
+Change `acceptEdits` to the permission mode you want the woken agent to work in (see below). So that the woken agent can run `showby answers` without a prompt nobody will see, allow it in the project's `.claude/settings.json`:
+
+```json
+{ "permissions": { "allow": ["Bash(showby *)"] } }
+```
+
+## 2. How it is woken
+
+The agent runs `showby ask --wake` itself, so its shell expands `$CLAUDE_CODE_SESSION_ID` and the stored command names the session. When the answer arrives, the waker runs that command in the folder where the agent asked.
+
+- **The session id.** Claude Code sets `CLAUDE_CODE_SESSION_ID` in every command it runs. Checked: inside `claude -p`, `printenv CLAUDE_CODE_SESSION_ID` printed the same id that `--output-format json` reported as `session_id`.
+- **The resume.** `claude --resume <id> -p "<prompt>"` adds a turn to that same session and exits. Checked: the resumed run kept the session id, remembered the earlier turn, and answered the new prompt. It also worked from another folder and from inside another Claude Code session's environment, which is where a waker started by `showby ask` runs.
+- **Permissions.** A resumed session does not keep the mode it had; it uses your settings and the flags in the command. Checked: a session started with `--permission-mode acceptEdits` and resumed without the flag had its file write denied. Put the mode in the wake. `bypassPermissions` works too, but the woken agent then acts with no checks at all.
+
+## 3. A session that is still open
+
+`claude --resume <id> -p` does not refuse a session that is running. Checked: a second `claude --resume -p` ran a full turn into a session while the first process was still in the middle of its own.
+
+So the wake looks first. `claude agents --json` lists the interactive and background sessions open on this machine with their `sessionId`. If the session is listed, the wake exits 1 without resuming it. The waker tries up to 5 times in all over about a minute, then gives up and records it under `wakes/failed`. The answer is not lost: it stays unread until something runs `showby answers`, so in the open session, run it (or ask the agent to). Checked: the guard exits 1 for a session that is open and wakes one that has stopped.
+
+What was not checked: an idle Claude Code terminal appearing in that list. `--help` says interactive sessions are listed, and an open interactive session was listed while busy. Headless `claude -p` runs are not listed, which is why the wake goes only on the ask the agent stops after.
+
+## On Windows
+
+The waker runs wake commands with `cmd.exe`, which has no `grep`. Use `findstr` instead (not yet checked on Windows):
+
+```
+--wake "claude agents --json | findstr /c:$CLAUDE_CODE_SESSION_ID >nul && exit 1 || claude --resume $CLAUDE_CODE_SESSION_ID -p \"Showby has an answer for you. Run showby answers and carry on.\" --permission-mode acceptEdits"
+```

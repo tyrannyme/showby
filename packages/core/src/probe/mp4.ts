@@ -1,0 +1,77 @@
+// ISO base media (mp4, mov, m4a): the length is in moov/mvhd. moov may sit after
+// a large mdat, so top-level boxes are walked by reading only their headers.
+import type { Reader, View } from "./bytes.ts";
+
+/** The type for an ftyp box at the start of the file, or undefined. */
+export function mp4Mime(head: View): string | undefined {
+  if (!head.is(4, "ftyp")) return undefined;
+  const size = Math.min(head.length, head.u32(0));
+  const brands: string[] = [];
+  for (let o = 8; o + 4 <= size; o += o === 8 ? 8 : 4) brands.push(head.ascii(o, 4));
+  const major = brands[0] ?? "";
+  if (major === "avif" || major === "avis" || brands.includes("avif")) return "image/avif";
+  if (["heic", "heix", "mif1", "msf1"].includes(major)) return "image/heic";
+  if (major === "qt  ") return "video/quicktime";
+  if (["M4A ", "M4B ", "M4P ", "F4A ", "F4B "].includes(major)) return "audio/mp4";
+  return "video/mp4";
+}
+
+/** QuickTime files from old tools may start with a box other than ftyp. */
+export function isBareMov(head: View): boolean {
+  return ["moov", "mdat", "wide", "pnot"].some((t) => head.is(4, t)) && head.u32(0) >= 8;
+}
+
+interface Box {
+  offset: number;
+  header: number;
+  size: number;
+}
+
+async function findBox(r: Reader, start: number, end: number, type: string): Promise<Box | null> {
+  let offset = start;
+  for (let i = 0; i < 4096 && offset + 8 <= end; i++) {
+    const h = await r.read(offset, 16);
+    if (h.length < 8) return null;
+    let size = h.u32(0);
+    let header = 8;
+    if (size === 1) {
+      if (h.length < 16) return null;
+      size = h.u64(8);
+      header = 16;
+    } else if (size === 0) {
+      size = end - offset;
+    }
+    if (size < header) return null;
+    if (h.is(4, type)) return { offset, header, size: Math.min(size, end - offset) };
+    offset += size;
+  }
+  return null;
+}
+
+export async function mp4Duration(r: Reader): Promise<number | undefined> {
+  const moov = await findBox(r, 0, r.size, "moov");
+  if (!moov) return undefined;
+  const start = moov.offset + moov.header;
+  const end = moov.offset + moov.size;
+  const mvhd = await findBox(r, start, end, "mvhd");
+  if (!mvhd) return undefined;
+  const v = await r.read(mvhd.offset + mvhd.header, 32);
+  const long = v.u8(0) === 1;
+  const timescale = v.u32(long ? 20 : 12);
+  let duration = long ? v.u64(24) : v.u32(16);
+  const unknown = long
+    ? v.u32(24) === 0xffffffff && v.u32(28) === 0xffffffff
+    : duration === 0xffffffff;
+  if (unknown || duration === 0) {
+    // A fragmented file may carry its length in moov/mvex/mehd instead.
+    duration = 0;
+    const mvex = await findBox(r, start, end, "mvex");
+    const mehd =
+      mvex && (await findBox(r, mvex.offset + mvex.header, mvex.offset + mvex.size, "mehd"));
+    if (mehd) {
+      const m = await r.read(mehd.offset + mehd.header, 12);
+      duration = m.u8(0) === 1 ? m.u64(4) : m.u32(4);
+    }
+  }
+  return timescale > 0 && duration > 0 ? duration / timescale : undefined;
+}

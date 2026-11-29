@@ -1,0 +1,207 @@
+// Wakes are files, so they survive restarts (B3). The command stays here (B5).
+//
+//   wakes/<key>.json                 waiting for its letter
+//   wakes/running/<pid>~<key>.json   claimed by a waker, by atomic rename
+//   wakes/done/<key>.json            its command ran and exited 0
+//   wakes/failed/<key>.json          its command kept failing
+//
+// Nothing is deleted. A claim left by a waker that died goes back to waiting.
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import type { Letter } from "@showby/protocol";
+
+export interface Wake {
+  server: string;
+  lane: string;
+  askId: number;
+  command: string;
+  cwd: string;
+  createdAt: string;
+  /** Failed runs so far. */
+  attempts?: number;
+  /** Not before this time, after a failure. */
+  nextAt?: string;
+  /** The letter that triggered it, kept so a retry does not depend on the inbox. */
+  letter?: Letter;
+  lastExitCode?: number;
+  finishedAt?: string;
+}
+
+export function wakesDir(stateDir: string): string {
+  return join(stateDir, "wakes");
+}
+
+export function wakeKey(server: string, askId: number): string {
+  const digest = createHash("sha256").update(server).digest("hex").slice(0, 12);
+  return `${digest}-${askId}`;
+}
+
+function writeAtomic(path: string, value: unknown): void {
+  const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  renameSync(tmp, path);
+}
+
+function readWake(path: string): Wake | undefined {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as Wake;
+  } catch {
+    return undefined;
+  }
+}
+
+export function addWake(stateDir: string, wake: Wake): string {
+  const dir = wakesDir(stateDir);
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, `${wakeKey(wake.server, wake.askId)}.json`);
+  writeAtomic(path, wake);
+  return path;
+}
+
+export interface Stored {
+  key: string;
+  wake: Wake;
+}
+
+export function listWaiting(stateDir: string): Stored[] {
+  return readFolder(wakesDir(stateDir));
+}
+
+export function listFinished(stateDir: string, folder: "done" | "failed"): Stored[] {
+  return readFolder(join(wakesDir(stateDir), folder));
+}
+
+function readFolder(dir: string): Stored[] {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names
+    .filter((name) => name.endsWith(".json"))
+    .flatMap((name) => {
+      const wake = readWake(join(dir, name));
+      return wake ? [{ key: name.slice(0, -".json".length), wake }] : [];
+    });
+}
+
+export function isWaiting(stateDir: string, key: string): boolean {
+  return existsSync(join(wakesDir(stateDir), `${key}.json`));
+}
+
+/** A claimed wake: only the waker that renamed it holds this. */
+export interface Claim {
+  key: string;
+  path: string;
+  wake: Wake;
+}
+
+export function claim(stateDir: string, key: string): Claim | undefined {
+  const dir = wakesDir(stateDir);
+  mkdirSync(join(dir, "running"), { recursive: true });
+  const path = join(dir, "running", `${process.pid}~${key}.json`);
+  try {
+    renameSync(join(dir, `${key}.json`), path);
+  } catch {
+    return undefined; // another waker got there first, or it is already done
+  }
+  const wake = readWake(path);
+  if (!wake) return undefined;
+  return { key, path, wake };
+}
+
+/** Moves a claimed wake to done, failed, or back to waiting, with its updated record. */
+export function settle(stateDir: string, held: Claim, to: "done" | "failed" | "waiting"): void {
+  const dir = wakesDir(stateDir);
+  const target =
+    to === "waiting" ? join(dir, `${held.key}.json`) : join(dir, to, `${held.key}.json`);
+  if (to !== "waiting") mkdirSync(join(dir, to), { recursive: true });
+  writeAtomic(held.path, held.wake);
+  renameSync(held.path, target);
+}
+
+export function isAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Puts back claims whose waker is gone, so they run again. */
+export function recover(stateDir: string): number {
+  const running = join(wakesDir(stateDir), "running");
+  let names: string[];
+  try {
+    names = readdirSync(running);
+  } catch {
+    return 0;
+  }
+  let count = 0;
+  for (const name of names) {
+    const match = /^(\d+)~(.+\.json)$/.exec(name);
+    if (!match?.[1] || !match[2] || isAlive(Number(match[1]))) continue;
+    try {
+      renameSync(join(running, name), join(wakesDir(stateDir), match[2]));
+      count++;
+    } catch {
+      // another waker recovered it
+    }
+  }
+  return count;
+}
+
+const LOCK = "waker.lock";
+
+/** The pid of a live waker holding the lock, if any. */
+export function lockHolder(stateDir: string): number | undefined {
+  try {
+    const pid = Number(readFileSync(join(stateDir, LOCK), "utf8").trim());
+    return isAlive(pid) ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Takes the waker lock if free. Returns a release function, or undefined if held. */
+export function takeLock(stateDir: string): (() => void) | undefined {
+  mkdirSync(stateDir, { recursive: true });
+  const path = join(stateDir, LOCK);
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      const fd = openSync(path, "wx");
+      writeFileSync(fd, String(process.pid));
+      closeSync(fd);
+      return () => {
+        try {
+          if (readFileSync(path, "utf8").trim() === String(process.pid)) unlinkSync(path);
+        } catch {
+          // already gone
+        }
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (lockHolder(stateDir) !== undefined) return undefined;
+      try {
+        unlinkSync(path); // left by a waker that died
+      } catch {
+        // someone else cleared it
+      }
+    }
+  }
+  return undefined;
+}

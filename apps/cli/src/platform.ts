@@ -1,0 +1,53 @@
+// The real world for main.ts: starting this program in the background and opening a browser.
+import { spawn } from "node:child_process";
+import { closeSync, mkdirSync, openSync } from "node:fs";
+import { dirname } from "node:path";
+
+/**
+ * How to run this same program again. A compiled binary is its own
+ * executable; under `bun run src/main.ts` it is bun plus the script.
+ */
+export function selfCommand(main = Bun.main, execPath = process.execPath): string[] {
+  const compiled = main.startsWith("/$bunfs/") || /[\\/]~BUN[\\/]/.test(main);
+  return compiled ? [execPath] : [execPath, main];
+}
+
+export function startBackground(args: string[], logFile: string): void {
+  mkdirSync(dirname(logFile), { recursive: true });
+  const fd = openSync(logFile, "a");
+  const [file, ...rest] = [...selfCommand(), ...args];
+  const child = spawn(file as string, rest, {
+    detached: true,
+    stdio: ["ignore", fd, fd],
+    windowsHide: true,
+    env: process.env,
+  });
+  child.unref();
+  closeSync(fd);
+}
+
+export function openCommand(url: string, platform = process.platform): string[] {
+  if (platform === "darwin") return ["open", url];
+  // `start` is built into cmd; the empty string is the window title.
+  if (platform === "win32") return ["cmd", "/d", "/c", "start", '""', url.replace(/&/g, "^&")];
+  return ["xdg-open", url];
+}
+
+export function openUrl(url: string): Promise<void> {
+  const [file, ...args] = openCommand(url);
+  return new Promise((resolve, reject) => {
+    const child = spawn(file as string, args, {
+      stdio: "ignore",
+      detached: true,
+      windowsHide: true,
+      windowsVerbatimArguments: process.platform === "win32",
+    });
+    child.once("error", (error) =>
+      reject(new Error(`Could not open a browser (${error.message}). Open ${url} yourself.`)),
+    );
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
+}

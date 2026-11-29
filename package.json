@@ -9,7 +9,7 @@
   ],
   "type": "module",
   "scripts": {
-    "check": "tsc --noEmit -p tsconfig.json",
+    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/plugin && tsc --noEmit -p plugins && bun run --filter @showby/web check && bun run --filter @showby/cloudflare check",
     "lint": "oxlint",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",

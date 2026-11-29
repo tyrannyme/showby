@@ -1,0 +1,62 @@
+// The app over the real core: upload, ask, answer, read the letter, ack.
+import { expect, test } from "bun:test";
+import { createCore } from "@showby/core";
+import { createClient } from "@showby/protocol";
+import { createApp } from "../src/app.ts";
+import { appFetch, memoryBlobs, ORIGIN, PERSON_TOKEN, sha256Hex } from "./fake.ts";
+import { memorySql } from "./sqlite.ts";
+
+test("B1 B2: an agent asks with a file, the person answers, the agent reads and acks", async () => {
+  const core = createCore({ sql: memorySql(), now: () => new Date() });
+  core.migrate();
+  const { blobs } = memoryBlobs();
+  const app = createApp({
+    core,
+    blobs,
+    host: "cloudflare",
+    version: "test",
+    open: false,
+    personToken: PERSON_TOKEN,
+  });
+  const person = createClient({ baseUrl: ORIGIN, token: PERSON_TOKEN, fetch: appFetch(app) });
+
+  const { secret } = await person.createToken({ name: "agent", scopes: ["ask"], lane: "repo/*" });
+  const agent = createClient({ baseUrl: ORIGIN, token: secret, fetch: appFetch(app) });
+
+  const png = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
+    0, 0, 0, 1, 8, 6, 0, 0, 0,
+  ]);
+  const sha = await sha256Hex(png);
+  expect(await agent.hasBlob(sha)).toBe(false);
+  expect((await agent.putBlob(sha, png)).mime).toBe("image/png");
+  expect(await agent.hasBlob(sha)).toBe(true);
+
+  const { ask } = await agent.ask({
+    lane: "repo/main",
+    question: "Is the dot centred?",
+    thing: "dot",
+    files: [{ name: "dot.png", blob: sha }],
+  });
+  expect(ask.state).toBe("open");
+
+  const file = await app.fetch(
+    new Request(ORIGIN + new URL(person.fileUrl(ask.id, 0)).pathname, {
+      headers: { Authorization: `Bearer ${PERSON_TOKEN}`, Range: "bytes=0-7" },
+    }),
+  );
+  expect(file.status).toBe(206);
+  expect(file.headers.get("content-type")).toBe("image/png");
+  expect(new Uint8Array(await file.arrayBuffer())).toEqual(png.slice(0, 8));
+
+  const waiting = agent.inbox({ lane: "repo/main", wait: 10 });
+  expect((await person.queue()).window.map((entry) => entry.id)).toEqual([ask.id]);
+  await person.answer({ id: ask.id, verdict: { kind: "text", text: "Yes" } });
+
+  const { letters } = await waiting;
+  expect(letters).toHaveLength(1);
+  expect(letters[0]).toMatchObject({ askId: ask.id, kind: "verdict" });
+  expect((await agent.inbox({ lane: "repo/main" })).letters).toHaveLength(1);
+  expect(await agent.ack({ ids: [letters[0]!.id] })).toEqual({ acked: 1 });
+  expect((await agent.inbox({ lane: "repo/main" })).letters).toEqual([]);
+});

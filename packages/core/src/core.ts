@@ -1,0 +1,1124 @@
+// The rules. Every operation checks the actor's scope, parses its input, and
+// runs in one transaction against the Sql port. Refusals are ShowbyErrors.
+import {
+  DEFAULT_SETTINGS,
+  OPERATIONS,
+  Settings as SettingsSchema,
+  ShowbyError,
+  TOKEN_PREFIX,
+  type Actor,
+  type Ask,
+  type AskState,
+  type BlobRecord,
+  type Choice,
+  type InstalledPlugin,
+  type Letter,
+  type OperationName,
+  type Output,
+  type PluginFile,
+  type PluginManifest,
+  type Scope,
+  type Settings,
+  type ShowbyEvent,
+  type EventType,
+  type TakeFile,
+  type Theme,
+  type Token,
+  type Verdict,
+  type VerdictInput,
+} from "@showby/protocol";
+import type { Core, CoreDeps, Sql, SqlValue } from "./ports.ts";
+import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
+import { migrate } from "./schema.ts";
+import { sha256Hex } from "./sha256.ts";
+import { base64url, matchesPattern, parse } from "./util.ts";
+import { computeWindow, type WindowView } from "./window.ts";
+import { mimeFromName } from "./probe/index.ts";
+
+type Parsed<K extends OperationName> = ReturnType<(typeof OPERATIONS)[K]["input"]["parse"]>;
+type Handlers = {
+  [K in OperationName]: (actor: Actor, input: Parsed<K>, now: string) => Output<K>;
+};
+
+interface AskRow {
+  id: number;
+  lane: string;
+  question: string;
+  note: string | null;
+  thing: string | null;
+  choices: string;
+  state: AskState;
+  price: number;
+  created_at: string;
+  queued_at: string;
+  snoozed_until: string | null;
+  replaces: number | null;
+  replaced_by: number | null;
+  return_reason: string | null;
+  verdict_id: number | null;
+}
+
+interface FileRow {
+  ask_id: number;
+  idx: number;
+  name: string;
+  label: string | null;
+  blob: string;
+  size: number;
+  mime: string;
+  kind: string;
+  duration: number | null;
+  price: number;
+}
+
+interface VerdictRow {
+  id: number;
+  ask_id: number;
+  at: string;
+  answer: string;
+}
+
+interface LetterRow {
+  id: number;
+  lane: string;
+  ask_id: number;
+  kind: "verdict" | "return";
+  verdict_id: number | null;
+  choice_label: string | null;
+  reason: string | null;
+  at: string;
+}
+
+interface EventRow {
+  seq: number;
+  at: string;
+  type: EventType;
+  ask_id: number | null;
+  lane: string | null;
+  data: string | null;
+}
+
+interface TokenRow {
+  id: number;
+  name: string;
+  scopes: string;
+  lane: string | null;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+interface PluginRow {
+  id: string;
+  manifest: string;
+  enabled: number;
+  installed_at: string;
+}
+
+const UNANSWERED = "state IN ('held', 'open')";
+/** The page draws these itself; they cannot be stored or replaced. */
+const BUILTIN_THEMES = ["room", "paper"];
+
+function one<T>(rows: T[]): T | undefined {
+  return rows[0];
+}
+
+function opt<T>(value: T | null): T | undefined {
+  return value === null ? undefined : value;
+}
+
+function addMinutes(iso: string, minutes: number): string {
+  return new Date(Date.parse(iso) + minutes * 60_000).toISOString();
+}
+
+function ids(list: number[]): string {
+  return list.join(", ");
+}
+
+function requireScope(actor: Actor, scope: Scope | null, name: string) {
+  if (scope === null || actor.scopes.includes(scope)) return;
+  throw new ShowbyError(
+    "forbidden",
+    `This token may not call ${name}: that needs the "${scope}" scope.`,
+    {
+      hint: `Use a token with the "${scope}" scope, or make one with: showby token new NAME --scope ${scope}`,
+    },
+  );
+}
+
+function requireLane(actor: Actor, lane: string) {
+  if (actor.lane === undefined || matchesPattern(actor.lane, lane)) return;
+  throw new ShowbyError(
+    "forbidden",
+    `This token may only use lanes matching "${actor.lane}", and "${lane}" does not.`,
+    { hint: "Use a lane that matches the token's pattern, or a token made for this lane." },
+  );
+}
+
+function mergeSettings(base: Settings, change: Partial<Settings>): Settings {
+  return {
+    ...base,
+    ...change,
+    price: { ...base.price, ...change.price },
+    theme: { ...base.theme, ...change.theme },
+  };
+}
+
+function toVerdict(row: VerdictRow): Verdict {
+  return {
+    id: row.id,
+    askId: row.ask_id,
+    at: row.at,
+    answer: JSON.parse(row.answer) as VerdictInput,
+  };
+}
+
+function toFile(row: FileRow): TakeFile {
+  const file: TakeFile = {
+    index: row.idx,
+    name: row.name,
+    blob: row.blob,
+    size: row.size,
+    mime: row.mime,
+    kind: row.kind,
+    price: row.price,
+  };
+  if (row.label !== null) file.label = row.label;
+  if (row.duration !== null) file.duration = row.duration;
+  return file;
+}
+
+function toEvent(row: EventRow): ShowbyEvent {
+  const event: ShowbyEvent = { seq: row.seq, at: row.at, type: row.type };
+  if (row.ask_id !== null) event.askId = row.ask_id;
+  if (row.lane !== null) event.lane = row.lane;
+  if (row.data !== null) event.data = JSON.parse(row.data);
+  return event;
+}
+
+function toToken(row: TokenRow): Token {
+  const token: Token = {
+    id: row.id,
+    name: row.name,
+    scopes: JSON.parse(row.scopes) as Scope[],
+    createdAt: row.created_at,
+  };
+  if (row.lane !== null) token.lane = row.lane;
+  if (row.last_used_at !== null) token.lastUsedAt = row.last_used_at;
+  return token;
+}
+
+function refuseUnlessOpen(row: AskRow, doing: string) {
+  if (row.state === "open") return;
+  if (row.state === "superseded") {
+    throw new ShowbyError(
+      "superseded",
+      `Ask ${row.id} was replaced by ask ${row.replaced_by}, so it cannot be ${doing}.`,
+      {
+        hint: `Look at ask ${row.replaced_by} instead.`,
+        replacedBy: opt(row.replaced_by),
+      },
+    );
+  }
+  const why =
+    row.state === "held"
+      ? "it is held for a second look and has not been released"
+      : `it is ${row.state}`;
+  throw new ShowbyError("conflict", `Ask ${row.id} cannot be ${doing}: ${why}.`);
+}
+
+function validatePluginPath(path: string) {
+  const parts = path.split("/");
+  if (
+    path.startsWith("/") ||
+    path.includes("\\") ||
+    parts.some((p) => p === "" || p === "." || p === "..")
+  ) {
+    throw new ShowbyError(
+      "invalid",
+      `The plugin file path "${path}" is not allowed. Use a relative path with forward slashes and no "..".`,
+    );
+  }
+}
+
+export function createCore(deps: CoreDeps): Core {
+  const sql: Sql = deps.sql;
+  const random = deps.random ?? ((n: number) => crypto.getRandomValues(new Uint8Array(n)));
+  const iso = () => deps.now().toISOString();
+
+  // ---------------------------------------------------------------- access
+
+  // ---------------------------------------------------------------- records
+
+  function emit(
+    type: EventType,
+    at: string,
+    extra: { askId?: number; lane?: string; data?: unknown } = {},
+  ) {
+    sql.run(
+      "INSERT INTO events (at, type, ask_id, lane, data) VALUES (?, ?, ?, ?, ?)",
+      at,
+      type,
+      extra.askId ?? null,
+      extra.lane ?? null,
+      extra.data === undefined ? null : JSON.stringify(extra.data),
+    );
+  }
+
+  function loadSettings(): Settings {
+    const row = one(sql.all<{ value: string }>("SELECT value FROM settings WHERE id = 1"));
+    const stored = row ? (JSON.parse(row.value) as Partial<Settings>) : {};
+    return mergeSettings(DEFAULT_SETTINGS, stored);
+  }
+
+  function pluginRows(onlyEnabled: boolean): PluginRow[] {
+    return sql.all<PluginRow>(
+      `SELECT * FROM plugins ${onlyEnabled ? "WHERE enabled = 1" : ""} ORDER BY id`,
+    );
+  }
+
+  function enabledManifests(): PluginManifest[] {
+    return pluginRows(true).map((row) => JSON.parse(row.manifest) as PluginManifest);
+  }
+
+  function getBlob(sha256: string): BlobRecord | null {
+    const row = one(
+      sql.all<{ sha256: string; size: number; mime: string | null; duration: number | null }>(
+        "SELECT * FROM blobs WHERE sha256 = ?",
+        sha256,
+      ),
+    );
+    if (!row) return null;
+    const record: BlobRecord = { sha256: row.sha256, size: row.size };
+    if (row.mime !== null) record.mime = row.mime;
+    if (row.duration !== null) record.duration = row.duration;
+    return record;
+  }
+
+  function askRow(id: number): AskRow {
+    const row = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", id));
+    if (!row) {
+      throw new ShowbyError("not_found", `There is no ask ${id}.`, {
+        hint: "Check the id with: showby status",
+      });
+    }
+    return row;
+  }
+
+  function verdictById(id: number | null): Verdict | undefined {
+    if (id === null) return undefined;
+    const row = one(sql.all<VerdictRow>("SELECT * FROM verdicts WHERE id = ?", id));
+    return row ? toVerdict(row) : undefined;
+  }
+
+  function openAsks() {
+    return sql
+      .all<Pick<AskRow, "id" | "lane" | "price" | "queued_at" | "snoozed_until">>(
+        "SELECT id, lane, price, queued_at, snoozed_until FROM asks WHERE state = 'open'",
+      )
+      .map((r) => ({
+        id: r.id,
+        lane: r.lane,
+        price: r.price,
+        queuedAt: r.queued_at,
+        snoozedUntil: r.snoozed_until,
+      }));
+  }
+
+  function windowNow(now: string): WindowView {
+    return computeWindow(openAsks(), loadSettings(), now);
+  }
+
+  function toAsk(row: AskRow, view: WindowView): Ask {
+    const files = sql
+      .all<FileRow>("SELECT * FROM ask_files WHERE ask_id = ? ORDER BY idx", row.id)
+      .map(toFile);
+    const ask: Ask = {
+      id: row.id,
+      lane: row.lane,
+      question: row.question,
+      choices: JSON.parse(row.choices) as Choice[],
+      files,
+      state: row.state,
+      price: row.price,
+      createdAt: row.created_at,
+      queuedAt: row.queued_at,
+    };
+    if (row.note !== null) ask.note = row.note;
+    if (row.thing !== null) ask.thing = row.thing;
+    if (row.state === "open") ask.place = view.places.get(row.id) ?? "behind";
+    if (row.snoozed_until !== null) ask.snoozedUntil = row.snoozed_until;
+    if (row.replaces !== null) ask.replaces = row.replaces;
+    if (row.replaced_by !== null) ask.replacedBy = row.replaced_by;
+    if (row.return_reason !== null) ask.returnReason = row.return_reason;
+    const verdict = verdictById(row.verdict_id);
+    if (verdict) ask.verdict = verdict;
+    return ask;
+  }
+
+  function askById(id: number, now: string): Ask {
+    return toAsk(askRow(id), windowNow(now));
+  }
+
+  function toLetter(row: LetterRow): Letter {
+    const ask = askRow(row.ask_id);
+    const letter: Letter = {
+      id: row.id,
+      lane: row.lane,
+      askId: row.ask_id,
+      question: ask.question,
+      kind: row.kind,
+      at: row.at,
+    };
+    if (ask.thing !== null) letter.thing = ask.thing;
+    const verdict = verdictById(row.verdict_id);
+    if (verdict) letter.verdict = verdict;
+    if (row.choice_label !== null) letter.choiceLabel = row.choice_label;
+    if (row.reason !== null) letter.reason = row.reason;
+    return letter;
+  }
+
+  function toPlugin(row: PluginRow): InstalledPlugin {
+    const files = sql
+      .all<PluginFile>(
+        "SELECT path, blob, size, mime FROM plugin_files WHERE plugin_id = ? ORDER BY path",
+        row.id,
+      )
+      .map((f) => ({ path: f.path, blob: f.blob, size: f.size, mime: f.mime }));
+    return {
+      manifest: JSON.parse(row.manifest) as PluginManifest,
+      enabled: row.enabled === 1,
+      files,
+      installedAt: row.installed_at,
+    };
+  }
+
+  function pluginRow(id: string): PluginRow {
+    const row = one(sql.all<PluginRow>("SELECT * FROM plugins WHERE id = ?", id));
+    if (!row) {
+      throw new ShowbyError("not_found", `There is no plugin "${id}".`, {
+        hint: "See the installed plugins with: showby plugin list",
+      });
+    }
+    return row;
+  }
+
+  /** Snoozes whose time has passed end now: the ask rejoins the line at that time. */
+  function wakeSnoozed(now: string) {
+    const due = sql.all<{ id: number; lane: string; snoozed_until: string }>(
+      "SELECT id, lane, snoozed_until FROM asks WHERE state IN ('open', 'held') AND snoozed_until IS NOT NULL AND snoozed_until <= ? ORDER BY snoozed_until, id",
+      now,
+    );
+    for (const row of due) {
+      sql.run(
+        "UPDATE asks SET snoozed_until = NULL, queued_at = ? WHERE id = ?",
+        row.snoozed_until,
+        row.id,
+      );
+      emit("ask.unsnoozed", now, { askId: row.id, lane: row.lane, data: { by: "time" } });
+    }
+  }
+
+  function addLetter(
+    row: AskRow,
+    at: string,
+    letter: {
+      kind: "verdict" | "return";
+      verdictId?: number;
+      choiceLabel?: string;
+      reason?: string;
+    },
+  ) {
+    sql.run(
+      "INSERT INTO letters (lane, ask_id, kind, verdict_id, choice_label, reason, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      row.lane,
+      row.id,
+      letter.kind,
+      letter.verdictId ?? null,
+      letter.choiceLabel ?? null,
+      letter.reason ?? null,
+      at,
+    );
+  }
+
+  function checkVerdict(row: AskRow, verdict: VerdictInput): string | undefined {
+    if (verdict.kind === "choice") {
+      const choices = JSON.parse(row.choices) as Choice[];
+      const choice = choices[verdict.choice];
+      if (!choice) {
+        throw new ShowbyError(
+          "invalid",
+          choices.length === 0
+            ? `Ask ${row.id} has no choices, so choice ${verdict.choice} cannot be given.`
+            : `Ask ${row.id} has no choice ${verdict.choice}; its choices are 0 to ${choices.length - 1}.`,
+        );
+      }
+      return choice.label;
+    }
+    if (verdict.kind === "custom") {
+      const slash = verdict.control.indexOf("/");
+      const pluginId = slash > 0 ? verdict.control.slice(0, slash) : "";
+      const controlId = verdict.control.slice(slash + 1);
+      const manifest = enabledManifests().find((m) => m.id === pluginId);
+      const control = manifest?.controls?.find((c) => c.id === controlId);
+      if (!manifest || !control?.answers) {
+        throw new ShowbyError(
+          "invalid",
+          `"${verdict.control}" is not a control of an enabled plugin that can give a verdict.`,
+          {
+            hint: "A custom verdict names a plugin's control as <plugin id>/<control id>, and the plugin must be on.",
+          },
+        );
+      }
+    }
+    return undefined;
+  }
+
+  // ---------------------------------------------------------------- operations
+
+  const handlers: Handlers = {
+    me(actor) {
+      const me: Output<"me"> = {
+        scopes: [...actor.scopes],
+        host: "local",
+        open: false,
+        version: "0.0.0",
+      };
+      if (actor.lane !== undefined) me.lane = actor.lane;
+      return me;
+    },
+
+    ask(actor, input, now) {
+      requireLane(actor, input.lane);
+      const settings = loadSettings();
+      const kinds = pluginKinds(enabledManifests());
+
+      const files = input.files.map((file, index) => {
+        const blob = getBlob(file.blob);
+        if (!blob) {
+          throw new ShowbyError(
+            "missing_blob",
+            `The file "${file.name}" names blob ${file.blob}, which was never uploaded.`,
+            { hint: "Upload the bytes first (PUT /api/blobs/<sha256>), then ask again." },
+          );
+        }
+        return describeFile(file, index, blob, settings, kinds);
+      });
+      const choices = input.choices ?? [];
+      for (const choice of choices) {
+        if (choice.file !== undefined && choice.file >= files.length) {
+          throw new ShowbyError(
+            "invalid",
+            `The choice "${choice.label}" points at file ${choice.file}, but the take has ${files.length} file${files.length === 1 ? "" : "s"}.`,
+          );
+        }
+      }
+
+      const warnings: string[] = [];
+      const unanswered = sql.all<AskRow>(
+        `SELECT * FROM asks WHERE lane = ? AND ${UNANSWERED} ORDER BY id`,
+        input.lane,
+      );
+      const replaced = unanswered.filter(
+        (r) => (input.thing !== undefined && r.thing === input.thing) || r.id === input.after,
+      );
+      if (input.after !== undefined && !replaced.some((r) => r.id === input.after)) {
+        const named = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", input.after));
+        warnings.push(
+          !named
+            ? `There is no ask ${input.after}, so --after replaced nothing.`
+            : named.lane !== input.lane
+              ? `Ask ${input.after} is in lane "${named.lane}", not "${input.lane}", so --after replaced nothing.`
+              : `Ask ${input.after} is ${named.state}, so --after replaced nothing.`,
+        );
+      }
+      if (input.thing === undefined) {
+        warnings.push(
+          "This ask names no thing. Name one with --thing NAME, so that asking again about it replaces this ask instead of adding another.",
+        );
+      }
+
+      const limit = settings.laneFront + settings.laneWaiting;
+      if (unanswered.length - replaced.length >= limit) {
+        throw new ShowbyError(
+          "lane_full",
+          `Lane "${input.lane}" already has ${unanswered.length} unanswered asks (${ids(unanswered.map((r) => r.id))}), its limit of ${limit}.`,
+          {
+            hint:
+              input.thing === undefined
+                ? "Name what the ask is about with --thing NAME: asking again about the same thing replaces the earlier ask instead of adding one. Or withdraw an ask that matters less: showby withdraw ID"
+                : "Withdraw an ask that matters less (showby withdraw ID), or replace one with --after ID.",
+          },
+        );
+      }
+
+      const held = settings.heldLanes.some((p) => matchesPattern(p, input.lane));
+      // A replacement keeps the "not now" given to what it replaces (A8).
+      const snoozes = replaced
+        .map((r) => r.snoozed_until)
+        .filter((s): s is string => s !== null && s > now)
+        .toSorted();
+      const snoozedUntil = snoozes.at(-1) ?? null;
+      const replaces = replaced.length > 0 ? Math.max(...replaced.map((r) => r.id)) : null;
+      const price = files.reduce((sum, f) => sum + f.price, 0);
+
+      const inserted = sql.all<{ id: number }>(
+        `INSERT INTO asks (lane, question, note, thing, choices, state, price, created_at, queued_at, snoozed_until, replaces)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        input.lane,
+        input.question,
+        input.note ?? null,
+        input.thing ?? null,
+        JSON.stringify(choices),
+        held ? "held" : "open",
+        price,
+        now,
+        now,
+        snoozedUntil,
+        replaces,
+      );
+      const id = inserted[0]!.id;
+      for (const f of files) {
+        sql.run(
+          "INSERT INTO ask_files (ask_id, idx, name, label, blob, size, mime, kind, duration, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          id,
+          f.index,
+          f.name,
+          f.label ?? null,
+          f.blob,
+          f.size,
+          f.mime,
+          f.kind,
+          f.duration ?? null,
+          f.price,
+        );
+      }
+      emit("ask.created", now, {
+        askId: id,
+        lane: input.lane,
+        data: {
+          question: input.question,
+          thing: input.thing,
+          price,
+          replaced: replaced.map((r) => r.id),
+        },
+      });
+      for (const old of replaced) {
+        sql.run("UPDATE asks SET state = 'superseded', replaced_by = ? WHERE id = ?", id, old.id);
+        emit("ask.superseded", now, { askId: old.id, lane: old.lane, data: { replacedBy: id } });
+      }
+      if (held) emit("ask.held", now, { askId: id, lane: input.lane });
+      return { ask: askById(id, now), replaced: replaced.map((r) => r.id), warnings };
+    },
+
+    withdraw(actor, input, now) {
+      const row = askRow(input.id);
+      requireLane(actor, row.lane);
+      if (row.state !== "open" && row.state !== "held") {
+        throw new ShowbyError(
+          "conflict",
+          `Ask ${row.id} cannot be withdrawn: it is ${row.state}.`,
+          {
+            replacedBy: opt(row.replaced_by),
+          },
+        );
+      }
+      sql.run("UPDATE asks SET state = 'withdrawn' WHERE id = ?", row.id);
+      emit("ask.withdrawn", now, { askId: row.id, lane: row.lane });
+      return askById(row.id, now);
+    },
+
+    inbox(actor, input) {
+      requireLane(actor, input.lane);
+      const params: SqlValue[] = [input.lane];
+      let query = "SELECT * FROM letters WHERE lane = ? AND acked_at IS NULL";
+      if (input.ask !== undefined) {
+        query += " AND ask_id = ?";
+        params.push(input.ask);
+      }
+      return { letters: sql.all<LetterRow>(`${query} ORDER BY id`, ...params).map(toLetter) };
+    },
+
+    ack(actor, input, now) {
+      let acked = 0;
+      for (const id of new Set(input.ids)) {
+        const row = one(
+          sql.all<{ lane: string; acked_at: string | null }>(
+            "SELECT lane, acked_at FROM letters WHERE id = ?",
+            id,
+          ),
+        );
+        if (!row) continue;
+        requireLane(actor, row.lane);
+        if (row.acked_at !== null) continue;
+        sql.run("UPDATE letters SET acked_at = ? WHERE id = ?", now, id);
+        acked++;
+      }
+      return { acked };
+    },
+
+    queue(_actor, _input, now) {
+      const view = windowNow(now);
+      const window = view.window.map((id) => toAsk(askRow(id), view));
+      let count = 0;
+      let price = 0;
+      let snoozed = 0;
+      for (const ask of openAsks()) {
+        const place = view.places.get(ask.id);
+        if (place === "snoozed") snoozed++;
+        else if (place !== "window") {
+          count++;
+          price += ask.price;
+        }
+      }
+      const held = one(
+        sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM asks WHERE state = 'held'"),
+      )!.n;
+      return { window, windowPrice: view.windowPrice, waiting: { count, price }, snoozed, held };
+    },
+
+    answer(_actor, input, now) {
+      const row = askRow(input.id);
+      refuseUnlessOpen(row, "answered");
+      const verdict = input.verdict;
+      if (verdict.kind === "not_now") {
+        const until = addMinutes(now, verdict.minutes ?? loadSettings().notNowMinutes);
+        sql.run("UPDATE asks SET snoozed_until = ? WHERE id = ?", until, row.id);
+        emit("ask.snoozed", now, { askId: row.id, lane: row.lane, data: { until } });
+        return askById(row.id, now);
+      }
+      const choiceLabel = checkVerdict(row, verdict);
+      const verdictId = sql.all<{ id: number }>(
+        "INSERT INTO verdicts (ask_id, at, answer) VALUES (?, ?, ?) RETURNING id",
+        row.id,
+        now,
+        JSON.stringify(verdict),
+      )[0]!.id;
+      sql.run(
+        "UPDATE asks SET state = 'answered', verdict_id = ?, snoozed_until = NULL WHERE id = ?",
+        verdictId,
+        row.id,
+      );
+      addLetter(row, now, { kind: "verdict", verdictId, choiceLabel });
+      emit("ask.answered", now, {
+        askId: row.id,
+        lane: row.lane,
+        data: { verdict, choiceLabel },
+      });
+      return askById(row.id, now);
+    },
+
+    unsnooze(_actor, input, now) {
+      const row = askRow(input.id);
+      refuseUnlessOpen(row, "brought back");
+      if (row.snoozed_until === null) {
+        throw new ShowbyError("conflict", `Ask ${row.id} is not snoozed.`);
+      }
+      sql.run("UPDATE asks SET snoozed_until = NULL, queued_at = ? WHERE id = ?", now, row.id);
+      emit("ask.unsnoozed", now, { askId: row.id, lane: row.lane, data: { by: "person" } });
+      return askById(row.id, now);
+    },
+
+    setDuration(_actor, input, now) {
+      const row = askRow(input.id);
+      const file = one(
+        sql.all<FileRow>(
+          "SELECT * FROM ask_files WHERE ask_id = ? AND idx = ?",
+          row.id,
+          input.index,
+        ),
+      );
+      if (!file) throw new ShowbyError("not_found", `Ask ${row.id} has no file ${input.index}.`);
+      const price = priceOf(
+        file.kind,
+        input.duration,
+        loadSettings(),
+        pluginKinds(enabledManifests()),
+      );
+      sql.run(
+        "UPDATE ask_files SET duration = ?, price = ? WHERE ask_id = ? AND idx = ?",
+        input.duration,
+        price,
+        row.id,
+        input.index,
+      );
+      sql.run(
+        "UPDATE asks SET price = (SELECT COALESCE(SUM(price), 0) FROM ask_files WHERE ask_id = ?) WHERE id = ?",
+        row.id,
+        row.id,
+      );
+      return askById(row.id, now);
+    },
+
+    held(_actor, _input, now) {
+      const view = windowNow(now);
+      const rows = sql.all<AskRow>(
+        "SELECT * FROM asks WHERE state = 'held' ORDER BY queued_at, id",
+      );
+      return { asks: rows.map((r) => toAsk(r, view)) };
+    },
+
+    release(_actor, input, now) {
+      const row = askRow(input.id);
+      if (row.state !== "held") {
+        throw new ShowbyError(
+          "conflict",
+          `Ask ${row.id} cannot be released: it is ${row.state}, not held.`,
+          {
+            replacedBy: opt(row.replaced_by),
+          },
+        );
+      }
+      const question = input.question ?? row.question;
+      sql.run(
+        "UPDATE asks SET state = 'open', queued_at = ?, question = ? WHERE id = ?",
+        now,
+        question,
+        row.id,
+      );
+      emit("ask.released", now, {
+        askId: row.id,
+        lane: row.lane,
+        data: question === row.question ? {} : { question, was: row.question },
+      });
+      return askById(row.id, now);
+    },
+
+    return(_actor, input, now) {
+      const row = askRow(input.id);
+      if (row.state !== "held") {
+        throw new ShowbyError(
+          "conflict",
+          `Ask ${row.id} cannot be returned: it is ${row.state}, not held.`,
+          {
+            replacedBy: opt(row.replaced_by),
+          },
+        );
+      }
+      sql.run(
+        "UPDATE asks SET state = 'returned', return_reason = ? WHERE id = ?",
+        input.reason,
+        row.id,
+      );
+      addLetter(row, now, { kind: "return", reason: input.reason });
+      emit("ask.returned", now, { askId: row.id, lane: row.lane, data: { reason: input.reason } });
+      return askById(row.id, now);
+    },
+
+    getAsk(_actor, input, now) {
+      const ask = askById(input.id, now);
+      const verdicts = sql
+        .all<VerdictRow>("SELECT * FROM verdicts WHERE ask_id = ? ORDER BY id", ask.id)
+        .map(toVerdict);
+      const history = sql
+        .all<EventRow>("SELECT * FROM events WHERE ask_id = ? ORDER BY seq", ask.id)
+        .map((r) => {
+          const entry: Output<"getAsk">["history"][number] = { seq: r.seq, at: r.at, type: r.type };
+          if (r.data !== null) entry.data = JSON.parse(r.data);
+          return entry;
+        });
+      const takes = [ask.id];
+      const seen = new Set(takes);
+      for (let back = ask.replaces; back !== undefined && !seen.has(back);) {
+        takes.unshift(back);
+        seen.add(back);
+        back = opt(askRow(back).replaces);
+      }
+      for (let next = ask.replacedBy; next !== undefined && !seen.has(next);) {
+        takes.push(next);
+        seen.add(next);
+        next = opt(askRow(next).replaced_by);
+      }
+      return { ask, verdicts, history, takes };
+    },
+
+    listAsks(_actor, input, now) {
+      const where: string[] = [];
+      const params: SqlValue[] = [];
+      if (input?.lane !== undefined) {
+        where.push("lane = ?");
+        params.push(input.lane);
+      }
+      if (input?.state !== undefined) {
+        where.push("state = ?");
+        params.push(input.state);
+      }
+      if (input?.thing !== undefined) {
+        where.push("thing = ?");
+        params.push(input.thing);
+      }
+      if (input?.before !== undefined) {
+        where.push("id < ?");
+        params.push(input.before);
+      }
+      const limit = input?.limit ?? 50;
+      const rows = sql.all<AskRow>(
+        `SELECT * FROM asks ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`,
+        ...params,
+        limit + 1,
+      );
+      const view = windowNow(now);
+      const page = rows.slice(0, limit);
+      const result: Output<"listAsks"> = { asks: page.map((r) => toAsk(r, view)) };
+      if (rows.length > limit) result.next = page.at(-1)!.id;
+      return result;
+    },
+
+    events(_actor, input) {
+      const after = input?.after ?? 0;
+      const limit = input?.limit ?? 100;
+      const rows = sql.all<EventRow>(
+        "SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT ?",
+        after,
+        limit,
+      );
+      return { events: rows.map(toEvent), next: rows.at(-1)?.seq ?? after };
+    },
+
+    getSettings() {
+      return loadSettings();
+    },
+
+    putSettings(_actor, input, now) {
+      const merged = parse(
+        SettingsSchema,
+        mergeSettings(loadSettings(), input as Partial<Settings>),
+      );
+      sql.run(
+        "INSERT INTO settings (id, value) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET value = excluded.value",
+        JSON.stringify(merged),
+      );
+      emit("settings.changed", now, { data: { changed: Object.keys(input) } });
+      return merged;
+    },
+
+    listThemes() {
+      const rows = sql.all<{ value: string }>("SELECT value FROM themes ORDER BY id");
+      return { themes: rows.map((r) => JSON.parse(r.value) as Theme) };
+    },
+
+    putTheme(_actor, input, now) {
+      if (BUILTIN_THEMES.includes(input.id)) {
+        throw new ShowbyError(
+          "invalid",
+          `"${input.id}" is a built-in theme and cannot be replaced.`,
+          {
+            hint: "Give your theme another id.",
+          },
+        );
+      }
+      for (const [name, value] of Object.entries(input.tokens)) {
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(name) || /[;{}<>]/.test(value)) {
+          throw new ShowbyError(
+            "invalid",
+            `The theme token "${name}" is not allowed. Names are lower-case words joined by "-", and values hold no ";", "{", "}", "<" or ">".`,
+          );
+        }
+      }
+      const theme: Theme = {
+        id: input.id,
+        name: input.name,
+        scheme: input.scheme,
+        tokens: input.tokens,
+      };
+      sql.run(
+        "INSERT INTO themes (id, value) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET value = excluded.value",
+        theme.id,
+        JSON.stringify(theme),
+      );
+      emit("theme.changed", now, { data: { id: theme.id } });
+      return theme;
+    },
+
+    deleteTheme(_actor, input, now) {
+      const exists = sql.all("SELECT id FROM themes WHERE id = ?", input.id).length > 0;
+      if (exists) {
+        sql.run("DELETE FROM themes WHERE id = ?", input.id);
+        emit("theme.changed", now, { data: { id: input.id, deleted: true } });
+      }
+      return { deleted: exists };
+    },
+
+    listPlugins() {
+      return { plugins: pluginRows(false).map(toPlugin) };
+    },
+
+    putPlugin(_actor, input, now) {
+      const manifest = input.manifest;
+      const paths = new Set<string>();
+      const files: PluginFile[] = input.files.map((file) => {
+        validatePluginPath(file.path);
+        if (paths.has(file.path)) {
+          throw new ShowbyError("invalid", `The plugin file "${file.path}" is listed twice.`);
+        }
+        paths.add(file.path);
+        const blob = getBlob(file.blob);
+        if (!blob) {
+          throw new ShowbyError(
+            "missing_blob",
+            `The plugin file "${file.path}" names blob ${file.blob}, which was never uploaded.`,
+            {
+              hint: "Upload the bytes first (PUT /api/blobs/<sha256>), then add the plugin again.",
+            },
+          );
+        }
+        const mime =
+          file.mime ?? blob.mime ?? mimeFromName(file.path) ?? "application/octet-stream";
+        return { path: file.path, blob: file.blob, size: blob.size, mime };
+      });
+      if (manifest.entry !== undefined && !paths.has(manifest.entry)) {
+        throw new ShowbyError(
+          "invalid",
+          `The plugin's entry "${manifest.entry}" is not among its files.`,
+        );
+      }
+      const existing = one(sql.all<PluginRow>("SELECT * FROM plugins WHERE id = ?", manifest.id));
+      sql.run(
+        "INSERT INTO plugins (id, manifest, enabled, installed_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET manifest = excluded.manifest, installed_at = excluded.installed_at",
+        manifest.id,
+        JSON.stringify(manifest),
+        existing?.enabled ?? 0,
+        now,
+      );
+      sql.run("DELETE FROM plugin_files WHERE plugin_id = ?", manifest.id);
+      for (const f of files) {
+        sql.run(
+          "INSERT INTO plugin_files (plugin_id, path, blob, size, mime) VALUES (?, ?, ?, ?, ?)",
+          manifest.id,
+          f.path,
+          f.blob,
+          f.size,
+          f.mime,
+        );
+      }
+      emit("plugin.changed", now, {
+        data: { id: manifest.id, version: manifest.version, installed: true },
+      });
+      return toPlugin(pluginRow(manifest.id));
+    },
+
+    setPluginEnabled(_actor, input, now) {
+      pluginRow(input.id);
+      sql.run("UPDATE plugins SET enabled = ? WHERE id = ?", input.enabled ? 1 : 0, input.id);
+      emit("plugin.changed", now, { data: { id: input.id, enabled: input.enabled } });
+      return toPlugin(pluginRow(input.id));
+    },
+
+    deletePlugin(_actor, input, now) {
+      const exists = sql.all("SELECT id FROM plugins WHERE id = ?", input.id).length > 0;
+      if (exists) {
+        sql.run("DELETE FROM plugin_files WHERE plugin_id = ?", input.id);
+        sql.run("DELETE FROM plugins WHERE id = ?", input.id);
+        emit("plugin.changed", now, { data: { id: input.id, deleted: true } });
+      }
+      return { deleted: exists };
+    },
+
+    listTokens() {
+      const rows = sql.all<TokenRow>("SELECT * FROM tokens WHERE revoked_at IS NULL ORDER BY id");
+      return { tokens: rows.map(toToken) };
+    },
+
+    createToken(_actor, input, now) {
+      const secret = TOKEN_PREFIX + base64url(random(32));
+      const scopes = [...new Set(input.scopes)];
+      const id = sql.all<{ id: number }>(
+        "INSERT INTO tokens (name, scopes, lane, secret_hash, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
+        input.name,
+        JSON.stringify(scopes),
+        input.lane ?? null,
+        sha256Hex(secret),
+        now,
+      )[0]!.id;
+      const row = one(sql.all<TokenRow>("SELECT * FROM tokens WHERE id = ?", id))!;
+      return { token: toToken(row), secret };
+    },
+
+    revokeToken(_actor, input, now) {
+      const live =
+        sql.all("SELECT id FROM tokens WHERE id = ? AND revoked_at IS NULL", input.id).length > 0;
+      if (live) sql.run("UPDATE tokens SET revoked_at = ? WHERE id = ?", now, input.id);
+      return { revoked: live };
+    },
+  };
+
+  // ---------------------------------------------------------------- the core
+
+  const core = {
+    migrate() {
+      migrate(sql);
+    },
+
+    registerBlob(record: BlobRecord) {
+      sql.transaction(() => {
+        sql.run(
+          `INSERT INTO blobs (sha256, size, mime, duration) VALUES (?, ?, ?, ?)
+           ON CONFLICT (sha256) DO UPDATE SET size = excluded.size,
+             mime = COALESCE(excluded.mime, blobs.mime),
+             duration = COALESCE(excluded.duration, blobs.duration)`,
+          record.sha256,
+          record.size,
+          record.mime ?? null,
+          record.duration ?? null,
+        );
+      });
+    },
+
+    getBlob,
+
+    authenticate(secret: string) {
+      if (!secret.startsWith(TOKEN_PREFIX)) return null;
+      return sql.transaction(() => {
+        const row = one(
+          sql.all<TokenRow>(
+            "SELECT * FROM tokens WHERE secret_hash = ? AND revoked_at IS NULL",
+            sha256Hex(secret),
+          ),
+        );
+        if (!row) return null;
+        sql.run("UPDATE tokens SET last_used_at = ? WHERE id = ?", iso(), row.id);
+        const actor: Actor = { scopes: JSON.parse(row.scopes) as Scope[], tokenId: row.id };
+        if (row.lane !== null) actor.lane = row.lane;
+        return actor;
+      });
+    },
+
+    fileBlob(askId: number, index: number) {
+      const row = one(
+        sql.all<FileRow>("SELECT * FROM ask_files WHERE ask_id = ? AND idx = ?", askId, index),
+      );
+      return row ? { blob: row.blob, mime: row.mime, name: row.name, size: row.size } : null;
+    },
+
+    pluginBlob(pluginId: string, path: string) {
+      const row = one(
+        sql.all<{ blob: string; mime: string; size: number }>(
+          `SELECT f.blob, f.mime, f.size FROM plugin_files f JOIN plugins p ON p.id = f.plugin_id
+           WHERE f.plugin_id = ? AND f.path = ? AND p.enabled = 1`,
+          pluginId,
+          path,
+        ),
+      );
+      return row ? { blob: row.blob, mime: row.mime, size: row.size } : null;
+    },
+
+    lastSeq() {
+      return one(sql.all<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM events"))?.seq ?? 0;
+    },
+  } as Partial<Core> as Record<string, unknown>;
+
+  for (const name of Object.keys(OPERATIONS) as OperationName[]) {
+    const operation = OPERATIONS[name];
+    const handler = handlers[name] as (actor: Actor, input: unknown, now: string) => unknown;
+    core[name] = (actor: Actor, input: unknown) => {
+      requireScope(actor, operation.scope, name);
+      const parsed = parse(operation.input as Parameters<typeof parse>[0], input);
+      return sql.transaction(() => {
+        const now = iso();
+        wakeSnoozed(now);
+        return handler(actor, parsed, now);
+      });
+    };
+  }
+
+  return core as unknown as Core;
+}

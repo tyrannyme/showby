@@ -1,0 +1,320 @@
+// The built-in viewers: clip, picture, sound, page, and a plain file. Each one
+// with a clock joins the ask's transport, so every file plays in step (R2).
+import type { Playback } from "@showby/plugin";
+import type { Ask, TakeFile } from "@showby/protocol";
+import { useEffect, useRef, useState } from "react";
+import { bytes } from "@/lib/format";
+import { peaks as measurePeaks, type Peak } from "@/lib/waveform";
+
+export interface ViewerProps {
+  ask: Ask;
+  file: TakeFile;
+  url: string;
+  playback: Playback;
+  focused: boolean;
+  /** Pictures: true for 1:1 with panning, false to fit. */
+  actualSize?: boolean;
+  /** The real length of a clip or sound, once known. */
+  onDuration?: (seconds: number) => void;
+}
+
+/** A media element as a member of the transport. */
+function mediaMember(element: HTMLMediaElement) {
+  return {
+    get duration() {
+      return Number.isFinite(element.duration) ? element.duration : 0;
+    },
+    get time() {
+      return element.currentTime;
+    },
+    play() {
+      void element.play().catch(() => {});
+    },
+    pause() {
+      element.pause();
+    },
+    seek(seconds: number) {
+      if (Math.abs(element.currentTime - seconds) > 0.001) element.currentTime = seconds;
+    },
+    setRate(rate: number) {
+      element.playbackRate = rate;
+    },
+  };
+}
+
+/** Join the transport once the element knows its length. */
+function useJoin(
+  ref: React.RefObject<HTMLMediaElement | null>,
+  playback: Playback,
+  onDuration?: (seconds: number) => void,
+) {
+  const report = useRef(onDuration);
+  report.current = onDuration;
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    let leave: (() => void) | undefined;
+    const ready = () => {
+      if (leave) return;
+      if (Number.isFinite(element.duration)) report.current?.(element.duration);
+      leave = playback.join(mediaMember(element));
+    };
+    if (element.readyState >= 1) ready();
+    else element.addEventListener("loadedmetadata", ready);
+    return () => {
+      element.removeEventListener("loadedmetadata", ready);
+      leave?.();
+    };
+  }, [ref, playback]);
+}
+
+function Unplayable({ file, url }: { file: TakeFile; url: string }) {
+  return (
+    <div className="flex size-full flex-col items-center justify-center gap-2 p-4 text-center text-dim">
+      <p>This browser cannot play {file.name}.</p>
+      <a className="text-foreground underline" href={url} download={file.name}>
+        Download it
+      </a>
+    </div>
+  );
+}
+
+export function ClipViewer({ file, url, playback, focused, onDuration }: ViewerProps) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState(false);
+  useJoin(ref, playback, onDuration);
+  if (failed) return <Unplayable file={file} url={url} />;
+  return (
+    <video
+      ref={ref}
+      src={url}
+      muted={!focused}
+      playsInline
+      preload="auto"
+      onError={() => setFailed(true)}
+      onClick={() => (playback.playing ? playback.pause() : playback.play())}
+      className="size-full object-contain"
+    />
+  );
+}
+
+export function PictureViewer({ file, url, actualSize }: ViewerProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  if (!actualSize) {
+    return (
+      <img
+        src={url}
+        alt={file.label ?? file.name}
+        className="size-full object-contain"
+        draggable={false}
+      />
+    );
+  }
+  return (
+    <div
+      ref={box}
+      className="size-full cursor-grab overflow-auto active:cursor-grabbing"
+      onPointerDown={(event) => {
+        const element = box.current!;
+        element.setPointerCapture(event.pointerId);
+        drag.current = {
+          x: event.clientX,
+          y: event.clientY,
+          left: element.scrollLeft,
+          top: element.scrollTop,
+        };
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current;
+        if (!start) return;
+        box.current!.scrollLeft = start.left - (event.clientX - start.x);
+        box.current!.scrollTop = start.top - (event.clientY - start.y);
+      }}
+      onPointerUp={() => (drag.current = null)}
+    >
+      <img
+        src={url}
+        alt={file.label ?? file.name}
+        className="m-auto max-w-none"
+        draggable={false}
+      />
+    </div>
+  );
+}
+
+function useSize(ref: React.RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return size;
+}
+
+function readVar(name: string) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+export function SoundViewer({ file, url, playback, focused, onDuration }: ViewerProps) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const size = useSize(box);
+  const [wave, setWave] = useState<Peak[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useJoin(audio, playback, onDuration);
+
+  useEffect(() => {
+    let alive = true;
+    setWave(null);
+    void (async () => {
+      try {
+        const data = await (await fetch(url)).arrayBuffer();
+        const decoded = await new OfflineAudioContext(1, 1, 44_100).decodeAudioData(data);
+        const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) =>
+          decoded.getChannelData(i),
+        );
+        if (alive) setWave(measurePeaks(channels, 2000));
+      } catch {
+        if (alive) setWave([]);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [url]);
+
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element || !wave || size.width === 0) return;
+    const draw = () => {
+      const ratio = devicePixelRatio || 1;
+      const width = Math.round(size.width * ratio);
+      const height = Math.round(size.height * ratio);
+      if (element.width !== width) element.width = width;
+      if (element.height !== height) element.height = height;
+      const context = element.getContext("2d");
+      if (!context) return;
+      const length =
+        audio.current && Number.isFinite(audio.current.duration) ? audio.current.duration : 0;
+      const played = length > 0 ? Math.min(1, playback.time / length) : 0;
+      const middle = height / 2;
+      context.clearRect(0, 0, width, height);
+      context.fillStyle = readVar("--line");
+      context.fillRect(0, middle, width, Math.max(1, ratio));
+      const step = Math.max(1, Math.round(2 * ratio));
+      const fore = readVar("--foreground");
+      const dim = readVar("--dim");
+      for (let x = 0; x < width; x += step) {
+        const peak = wave[Math.floor((x / width) * wave.length)];
+        if (!peak) continue;
+        const top = middle - peak.max * middle * 0.95;
+        const bottom = middle - peak.min * middle * 0.95;
+        context.fillStyle = x / width < played ? fore : dim;
+        context.fillRect(x, top, Math.max(1, step - ratio), Math.max(ratio, bottom - top));
+      }
+      context.fillStyle = readVar("--accent");
+      context.fillRect(Math.round(played * width), 0, Math.max(1, Math.round(ratio * 1.5)), height);
+    };
+    draw();
+    return playback.subscribe(draw);
+  }, [wave, size, playback]);
+
+  const scrub = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const length = audio.current?.duration;
+    if (!length || !Number.isFinite(length)) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    playback.seek(((event.clientX - rect.left) / rect.width) * length);
+  };
+
+  return (
+    <div className="flex size-full flex-col">
+      <audio
+        ref={audio}
+        src={url}
+        muted={!focused}
+        preload="auto"
+        onError={() => setFailed(true)}
+      />
+      {failed ? (
+        <Unplayable file={file} url={url} />
+      ) : (
+        <div ref={box} className="relative min-h-24 flex-1">
+          {wave === null && (
+            <p className="absolute inset-0 flex items-center justify-center text-dim">
+              Reading the sound…
+            </p>
+          )}
+          {wave?.length === 0 && (
+            <p className="absolute inset-0 flex items-center justify-center text-dim">
+              No waveform for this sound; it still plays.
+            </p>
+          )}
+          <canvas
+            ref={canvas}
+            aria-label={`Waveform of ${file.name}; click to move the playhead`}
+            className="absolute inset-0 size-full cursor-pointer touch-none"
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              scrub(event);
+            }}
+            onPointerMove={(event) => {
+              if (event.buttons) scrub(event);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PageViewer({ file, url }: ViewerProps) {
+  return (
+    <iframe
+      src={url}
+      title={file.label ?? file.name}
+      sandbox="allow-scripts"
+      className="size-full border-0 bg-white"
+    />
+  );
+}
+
+export function FileViewer({ file, url }: ViewerProps) {
+  return (
+    <div className="flex size-full flex-col items-center justify-center gap-3 p-6 text-center">
+      <p className="text-base break-all">{file.name}</p>
+      <p className="font-mono text-xs text-dim tabular">
+        {file.mime} · {bytes(file.size)}
+      </p>
+      <a
+        className="rounded-md border border-line bg-raised px-3 py-1.5 hover:bg-surface"
+        href={url}
+        download={file.name}
+      >
+        Download
+      </a>
+    </div>
+  );
+}
+
+/** The built-in view of a file, by kind; anything unknown is a plain file. */
+export function BuiltinViewer(props: ViewerProps) {
+  switch (props.file.kind) {
+    case "clip":
+      return <ClipViewer {...props} />;
+    case "picture":
+      return <PictureViewer {...props} />;
+    case "sound":
+      return <SoundViewer {...props} />;
+    case "page":
+      return <PageViewer {...props} />;
+    default:
+      return <FileViewer {...props} />;
+  }
+}

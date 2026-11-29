@@ -5,8 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "types": "wrangler types"
+    "build": "bun run --filter @showby/web build",
+    "deploy": "bun run build && wrangler deploy",
+    "types": "wrangler types",
+    "check": "tsc --noEmit && tsc --noEmit -p test",
+    "test": "bun test"
   },
   "dependencies": {
     "@showby/core": "workspace:*",
@@ -15,5 +18,12 @@
   },
   "devDependencies": {
     "wrangler": "4.169.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SHOWBY_PERSON_TOKEN": {
+        "description": "The secret that acts as you. Showby refuses everything until it is set to a random value of at least 24 characters. Generate one with `openssl rand -base64 32` and keep it: the `showby` command line and the page sign in with it."
+      }
+    }
   }
 }

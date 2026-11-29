@@ -1,0 +1,118 @@
+import { describe, expect, test } from "bun:test";
+import { OPERATIONS, TOKEN_PREFIX, type Actor, type OperationName } from "@showby/protocol";
+import { PERSON } from "../src/index.ts";
+import { refusal, rig } from "./helpers.ts";
+
+describe("who may do what", () => {
+  test("W5: every operation that needs a scope refuses an actor without it", () => {
+    const r = rig();
+    const nobody: Actor = { scopes: [] };
+    for (const [name, op] of Object.entries(OPERATIONS)) {
+      const call = r.core[name as OperationName] as (a: Actor, i: unknown) => unknown;
+      if (op.scope === null) {
+        expect(call(nobody, undefined)).toBeDefined();
+        continue;
+      }
+      expect(refusal(() => call(nobody, undefined)).code).toBe("forbidden");
+    }
+  });
+
+  test("W5: an ask token can ask but cannot answer, review, watch or administer", () => {
+    const r = rig();
+    const agent: Actor = { scopes: ["ask"] };
+    const ask = r.ask({}, agent).ask;
+    expect(
+      refusal(() => r.core.answer(agent, { id: ask.id, verdict: { kind: "none" } })).code,
+    ).toBe("forbidden");
+    expect(refusal(() => r.core.queue(agent, undefined)).code).toBe("forbidden");
+    expect(refusal(() => r.core.release(agent, { id: ask.id })).code).toBe("forbidden");
+    expect(refusal(() => r.core.getAsk(agent, { id: ask.id })).code).toBe("forbidden");
+    expect(refusal(() => r.core.createToken(agent, { name: "x", scopes: ["admin"] })).code).toBe(
+      "forbidden",
+    );
+  });
+
+  test("W5: a token with a lane pattern may only ask, withdraw, read and ack within it", () => {
+    const r = rig();
+    const agent: Actor = { scopes: ["ask"], lane: "game/*" };
+    const mine = r.ask({ lane: "game/walk" }, agent).ask;
+    expect(refusal(() => r.ask({ lane: "web/main" }, agent)).code).toBe("forbidden");
+
+    const theirs = r.ask({ lane: "web/main" }).ask;
+    expect(refusal(() => r.core.withdraw(agent, { id: theirs.id })).code).toBe("forbidden");
+    expect(refusal(() => r.core.inbox(agent, { lane: "web/main" })).code).toBe("forbidden");
+
+    r.core.answer(PERSON, { id: theirs.id, verdict: { kind: "none" } });
+    r.core.answer(PERSON, { id: mine.id, verdict: { kind: "none" } });
+    const theirLetter = r.core.inbox(PERSON, { lane: "web/main" }).letters[0]!;
+    const myLetter = r.core.inbox(agent, { lane: "game/walk" }).letters[0]!;
+    expect(refusal(() => r.core.ack(agent, { ids: [theirLetter.id] })).code).toBe("forbidden");
+    expect(r.core.ack(agent, { ids: [myLetter.id] }).acked).toBe(1);
+
+    const again = r.ask({ lane: "game/run" }, agent).ask;
+    expect(r.core.withdraw(agent, { id: again.id }).state).toBe("withdrawn");
+  });
+
+  test("W5: input is checked against the operation's schema", () => {
+    const r = rig();
+    const error = refusal(() =>
+      r.core.answer(PERSON, { id: 1, verdict: { kind: "maybe" } } as never),
+    );
+    expect(error.code).toBe("invalid");
+    expect(error.message).toContain("verdict");
+  });
+
+  test("me reports the actor's scopes and lane", () => {
+    const r = rig();
+    expect(r.core.me({ scopes: ["ask"], lane: "a/*" }, undefined)).toMatchObject({
+      scopes: ["ask"],
+      lane: "a/*",
+    });
+  });
+});
+
+describe("tokens", () => {
+  test("W5: a token's secret is shown once, stored hashed, and authenticates to its scopes", () => {
+    const r = rig();
+    const { token, secret } = r.core.createToken(PERSON, {
+      name: "agent",
+      scopes: ["ask", "ask"],
+      lane: "game/*",
+    });
+    expect(secret.startsWith(TOKEN_PREFIX)).toBe(true);
+    expect(secret).toMatch(/^sby_[A-Za-z0-9_-]{43}$/);
+    expect(token).toMatchObject({ name: "agent", scopes: ["ask"], lane: "game/*" });
+    expect(token.lastUsedAt).toBeUndefined();
+
+    const stored = r.sql.all<{ secret_hash: string }>("SELECT secret_hash FROM tokens");
+    expect(stored[0]!.secret_hash).not.toContain(secret);
+    expect(JSON.stringify(stored)).not.toContain(secret.slice(4));
+
+    r.advance(30);
+    expect(r.core.authenticate(secret)).toEqual({
+      scopes: ["ask"],
+      lane: "game/*",
+      tokenId: token.id,
+    });
+    expect(r.core.listTokens(PERSON, undefined).tokens[0]!.lastUsedAt).toBe(r.now());
+    expect(r.core.authenticate(`${secret}x`)).toBeNull();
+    expect(r.core.authenticate("nonsense")).toBeNull();
+  });
+
+  test("W5: a revoked token no longer authenticates", () => {
+    const r = rig();
+    const { token, secret } = r.core.createToken(PERSON, { name: "x", scopes: ["watch"] });
+    expect(r.core.revokeToken(PERSON, { id: token.id })).toEqual({ revoked: true });
+    expect(r.core.revokeToken(PERSON, { id: token.id })).toEqual({ revoked: false });
+    expect(r.core.authenticate(secret)).toBeNull();
+    expect(r.core.listTokens(PERSON, undefined).tokens).toEqual([]);
+  });
+
+  test("W5: two tokens get different secrets", () => {
+    const r = rig();
+    const a = r.core.createToken(PERSON, { name: "a", scopes: ["ask"] });
+    const b = r.core.createToken(PERSON, { name: "b", scopes: ["answer"] });
+    expect(a.secret).not.toBe(b.secret);
+    expect(r.core.authenticate(b.secret)?.scopes).toEqual(["answer"]);
+  });
+});

@@ -1,0 +1,8 @@
+{
+  "id": "lane-history",
+  "name": "Lane history",
+  "version": "1.0.0",
+  "description": "Beside the ask, the same lane's recent asks and how each was answered.",
+  "entry": "index.js",
+  "panels": [{ "id": "history", "name": "Lane history", "slot": "ask.below" }]
+}

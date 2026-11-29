@@ -1,0 +1,117 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/*
+ * Every colour, the type, the radius and the spacing unit come from the theme
+ * tokens below (see THEMES.md). A custom theme sets some of them inline on
+ * :root; anything it leaves out falls back to the built-in theme of its scheme.
+ */
+@custom-variant dark (&:is([data-scheme="dark"] *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-stage: var(--stage);
+  --color-line: var(--line);
+  --color-dim: var(--dim);
+  --color-key: var(--accent);
+  --color-key-foreground: var(--accent-foreground);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
+
+  /* shadcn's names, mapped onto the theme so its components follow it. */
+  --color-card: var(--surface);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--raised);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--foreground);
+  --color-primary-foreground: var(--background);
+  --color-secondary: var(--raised);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--raised);
+  --color-muted-foreground: var(--dim);
+  --color-accent: var(--raised);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--danger);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--accent);
+
+  --font-sans: var(--type-ui);
+  --font-mono: var(--type-mono);
+  --spacing: var(--space);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Shared by both built-in themes. */
+:root {
+  --type-ui: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --type-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --radius: 0.25rem;
+  --space: 0.25rem;
+}
+
+/* room: the default dark theme. Untinted greys, as in a grading suite. */
+:root,
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+  --background: #181818;
+  --foreground: #e8e8e8;
+  --surface: #1f1f1f;
+  --raised: #2a2a2a;
+  --stage: #0e0e0e;
+  --line: #333333;
+  --dim: #8c8c8c;
+  --accent: #f0b429;
+  --accent-foreground: #181818;
+  --danger: #e5584f;
+  --ok: #7fb069;
+}
+
+/* paper: the light theme. */
+:root[data-scheme="light"] {
+  color-scheme: light;
+  --background: #ededed;
+  --foreground: #161616;
+  --surface: #e4e4e4;
+  --raised: #fafafa;
+  --stage: #d6d6d6;
+  --line: #c9c9c9;
+  --dim: #646464;
+  --accent: #b25f00;
+  --accent-foreground: #ffffff;
+  --danger: #c0352b;
+  --ok: #3f7a2b;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/60;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    font-size: 14px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}

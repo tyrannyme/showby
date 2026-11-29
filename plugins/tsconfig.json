@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["bun"],
+    "allowJs": true,
+    "checkJs": true,
+    "paths": {
+      "@showby/plugin": ["../packages/plugin/src/index.ts"],
+      "@showby/protocol": ["../packages/protocol/src/index.ts"]
+    }
+  },
+  "include": ["**/*.js", "**/*.ts"]
+}
