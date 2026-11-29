@@ -1,0 +1,856 @@
+// Signing in devices over the real core: pasted tokens, sessions, links and
+// short codes, and passkeys, with the checks a stranger would try.
+import { describe, expect, test } from "bun:test";
+import { createCore } from "@showby/core";
+import {
+  createClient,
+  type Me,
+  type ShowbyClient,
+  SESSION_COOKIE,
+  ShowbyError,
+} from "@showby/protocol";
+import { MAX_JSON_BYTES, createApp } from "../src/app.ts";
+import type { AppDeps } from "../src/contract.ts";
+import { type Algorithm, softAuthenticator } from "./authenticator.ts";
+import { appFetch, memoryBlobs, PERSON_TOKEN } from "./fake.ts";
+import { memorySql } from "./sqlite.ts";
+
+const PAGE = "https://showby.example";
+const PHONE =
+  "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
+
+type Sql = ReturnType<typeof memorySql>;
+
+function rig(overrides: Partial<AppDeps> = {}, shared?: { sql: Sql; clock: { at: number } }) {
+  const sql = shared?.sql ?? memorySql();
+  const clock = shared?.clock ?? { at: Date.parse("2026-11-28T09:00:00.000Z") };
+  const now = () => new Date(clock.at);
+  const core = createCore({ sql, now });
+  core.migrate();
+  const app = createApp({
+    core,
+    blobs: memoryBlobs().blobs,
+    host: "cloudflare",
+    version: "test",
+    open: false,
+    personToken: PERSON_TOKEN,
+    now,
+    ...overrides,
+  });
+  /** The terminal: a bearer token, as the command line sends it. */
+  const person = createClient({ baseUrl: PAGE, token: PERSON_TOKEN, fetch: appFetch(app) });
+  return {
+    app,
+    core,
+    sql,
+    clock,
+    person,
+    advance(seconds: number) {
+      clock.at += seconds * 1000;
+    },
+    browser: (options: { cookie?: string; origin?: string; agent?: string } = {}) =>
+      browser(app, options),
+    count: (table: string) => sql.all<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)[0]!.n,
+  };
+}
+
+/** A browser on the page: it keeps its cookie and sends Origin, as a real one does. */
+function browser(
+  app: { fetch(request: Request): Promise<Response> },
+  options: { cookie?: string; origin?: string; agent?: string } = {},
+) {
+  let cookie = options.cookie ?? null;
+  const origin = options.origin ?? PAGE;
+  const send = (async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input as string, init);
+    request.headers.set("Origin", origin);
+    if (options.agent) request.headers.set("User-Agent", options.agent);
+    if (cookie) request.headers.set("Cookie", `${SESSION_COOKIE}=${cookie}`);
+    const response = await app.fetch(request);
+    const set = response.headers.get("set-cookie");
+    if (set) {
+      const value = decodeURIComponent(set.split(";")[0]!.slice(SESSION_COOKIE.length + 1));
+      cookie = value || null;
+    }
+    return response;
+  }) as typeof fetch;
+  const client = createClient({ baseUrl: origin, fetch: send });
+  return { client, cookie: () => cookie, send };
+}
+
+async function refused(promise: Promise<unknown>): Promise<ShowbyError> {
+  const error = await promise.then(
+    () => null,
+    (caught: unknown) => caught,
+  );
+  if (!(error instanceof ShowbyError)) throw new Error(`expected a refusal, got ${String(error)}`);
+  return error;
+}
+
+function secretOf(url: string): string {
+  return url.slice(url.indexOf("#") + 1);
+}
+
+describe("pasting a token (D5)", () => {
+  test("D5: pasting a token makes a session, and the cookie holds its secret, never the token", async () => {
+    const r = rig();
+    const phone = r.browser({ agent: PHONE });
+    const me = await phone.client.signIn(PERSON_TOKEN);
+    expect(me.scopes).toEqual(["ask", "review", "answer", "watch", "admin"]);
+    expect(me.session?.label).toBe("Chrome on Android");
+    expect(phone.cookie()).toStartWith("sbs_");
+    expect(phone.cookie()).not.toContain(PERSON_TOKEN);
+    expect((await phone.client.me()).session?.id).toBe(me.session!.id);
+    const { sessions } = await r.person.listSessions();
+    expect(sessions).toMatchObject([{ label: "Chrome on Android", via: "token" }]);
+  });
+
+  test("D5: a bearer token keeps working and never becomes a session", async () => {
+    const r = rig();
+    const me = await r.person.me();
+    expect(me.session).toBeUndefined();
+    await r.person.queue();
+    expect((await r.person.listSessions()).sessions).toEqual([]);
+  });
+
+  test("D5: a token made with createToken signs in with its own scopes and lane", async () => {
+    const r = rig();
+    const { secret } = await r.person.createToken({
+      name: "agent",
+      scopes: ["ask"],
+      lane: "repo/*",
+    });
+    const page = r.browser();
+    const me = await page.client.signIn(secret, "Laptop");
+    expect(me).toMatchObject({ scopes: ["ask"], lane: "repo/*", session: { label: "Laptop" } });
+  });
+
+  test("D5: an old cookie that holds a token works once, and is replaced by a session", async () => {
+    const r = rig();
+    const old = r.browser({ cookie: PERSON_TOKEN });
+    const me = await old.client.me();
+    expect(me.scopes).toContain("admin");
+    expect(me.session).toBeDefined();
+    expect(old.cookie()).toStartWith("sbs_");
+    expect((await old.client.me()).session?.id).toBe(me.session!.id);
+    expect((await r.person.listSessions()).sessions).toHaveLength(1);
+  });
+
+  test("D5: a session unused for 90 days no longer works; one in use keeps going", async () => {
+    const r = rig();
+    const used = r.browser();
+    const idle = r.browser();
+    await used.client.signIn(PERSON_TOKEN);
+    await idle.client.signIn(PERSON_TOKEN);
+    for (let day = 0; day < 4; day++) {
+      r.advance(30 * 24 * 60 * 60);
+      await used.client.me();
+    }
+    expect((await used.client.me()).scopes).toContain("answer");
+    expect((await refused(idle.client.me())).code).toBe("unauthorized");
+  });
+
+  test("D5: signing out ends the session, not just the cookie", async () => {
+    const r = rig();
+    const page = r.browser();
+    await page.client.signIn(PERSON_TOKEN);
+    const secret = page.cookie()!;
+    await page.client.signOut();
+    expect(page.cookie()).toBeNull();
+    const replay = r.browser({ cookie: secret });
+    expect((await refused(replay.client.me())).code).toBe("unauthorized");
+  });
+
+  test("D5: revoking a token ends the sessions made from it, and what they paired", async () => {
+    const r = rig();
+    const { token, secret } = await r.person.createToken({ name: "tablet", scopes: ["answer"] });
+    const tablet = r.browser();
+    await tablet.client.signIn(secret);
+    const { url } = await tablet.client.startPairing();
+    const second = r.browser();
+    await second.client.pair({ secret: secretOf(url) });
+    const { url: unused } = await tablet.client.startPairing();
+    await r.person.revokeToken({ id: token.id });
+    expect((await refused(tablet.client.me())).code).toBe("unauthorized");
+    expect((await refused(second.client.me())).code).toBe("unauthorized");
+    expect((await refused(r.browser().client.pair({ secret: secretOf(unused) }))).code).toBe(
+      "unauthorized",
+    );
+  });
+
+  test("D5: a new person token ends the sessions made from the old one", async () => {
+    const shared = { sql: memorySql(), clock: { at: Date.parse("2026-11-28T09:00:00.000Z") } };
+    const before = rig({}, shared);
+    const page = before.browser();
+    await page.client.signIn(PERSON_TOKEN);
+    const { secret } = await before.person.createToken({ name: "agent", scopes: ["answer"] });
+    const agentPage = before.browser();
+    await agentPage.client.signIn(secret);
+    const after = rig({ personToken: "another-person-secret-0123456789" }, shared);
+    const stale = browser(after.app, { cookie: page.cookie()! });
+    expect((await refused(stale.client.me())).code).toBe("unauthorized");
+    const kept = browser(after.app, { cookie: agentPage.cookie()! });
+    expect((await kept.client.me()).scopes).toEqual(["answer"]);
+  });
+});
+
+describe("signed-in devices (D4)", () => {
+  test("D4: each device is listed by name and can be signed out from another", async () => {
+    const r = rig();
+    const laptop = r.browser({
+      agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) Firefox/140.0",
+    });
+    const phone = r.browser({ agent: PHONE });
+    await laptop.client.signIn(PERSON_TOKEN);
+    await phone.client.signIn(PERSON_TOKEN);
+    const { sessions } = await laptop.client.listSessions();
+    expect(sessions.map((each) => [each.label, each.current ?? false])).toEqual([
+      ["Firefox on Mac", true],
+      ["Chrome on Android", false],
+    ]);
+    expect(await laptop.client.revokeSession({ id: sessions[1]!.id })).toEqual({ revoked: true });
+    expect((await refused(phone.client.me())).code).toBe("unauthorized");
+    expect((await laptop.client.listSessions()).sessions).toHaveLength(1);
+  });
+
+  test("D4: a device without admin may see and end only its own session, and rename itself", async () => {
+    const r = rig();
+    const { secret } = await r.person.createToken({ name: "reviewer", scopes: ["review"] });
+    const mine = r.browser();
+    const other = r.browser();
+    const me = await mine.client.signIn(secret);
+    const theirs = await other.client.signIn(PERSON_TOKEN);
+    expect((await refused(mine.client.listSessions())).code).toBe("forbidden");
+    expect((await refused(mine.client.revokeSession({ id: theirs.session!.id }))).code).toBe(
+      "forbidden",
+    );
+    expect(
+      (await refused(mine.client.renameSession({ id: theirs.session!.id, label: "x" }))).code,
+    ).toBe("forbidden");
+    expect((await mine.client.renameSession({ label: "Reading glasses" })).label).toBe(
+      "Reading glasses",
+    );
+    expect((await mine.client.me()).session).toEqual({
+      id: me.session!.id,
+      label: "Reading glasses",
+    });
+    expect(await mine.client.revokeSession({ id: me.session!.id })).toEqual({ revoked: true });
+    expect((await refused(mine.client.me())).code).toBe("unauthorized");
+  });
+
+  test("D4: an ask-only session may not rename itself", async () => {
+    const r = rig();
+    const { secret } = await r.person.createToken({ name: "agent", scopes: ["ask"] });
+    const page = r.browser();
+    await page.client.signIn(secret);
+    expect((await refused(page.client.renameSession({ label: "Mine" }))).code).toBe("forbidden");
+  });
+});
+
+describe("sign-in links and short codes (D1, D3)", () => {
+  test("D1: the terminal makes a link and a code; a new device opens the link and is signed in", async () => {
+    const r = rig();
+    const pairing = await r.person.startPairing({ label: "Phone" });
+    expect(pairing.url).toMatch(/^https:\/\/showby\.example\/pair#[A-Za-z0-9_-]{32}$/);
+    expect(pairing.code).toMatch(/^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/);
+    expect(Date.parse(pairing.expiresAt) - r.clock.at).toBe(10 * 60 * 1000);
+    const phone = r.browser({ agent: PHONE });
+    const me = await phone.client.pair({ secret: secretOf(pairing.url) });
+    expect(me.scopes).toEqual(["review", "answer", "watch", "admin"]);
+    expect(me.session?.label).toBe("Phone");
+    expect(phone.cookie()).toStartWith("sbs_");
+    expect((await r.person.listSessions()).sessions[0]).toMatchObject({ via: "pairing" });
+  });
+
+  test("D1: a device signed in on the page makes a code, and another types it", async () => {
+    const r = rig();
+    const laptop = r.browser();
+    await laptop.client.signIn(PERSON_TOKEN);
+    const { code, url } = await laptop.client.startPairing({ scopes: ["answer"] });
+    expect(url).toStartWith(`${PAGE}/pair#`);
+    const phone = r.browser({ agent: PHONE });
+    const typed = code.toLowerCase().replace("-", " ");
+    const me = await phone.client.pair({ code: typed, label: "My phone" });
+    expect(me).toMatchObject({ scopes: ["answer"], session: { label: "My phone" } });
+  });
+
+  test("D1: the event records the pairing, with its label and scopes and no secret", async () => {
+    const r = rig();
+    const pairing = await r.person.startPairing();
+    await r.browser().client.pair({ code: pairing.code });
+    const { events } = await r.person.events();
+    const paired = events.find((event) => event.type === "device.paired");
+    expect(paired?.data).toMatchObject({
+      label: "A browser",
+      scopes: ["review", "answer", "watch", "admin"],
+    });
+    const text = JSON.stringify(events);
+    expect(text).not.toContain(secretOf(pairing.url));
+    expect(text).not.toContain(pairing.code.replace("-", ""));
+    expect(text).not.toContain(pairing.code);
+  });
+
+  test("D3: a link works once, and using it spends the code too", async () => {
+    const r = rig();
+    const pairing = await r.person.startPairing();
+    await r.browser().client.pair({ secret: secretOf(pairing.url) });
+    const again = await refused(r.browser().client.pair({ secret: secretOf(pairing.url) }));
+    const code = await refused(r.browser().client.pair({ code: pairing.code }));
+    expect(again.code).toBe("unauthorized");
+    expect(code.message).toBe(again.message);
+  });
+
+  test("D3: a code works once, and using it spends the link too", async () => {
+    const r = rig();
+    const pairing = await r.person.startPairing();
+    await r.browser().client.pair({ code: pairing.code });
+    expect((await refused(r.browser().client.pair({ code: pairing.code }))).code).toBe(
+      "unauthorized",
+    );
+    expect((await refused(r.browser().client.pair({ secret: secretOf(pairing.url) }))).code).toBe(
+      "unauthorized",
+    );
+  });
+
+  test("D3: a link and a code last 10 minutes", async () => {
+    const r = rig();
+    const pairing = await r.person.startPairing();
+    r.advance(10 * 60 + 1);
+    expect((await refused(r.browser().client.pair({ code: pairing.code }))).code).toBe(
+      "unauthorized",
+    );
+    expect((await refused(r.browser().client.pair({ secret: secretOf(pairing.url) }))).code).toBe(
+      "unauthorized",
+    );
+    const fresh = await r.person.startPairing();
+    r.advance(9 * 60);
+    expect((await r.browser().client.pair({ code: fresh.code })).scopes).toContain("answer");
+  });
+
+  test("D3: a wrong, an expired, a spent and a voided code are answered alike", async () => {
+    const r = rig();
+    const answers: string[] = [];
+    const answer = async (code: string) => {
+      const response = await r.browser().send(`${PAGE}/api/pair`, {
+        method: "POST",
+        body: JSON.stringify({ code }),
+      });
+      answers.push(`${response.status} ${await response.text()}`);
+    };
+    await answer("ZZZZ-ZZZZ");
+    const spent = await r.person.startPairing();
+    await r.browser().client.pair({ code: spent.code });
+    await answer(spent.code);
+    const expired = await r.person.startPairing({ label: "a" });
+    r.advance(11 * 60);
+    await answer(expired.code);
+    expect(new Set(answers).size).toBe(1);
+    expect(answers[0]).toStartWith("401 ");
+    expect(answers[0]).toContain("did not work");
+  });
+
+  test("D3: after 8 wrong codes from anyone, every outstanding code is void, but links still work", async () => {
+    const r = rig();
+    const laptop = r.browser();
+    await laptop.client.signIn(PERSON_TOKEN);
+    const first = await r.person.startPairing();
+    const second = await laptop.client.startPairing();
+    for (let i = 0; i < 8; i++) {
+      await refused(r.browser().client.pair({ code: `WRNG-${"23456789"[i]}AAA` }));
+    }
+    expect((await refused(r.browser().client.pair({ code: first.code }))).code).toBe(
+      "unauthorized",
+    );
+    expect((await refused(r.browser().client.pair({ code: second.code }))).code).toBe(
+      "unauthorized",
+    );
+    expect((await r.browser().client.pair({ secret: secretOf(first.url) })).scopes).toContain(
+      "admin",
+    );
+    // The count starts again, so a new code works.
+    const third = await r.person.startPairing();
+    expect((await r.browser().client.pair({ code: third.code })).scopes).toContain("admin");
+    // Only the two voided codes tried since count now.
+    expect(r.count("pairing_failures")).toBe(2);
+  });
+
+  test("D3: 7 wrong codes leave a code working, and old failures stop counting", async () => {
+    const r = rig();
+    await r.person.startPairing();
+    for (let i = 0; i < 7; i++) await refused(r.browser().client.pair({ code: "AAAA-AAAA" }));
+    r.advance(9 * 60);
+    const later = await r.person.startPairing();
+    r.advance(2 * 60);
+    // The first seven are now over ten minutes old.
+    await refused(r.browser().client.pair({ code: "AAAA-AAAA" }));
+    expect((await r.browser().client.pair({ code: later.code })).scopes).toContain("answer");
+  });
+
+  test("D3: a new pairing from the same caller replaces its unused one", async () => {
+    const r = rig();
+    const first = await r.person.startPairing();
+    const second = await r.person.startPairing();
+    expect((await refused(r.browser().client.pair({ secret: secretOf(first.url) }))).code).toBe(
+      "unauthorized",
+    );
+    expect((await r.browser().client.pair({ secret: secretOf(second.url) })).scopes).toContain(
+      "watch",
+    );
+    expect(r.count("pairings")).toBe(0);
+  });
+
+  test("a pairing grants only scopes the caller holds, and passes a lane on", async () => {
+    const r = rig();
+    const { secret } = await r.person.createToken({
+      name: "agent",
+      scopes: ["ask", "answer"],
+      lane: "repo/*",
+    });
+    const agent = createClient({ baseUrl: PAGE, token: secret, fetch: appFetch(r.app) });
+    expect((await refused(agent.startPairing({ scopes: ["admin"] }))).code).toBe("forbidden");
+    const pairing = await agent.startPairing({ scopes: ["ask", "answer"] });
+    const me = await r.browser().client.pair({ secret: secretOf(pairing.url) });
+    expect(me).toMatchObject({ scopes: ["ask", "answer"], lane: "repo/*" });
+    const askOnly = await r.person.createToken({ name: "a", scopes: ["ask"] });
+    const narrow = createClient({ baseUrl: PAGE, token: askOnly.secret, fetch: appFetch(r.app) });
+    expect((await refused(narrow.startPairing())).code).toBe("invalid");
+  });
+
+  test("a paired device cannot pair another with more than it holds", async () => {
+    const r = rig();
+    const pairing = await r.person.startPairing({ scopes: ["answer"] });
+    const phone = r.browser();
+    await phone.client.pair({ secret: secretOf(pairing.url) });
+    expect((await refused(phone.client.startPairing({ scopes: ["admin"] }))).code).toBe(
+      "forbidden",
+    );
+    const next = await phone.client.startPairing();
+    expect((await r.browser().client.pair({ code: next.code })).scopes).toEqual(["answer"]);
+  });
+
+  test("the link names the address the terminal reached, through a proxy in remote mode", async () => {
+    const r = rig();
+    const response = await r.app.fetch(
+      new Request("http://127.0.0.1:4747/api/startPairing", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${PERSON_TOKEN}`,
+          "X-Forwarded-Proto": "https",
+          "X-Forwarded-Host": "showby.example",
+        },
+      }),
+    );
+    expect(((await response.json()) as { url: string }).url).toStartWith(
+      "https://showby.example/pair#",
+    );
+    const direct = createClient({
+      baseUrl: "http://127.0.0.1:4747",
+      token: PERSON_TOKEN,
+      fetch: appFetch(r.app),
+    });
+    expect((await direct.startPairing()).url).toStartWith("http://127.0.0.1:4747/pair#");
+  });
+});
+
+async function signedInPerson(r: ReturnType<typeof rig>) {
+  const page = r.browser();
+  await page.client.signIn(PERSON_TOKEN);
+  return page;
+}
+
+async function register(page: { client: ShowbyClient }, algorithm: Algorithm) {
+  const key = await softAuthenticator(algorithm);
+  const options = await page.client.passkeyRegisterOptions();
+  const passkey = await page.client.passkeyRegister({
+    ...(await key.register(options, PAGE)),
+    label: `key ${algorithm}`,
+  });
+  return { key, passkey };
+}
+
+describe("passkeys (D2)", () => {
+  for (const [name, algorithm] of [
+    ["ES256", -7],
+    ["RS256", -257],
+    ["Ed25519", -8],
+  ] as const) {
+    test(`D2: a ${name} passkey is added, then signs a new browser in with no secret typed`, async () => {
+      const r = rig();
+      const page = await signedInPerson(r);
+      const { key, passkey } = await register(page, algorithm);
+      expect(passkey).toMatchObject({
+        label: `key ${algorithm}`,
+        scopes: ["ask", "review", "answer", "watch", "admin"],
+      });
+      const fresh = r.browser({ agent: PHONE });
+      const options = await fresh.client.passkeyOptions();
+      expect(options).toMatchObject({
+        rpId: "showby.example",
+        userVerification: "required",
+        allowCredentials: [],
+      });
+      const me = await fresh.client.passkeySignIn(await key.sign(options, PAGE));
+      expect(me.scopes).toContain("admin");
+      expect(me.session?.label).toBe("Chrome on Android");
+      expect(fresh.cookie()).toStartWith("sbs_");
+      // A second sign-in, with a higher counter, works too.
+      const again = r.browser();
+      await again.client.passkeySignIn(await key.sign(await again.client.passkeyOptions(), PAGE));
+      const { sessions } = await r.person.listSessions();
+      expect(sessions.filter((each) => each.via === "passkey")).toHaveLength(2);
+      expect((await r.person.listPasskeys()).passkeys[0]!.lastUsedAt).toBeDefined();
+    });
+  }
+
+  test("D2: the creation options ask for a discoverable, verified credential and exclude the ones stored", async () => {
+    const r = rig();
+    const page = await signedInPerson(r);
+    const { key } = await register(page, -7);
+    const options = await page.client.passkeyRegisterOptions();
+    expect(options).toMatchObject({
+      rp: { id: "showby.example", name: "Showby" },
+      attestation: "none",
+      authenticatorSelection: {
+        residentKey: "required",
+        requireResidentKey: true,
+        userVerification: "required",
+      },
+      excludeCredentials: [{ type: "public-key", id: key.credentialId, transports: ["internal"] }],
+    });
+    expect(options.pubKeyCredParams.map((each) => each.alg)).toEqual([-8, -7, -257]);
+    expect(options.user.id).toBe((await page.client.passkeyRegisterOptions()).user.id);
+  });
+
+  test("D2: registering refuses a wrong origin, rp hash, flag, challenge or credential id", async () => {
+    const r = rig();
+    const page = await signedInPerson(r);
+    const key = await softAuthenticator(-7);
+    const tries = [
+      { origin: "https://evil.example" },
+      { rpId: "evil.example" },
+      { flags: 0x41 },
+      { type: "webauthn.get" },
+      { challenge: "bm90LWlzc3VlZA" },
+      { innerCredentialId: new Uint8Array(16) },
+    ];
+    for (const tamper of tries) {
+      const options = await page.client.passkeyRegisterOptions();
+      const error = await refused(
+        page.client.passkeyRegister(await key.register(options, PAGE, tamper)),
+      );
+      expect([error.code, JSON.stringify(tamper)]).toEqual(["invalid", JSON.stringify(tamper)]);
+    }
+    // A challenge is used once.
+    const options = await page.client.passkeyRegisterOptions();
+    const made = await key.register(options, PAGE);
+    await page.client.passkeyRegister(made);
+    expect((await refused(page.client.passkeyRegister(made))).code).toBe("invalid");
+    // Another session cannot use this one's challenge.
+    const other = await signedInPerson(r);
+    const theirs = await page.client.passkeyRegisterOptions();
+    const second = await softAuthenticator(-7);
+    expect(
+      (await refused(other.client.passkeyRegister(await second.register(theirs, PAGE)))).code,
+    ).toBe("invalid");
+  });
+
+  test("D2: adding a passkey needs a person-level caller, and grants only its scopes", async () => {
+    const r = rig();
+    const agent = await r.person.createToken({ name: "agent", scopes: ["ask", "watch"] });
+    const agentPage = r.browser();
+    await agentPage.client.signIn(agent.secret);
+    expect((await refused(agentPage.client.passkeyRegisterOptions())).code).toBe("forbidden");
+    const reviewer = await r.person.createToken({ name: "reviewer", scopes: ["review"] });
+    const page = r.browser();
+    await page.client.signIn(reviewer.secret);
+    const { key, passkey } = await register(page, -7);
+    expect(passkey.scopes).toEqual(["review"]);
+    const fresh = r.browser();
+    const me = await fresh.client.passkeySignIn(
+      await key.sign(await fresh.client.passkeyOptions(), PAGE),
+    );
+    expect(me.scopes).toEqual(["review"]);
+    // Revoking the token the passkey came from removes it.
+    await r.person.revokeToken({ id: reviewer.token.id });
+    expect((await r.person.listPasskeys()).passkeys).toEqual([]);
+    expect((await refused(fresh.client.me())).code).toBe("unauthorized");
+  });
+
+  test("D2: signing in refuses every tampered assertion, and each failure reads the same", async () => {
+    const r = rig();
+    const page = await signedInPerson(r);
+    const { key } = await register(page, -7);
+    const stranger = await softAuthenticator(-7);
+    const messages = new Set<string>();
+    const attempt = async (
+      make: (options: Awaited<ReturnType<ShowbyClient["passkeyOptions"]>>) => Promise<unknown>,
+    ) => {
+      const fresh = r.browser();
+      const options = await fresh.client.passkeyOptions();
+      const assertion = (await make(options)) as Parameters<ShowbyClient["passkeySignIn"]>[0];
+      const error = await refused(fresh.client.passkeySignIn(assertion));
+      expect(error.code).toBe("unauthorized");
+      expect(fresh.cookie()).toBeNull();
+      messages.add(error.message);
+    };
+    await attempt((o) => key.sign(o, PAGE, { origin: "https://evil.example" }));
+    await attempt((o) => key.sign(o, PAGE, { rpId: "evil.example" }));
+    await attempt((o) => key.sign(o, PAGE, { flags: 0x01 }));
+    await attempt((o) => key.sign(o, PAGE, { flags: 0x04 }));
+    await attempt((o) => key.sign(o, PAGE, { badSignature: true }));
+    await attempt((o) => key.sign(o, PAGE, { type: "webauthn.create" }));
+    await attempt((o) => stranger.sign(o, PAGE));
+    await attempt(async (o) => ({
+      ...(await key.sign(o, PAGE)),
+      credentialId: stranger.credentialId,
+    }));
+    await attempt(async (o) => ({ ...(await key.sign(o, PAGE)), signature: "AAAA" }));
+    expect(messages.size).toBe(1);
+    // None of that spent the passkey: a real sign-in still works.
+    const fresh = r.browser();
+    await fresh.client.passkeySignIn(await key.sign(await fresh.client.passkeyOptions(), PAGE));
+  });
+
+  test("D2: a challenge is spent by its first use, and runs out after five minutes", async () => {
+    const r = rig();
+    const page = await signedInPerson(r);
+    const { key } = await register(page, -7);
+    const fresh = r.browser();
+    const options = await fresh.client.passkeyOptions();
+    const assertion = await key.sign(options, PAGE);
+    await fresh.client.passkeySignIn(assertion);
+    expect((await refused(r.browser().client.passkeySignIn(assertion))).code).toBe("unauthorized");
+    const late = await fresh.client.passkeyOptions();
+    r.advance(5 * 60 + 1);
+    expect((await refused(fresh.client.passkeySignIn(await key.sign(late, PAGE)))).code).toBe(
+      "unauthorized",
+    );
+  });
+
+  test("D2: a sign counter that goes backwards is refused", async () => {
+    const r = rig();
+    const page = await signedInPerson(r);
+    const { key } = await register(page, -7);
+    key.setCounter(10);
+    const fresh = r.browser();
+    await fresh.client.passkeySignIn(await key.sign(await fresh.client.passkeyOptions(), PAGE));
+    const cloned = r.browser();
+    const options = await cloned.client.passkeyOptions();
+    expect(
+      (await refused(cloned.client.passkeySignIn(await key.sign(options, PAGE, { counter: 5 }))))
+        .code,
+    ).toBe("unauthorized");
+    // The same counter again is refused as well; a higher one works.
+    const same = await cloned.client.passkeyOptions();
+    expect(
+      (await refused(cloned.client.passkeySignIn(await key.sign(same, PAGE, { counter: 11 }))))
+        .code,
+    ).toBe("unauthorized");
+    const higher = await cloned.client.passkeyOptions();
+    await cloned.client.passkeySignIn(await key.sign(higher, PAGE, { counter: 12 }));
+  });
+
+  test("D2: a passkey whose counter stays at zero keeps working", async () => {
+    const r = rig();
+    const page = await signedInPerson(r);
+    const { key } = await register(page, -8);
+    for (let i = 0; i < 2; i++) {
+      const fresh = r.browser();
+      const options = await fresh.client.passkeyOptions();
+      await fresh.client.passkeySignIn(await key.sign(options, PAGE, { counter: 0 }));
+    }
+  });
+
+  test("D2: removing a passkey signs out the devices that used it", async () => {
+    const r = rig();
+    const page = await signedInPerson(r);
+    const { key, passkey } = await register(page, -7);
+    const fresh = r.browser();
+    await fresh.client.passkeySignIn(await key.sign(await fresh.client.passkeyOptions(), PAGE));
+    expect(await r.person.removePasskey({ id: passkey.id })).toEqual({ removed: true });
+    expect((await refused(fresh.client.me())).code).toBe("unauthorized");
+    const again = r.browser();
+    const options = await again.client.passkeyOptions();
+    expect((await refused(again.client.passkeySignIn(await key.sign(options, PAGE)))).code).toBe(
+      "unauthorized",
+    );
+    expect((await page.client.me()).scopes).toContain("admin");
+  });
+
+  test("an anonymous caller cannot fill the challenge store, and a real sign-in still works", async () => {
+    const r = rig();
+    const page = await signedInPerson(r);
+    const { key } = await register(page, -7);
+    const fresh = r.browser();
+    for (let i = 0; i < 500; i++) {
+      await r.app.fetch(new Request(`${PAGE}/api/passkey/options`, { method: "POST" }));
+    }
+    expect(r.count("passkey_challenges")).toBeLessThanOrEqual(100);
+    const options = await fresh.client.passkeyOptions();
+    await fresh.client.passkeySignIn(await key.sign(options, PAGE));
+  });
+});
+
+describe("the security of signing in", () => {
+  const ROUTES = [
+    ["/api/pair", { code: "AAAA-AAAA" }],
+    ["/api/passkey/options", undefined],
+    [
+      "/api/passkey/verify",
+      { credentialId: "AA", clientDataJSON: "AA", authenticatorData: "AA", signature: "AA" },
+    ],
+  ] as const;
+
+  test("W6: the closed state refuses the three new routes", async () => {
+    const r = rig({ personToken: undefined });
+    for (const [path, body] of ROUTES) {
+      const response = await r.app.fetch(
+        new Request(PAGE + path, {
+          method: "POST",
+          headers: { Origin: PAGE },
+          body: JSON.stringify(body ?? {}),
+        }),
+      );
+      expect(response.status).toBe(503);
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("closed");
+    }
+  });
+
+  test("the new routes refuse a body over the JSON cap without reading it", async () => {
+    const r = rig();
+    for (const [path] of ROUTES) {
+      let pulled = 0;
+      const chunk = new Uint8Array(64 * 1024).fill(0x20);
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulled += chunk.byteLength;
+          controller.enqueue(chunk);
+        },
+      });
+      const response = await r.app.fetch(new Request(PAGE + path, { method: "POST", body }));
+      expect(response.status).toBe(400);
+      expect(pulled).toBeLessThanOrEqual(MAX_JSON_BYTES + 3 * 64 * 1024);
+    }
+  });
+
+  test("another site cannot sign a browser in or out", async () => {
+    const r = rig();
+    const pairing = await r.person.startPairing();
+    const evil = r.browser({ origin: "https://evil.example" });
+    const response = await evil.send(`${PAGE}/api/pair`, {
+      method: "POST",
+      body: JSON.stringify({ secret: secretOf(pairing.url) }),
+    });
+    expect(response.status).toBe(403);
+    expect(evil.cookie()).toBeNull();
+    for (const [path, body] of ROUTES.slice(1)) {
+      const refusedResponse = await evil.send(PAGE + path, {
+        method: "POST",
+        body: JSON.stringify(body ?? {}),
+      });
+      expect(refusedResponse.status).toBe(403);
+    }
+    // The pairing was not spent by the refused attempt.
+    expect((await r.browser().client.pair({ secret: secretOf(pairing.url) })).scopes).toContain(
+      "admin",
+    );
+  });
+
+  test("open mode has nothing to sign in to", async () => {
+    const r = rig({ open: true, personToken: undefined });
+    const local = createClient({ baseUrl: "http://127.0.0.1:4747", fetch: appFetch(r.app) });
+    expect((await refused(local.startPairing())).code).toBe("invalid");
+    expect((await refused(local.pair({ code: "AAAA-AAAA" }))).code).toBe("invalid");
+    expect((await refused(local.passkeyOptions())).code).toBe("invalid");
+    const me = await local.signIn(PERSON_TOKEN).catch(() => null);
+    expect(me?.session).toBeUndefined();
+    expect(r.count("sessions")).toBe(0);
+  });
+
+  test("nothing in a response or an event holds a session secret, a pairing secret, a code or a token", async () => {
+    const r = rig();
+    const { secret: token } = await r.person.createToken({
+      name: "t",
+      scopes: ["answer", "review"],
+    });
+    const page = r.browser();
+    await page.client.signIn(token);
+    const pairing = await page.client.startPairing();
+    const phone = r.browser();
+    await phone.client.pair({ code: pairing.code });
+    const key = await softAuthenticator(-7);
+    await page.client.passkeyRegister(
+      await key.register(await page.client.passkeyRegisterOptions(), PAGE),
+    );
+    const secrets = [
+      token,
+      PERSON_TOKEN,
+      page.cookie()!,
+      phone.cookie()!,
+      secretOf(pairing.url),
+      pairing.code,
+      pairing.code.replace("-", ""),
+    ];
+    const seen: unknown[] = [
+      await page.client.me(),
+      await phone.client.me(),
+      await r.person.listSessions(),
+      await r.person.listPasskeys(),
+      await r.person.listTokens(),
+      await r.person.events(),
+      await refused(r.browser().client.pair({ secret: secretOf(pairing.url) })).then((e) =>
+        e.toBody(),
+      ),
+      await refused(r.browser().client.pair({ code: pairing.code })).then((e) => e.toBody()),
+    ];
+    const text = JSON.stringify(seen);
+    for (const secret of secrets) expect(text).not.toContain(secret);
+    // The database holds only hashes.
+    const stored = JSON.stringify([
+      r.sql.all("SELECT * FROM sessions"),
+      r.sql.all("SELECT * FROM pairings"),
+      r.sql.all("SELECT * FROM events"),
+    ]);
+    for (const secret of secrets) expect(stored).not.toContain(secret);
+  });
+
+  test("the pairing and failure tables stay small whatever a stranger sends", async () => {
+    const r = rig();
+    await r.person.startPairing();
+    for (let i = 0; i < 100; i++)
+      await refused(r.browser().client.pair({ code: `${i}`.padStart(8, "A") }));
+    for (let i = 0; i < 20; i++) await refused(r.browser().client.pair({ secret: `nope${i}` }));
+    expect(r.count("pairing_failures")).toBeLessThan(8);
+    expect(r.count("pairings")).toBeLessThanOrEqual(1);
+    expect(r.count("sessions")).toBe(0);
+  });
+
+  test("the session cookie keeps its attributes", async () => {
+    const r = rig();
+    const response = await r.app.fetch(
+      new Request(`${PAGE}/api/session`, {
+        method: "POST",
+        body: JSON.stringify({ token: PERSON_TOKEN }),
+      }),
+    );
+    const cookie = response.headers.get("set-cookie")!;
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).toContain("Path=/");
+    expect(cookie).toContain("Secure");
+    const me = (await response.json()) as Me;
+    expect(me.session).toBeDefined();
+  });
+
+  test("a live socket authenticates with a session cookie, and not with an old token cookie", async () => {
+    const r = rig();
+    const page = r.browser();
+    await page.client.signIn(PERSON_TOKEN);
+    const live = (cookie: string) =>
+      r.app.authenticate(
+        new Request(`${PAGE}/api/live`, { headers: { Cookie: `${SESSION_COOKIE}=${cookie}` } }),
+      );
+    expect(live(page.cookie()!)?.scopes).toContain("answer");
+    expect(live(encodeURIComponent(PERSON_TOKEN))).toBeNull();
+  });
+});

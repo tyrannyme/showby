@@ -2,6 +2,7 @@
 // statements, or a step that runs single statements, so it runs on Bun's
 // SQLite and a Durable Object's alike. Add a new migration at the end; never
 // change one that has shipped.
+import { DEVICE_TABLES } from "./devices.ts";
 import type { Sql } from "./ports.ts";
 
 type Step = string | ((sql: Sql) => void);
@@ -189,6 +190,8 @@ const MIGRATIONS: Step[][] = [
     `INSERT INTO projects (name, paused, created_at) SELECT project, 0, MIN(created_at) FROM asks GROUP BY project`,
     migrateHeldLanes,
   ],
+  // Signed-in devices: sessions, pairings and passkeys.
+  DEVICE_TABLES,
 ];
 
 /** The schema version this code expects. */

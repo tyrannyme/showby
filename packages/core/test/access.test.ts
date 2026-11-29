@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { OPERATIONS, TOKEN_PREFIX, type Actor, type OperationName } from "@showby/protocol";
-import { PERSON } from "../src/index.ts";
+import { OPERATIONS, SERVER_OPERATIONS, TOKEN_PREFIX, type Actor } from "@showby/protocol";
+import { type CoreOperationName, PERSON } from "../src/index.ts";
 import { refusal, rig } from "./helpers.ts";
 
 describe("who may do what", () => {
@@ -8,9 +8,15 @@ describe("who may do what", () => {
     const r = rig();
     const nobody: Actor = { scopes: [] };
     for (const [name, op] of Object.entries(OPERATIONS)) {
-      const call = r.core[name as OperationName] as (a: Actor, i: unknown) => unknown;
+      if (SERVER_OPERATIONS.includes(name as never)) continue; // the server answers these
+      const call = r.core[name as CoreOperationName] as (a: Actor, i: unknown) => unknown;
       if (op.scope === null) {
-        expect(call(nobody, undefined)).toBeDefined();
+        // It may refuse the input, but never for want of a scope.
+        try {
+          expect(call(nobody, undefined)).toBeDefined();
+        } catch (error) {
+          expect((error as { code?: string }).code).not.toBe("forbidden");
+        }
         continue;
       }
       expect(refusal(() => call(nobody, undefined)).code).toBe("forbidden");

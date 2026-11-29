@@ -230,6 +230,7 @@ export const EVENT_TYPES = [
   "project.paused",
   "project.resumed",
   "focus.changed",
+  "device.paired",
 ] as const;
 export const EventType = z.enum(EVENT_TYPES);
 export type EventType = z.infer<typeof EventType>;
@@ -339,6 +340,8 @@ export const Me = z.object({
   /** True on the person's own machine, where nothing needs a token. */
   open: z.boolean(),
   version: z.string(),
+  /** The signed-in device that is asking, when it uses a session cookie. */
+  session: z.object({ id: z.number().int(), label: z.string() }).optional(),
 });
 export type Me = z.infer<typeof Me>;
 

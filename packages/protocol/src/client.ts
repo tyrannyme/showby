@@ -1,5 +1,6 @@
 // The client every program uses: the CLI, the page, plugins and outside
 // programs. Web-standard APIs only.
+import type { PasskeyRequestOptions } from "./devices.ts";
 import { ERROR_CODES, type ErrorCode, type Me, ShowbyError } from "./model.ts";
 import {
   type BlobRecord,
@@ -149,8 +150,20 @@ export function createClient(options: ClientOptions): ShowbyClient {
         path.split("/").map(encodeURIComponent).join("/"),
       )}`,
 
-    async signIn(token) {
-      return json<Me>(await post(PATHS.session, { token }));
+    async signIn(token, label) {
+      return json<Me>(await post(PATHS.session, { token, label }));
+    },
+
+    async pair(input) {
+      return json<Me>(await post(PATHS.pair, input));
+    },
+
+    async passkeyOptions() {
+      return json<PasskeyRequestOptions>(await post(PATHS.passkeyOptions, undefined));
+    },
+
+    async passkeySignIn(assertion) {
+      return json<Me>(await post(PATHS.passkeyVerify, assertion));
     },
 
     async signOut() {

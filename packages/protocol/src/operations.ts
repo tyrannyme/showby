@@ -27,6 +27,12 @@ import {
   TokenInput,
   VerdictInput,
 } from "./model.ts";
+import {
+  DEVICE_OPERATIONS,
+  type PairRequest,
+  type PasskeyAssertion,
+  type PasskeyRequestOptions,
+} from "./devices.ts";
 
 const Id = z.object({ id: z.number().int() });
 const None = z.object({}).optional();
@@ -180,6 +186,9 @@ export const OPERATIONS = {
     z.object({ endpoint: z.string().max(2000).optional() }).optional(),
     z.object({ sent: z.boolean(), devices: z.number().int().optional() }),
   ),
+
+  // Signed-in devices, pairing and passkeys (devices.ts).
+  ...DEVICE_OPERATIONS,
 } as const;
 
 export type OperationName = keyof typeof OPERATIONS;
@@ -194,6 +203,8 @@ export interface Actor {
   /** Lane pattern, within the project, an "ask" token is restricted to. */
   lane?: string;
   tokenId?: number;
+  /** The signed-in device, when the actor came from a session cookie. */
+  sessionId?: number;
 }
 
 /** A blob the server has finished storing. The core records it so `ask` can check files exist. */
@@ -240,8 +251,15 @@ export type ShowbyClient = {
   /** URL of a file inside an installed plugin. */
   pluginUrl(pluginId: string, path: string): string;
   /** Exchange a token for a browser session cookie. */
-  signIn(token: string): Promise<Me>;
+  signIn(token: string, label?: string): Promise<Me>;
+  /** Sign out: ends this browser's session and clears its cookie. */
   signOut(): Promise<void>;
+  /** Sign in with a sign-in link's secret or a short code. Sets the cookie. */
+  pair(request: PairRequest): Promise<Me>;
+  /** A fresh challenge for navigator.credentials.get. */
+  passkeyOptions(): Promise<PasskeyRequestOptions>;
+  /** Sign in with what navigator.credentials.get gave. Sets the cookie. */
+  passkeySignIn(assertion: PasskeyAssertion): Promise<Me>;
 };
 
 /**
@@ -254,8 +272,11 @@ export type ShowbyClient = {
  *   POST   /api/blobs/<sha256>/join   { parts: [sha256, ...] } -> BlobRecord (scope: ask or admin)
  *   GET    /api/files/<ask>/<index>   the file, with Range support        (scope: answer, review or watch)
  *   GET    /plugins/<id>/<path>       a plugin's file                     (scope: any)
- *   POST   /api/session               { token } -> Me, sets the cookie
- *   DELETE /api/session               clears the cookie
+ *   POST   /api/session               { token, label? } -> Me; makes a session and sets its cookie
+ *   DELETE /api/session               ends the session and clears the cookie
+ *   POST   /api/pair                  { secret, label? } or { code, label? } -> Me, sets the cookie
+ *   POST   /api/passkey/options       -> PasskeyRequestOptions
+ *   POST   /api/passkey/verify        PasskeyAssertion -> Me, sets the cookie
  *   GET    /api/live                  WebSocket; the server sends {"seq":n} after each change (scope: any).
  *                                      A browser's socket (one that sent Origin) counts as the person
  *                                      looking, for its answer and review scopes: no notification then.
@@ -265,7 +286,8 @@ export type ShowbyClient = {
  * join checks the whole against its name and registers it as a PUT would; a
  * missing part is `missing_blob`. The server keeps no upload state.
  *
- * A token travels as `Authorization: Bearer <secret>` or as the session cookie.
+ * A token travels as `Authorization: Bearer <secret>`. The session cookie holds
+ * a session's secret, never a token; the three sign-in routes need no token.
  * Errors are an ErrorBody with the status from ERROR_CODES.
  */
 export const PATHS = {
@@ -275,6 +297,9 @@ export const PATHS = {
   file: (askId: number, index: number) => `/api/files/${askId}/${index}`,
   plugin: (id: string, path: string) => `/plugins/${id}/${path}`,
   session: "/api/session",
+  pair: "/api/pair",
+  passkeyOptions: "/api/passkey/options",
+  passkeyVerify: "/api/passkey/verify",
   live: "/api/live",
 } as const;
 

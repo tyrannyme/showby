@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_SETTINGS } from "@showby/protocol";
 import { createCore, PERSON, sha256Hex } from "../src/index.ts";
+import { SCHEMA_VERSION } from "../src/schema.ts";
 import { memorySql, refusal, rig } from "./helpers.ts";
 
 describe("the record", () => {
@@ -60,7 +61,7 @@ describe("the record", () => {
     core.registerBlob({ sha256: sha256Hex("x"), size: 1 });
     core.migrate();
     expect(core.getBlob(sha256Hex("x"))).toEqual({ sha256: sha256Hex("x"), size: 1 });
-    expect(sql.all("SELECT version FROM schema_version")).toEqual([{ version: 3 }]);
+    expect(sql.all("SELECT version FROM schema_version")).toEqual([{ version: SCHEMA_VERSION }]);
   });
 
   test("registering a blob again keeps what was known", () => {

@@ -1,5 +1,5 @@
 // A small stand-in for the core and the blob store, enough to drive the app.
-import type { Blobs, Core } from "@showby/core";
+import { type Blobs, type Core, createCore } from "@showby/core";
 import {
   type Actor,
   type BlobRecord,
@@ -13,6 +13,7 @@ import {
 import { createApp } from "../src/app.ts";
 import { NOTIFIER } from "../src/push/notifier.ts";
 import type { AppDeps } from "../src/contract.ts";
+import { memorySql } from "./sqlite.ts";
 
 export const PERSON_TOKEN = "person-secret-0123456789abcdef";
 export const AGENT_TOKEN = "sby_agent_secret";
@@ -102,7 +103,41 @@ export function fakeCore() {
     },
   };
 
+  // Signing in is real: a core over an in-memory database keeps the
+  // sessions, pairings and passkeys, and answers their operations.
+  const real = createCore({ sql: memorySql(), now: () => new Date() });
+  real.migrate();
+  const devices = Object.fromEntries(
+    [
+      "createSession",
+      "authenticateSession",
+      "sessionInfo",
+      "endSession",
+      "redeemPairing",
+      "passkeyChallenge",
+      "takeChallenge",
+      "passkeyUserId",
+      "passkeyCredentials",
+      "passkeyFor",
+      "addPasskey",
+      "passkeySignIn",
+      "adoptPersonToken",
+    ].map((name) => [name, (real as unknown as Record<string, unknown>)[name]]),
+  );
+  for (const name of [
+    "listSessions",
+    "revokeSession",
+    "renameSession",
+    "startPairing",
+    "listPasskeys",
+    "removePasskey",
+  ] as const) {
+    handlers[name] = (input, actor) =>
+      (real[name] as (a: Actor, i: unknown) => unknown)(actor, input);
+  }
+
   const core: Record<string, unknown> = {
+    ...devices,
     migrate() {},
     registerBlob(record: BlobRecord) {
       state.blobs.set(record.sha256, record);

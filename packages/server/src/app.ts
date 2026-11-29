@@ -1,6 +1,13 @@
 // The HTTP app over the core. Web-standard APIs only, so the same app runs on
 // Bun and inside a Cloudflare Durable Object.
-import { createSha256, PERSON, probe } from "@showby/core";
+import {
+  type CoreOperationName,
+  createSha256,
+  type Grant,
+  PERSON,
+  probe,
+  sha256Hex,
+} from "@showby/core";
 import {
   type Actor,
   type BlobRecord,
@@ -9,18 +16,21 @@ import {
   type OperationName,
   permits,
   type Scope,
+  SERVER_OPERATIONS,
+  type ServerOperationName,
   SESSION_COOKIE,
+  SESSION_PREFIX,
   ShowbyError,
 } from "@showby/protocol";
 import { Hono } from "hono";
 import type { App, AppDeps } from "./contract.ts";
+import { clearedCookie, deviceLabel, mountDevices, sessionCookie } from "./devices.ts";
 import { createNotifier, ORIGIN_KEY } from "./push/notifier.ts";
 
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_WAIT_SECONDS = 55;
 /** Far past any take: 10,000 of the client's 32 MiB parts is over 300 GiB. */
 const MAX_PARTS = 10_000;
-const COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
 /** Every JSON body is small; only blob uploads are large, and they are streamed. */
 export const MAX_JSON_BYTES = 1024 * 1024;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -29,6 +39,10 @@ const WAITING_OPERATIONS = new Set<OperationName>(["inbox", "events"]);
 export function createApp(deps: AppDeps): App {
   const { core, blobs } = deps;
   const closed = !deps.open && !usablePersonToken(deps.personToken);
+  // A new person token ends the sessions and passkeys made from the old one.
+  if (!deps.open && !closed) core.adoptPersonToken(sha256Hex(deps.personToken!));
+  /** Requests whose old token cookie was just turned into a session. */
+  const upgraded = new WeakMap<Request, Actor>();
 
   // The change bus: listeners from the host, and requests held open by `wait`.
   const listeners = new Set<(seq: number) => void>();
@@ -95,8 +109,27 @@ export function createApp(deps: AppDeps): App {
   function authenticate(request: Request): Actor | null {
     if (deps.open) return isLoopbackHost(request) ? PERSON : null;
     if (closed) return null;
-    const secret = readBearer(request) ?? readCookie(request, SESSION_COOKIE);
-    return secret ? actorForSecret(secret) : null;
+    // A bearer token is never a session; a cookie only ever holds a session.
+    const bearer = readBearer(request);
+    if (bearer) return actorForSecret(bearer);
+    const cookie = readCookie(request, SESSION_COOKIE);
+    if (!cookie) return null;
+    return upgraded.get(request) ?? core.authenticateSession(cookie);
+  }
+
+  /**
+   * A cookie from before sessions holds a token. It works once more: it is
+   * spent on a session, and the response replaces the cookie.
+   */
+  function upgradeOldCookie(request: Request): string | null {
+    if (deps.open || readBearer(request)) return null;
+    const old = readCookie(request, SESSION_COOKIE);
+    if (!old || old.startsWith(SESSION_PREFIX)) return null;
+    const actor = actorForSecret(old);
+    if (!actor) return null;
+    const made = core.createSession(grantOf(actor, deviceLabel(request.headers.get("user-agent"))));
+    upgraded.set(request, made.actor);
+    return sessionCookie(made.secret, isHttps(request));
   }
 
   function requireActor(request: Request, scopes: readonly Scope[] | null): Actor {
@@ -127,6 +160,7 @@ export function createApp(deps: AppDeps): App {
   }
 
   function me(actor: Actor): Me {
+    const session = actor.sessionId === undefined ? null : core.sessionInfo(actor.sessionId);
     return {
       scopes: [...actor.scopes],
       project: actor.project,
@@ -134,6 +168,7 @@ export function createApp(deps: AppDeps): App {
       host: deps.host,
       open: deps.open,
       version: deps.version,
+      ...(session ? { session } : {}),
     };
   }
 
@@ -163,11 +198,29 @@ export function createApp(deps: AppDeps): App {
         hint: "Call it from its own page, or send a token as `Authorization: Bearer <token>`.",
       });
     }
+    const signingIn = SIGN_IN_PATHS.has(urlOf(request)?.pathname ?? "");
+    const replaced = signingIn ? null : upgradeOldCookie(request);
     await next();
+    if (replaced) {
+      c.res = new Response(c.res.body, c.res);
+      c.res.headers.append("Set-Cookie", replaced);
+    }
   });
 
+  const devices = mountDevices(app, {
+    core,
+    open: deps.open,
+    readJson,
+    isHttps,
+    me,
+    changed: () => noticeChanges(),
+  });
+
+  // Pasting a token: the first sign-in, and the fallback (D5). The cookie
+  // holds a new session's secret, never the token.
   app.post("/api/session", async (c) => {
-    const body = await readJson(c.req.raw);
+    const request = c.req.raw;
+    const body = await readJson(request);
     const token = isRecord(body) ? body.token : undefined;
     if (typeof token !== "string" || token === "") {
       throw new ShowbyError("invalid", "Send { token } to sign in.");
@@ -178,15 +231,25 @@ export function createApp(deps: AppDeps): App {
         hint: "Check it was copied whole, and that it has not been revoked.",
       });
     }
-    const secure = isHttps(c.req.raw) ? "; Secure" : "";
-    const cookie = `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_MAX_AGE}${secure}`;
-    return Response.json(me(actor), { headers: { "Set-Cookie": cookie } });
+    // Open mode has no sessions: every request is already the person.
+    if (deps.open) return Response.json(me(actor));
+    const label = isRecord(body) && typeof body.label === "string" ? body.label : undefined;
+    const made = core.createSession(
+      grantOf(actor, devices.labelFor(request, label?.trim() || undefined)),
+    );
+    return devices.signedIn(made, request);
   });
 
+  // Signing out ends the session, not just the cookie.
   app.delete("/api/session", (c) => {
-    const secure = isHttps(c.req.raw) ? "; Secure" : "";
-    const cookie = `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`;
-    return new Response(null, { status: 204, headers: { "Set-Cookie": cookie } });
+    const request = c.req.raw;
+    const secret = deps.open ? null : readCookie(request, SESSION_COOKIE);
+    const actor = secret ? core.authenticateSession(secret) : null;
+    if (actor?.sessionId !== undefined) core.endSession(actor.sessionId);
+    return new Response(null, {
+      status: 204,
+      headers: { "Set-Cookie": clearedCookie(isHttps(request)) },
+    });
   });
 
   // Hono routes HEAD as GET; a real GET of a blob is not offered.
@@ -438,7 +501,13 @@ export function createApp(deps: AppDeps): App {
 
   async function run(name: OperationName, actor: Actor, input: unknown, request: Request) {
     const signal = request.signal;
-    const call = core[name] as (actor: Actor, input: unknown) => unknown;
+    if (isServerOperation(name)) {
+      const output = await devices.serverOperation(name, actor, input, request);
+      noticeChanges();
+      return output;
+    }
+    if (name === "startPairing") devices.refuseInOpenMode();
+    const call = core[name as CoreOperationName] as (actor: Actor, input: unknown) => unknown;
     // The core stores and lists; making keys and sending need Web Crypto and
     // fetch, so the server does those around the core's call.
     if (name === "pushKey" && permits(OPERATIONS.pushKey.scope, actor.scopes)) {
@@ -446,12 +515,15 @@ export function createApp(deps: AppDeps): App {
     }
     let output = call(actor, input);
     if (name === "subscribePush") rememberOrigin(request);
+    if (name === "startPairing" && isRecord(output) && typeof output.url === "string") {
+      output = { ...output, url: devices.pairingUrl(output.url, request) };
+    }
     if (name === "testPush" && isRecord(output) && output.sent === true) {
       const endpoint = isRecord(input) ? input.endpoint : undefined;
       if (typeof endpoint === "string") output = { sent: await notifier.test(endpoint) };
       else {
-        const devices = await notifier.testAll();
-        output = { sent: devices > 0, devices };
+        const reached = await notifier.testAll();
+        output = { sent: reached > 0, devices: reached };
       }
     }
     noticeChanges();
@@ -497,6 +569,25 @@ export function createApp(deps: AppDeps): App {
     },
     nextTick: () => notifier.nextTick(),
   };
+}
+
+/** What a session made from this actor's token may do, and what ends it. */
+function grantOf(actor: Actor, label: string): Grant {
+  return {
+    scopes: actor.scopes,
+    lane: actor.lane ?? null,
+    via: "token",
+    label,
+    tokenId: actor.tokenId ?? null,
+    person: actor.tokenId === undefined,
+  };
+}
+
+/** Routes that set the cookie themselves, so an old cookie is not replaced there. */
+const SIGN_IN_PATHS = new Set(["/api/session", "/api/pair", "/api/passkey/verify"]);
+
+function isServerOperation(name: OperationName): name is ServerOperationName {
+  return (SERVER_OPERATIONS as readonly string[]).includes(name);
 }
 
 function errorResponse(error: unknown): Response {

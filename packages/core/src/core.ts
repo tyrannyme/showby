@@ -33,7 +33,8 @@ import {
   type Verdict,
   type VerdictInput,
 } from "@showby/protocol";
-import type { Core, CoreDeps, PushTarget, Sql, SqlValue } from "./ports.ts";
+import type { Core, CoreDeps, CoreOperationName, PushTarget, Sql, SqlValue } from "./ports.ts";
+import { createDevices } from "./devices.ts";
 import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -43,7 +44,7 @@ import { mimeFromName } from "./probe/index.ts";
 
 type Parsed<K extends OperationName> = ReturnType<(typeof OPERATIONS)[K]["input"]["parse"]>;
 type Handlers = {
-  [K in OperationName]: (actor: Actor, input: Parsed<K>, now: string) => Output<K>;
+  [K in CoreOperationName]: (actor: Actor, input: Parsed<K>, now: string) => Output<K>;
 };
 
 interface AskRow {
@@ -384,6 +385,8 @@ export function createCore(deps: CoreDeps): Core {
       extra.data === undefined ? null : JSON.stringify(extra.data),
     );
   }
+
+  const devices = createDevices({ sql, now: deps.now, random, emit });
 
   function loadSettings(): Settings {
     const row = one(sql.all<{ value: string }>("SELECT value FROM settings WHERE id = 1"));
@@ -1313,6 +1316,8 @@ export function createCore(deps: CoreDeps): Core {
       const live =
         sql.all("SELECT id FROM tokens WHERE id = ? AND revoked_at IS NULL", input.id).length > 0;
       if (live) sql.run("UPDATE tokens SET revoked_at = ? WHERE id = ?", now, input.id);
+      // Signing in with a token makes sessions; they end with it.
+      if (live) devices.revokeToken(input.id, now);
       return { revoked: live };
     },
 
@@ -1378,11 +1383,15 @@ export function createCore(deps: CoreDeps): Core {
       }
       return { sent: row.failed_at === null };
     },
+
+    ...devices.handlers,
   };
 
   // ---------------------------------------------------------------- the core
 
   const core = {
+    ...devices.methods,
+
     migrate() {
       migrate(sql);
     },
@@ -1491,8 +1500,13 @@ export function createCore(deps: CoreDeps): Core {
   } as Partial<Core> as Record<string, unknown>;
 
   for (const name of Object.keys(OPERATIONS) as OperationName[]) {
+    if (!Object.hasOwn(handlers, name)) continue; // the server answers it
     const operation = OPERATIONS[name];
-    const handler = handlers[name] as (actor: Actor, input: unknown, now: string) => unknown;
+    const handler = handlers[name as CoreOperationName] as (
+      actor: Actor,
+      input: unknown,
+      now: string,
+    ) => unknown;
     core[name] = (actor: Actor, input: unknown) => {
       requireScope(actor, operation.scope, name);
       const parsed = parse(operation.input as Parameters<typeof parse>[0], input);

@@ -8,6 +8,7 @@ import { plugin, theme, token } from "./commands/admin.ts";
 import { hold, notify, settings, unhold } from "./commands/settings.ts";
 import { login, open, serve, VERSION, waker } from "./commands/local.ts";
 import { focus, pause, projects, resume } from "./commands/projects.ts";
+import { devices, signin } from "./commands/devices.ts";
 
 interface Command {
   usage: string;
@@ -161,6 +162,24 @@ const COMMANDS: Record<string, Command> = {
     usage: "showby login <url> [--token T]",
     about: "remember a remote Showby and its token",
     run: login,
+  },
+  signin: {
+    usage: "showby signin [--label NAME] [--scope S]... [--no-qr] [--json]",
+    about: "sign in another device, such as a phone, with a link, a picture or a short code",
+    details: [
+      "Prints a link, its QR code and a short code. Each works once, for 10 minutes.",
+      "The device gets your scopes without ask, unless --scope names others you hold.",
+      "--label names the device; it can also name itself when it signs in.",
+    ].join("\n"),
+    run: signin,
+  },
+  devices: {
+    usage:
+      "showby devices [--json]\nshowby devices revoke <id>\nshowby devices remove-passkey <id>",
+    about: "list signed-in devices and passkeys, and sign a device out",
+    details:
+      'Listing needs the "admin" scope. Removing a passkey signs out every device that used it.',
+    run: devices,
   },
   token: {
     usage:

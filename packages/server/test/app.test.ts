@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { createClient, OPERATIONS, SESSION_COOKIE, ShowbyError } from "@showby/protocol";
+import {
+  createClient,
+  OPERATIONS,
+  SERVER_OPERATIONS,
+  SESSION_COOKIE,
+  ShowbyError,
+} from "@showby/protocol";
 import { AGENT_TOKEN, appFetch, ORIGIN, PERSON_TOKEN, setup, sha256Hex } from "./fake.ts";
 
 type Setup = ReturnType<typeof setup>;
@@ -45,8 +51,11 @@ describe("operations", () => {
       ).catch(() => undefined);
     }
     const routed = new Set(state.calls.map((entry) => entry.name));
+    // The server answers the passkey registration itself, and open mode
+    // refuses pairing: nothing needs signing in there.
+    const unrouted = new Set(["me", "ask", "startPairing", ...SERVER_OPERATIONS]);
     for (const name of Object.keys(OPERATIONS)) {
-      if (name !== "me" && name !== "ask") expect(routed.has(name)).toBe(true);
+      if (!unrouted.has(name)) expect(routed.has(name)).toBe(true);
     }
   });
 

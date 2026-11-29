@@ -1,0 +1,138 @@
+// Signing in another device from the terminal, and the list of signed-in devices.
+import { qr, Scope } from "@showby/protocol";
+import { id, parse } from "../args.ts";
+import { EXIT, Exit, json, line, type Context } from "../context.ts";
+import { connect } from "../session.ts";
+
+/** Modules of light around the code, as the standard asks. */
+const QUIET_ZONE = 4;
+
+/**
+ * A QR code drawn with half blocks, two rows of modules per line. The colours
+ * are set (black on white) so it reads the same on dark and light terminals.
+ */
+export function drawQr(text: string): string {
+  const modules = qr(text);
+  const size = modules.length + QUIET_ZONE * 2;
+  const dark = (y: number, x: number) => modules[y - QUIET_ZONE]?.[x - QUIET_ZONE] === true;
+  const lines: string[] = [];
+  for (let y = 0; y < size; y += 2) {
+    let row = "";
+    for (let x = 0; x < size; x++) {
+      const top = dark(y, x);
+      const bottom = y + 1 < size && dark(y + 1, x);
+      row += top && bottom ? "█" : top ? "▀" : bottom ? "▄" : " ";
+    }
+    lines.push(`\x1b[30;107m${row}\x1b[0m`);
+  }
+  return lines.join("\n");
+}
+
+export async function signin(argv: string[], ctx: Context): Promise<number> {
+  const { values } = parse("signin", argv, {
+    label: { type: "string" },
+    scope: { type: "string", multiple: true },
+    "no-qr": { type: "boolean" },
+    json: { type: "boolean" },
+  });
+  for (const scope of values.scope ?? []) {
+    if (!Scope.safeParse(scope).success) {
+      throw new Exit(EXIT.error, `"${scope}" is not a scope. Use ${Scope.options.join(", ")}.`);
+    }
+  }
+  const { client } = await connect(ctx);
+  const me = await client.me();
+  if (me.open) {
+    throw new Exit(
+      EXIT.error,
+      "This Showby is in open mode, so nothing needs signing in. Run it with --remote and SHOWBY_PERSON_TOKEN set, then log in to it with showby login.",
+    );
+  }
+  const scopes = values.scope as Scope[] | undefined;
+  const pairing = await client.startPairing({ scopes, label: values.label });
+  if (values.json) {
+    json(ctx.stdout, pairing);
+    return EXIT.done;
+  }
+  const minutes = Math.max(1, Math.round((Date.parse(pairing.expiresAt) - Date.now()) / 60_000));
+  const granted = scopes ?? me.scopes.filter((scope) => scope !== "ask");
+  line(ctx.stdout, "On the new device, open this link or scan the picture:");
+  line(ctx.stdout, `  ${pairing.url}`);
+  line(ctx.stdout, `Or type this code on its sign-in page:  ${pairing.code}`);
+  if (!values["no-qr"]) {
+    line(ctx.stdout);
+    line(ctx.stdout, drawQr(pairing.url));
+    line(ctx.stdout);
+  }
+  line(
+    ctx.stdout,
+    `They work once, for the next ${minutes} minutes. The device will be able to: ${granted.join(", ")}.`,
+  );
+  line(ctx.stderr, "Making a new link or code replaces this one.");
+  return EXIT.done;
+}
+
+export async function devices(argv: string[], ctx: Context): Promise<number> {
+  const [verb, ...rest] = argv;
+  if (verb === "revoke" || verb === "remove-passkey") {
+    const { positionals } = parse("devices", rest, {});
+    const what = verb === "revoke" ? "a device id" : "a passkey id";
+    const target = id(`devices ${verb}`, positionals[0], what);
+    const { client } = await connect(ctx);
+    if (verb === "revoke") {
+      const { revoked } = await client.revokeSession({ id: target });
+      line(
+        ctx.stdout,
+        revoked ? `signed out device ${target}` : `device ${target} was not signed in`,
+      );
+    } else {
+      const { removed } = await client.removePasskey({ id: target });
+      line(
+        ctx.stdout,
+        removed
+          ? `removed passkey ${target}, and signed out the devices that used it`
+          : `there is no passkey ${target}`,
+      );
+    }
+    return EXIT.done;
+  }
+  if (verb !== undefined && !verb.startsWith("-")) {
+    throw new Exit(
+      EXIT.error,
+      `showby devices takes revoke <id> or remove-passkey <id>, or nothing to list them. Run "showby devices --help" for more.`,
+    );
+  }
+  const { values } = parse("devices", argv, { json: { type: "boolean" } });
+  const { client } = await connect(ctx);
+  const [{ sessions }, { passkeys }] = await Promise.all([
+    client.listSessions(),
+    client.listPasskeys(),
+  ]);
+  if (values.json) {
+    json(ctx.stdout, { sessions, passkeys });
+    return EXIT.done;
+  }
+  if (sessions.length === 0) {
+    line(ctx.stdout, "no devices are signed in; sign one in with: showby signin");
+  } else {
+    line(ctx.stdout, "Signed-in devices:");
+    for (const s of sessions) {
+      const lane = s.lane ? `  lane ${s.lane}` : "";
+      line(
+        ctx.stdout,
+        `${String(s.id).padStart(4)}  ${s.label}  ${s.scopes.join(",")}${lane}  by ${s.via}, last used ${s.lastUsedAt}`,
+      );
+    }
+  }
+  if (passkeys.length > 0) {
+    line(ctx.stdout, "Passkeys:");
+    for (const p of passkeys) {
+      const used = p.lastUsedAt ? `last used ${p.lastUsedAt}` : "never used";
+      line(
+        ctx.stdout,
+        `${String(p.id).padStart(4)}  ${p.label}  ${p.scopes.join(",")}  added ${p.createdAt}, ${used}`,
+      );
+    }
+  }
+  return EXIT.done;
+}
