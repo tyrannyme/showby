@@ -213,13 +213,15 @@ tailscale serve --bg 4747     # then use https://<machine>.<tailnet>.ts.net
 
 A LAN address works with `--host` too, but anyone on that network can then reach it. Without `--remote`, Showby refuses to listen anywhere but loopback. Notifications need the HTTPS address, so use `tailscale serve` if you want them; `SHOWBY_PUSH_CONTACT`, if set, is the `mailto:` or `https:` contact push services see.
 
-Open the address in a browser and sign in with the person token. On a machine where you run commands as yourself, save the login:
+On a machine where you run commands as yourself, save the login:
 
 ```console
 $ showby login http://100.101.102.103:4747 --token "$SHOWBY_PERSON_TOKEN"
 saved the login for http://100.101.102.103:4747 in ~/.local/share/showby/login.json
 checked: Showby answers there, served by the showby command; this token has the scopes ask, review, answer, watch, admin
 ```
+
+Sign in on your other devices without typing a secret. `showby signin` prints a link, its QR code and a short code; open the link, scan the code with a phone's camera, or type the short code on Showby's sign-in page. Each works once, for 10 minutes. A device that is already signed in can do the same from Settings → Devices. Pasting the person token on the sign-in page still works, for the very first sign-in.
 
 Give each agent its own token, never the person token. `--project` limits which projects it may ask in, and `--lane` which lanes within them:
 
@@ -242,6 +244,7 @@ It asks for one secret, `SHOWBY_PERSON_TOKEN`. Generate it with `openssl rand -b
 ```sh
 showby login https://showby.<your-subdomain>.workers.dev --token <person token>
 showby token new my-agent --scope ask --scope watch --project my-game   # give this one to an agent
+showby signin                                                            # then scan the code with your phone
 ```
 
 Your machines then need only the `showby` command line. Wakes still run on the agent's machine. [apps/cloudflare/README.md](apps/cloudflare/README.md) covers deploying by hand, costs and upload limits.
@@ -253,6 +256,8 @@ The page installs as an app, so a phone can show it full screen, put a badge on 
 - **Android, Chrome:** open Showby's address, then tap Install app in the menu, or Install Showby in Settings.
 - **iPhone and iPad, Safari:** open the address, tap Share, then Add to Home Screen, and open Showby from the new icon. iOS sends notifications only to the installed app.
 - **A computer, Chrome:** click the install icon in the address bar, or Install Showby in Settings.
+
+Sign the phone in first. Sign in on your computer once, with the person token, then run `showby signin` there, or open Settings → Devices, and scan the picture with the phone's camera (or type the short code it shows). Where the phone supports it, add a passkey from Settings → Devices, and from then on sign in with your fingerprint, face or the phone's PIN. Each signed-in device is listed under Settings → Devices and `showby devices`, and can be signed out from another.
 
 Then open Settings and tap Turn on notifications on each device. You get one notification when asks arrive in front of you, not one for each ask, and at most one every five minutes (the gap); what arrives during the gap is sent when it ends, unless you have answered it by then. Nothing is sent while Showby is open in front of you. A reviewer's device hears about held asks the same way.
 

@@ -38,7 +38,7 @@ openssl rand -base64 32     # keep this somewhere safe
 node_modules/.bin/wrangler secret put SHOWBY_PERSON_TOKEN
 ```
 
-A new secret takes effect at once, with no redeploy. To change it, run `secret put` again; the old token then stops working. Make tokens for agents with `showby token new`, so that agents never hold the person token (W5).
+A new secret takes effect at once, with no redeploy. To change it, run `secret put` again; the old token then stops working, and every device signed in with it, or paired or given a passkey from one, is signed out. Make tokens for agents with `showby token new`, so that agents never hold the person token (W5).
 
 For `wrangler dev`, copy `.dev.vars.example` at the repository root to `.dev.vars` beside it and put a real secret in it.
 
@@ -49,7 +49,7 @@ showby login https://showby.<your-subdomain>.workers.dev --token <person token>
 showby token new my-agent --scope ask --scope watch --project my-game   # give this one to an agent
 ```
 
-`ask` lets the agent ask, read its answers and withdraw, and `--project` keeps it to that project (`*` matches any run, and `--lane` narrows it to some lanes within the project). `watch` adds `showby status` and lets its waker clear wakes for withdrawn or replaced asks, but it can read every project's asks; to keep projects apart, give `--scope ask` only. On another machine, an agent needs only `showby login <url> --token <agent token>`, or `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment. Open the address in a browser and sign in with the person token to answer.
+`ask` lets the agent ask, read its answers and withdraw, and `--project` keeps it to that project (`*` matches any run, and `--lane` narrows it to some lanes within the project). `watch` adds `showby status` and lets its waker clear wakes for withdrawn or replaced asks, but it can read every project's asks; to keep projects apart, give `--scope ask` only. On another machine, an agent needs only `showby login <url> --token <agent token>`, or `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment. To answer, sign in on the page. Paste the person token once, on your computer. For every other device, run `showby signin` and scan its picture, type its short code, or open its link; or use Settings → Devices on a signed-in device. A passkey added there then signs you in with a fingerprint, a face or the device's PIN. `showby devices` lists the signed-in devices, and `showby devices revoke <id>` signs one out.
 
 ## Notifications
 
