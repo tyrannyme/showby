@@ -1,13 +1,25 @@
-// When to send (N2, N3). After every change and on a tick, the notifier looks
-// at the window and the held asks and decides whether a device should hear
-// about them. What it last told is kept in the core, so a restart neither
-// repeats a notification nor loses one.
+// When to send (N2, N3). The notifier works in two steps.
+//
+// `decide` runs inside the request that made a change, synchronously, right
+// after the core's transaction: it looks at the window and the held asks and
+// records, in the core, that a message is owed (or why none is). It never
+// waits on the network, so nothing it does can be dropped after the response.
+//
+// `deliver` runs from the host's timer or alarm, which the runtime guarantees
+// to run, as soon as `nextTick` says a message is owed. It looks at the queue
+// again at that moment, so a late or retried message is never stale: if the
+// asks it was about have left, nothing goes out.
+//
+// What it last told, and what it owes, is kept in the core, so a restart
+// neither repeats a notification nor loses one. Every message tried, and every
+// decision not to send one, goes into the notification log.
 import { type Core, type PushTarget, VAPID_KEY } from "@showby/core";
 import {
   type Actor,
   type Ask,
   badgeCount,
   DEFAULT_PROJECT,
+  type PushLogEntry,
   type PushPayload,
   type QueueView,
 } from "@showby/protocol";
@@ -29,15 +41,28 @@ const MAX_ATTEMPTS = 5;
 const MAX_BACKOFF_SECONDS = 60 * 60;
 const QUESTION_CHARS = 160;
 
+/** A message owed to some devices, until each has taken it or the tries run out. */
+interface Owed {
+  /** The asks it announces; when none of them is still there, it is not sent. */
+  asks: number[];
+  devices: number[];
+  /** The try this will be: 1 for the first. */
+  attempt: number;
+  /** Not before this time. */
+  at: string;
+}
+
 /** What the notifier remembers per kind, as JSON in the core. */
 interface KindState {
   /** Asks the person has been told about, or was looking at. */
   seen: number[];
-  /** When the last notification of this kind went out. */
+  /** When the last notification of this kind was decided on. */
   lastAt?: string;
-  /** Something new arrived during the gap; send it at this time. */
+  /** Something new arrived during the gap; decide again at this time. */
   dueAt?: string;
-  /** Devices whose push service asked us to try again. */
+  /** A message decided on and not yet taken by every device. */
+  owed?: Owed;
+  /** Kept by an older version: devices to try again. Read once as `owed`. */
   retry?: { devices: number[]; attempts: number; at: string };
 }
 
@@ -48,12 +73,16 @@ export interface NotifierDeps {
   watching: (scope: WatchScope) => boolean;
   /** A mailto: or https: URL for VAPID's `sub`, when the host sets one. */
   contact?: string;
+  /** How long a push service has to answer; see PUSH_TIMEOUT_MS. */
+  timeoutMs?: number;
 }
 
 export interface Notifier {
-  /** Look at the queue and send what is due. Runs one at a time. */
+  /** Record what is owed after a change. Synchronous: it never waits on the network. */
+  decide(): void;
+  /** Decide, then send what is owed now. Runs one at a time. */
   check(): Promise<void>;
-  /** When something time-based is next due, or null. */
+  /** When something time-based is next due (possibly now), or null. */
   nextTick(): Date | null;
   /** Send a "test" message to one device; true when its push service took it. */
   test(endpoint: string): Promise<boolean>;
@@ -62,6 +91,8 @@ export interface Notifier {
   /** The VAPID key pair, made and stored the first time it is needed. */
   keys(): Promise<VapidKeys>;
 }
+
+type Payload = Omit<PushPayload, "waiting">;
 
 export function createNotifier(deps: NotifierDeps): Notifier {
   const { core } = deps;
@@ -72,14 +103,36 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     const raw = core.getPrivate(`notify.${kind}`);
     if (!raw) return { seen: [] };
     try {
-      return JSON.parse(raw) as KindState;
+      const state = JSON.parse(raw) as KindState;
+      if (state.retry && !state.owed) {
+        state.owed = {
+          asks: state.seen,
+          devices: state.retry.devices,
+          attempt: state.retry.attempts + 1,
+          at: state.retry.at,
+        };
+      }
+      delete state.retry;
+      return state;
     } catch {
       return { seen: [] };
     }
   }
 
   function save(kind: Kind, state: KindState) {
-    core.setPrivate(`notify.${kind}`, JSON.stringify(state));
+    const clean: KindState = { seen: state.seen };
+    if (state.lastAt) clean.lastAt = state.lastAt;
+    if (state.dueAt) clean.dueAt = state.dueAt;
+    if (state.owed) clean.owed = state.owed;
+    core.setPrivate(`notify.${kind}`, JSON.stringify(clean));
+  }
+
+  function log(entry: Omit<PushLogEntry, "id" | "at">) {
+    try {
+      core.logPush(entry);
+    } catch (error) {
+      console.error("Could not write the notification log:", error);
+    }
   }
 
   async function keys(): Promise<VapidKeys> {
@@ -99,69 +152,15 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     return origin?.startsWith("https://") ? origin : undefined;
   }
 
-  /** The app icon's count for each device, as its open page would show it (N5). */
-  function badgeFor(
-    queue: QueueView = core.queue(NOTIFIER, undefined),
-    held = core.held(NOTIFIER, undefined).asks.length,
-  ) {
-    const tally = { window: queue.window.length, waiting: queue.waiting.count, held };
-    return (target: PushTarget) => badgeCount(target.scopes, tally) ?? 0;
-  }
-
-  async function send(
-    targets: PushTarget[],
-    payload: Omit<PushPayload, "waiting">,
-    badge: (target: PushTarget) => number,
-  ): Promise<{ retry: number[]; after: number }> {
-    if (targets.length === 0) return { retry: [], after: 0 };
-    const vapid = await keys();
-    const sub = contact();
-    const outcomes = await Promise.all(
-      targets.map(async (target) => ({
-        target,
-        outcome: await sendPush(
-          deps.fetch,
-          target,
-          { ...payload, waiting: badge(target) },
-          { keys: vapid, sub, now: deps.now() },
-        ),
-      })),
-    );
-    const retry: number[] = [];
-    let after = 0;
-    for (const { target, outcome } of outcomes) {
-      record(target, outcome);
-      if (outcome.kind === "retry") {
-        retry.push(target.id);
-        after = Math.max(after, outcome.after ?? 0);
-      }
-    }
-    return { retry, after };
-  }
-
-  function record(target: { id: number; endpoint: string }, outcome: PushOutcome) {
-    if (outcome.kind === "sent") core.recordPush(target.id, "sent");
-    else if (outcome.kind === "gone") core.recordPush(target.id, "gone");
-    else if (outcome.kind === "retry") {
-      const why = outcome.status ? `status ${outcome.status}` : "no answer";
-      console.warn(
-        `The push service at ${new URL(target.endpoint).origin} did not take a notification (${why}); Showby will try again.`,
-      );
-    } else if (outcome.kind === "refused") {
-      console.error(
-        `The push service at ${new URL(target.endpoint).origin} refused a notification (status ${outcome.status}).`,
-      );
-    }
-  }
-
-  async function checkOnce(): Promise<void> {
-    const settings = core.getSettings(NOTIFIER, undefined);
+  /** The window and the held asks as they are now, and the message each would send. */
+  function look() {
     // Reading the queue also ends any "not now" whose time has passed.
-    const queue = core.queue(NOTIFIER, undefined);
+    const queue: QueueView = core.queue(NOTIFIER, undefined);
     const held = core.held(NOTIFIER, undefined).asks;
+    const tally = { window: queue.window.length, waiting: queue.waiting.count, held: held.length };
+    const badge = (target: PushTarget) => badgeCount(target.scopes, tally) ?? 0;
     const waiting = queue.window.length;
-    const badge = badgeFor(queue, held.length);
-    const views: Record<Kind, { ids: number[]; payload: () => Omit<PushPayload, "waiting"> }> = {
+    const views: Record<Kind, { ids: number[]; payload: () => Payload }> = {
       queue: {
         ids: queue.window.map((ask) => ask.id),
         payload: () => ({
@@ -191,68 +190,193 @@ export function createNotifier(deps: NotifierDeps): Notifier {
         }),
       },
     };
+    return { views, badge };
+  }
 
+  function decide() {
+    const settings = core.getSettings(NOTIFIER, undefined);
+    const { views } = look();
     for (const kind of ["queue", "held"] as const) {
-      const { ids, payload } = views[kind];
+      const { ids } = views[kind];
       const scope = SCOPE_OF[kind];
       const state = load(kind);
       const now = deps.now();
+      const seen = state.seen.filter((id) => ids.includes(id));
+      const fresh = ids.filter((id) => !seen.includes(id));
 
-      // Off, or the person is looking: everything there now counts as seen.
-      if (!settings.notify.enabled || deps.watching(scope)) {
+      // Off, or the person is looking: everything there now counts as seen,
+      // and a message still owed has nothing left to say.
+      const off = !settings.notify.enabled;
+      if (off || deps.watching(scope)) {
+        if (fresh.length > 0 || state.owed) {
+          log({ kind, outcome: off ? "off" : "looking", asks: ids.length });
+        }
         save(kind, { seen: ids, lastAt: state.lastAt });
         continue;
       }
 
       // An ask that left (answered, snoozed, released) is forgotten, so it
       // notifies again if it comes back.
-      const seen = state.seen.filter((id) => ids.includes(id));
-      const fresh = ids.filter((id) => !seen.includes(id));
       const gapEnd = state.lastAt
         ? Date.parse(state.lastAt) + settings.notify.minGapMinutes * 60_000
         : 0;
 
       if (fresh.length > 0 && now.getTime() >= gapEnd) {
         const targets = core.pushTargets(scope);
-        // Saved before sending: a crash mid-send loses one message rather
-        // than repeating it on every restart.
-        const next: KindState = {
-          seen: ids,
-          lastAt: targets.length > 0 ? now.toISOString() : state.lastAt,
-        };
-        save(kind, next);
-        const { retry, after } = await send(targets, payload(), badge);
-        if (retry.length > 0) {
-          next.retry = { devices: retry, attempts: 1, at: retryAfter(1, after, now) };
-          save(kind, next);
+        if (targets.length === 0) {
+          log({ kind, outcome: "no_devices", asks: ids.length });
+          save(kind, { seen: ids, lastAt: state.lastAt });
+          continue;
         }
+        // Owed to every device, from now; whatever was owed before is part of it.
+        save(kind, {
+          seen: ids,
+          lastAt: now.toISOString(),
+          owed: {
+            asks: [...new Set([...(state.owed?.asks ?? []), ...fresh])],
+            devices: targets.map((target) => target.id),
+            attempt: 1,
+            at: now.toISOString(),
+          },
+        });
         continue;
       }
 
-      const next: KindState = { seen, lastAt: state.lastAt };
-      if (fresh.length > 0) next.dueAt = new Date(gapEnd).toISOString();
-      const retry = state.retry;
-      if (retry && ids.length > 0) {
-        if (Date.parse(retry.at) > now.getTime()) next.retry = retry;
-        else {
-          const targets = core.pushTargets(scope).filter((t) => retry.devices.includes(t.id));
-          save(kind, next);
-          const again = await send(targets, payload(), badge);
-          const attempts = retry.attempts + 1;
-          if (again.retry.length > 0 && attempts < MAX_ATTEMPTS) {
-            next.retry = {
-              devices: again.retry,
-              attempts,
-              at: retryAfter(attempts, again.after, now),
-            };
-          } else if (again.retry.length > 0) {
-            console.warn(
-              `Gave up on a notification to ${again.retry.length} device(s) after ${MAX_ATTEMPTS} tries; the next new ask tries again.`,
-            );
-          }
-        }
+      const next: KindState = { seen, lastAt: state.lastAt, owed: state.owed };
+      if (fresh.length > 0) {
+        next.dueAt = new Date(gapEnd).toISOString();
+        if (!state.dueAt) log({ kind, outcome: "gap", asks: ids.length, next: next.dueAt });
       }
       save(kind, next);
+    }
+  }
+
+  async function deliver(): Promise<void> {
+    for (const kind of ["queue", "held"] as const) {
+      // Looked at for each kind, as a send of the other may have taken a while.
+      const { views, badge } = look();
+      const state = load(kind);
+      const owed = state.owed;
+      const now = deps.now();
+      if (!owed || Date.parse(owed.at) > now.getTime()) continue;
+      const { ids, payload } = views[kind];
+      const scope = SCOPE_OF[kind];
+
+      // Looked at again now: what it was about may have left, or be in view.
+      if (deps.watching(scope)) {
+        log({ kind, outcome: "looking", asks: ids.length, attempt: owed.attempt });
+        save(kind, { ...state, seen: ids, owed: undefined });
+        continue;
+      }
+      if (!owed.asks.some((id) => ids.includes(id))) {
+        log({ kind, outcome: "nothing", asks: ids.length, attempt: owed.attempt });
+        save(kind, { ...state, owed: undefined });
+        continue;
+      }
+      const targets = core.pushTargets(scope).filter((t) => owed.devices.includes(t.id));
+      if (targets.length === 0) {
+        log({ kind, outcome: "no_devices", asks: ids.length, attempt: owed.attempt });
+        save(kind, { ...state, owed: undefined });
+        continue;
+      }
+
+      // Saved before sending: if the host stops mid-send, the next try comes
+      // at the backoff time, rather than at once on every restart, or never.
+      const last = owed.attempt >= MAX_ATTEMPTS;
+      const pending: Owed = {
+        ...owed,
+        attempt: owed.attempt + 1,
+        at: retryAfter(owed.attempt, 0, now),
+      };
+      save(kind, { ...state, owed: last ? undefined : pending });
+
+      const results = await send(kind, targets, payload(), badge, owed.attempt, ids.length, last);
+      const retry = results.filter((r) => r.outcome.kind === "retry");
+      const after = Math.max(
+        0,
+        ...retry.map((r) => (r.outcome.kind === "retry" && r.outcome.after) || 0),
+      );
+
+      // The message described the window as it is now, so all of it has been told.
+      const current = load(kind);
+      // A gap's end that was waiting for these finds nothing new and sends nothing.
+      current.seen = [...new Set([...current.seen, ...ids])];
+      // A change during the send may have decided on a newer message; that one stands.
+      if (current.owed && !sameOwed(current.owed, pending)) {
+        save(kind, current);
+        continue;
+      }
+      current.owed =
+        retry.length > 0 && !last
+          ? {
+              ...pending,
+              devices: retry.map((r) => r.target.id),
+              at: retryAfter(owed.attempt, after, now),
+            }
+          : undefined;
+      save(kind, current);
+    }
+  }
+
+  async function send(
+    kind: Kind | "test",
+    targets: PushTarget[],
+    payload: Payload,
+    badge: (target: PushTarget) => number,
+    attempt: number,
+    asks: number | undefined,
+    last: boolean,
+  ): Promise<{ target: PushTarget; outcome: PushOutcome }[]> {
+    const vapid = await keys();
+    const sub = contact();
+    const now = deps.now();
+    return Promise.all(
+      targets.map(async (target) => {
+        const started = Date.now();
+        const outcome = await sendPush(
+          deps.fetch,
+          target,
+          { ...payload, waiting: badge(target) },
+          { keys: vapid, sub, now, timeoutMs: deps.timeoutMs },
+        );
+        const ms = Date.now() - started;
+        record(target, outcome);
+        const entry: Omit<PushLogEntry, "id" | "at"> = {
+          kind,
+          outcome: outcome.kind === "sent" ? "sent" : "failed",
+          device: { id: target.id, label: target.label },
+          attempt,
+          service: hostOf(target.endpoint),
+          ms,
+        };
+        if (asks !== undefined) entry.asks = asks;
+        if ("status" in outcome && outcome.status) entry.status = outcome.status;
+        if (outcome.kind === "gone") entry.error = "the subscription is gone";
+        if (outcome.kind === "refused") entry.error ??= "refused";
+        if (outcome.kind === "retry") {
+          if (outcome.error) entry.error = outcome.error;
+          if (kind !== "test" && !last) {
+            entry.next = retryAfter(attempt, outcome.after ?? 0, now);
+          }
+        }
+        log(entry);
+        return { target, outcome };
+      }),
+    );
+  }
+
+  function record(target: { id: number; endpoint: string }, outcome: PushOutcome) {
+    if (outcome.kind === "sent") core.recordPush(target.id, "sent");
+    else if (outcome.kind === "gone") core.recordPush(target.id, "gone");
+    else if (outcome.kind === "retry") {
+      const why = outcome.status ? `status ${outcome.status}` : (outcome.error ?? "no answer");
+      console.warn(
+        `The push service at ${hostOf(target.endpoint)} did not take a notification (${why}); Showby will try again.`,
+      );
+    } else if (outcome.kind === "refused") {
+      console.error(
+        `The push service at ${hostOf(target.endpoint)} refused a notification (status ${outcome.status}).`,
+      );
     }
   }
 
@@ -266,30 +390,21 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       url: "/",
       tag: "showby-test",
     } as const;
-    const badge = badgeFor();
-    const vapid = await keys();
-    const sub = contact();
-    const outcomes = await Promise.all(
-      targets.map(async (target) => {
-        const outcome = await sendPush(
-          deps.fetch,
-          target,
-          { ...payload, waiting: badge(target) },
-          { keys: vapid, sub, now: deps.now() },
-        );
-        record(target, outcome);
-        return outcome.kind === "sent";
-      }),
-    );
-    return outcomes.filter(Boolean).length;
+    const { badge } = look();
+    const results = await send("test", targets, payload, badge, 1, undefined, true);
+    return results.filter((r) => r.outcome.kind === "sent").length;
   }
 
   return {
+    decide,
+
     check() {
-      // Changes come in bursts; one check waiting behind a running one is enough.
+      decide();
+      // Ticks come in bursts; one waiting behind a running one is enough.
       queued ??= running.then(() => {
         queued = null;
-        return checkOnce();
+        decide();
+        return deliver();
       });
       const mine = queued;
       running = mine.catch((error: unknown) => {
@@ -303,7 +418,7 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       for (const kind of ["queue", "held"] as const) {
         const state = load(kind);
         if (state.dueAt) times.push(Date.parse(state.dueAt));
-        if (state.retry) times.push(Date.parse(state.retry.at));
+        if (state.owed) times.push(Date.parse(state.owed.at));
       }
       const snooze = core.nextSnoozeEnd();
       if (snooze) times.push(Date.parse(snooze));
@@ -327,6 +442,18 @@ export function createNotifier(deps: NotifierDeps): Notifier {
 
     keys,
   };
+}
+
+function sameOwed(a: Owed, b: Owed): boolean {
+  return a.attempt === b.attempt && a.at === b.at;
+}
+
+function hostOf(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return "";
+  }
 }
 
 function retryAfter(attempts: number, asked: number, now: Date): string {

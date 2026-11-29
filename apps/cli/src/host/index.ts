@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
 import { createCore, type Hasher } from "@showby/core";
 import { PATHS } from "@showby/protocol";
-import { createApp, viewingScopes } from "@showby/server";
+import { createApp, redirectedPush, viewingScopes } from "@showby/server";
 import { createAssets, pageSource } from "./assets.ts";
 import { diskBlobs } from "./blobs.ts";
 import { acquireLock, checkBinding, urlHost } from "./lock.ts";
@@ -154,7 +154,12 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       personToken: options.remote ? options.personToken : undefined,
       pushContact: options.pushContact,
       publicOrigin: options.publicOrigin,
-      pushFetch: options.pushFetch,
+      pushFetch:
+        options.pushFetch ??
+        // Testing on one machine only: send every push to a fake push service.
+        (process.env.SHOWBY_PUSH_TEST_TARGET
+          ? redirectedPush(process.env.SHOWBY_PUSH_TEST_TARGET)
+          : undefined),
       sha256: nativeSha256,
       assets: createAssets(await pageSource()),
       // A socket whose sign-in has ended, or lapsed, is closed here and does not count.
@@ -162,8 +167,8 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
         closeEnded();
         return [...sockets].some((ws) => ws.readyState === 1 && ws.data.viewing.includes(scope));
       },
-      // Nothing to keep alive here; when the work is done, the next tick may have moved.
-      background: (work) => void work.catch(logFailure).finally(schedule),
+      // A notification was decided on: run the tick when it is due, often at once.
+      schedule: () => schedule(),
     });
 
     let server: ReturnType<typeof Bun.serve<LiveData>>;

@@ -3,16 +3,21 @@ import { Settings } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect, isShowbyError } from "../session.ts";
+import { logLine } from "./notify-log.ts";
 
 /** Changing settings needs the admin scope; say so plainly instead of naming an operation. */
-async function asAdmin<T>(command: string, work: () => Promise<T>): Promise<T> {
+async function asAdmin<T>(
+  command: string,
+  work: () => Promise<T>,
+  does = "changes the settings",
+): Promise<T> {
   try {
     return await work();
   } catch (error) {
     if (!isShowbyError(error) || error.code !== "forbidden") throw error;
     throw new Exit(
       EXIT.refused,
-      `showby ${command} changes the settings, so it needs a token with the "admin" scope, such as the person's token.`,
+      `showby ${command} ${does}, so it needs a token with the "admin" scope, such as the person's token.`,
     );
   }
 }
@@ -206,6 +211,21 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
     return EXIT.done;
   }
 
+  if (verb === "log" && value === undefined) {
+    const { entries } = await asAdmin(
+      "notify log",
+      () => client.pushLog({}),
+      "reads the notification log",
+    );
+    if (values.json) {
+      json(ctx.stdout, { entries });
+      return EXIT.done;
+    }
+    if (entries.length === 0) line(ctx.stdout, "nothing has been sent or held back yet");
+    for (const entry of entries) line(ctx.stdout, logLine(entry));
+    return EXIT.done;
+  }
+
   if (verb === "test" && value === undefined) {
     const result = await client.testPush({});
     line(
@@ -219,6 +239,6 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
 
   throw new Exit(
     EXIT.error,
-    'showby notify takes nothing, "on", "off", "gap <minutes>" or "test", such as: showby notify gap 10',
+    'showby notify takes nothing, "on", "off", "gap <minutes>", "test" or "log", such as: showby notify gap 10',
   );
 }

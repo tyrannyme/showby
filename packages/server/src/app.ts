@@ -78,17 +78,13 @@ export function createApp(deps: AppDeps): App {
   const waiters = new Set<() => void>();
   let seen = safeLastSeq();
 
-  const background =
-    deps.background ??
-    ((work: Promise<unknown>) => {
-      void work;
-    });
   const notifier = createNotifier({
     core,
     now: deps.now ?? (() => new Date()),
     fetch: deps.pushFetch ?? ((request) => fetch(request)),
     watching: deps.watching ?? (() => false),
     contact: deps.pushContact,
+    timeoutMs: deps.pushTimeoutMs,
   });
 
   function safeLastSeq(): number {
@@ -104,11 +100,22 @@ export function createApp(deps: AppDeps): App {
     const seq = core.lastSeq();
     if (seq <= seen) return;
     seen = seq;
-    if (notify) background(notifier.check().then(() => noticeChanges(false)));
+    if (notify) {
+      // Decided here, inside the request, and sent from the host's tick: the
+      // send never depends on work the runtime may drop after the response.
+      try {
+        notifier.decide();
+      } catch (error) {
+        console.error("The notifier failed:", error);
+      }
+      deps.schedule?.();
+      // Deciding reads the queue, which can end a "not now".
+      seen = Math.max(seen, core.lastSeq());
+    }
     for (const wake of waiters) wake();
     for (const listener of listeners) {
       try {
-        listener(seq);
+        listener(seen);
       } catch (error) {
         console.error("A change listener failed:", error);
       }

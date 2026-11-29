@@ -23,6 +23,7 @@ import {
   type PluginManifest,
   type ProjectSummary,
   type PushDevice,
+  type PushLogEntry,
   type Scope,
   type Settings,
   type ShowbyEvent,
@@ -132,6 +133,38 @@ interface PushRow {
   failed_at: string | null;
 }
 
+/** How many lines of the notification log are kept. */
+export const PUSH_LOG_KEEP = 200;
+
+interface PushLogRow {
+  id: number;
+  at: string;
+  kind: PushLogEntry["kind"];
+  outcome: PushLogEntry["outcome"];
+  device_id: number | null;
+  device_label: string | null;
+  attempt: number | null;
+  service: string | null;
+  status: number | null;
+  error: string | null;
+  ms: number | null;
+  asks: number | null;
+  next: string | null;
+}
+
+function toPushLogEntry(row: PushLogRow): PushLogEntry {
+  const entry: PushLogEntry = { id: row.id, at: row.at, kind: row.kind, outcome: row.outcome };
+  if (row.device_id !== null) entry.device = { id: row.device_id, label: row.device_label ?? "" };
+  if (row.attempt !== null) entry.attempt = row.attempt;
+  if (row.service !== null) entry.service = row.service;
+  if (row.status !== null) entry.status = row.status;
+  if (row.error !== null) entry.error = row.error;
+  if (row.ms !== null) entry.ms = row.ms;
+  if (row.asks !== null) entry.asks = row.asks;
+  if (row.next !== null) entry.next = row.next;
+  return entry;
+}
+
 /** The scopes a push device can be told about. */
 const PUSH_SCOPES = ["answer", "review"] as const;
 
@@ -228,6 +261,7 @@ function toPushTarget(row: PushRow): PushTarget {
     endpoint: row.endpoint,
     p256dh: row.p256dh,
     auth: row.auth,
+    label: row.label,
     scopes: (JSON.parse(row.scopes) as Scope[]).filter(
       (scope): scope is "answer" | "review" => scope === "answer" || scope === "review",
     ),
@@ -1399,6 +1433,14 @@ export function createCore(deps: CoreDeps): Core {
       return { removed };
     },
 
+    pushLog(_actor, input) {
+      const rows = sql.all<PushLogRow>(
+        "SELECT * FROM push_log ORDER BY id DESC LIMIT ?",
+        input?.limit ?? PUSH_LOG_KEEP,
+      );
+      return { entries: rows.map(toPushLogEntry) };
+    },
+
     // The core cannot send. It says whether there is a live device to send
     // to; the server sends and answers with what the push service said.
     testPush(_actor, input) {
@@ -1521,6 +1563,31 @@ export function createCore(deps: CoreDeps): Core {
       sql.transaction(() => {
         const column = outcome === "sent" ? "last_sent_at" : "failed_at";
         sql.run(`UPDATE push_devices SET ${column} = ? WHERE id = ?`, iso(), id);
+      });
+    },
+
+    logPush(entry: Omit<PushLogEntry, "id" | "at">) {
+      sql.transaction(() => {
+        sql.run(
+          `INSERT INTO push_log (at, kind, outcome, device_id, device_label, attempt, service, status, error, ms, asks, next)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          iso(),
+          entry.kind,
+          entry.outcome,
+          entry.device?.id ?? null,
+          entry.device?.label ?? null,
+          entry.attempt ?? null,
+          entry.service ?? null,
+          entry.status ?? null,
+          entry.error?.slice(0, 200) ?? null,
+          entry.ms ?? null,
+          entry.asks ?? null,
+          entry.next ?? null,
+        );
+        sql.run(
+          "DELETE FROM push_log WHERE id <= (SELECT MAX(id) FROM push_log) - ?",
+          PUSH_LOG_KEEP,
+        );
       });
     },
 

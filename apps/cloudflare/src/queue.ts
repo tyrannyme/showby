@@ -3,7 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { type Core, createCore } from "@showby/core";
 import { PATHS, ShowbyError } from "@showby/protocol";
-import { type App, createApp, viewingScopes } from "@showby/server";
+import { type App, createApp, redirectedPush, viewingScopes } from "@showby/server";
 import pkg from "../package.json" with { type: "json" };
 import { createBlobs } from "./blobs.ts";
 import { accessTag, endedSockets, looking, viewingTag } from "./live.ts";
@@ -15,6 +15,8 @@ export type ShowbyEnv = Env & {
   SHOWBY_PUSH_CONTACT?: string;
   /** The address the page is opened at, such as https://showby.example. */
   SHOWBY_ORIGIN?: string;
+  /** Testing on one machine only: send every push here instead (see redirectedPush). */
+  SHOWBY_PUSH_TEST_TARGET?: string;
 };
 
 /** The close code for a socket whose sign-in has ended. */
@@ -41,6 +43,9 @@ export class Queue extends DurableObject<ShowbyEnv> {
       // server's Hasher is synchronous, so the default hasher is used.
       assets: (request) => env.ASSETS.fetch(request),
       pushContact: env.SHOWBY_PUSH_CONTACT,
+      pushFetch: env.SHOWBY_PUSH_TEST_TARGET
+        ? redirectedPush(env.SHOWBY_PUSH_TEST_TARGET)
+        : undefined,
       publicOrigin: env.SHOWBY_ORIGIN || undefined,
       // A hibernating socket is still open; getWebSockets leaves out closed ones,
       // and a phone that puts the page away drops its socket. One whose
@@ -54,7 +59,10 @@ export class Queue extends DurableObject<ShowbyEnv> {
           (key) => this.app.accessValid(key),
         );
       },
-      background: (work) => ctx.waitUntil(work.finally(() => this.schedule())),
+      // Inside the request: the alarm write is held to the response like any
+      // storage write, so a notification decided on is never lost. The alarm
+      // sends it, and retries it, whatever happens to this request.
+      schedule: () => ctx.waitUntil(this.schedule()),
     });
     this.app.onChange((seq) => this.broadcast(seq));
     this.app.onAccessEnded(() => this.closeEnded());
@@ -78,16 +86,25 @@ export class Queue extends DurableObject<ShowbyEnv> {
     }
   }
 
-  /** Set the alarm for when the notifier next has something due, or clear it. */
-  private async schedule(): Promise<void> {
+  /**
+   * Set the one alarm for whatever the notifier next has due (a message owed,
+   * a retry, the end of a gap, the end of a "not now"), or clear it. It is
+   * always worked out from the stored state, so setting it for one reason
+   * never loses another.
+   */
+  private schedule(): Promise<void> {
+    // Issued at once, with nothing awaited first, so a request's response
+    // waits for it like any other storage write.
     const at = this.app.nextTick();
-    if (at) await this.ctx.storage.setAlarm(at);
-    else await this.ctx.storage.deleteAlarm();
+    return at ? this.ctx.storage.setAlarm(at) : this.ctx.storage.deleteAlarm();
   }
 
   override async alarm(): Promise<void> {
-    await this.app.tick();
-    await this.schedule();
+    try {
+      await this.app.tick();
+    } finally {
+      await this.schedule();
+    }
   }
 
   override async fetch(request: Request): Promise<Response> {

@@ -492,6 +492,44 @@ export const PushDevice = z.object({
 });
 export type PushDevice = z.infer<typeof PushDevice>;
 
+/**
+ * One line of the notification log: a message sent or tried, or a decision not
+ * to send one, and why. The newest 200 are kept. Nothing secret: the push
+ * service is named by its host only.
+ *
+ * outcome
+ *   sent        the push service took it
+ *   failed      it did not (see status or error); `next` says when it is tried again
+ *   looking     held back: the person had the page open
+ *   gap         inside the gap since the last one; `next` says when it goes
+ *   nothing     not sent: the asks it was about had left (answered, snoozed, released)
+ *   no_devices  no device is told about this kind
+ *   off         notifications are off
+ */
+export const PushLogEntry = z.object({
+  id: z.number().int(),
+  at: z.string(),
+  kind: z.enum(["queue", "held", "test"]),
+  outcome: z.enum(["sent", "failed", "looking", "gap", "nothing", "no_devices", "off"]),
+  /** The device, for a message sent or tried. */
+  device: z.object({ id: z.number().int(), label: z.string() }).optional(),
+  /** 1 for the first try of a message, 2 for its first retry, and so on. */
+  attempt: z.number().int().optional(),
+  /** The push service's host name, such as fcm.googleapis.com. */
+  service: z.string().optional(),
+  /** The push service's HTTP status. */
+  status: z.number().int().optional(),
+  /** What went wrong, in a few words, when there was no status. */
+  error: z.string().optional(),
+  /** How long the push service took to answer, in milliseconds. */
+  ms: z.number().int().optional(),
+  /** How many asks the message (or the decision) was about. */
+  asks: z.number().int().optional(),
+  /** When it is tried again, or sent once the gap ends. */
+  next: z.string().optional(),
+});
+export type PushLogEntry = z.infer<typeof PushLogEntry>;
+
 /** What a push message carries; the service worker turns it into a notification. */
 export const PushPayload = z.object({
   kind: z.enum(["queue", "held", "test"]),

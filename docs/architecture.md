@@ -116,8 +116,13 @@ These follow from the product requirements. Change one only by changing the requ
   - An ask that leaves (answered, snoozed, released) is forgotten, so it notifies again if it comes back, as from "not now".
   - None while `notify.enabled` is false.
   - Each message carries the number for the app icon's badge, counted as the open page counts it (`badgeCount`): the window plus the asks waiting behind it for a device that answers, the held asks for one that only reviews (N5).
-- What was last told is kept in the core, so a restart neither repeats nor loses a notification. The server answers `tick()` and `nextTick()`: the end of a gap with something waiting, a retry, or the next `snoozedUntil`. The local host runs a timer to it; the Cloudflare host sets the Durable Object's alarm.
-- A push service's 404 or 410 marks the device failed and it is not used again until it subscribes again. A 429, a 5xx or no answer is retried after 1, 2, 4 and 8 minutes (or the service's `Retry-After`), five tries in all. Messages are sent with `TTL`, `Urgency: normal` and a `Topic` from the tag, so a newer one replaces an older one still queued.
+- Deciding and sending are two steps. The decision is made inside the request that made the change, synchronously, after the core's transaction: it records in the core that a message is owed (or why none is) and tells the host. Nothing is sent from work left running after the response, because a host may drop it.
+- Sending happens only from `tick()`. The server answers `tick()` and `nextTick()`: a message owed (often now), a retry, the end of a gap with something waiting, or the next `snoozedUntil`. The local host runs a timer to it; the Cloudflare host sets the Durable Object's alarm inside the request, so the response waits for that alarm to be stored, and the alarm runs `tick()` and sets itself again from `nextTick()`. There is one alarm for every reason, always worked out from the stored state, so a snooze cannot push back a retry or lose one.
+- A message is never stale. Each try looks at the queue again when it goes: if every ask it was about has left, nothing is sent; otherwise it describes the window as it is then, with the badge count as it is then. If the person is looking by then, it is dropped as seen.
+- What was last told, and what is owed, is kept in the core, so a restart neither repeats nor loses a notification. A try is recorded as made before it is sent, so a host that stops during a send tries again at the backoff time.
+- A push service's 404 or 410 marks the device failed and it is not used again until it subscribes again. A 429, a 5xx, a failure to connect or no answer within 15 seconds is retried after 1, 2, 4 and 8 minutes (or the service's `Retry-After`), five tries in all. Messages are sent with `TTL`, `Urgency: normal` and a `Topic` from the tag, so a newer one replaces an older one still queued.
+- The notification log keeps the last 200 lines in the core: each message tried (when, kind, device id and label, try number, the push service's host name, its status or the error in a few words, how long it took, when the next try is) and each decision not to send (looking, inside the gap, nothing left to say, no devices, off). `pushLog` reads it with `admin`, and `showby notify log` prints it. It holds no endpoint beyond the host name and no keys.
+- For testing on one machine, a host given `SHOWBY_PUSH_TEST_TARGET` (an `http://127.0.0.1:<port>` address) sends every push there instead of to the device's push service. Only the hosts read it; no operation can set it.
 
 ### Plugins and themes
 
@@ -156,6 +161,7 @@ showby settings set <key> <value>               windowSeconds, laneFront, laneWa
                                                 price.picture, price.page, price.unknown
 showby notify [--json]                          notification settings and devices
 showby notify on|off | gap <minutes> | test     test sends to every device
+showby notify log [--json]                      the last 200 notifications, and why any was not sent
 showby waker [--once]
 showby login <url> [--token T]                  remember a remote Showby
 showby signin [--label NAME] [--scope S]... [--admin] [--no-qr]
@@ -170,7 +176,7 @@ showby open                                     open the page in a browser
 
 - `--options` makes each file a choice, labelled A, B, C or by `--label`.
 - `showby serve --remote` without `--host` still listens only on 127.0.0.1, and says so on stderr.
-- `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold`, `settings set` and `notify on|off|gap` need `admin`.
+- `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold`, `settings set`, `notify on|off|gap` and `notify log` need `admin`.
 - `plugin add` installs a plugin turned off and prints the command that turns it on; `--enable` does both (X6).
 - The server comes from `SHOWBY_URL`, then the saved login, then `http://127.0.0.1:4747`. The token comes from `SHOWBY_TOKEN`, then the saved login.
 - The project comes from `--project`, then `SHOWBY_PROJECT`, then the main repository's folder name inside a git checkout, then the current folder's name. In a linked worktree that is the repository the worktree belongs to, found as `git rev-parse --git-common-dir` finds it (the worktree's `commondir` file), not the worktree's own folder. A submodule is a project of its own.

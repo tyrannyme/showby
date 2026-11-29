@@ -16,6 +16,7 @@ import {
   ProjectName,
   ProjectSummary,
   PushDevice,
+  PushLogEntry,
   PushSubscriptionInput,
   QueueView,
   Scope,
@@ -187,6 +188,13 @@ export const OPERATIONS = {
     ANSWER_OR_REVIEW,
     z.object({ endpoint: z.string().max(2000).optional() }).optional(),
     z.object({ sent: z.boolean(), devices: z.number().int().optional() }),
+  ),
+
+  /** The notification log, newest first: what was sent or tried, and why something was not. */
+  pushLog: op(
+    "admin",
+    z.object({ limit: z.number().int().min(1).max(200).optional() }).optional(),
+    z.object({ entries: z.array(PushLogEntry) }),
   ),
 
   // Signed-in devices, pairing and passkeys (devices.ts).

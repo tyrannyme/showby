@@ -6,6 +6,7 @@ import type {
   Input,
   OperationName,
   Output,
+  PushLogEntry,
   ServerOperationName,
 } from "@showby/protocol";
 import type { DeviceMethods } from "./devices.ts";
@@ -51,6 +52,8 @@ export interface PushTarget {
   auth: string;
   /** What the device is told about, from the token that subscribed it. */
   scopes: ("answer" | "review")[];
+  /** The name the person knows it by. */
+  label: string;
 }
 
 export interface CoreDeps {
@@ -102,6 +105,8 @@ export type Core = {
     recordPush(id: number, outcome: "sent" | "gone"): void;
     /** When the earliest "not now" ends, or null when nothing is snoozed. */
     nextSnoozeEnd(): string | null;
+    /** Add a line to the notification log, keeping the newest PUSH_LOG_KEEP. */
+    logPush(entry: Omit<PushLogEntry, "id" | "at">): void;
   };
 
 /** An actor holding every scope: the person, or anyone in open mode. */

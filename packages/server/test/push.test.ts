@@ -17,15 +17,22 @@ import { memorySql } from "./sqlite.ts";
 
 const PAGE = "https://showby.example.org";
 
-function rig(options: { sql?: Sql; clock?: { at: number } } = {}) {
+function rig(
+  options: {
+    sql?: Sql;
+    clock?: { at: number };
+    service?: ReturnType<typeof pushService>;
+    timeoutMs?: number;
+  } = {},
+) {
   const sql = options.sql ?? memorySql();
   const clock = options.clock ?? { at: Date.parse("2026-11-28T09:00:00.000Z") };
   const now = () => new Date(clock.at);
   const core = createCore({ sql, now });
   core.migrate();
-  const service = pushService();
+  const service = options.service ?? pushService();
   const watching = { answer: false, review: false };
-  const work: Promise<unknown>[] = [];
+  let scheduled = 0;
   const deps: AppDeps = {
     core,
     blobs: {
@@ -39,8 +46,9 @@ function rig(options: { sql?: Sql; clock?: { at: number } } = {}) {
     personToken: PERSON_TOKEN,
     now,
     pushFetch: (request) => service.fetch(request),
+    pushTimeoutMs: options.timeoutMs,
     watching: (scope) => watching[scope],
-    background: (promise) => void work.push(promise),
+    schedule: () => void scheduled++,
   };
   const app = createApp(deps);
   const fetcher = appFetch(app);
@@ -57,9 +65,17 @@ function rig(options: { sql?: Sql; clock?: { at: number } } = {}) {
     watching,
     person,
     client,
-    /** Wait for every notification the app started in the background. */
+    /** How many times the app asked the host to look at nextTick. */
+    get scheduled() {
+      return scheduled;
+    },
+    /** Do what a host does when asked: run the tick while something is due now. */
     async settle() {
-      while (work.length > 0) await work.shift();
+      for (let i = 0; i < 10; i++) {
+        const due = app.nextTick();
+        if (!due || due.getTime() > clock.at) return;
+        await app.tick();
+      }
     },
     advance(minutes: number) {
       clock.at += minutes * 60_000;
@@ -195,8 +211,11 @@ describe("when to send", () => {
   test("N2: a burst of five asks sends one message, and the rest go together when the gap ends", async () => {
     const r = rig();
     const { endpoint } = await r.device();
-    for (let i = 1; i <= 5; i++) await r.ask(`Question ${i}?`);
-    await r.settle();
+    // The host sends the first at once; the other four arrive during the gap.
+    for (let i = 1; i <= 5; i++) {
+      await r.ask(`Question ${i}?`);
+      await r.settle();
+    }
     expect(r.service.to(endpoint)).toHaveLength(1);
     expect(r.service.received[0]!.payload).toMatchObject({
       kind: "queue",
@@ -458,6 +477,7 @@ describe("when to send", () => {
     const r = rig();
     const { endpoint } = await r.device();
     await r.ask("Game?", "game/main");
+    await r.settle();
     await r.ask("Tool?", "tool/main");
     await r.settle();
     r.advance(5);
@@ -571,5 +591,199 @@ describe("when to send", () => {
     clock.at = Date.parse("2026-11-28T09:05:00.000Z");
     await app.tick();
     expect(seen).toEqual([endpoint]);
+  });
+});
+
+describe("delivery after a change", () => {
+  test("N1: a notification is decided inside the request, and the host is told it is due now", async () => {
+    const r = rig();
+    await r.device();
+    const before = r.scheduled;
+    await r.ask();
+    // Nothing has run after the response, and nothing needs to: the message is
+    // owed in the core and nextTick says now, so the host's alarm will send it.
+    expect(r.service.received).toHaveLength(0);
+    expect(r.scheduled).toBeGreaterThan(before);
+    expect(r.app.nextTick()?.getTime()).toBe(r.clock.at);
+    await r.settle();
+    expect(r.service.received).toHaveLength(1);
+  });
+
+  test("N1: at a host that restarts after the ask and again after a failed send, the notification still arrives on the retry, and is not stale", async () => {
+    const sql = memorySql();
+    const clock = { at: Date.parse("2026-11-28T09:00:00.000Z") };
+    const service = pushService();
+    const first = rig({ sql, clock, service });
+    const { endpoint } = await first.device();
+    service.answer(endpoint, 503);
+    await first.ask("Is the dot centred?");
+    // The host goes away before anything runs after the response, as an
+    // object that is restarted or idle might.
+
+    // A fresh host over the same storage: its alarm fires and tries once; the push service is busy.
+    const second = rig({ sql, clock, service });
+    expect(second.app.nextTick()?.getTime()).toBe(clock.at);
+    await second.app.tick();
+    expect(service.received).toHaveLength(0);
+    expect(second.app.nextTick()?.toISOString()).toBe("2026-11-28T09:01:00.000Z");
+
+    // Restarted again before the retry; a second ask arrives during the gap.
+    second.advance(0.5);
+    const third = rig({ sql, clock, service });
+    await third.ask("And the margin?", "other");
+    await third.settle();
+    expect(service.received).toHaveLength(0);
+    third.advance(0.5);
+    await third.app.tick();
+    // The retry describes the window as it is now.
+    expect(service.to(endpoint).map((m) => m.payload.title)).toEqual(["2 asks are waiting"]);
+    expect(service.received[0]!.payload.waiting).toBe(2);
+    const log = (await third.person.pushLog()).entries;
+    expect(log.map((e) => [e.outcome, e.attempt ?? null, e.status ?? null])).toEqual([
+      ["sent", 2, null],
+      ["gap", null, null],
+      ["failed", 1, 503],
+    ]);
+  });
+
+  test("N1: a push service that never answers is given up on in time, and holds back nothing after it", async () => {
+    const r = rig({ timeoutMs: 20 });
+    const { endpoint } = await r.device();
+    r.service.answer(endpoint, 0);
+    const first = await r.ask("Hung?");
+    await r.settle();
+    const [failed] = (await r.person.pushLog()).entries;
+    expect(failed).toMatchObject({ outcome: "failed", attempt: 1, error: "no answer in 0.02 s" });
+    expect(failed!.next).toBe("2026-11-28T09:01:00.000Z");
+
+    // The person answers it and a new ask comes after the gap: that one goes out at once.
+    await r.person.answer({ id: first.id, verdict: { kind: "none" } });
+    r.advance(6);
+    await r.ask("Next?");
+    await r.settle();
+    expect(r.service.to(endpoint).map((m) => m.payload.body)).toEqual(["Next? (under a minute)"]);
+  });
+
+  test("N2: an ask answered before its retry is not sent: nothing stale goes out", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    r.service.answer(endpoint, 503);
+    const ask = await r.ask();
+    await r.settle();
+    await r.person.answer({ id: ask.id, verdict: { kind: "none" } });
+    r.advance(1);
+    await r.app.tick();
+    expect(r.service.received).toHaveLength(0);
+    expect(r.app.nextTick()).toBeNull();
+    const [last] = (await r.person.pushLog()).entries;
+    expect(last).toMatchObject({ kind: "queue", outcome: "nothing", attempt: 2, asks: 0 });
+  });
+
+  test('N2: a retry and the end of a "not now" share the one alarm, and neither is lost', async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    const later = await r.ask("Later?", "a");
+    await r.settle();
+    await r.person.answer({ id: later.id, verdict: { kind: "not_now", minutes: 3 } });
+    r.advance(6);
+    r.service.answer(endpoint, 503);
+    await r.ask("Now?", "b");
+    await r.settle();
+    // "Later?" came back at 09:03 and is in the window; the send at 09:06 failed.
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:07:00.000Z");
+    const again = (await r.person.queue()).window.find((a) => a.question === "Later?")!;
+    await r.person.answer({ id: again.id, verdict: { kind: "not_now", minutes: 4 } });
+    // Setting the snooze (09:10) does not push the retry (09:07) back.
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:07:00.000Z");
+    r.advance(1);
+    await r.app.tick();
+    expect(r.service.to(endpoint).map((m) => m.payload.body)).toEqual([
+      "Later? (under a minute)",
+      "Now? (under a minute)",
+    ]);
+    // Serving the retry did not lose the snooze's end.
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:10:00.000Z");
+    r.advance(3);
+    await r.app.tick();
+    // Back during the gap since 09:06: it goes when the gap ends, at 09:11.
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:11:00.000Z");
+    r.advance(1);
+    await r.app.tick();
+    expect(r.service.to(endpoint).at(-1)!.payload.title).toBe("2 asks are waiting");
+  });
+});
+
+describe("the notification log", () => {
+  test("N1: it says why each notification was or was not sent, newest first, and only to admin", async () => {
+    const r = rig();
+    // No device yet.
+    await r.ask("Nobody?", "a");
+    await r.settle();
+    const { endpoint, device } = await r.device(r.person, "Phone");
+    r.advance(1);
+    await r.ask("First?", "b");
+    await r.settle();
+    // Inside the gap.
+    r.advance(1);
+    await r.ask("Gap?", "c");
+    await r.settle();
+    // Looking.
+    r.watching.answer = true;
+    await r.ask("Seen?", "d");
+    await r.settle();
+    r.watching.answer = false;
+    // Off.
+    await r.person.putSettings({ notify: { enabled: false, minGapMinutes: 5 } });
+    await r.ask("Off?", "e");
+    await r.settle();
+    await r.person.putSettings({ notify: { enabled: true, minGapMinutes: 5 } });
+    // Failed, then nothing to say on the retry.
+    r.advance(10);
+    r.service.answer(endpoint, 503);
+    await r.ask("Failing?", "f");
+    await r.settle();
+    const queue = await r.person.queue();
+    for (const ask of queue.window)
+      await r.person.answer({ id: ask.id, verdict: { kind: "none" } });
+    r.advance(1);
+    await r.app.tick();
+
+    const entries = (await r.person.pushLog()).entries;
+    expect(entries.map((e) => e.outcome)).toEqual([
+      "nothing",
+      "failed",
+      "off",
+      "looking",
+      "gap",
+      "sent",
+      "no_devices",
+    ]);
+    const [, failed, , , gap, sent] = entries;
+    expect(sent).toMatchObject({
+      kind: "queue",
+      device: { id: device.id, label: "Phone" },
+      attempt: 1,
+      service: "push.example.net",
+      asks: 2,
+    });
+    expect(typeof sent!.ms).toBe("number");
+    expect(gap).toMatchObject({ kind: "queue", next: "2026-11-28T09:06:00.000Z" });
+    expect(failed).toMatchObject({ status: 503, next: "2026-11-28T09:13:00.000Z", attempt: 1 });
+    // Nothing secret: no endpoint path, no keys.
+    expect(JSON.stringify(entries)).not.toContain(new URL(endpoint).pathname);
+
+    const answerer = await r.token("answer");
+    expect((await refused(answerer.pushLog())).code).toBe("forbidden");
+    expect((await r.person.pushLog({ limit: 2 })).entries).toHaveLength(2);
+  });
+
+  test("N1: it keeps the newest 200 lines", async () => {
+    const r = rig();
+    await r.device();
+    for (let i = 0; i < 205; i++) await r.person.testPush({});
+    const entries = (await r.person.pushLog()).entries;
+    expect(entries).toHaveLength(200);
+    expect(entries[0]!.kind).toBe("test");
+    expect(entries[0]!.id - entries.at(-1)!.id).toBe(199);
   });
 });

@@ -196,6 +196,24 @@ const MIGRATIONS: Step[][] = [
   DEVICE_TABLES_ENDED,
   // Tokens join the tree; push subscriptions and plugins remember their maker.
   DEVICE_TABLES_TREE,
+  // The notification log: what was sent or tried, and why something was not.
+  [
+    `CREATE TABLE push_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      at TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      outcome TEXT NOT NULL,
+      device_id INTEGER,
+      device_label TEXT,
+      attempt INTEGER,
+      service TEXT,
+      status INTEGER,
+      error TEXT,
+      ms INTEGER,
+      asks INTEGER,
+      next TEXT
+    )`,
+  ],
 ];
 
 /** The schema version this code expects. */

@@ -38,12 +38,18 @@ export interface AppDeps {
    */
   watching?: (scope: "answer" | "review") => boolean;
   /**
-   * Keep work alive after a response has gone: Cloudflare's `ctx.waitUntil`.
-   * Defaults to letting the promise run. The notifier's sends go through it.
+   * Called synchronously, inside the request, after a change whose
+   * notification the server has decided on: `nextTick()` may now be sooner,
+   * even now. The host runs `tick()` at that time from something its runtime
+   * guarantees to run (a timer on the local host, the Durable Object's alarm),
+   * never from work left behind after the response. Without it, nothing is sent
+   * until the host's own `tick()`.
    */
-  background?: (work: Promise<unknown>) => void;
+  schedule?: () => void;
   /** How the server reaches push services. Defaults to the global fetch. */
   pushFetch?: (request: Request) => Promise<Response>;
+  /** How long a push service has to answer before the try counts as failed. Tests shorten it. */
+  pushTimeoutMs?: number;
   /** The clock the notifier and passkey challenges read. Defaults to the system clock. */
   now?: () => Date;
   /**

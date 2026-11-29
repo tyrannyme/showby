@@ -82,7 +82,7 @@ export function pushService() {
         label,
       };
     },
-    /** The statuses to answer for an endpoint, one per message; 201 once they run out. */
+    /** The statuses to answer for an endpoint, one per message; 201 once they run out. 0 never answers. */
     answer(endpoint: string, ...status: number[]) {
       statuses.set(endpoint, status);
     },
@@ -91,6 +91,12 @@ export function pushService() {
     },
     async fetch(request: Request): Promise<Response> {
       const status = statuses.get(request.url)?.shift() ?? 201;
+      if (status === 0) {
+        // Holds the request open until the sender gives up on it.
+        return new Promise((_, reject) => {
+          request.signal.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      }
       if (status !== 201) return new Response(null, { status });
       const browser = browsers.get(request.url);
       if (!browser) return new Response(null, { status: 404 });
