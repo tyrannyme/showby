@@ -8,6 +8,8 @@ import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { knownShapes } from "@/lib/ahead";
+import { client } from "@/lib/client";
 import { relative } from "@/lib/format";
 import { playhead } from "@/lib/format";
 import { actionFor, keySheet, KEYS, type SheetContext } from "@/lib/keys";
@@ -294,7 +296,8 @@ export function DeskTake({
   const { ask, transport } = stage;
   const room = useRef<HTMLDivElement>(null);
   const size = useSize(room);
-  const [shapes, setShapes] = useState<Record<number, { width: number; height: number }>>({});
+  // Shapes learned while this ask waited next are known before its files load.
+  const [shapes, setShapes] = useState(() => knownShapes(ask, client.fileUrl));
   const n = ask.files.length;
   const several = n > 1;
   const side = several && stage.layout === "side";

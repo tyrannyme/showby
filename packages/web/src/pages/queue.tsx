@@ -43,6 +43,7 @@ import {
 import { FullView } from "@/components/full-view";
 import { useKeys, useStage, type StageState } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
+import { followingAsk, warmAhead } from "@/lib/ahead";
 import { client, onEvent } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient, useMe, useProjects } from "@/lib/data";
 import { relative } from "@/lib/format";
@@ -71,6 +72,9 @@ import {
   type SceneWords,
   useBackdrop,
 } from "@/components/empty";
+
+/** How long the ask on screen has its files to itself before the next one's are fetched. */
+const AHEAD_MS = 300;
 
 type Notice = {
   /** Grows with each line, so a later line changes only its words. */
@@ -259,6 +263,20 @@ export function QueuePage() {
     emptyShown.current = !!queue.data && !current;
     if (current && arrival.current && arrival.current.from !== current.id) arrival.current = null;
   });
+
+  // The ask that comes up after this one is fetched while this one is looked
+  // at, a moment after it is on screen so its own files go first (R1).
+  const following = screen ? followingAsk(screen.strip, screen.index) : null;
+  const ahead = useRef({ following, current });
+  ahead.current = { following, current };
+  useEffect(() => {
+    const timer = setTimeout(
+      () => warmAhead(ahead.current.following, ahead.current.current, client.fileUrl),
+      AHEAD_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [following?.id, current?.id]);
+  useEffect(() => () => warmAhead(null, null, client.fileUrl), []);
 
   if (queue.isPending) return <Waiting className="p-6 text-dim">Loading the queue…</Waiting>;
   if (queue.isError) {

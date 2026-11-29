@@ -28,6 +28,7 @@ import { Collapsible } from "@base-ui/react/collapsible";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { knownShapes } from "@/lib/ahead";
 import { client, mock } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient } from "@/lib/data";
 import { clock, playhead, relative, rough } from "@/lib/format";
@@ -629,7 +630,8 @@ export function DeckStage({
 }) {
   const { ask, transport } = stage;
   useTransportState(transport);
-  const [shapes, setShapes] = useState<Record<number, { width: number; height: number }>>({});
+  // Shapes learned while this ask waited next are known before its files load.
+  const [shapes, setShapes] = useState(() => knownShapes(ask, client.fileUrl));
   const [held, setHeld] = useState<number | null>(null);
   const [pageWidth, setPageWidth] = useState(DESK_PAGE);
   const several = ask.files.length > 1;
