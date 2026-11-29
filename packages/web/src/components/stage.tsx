@@ -8,6 +8,7 @@ import type { KeyAction } from "@/lib/keys";
 import { stepRate, type Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
 import { currentLayout } from "@/lib/use-layout";
+import { FIT, hasFullView, type View } from "@/lib/zoom";
 import { lanePath } from "@/lib/projects";
 import { Take, TransportBar, useTransport } from "./take";
 
@@ -35,8 +36,14 @@ export interface StageState {
   layout: Layout;
   focus: number;
   setFocus: (index: number) => void;
-  actualSize: ReadonlySet<number>;
-  toggleActualSize: (index: number) => void;
+  /** The file shown in the full-size view, or null while it is closed. */
+  full: number | null;
+  /** Open the full-size view on a file, when its kind has one. */
+  openFull: (index: number) => void;
+  closeFull: () => void;
+  /** The zoom and spot of the full-size view, kept while moving between files (R2). */
+  view: View;
+  setView: (view: View) => void;
   toggleLayout: () => void;
   /** Handle the keys that play and inspect; false when the action is not one of them. */
   handle: (action: KeyAction) => boolean;
@@ -55,7 +62,8 @@ export function useStage(ask: Ask): StageState {
     return layoutFor(ask, remembered);
   });
   const [focus, setFocus] = useState(0);
-  const [actualSize, setActualSize] = useState<ReadonlySet<number>>(new Set());
+  const [full, setFull] = useState<number | null>(null);
+  const [view, setView] = useState<View>(FIT);
 
   const toggleLayout = useCallback(() => {
     setLayout((current) => {
@@ -65,14 +73,18 @@ export function useStage(ask: Ask): StageState {
     });
   }, [shape]);
 
-  const toggleActualSize = useCallback((index: number) => {
-    setActualSize((current) => {
-      const next = new Set(current);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
-      return next;
-    });
-  }, []);
+  const openFull = useCallback(
+    (index: number) => {
+      const file = ask.files[index];
+      if (!file || !hasFullView(file.kind)) return;
+      setFocus(index);
+      // Opening starts fitted; moving to another file inside keeps the view (R2).
+      if (full === null) setView(FIT);
+      setFull(index);
+    },
+    [ask, full],
+  );
+  const closeFull = useCallback(() => setFull(null), []);
 
   const handle = (action: KeyAction): boolean => {
     switch (action.type) {
@@ -94,12 +106,14 @@ export function useStage(ask: Ask): StageState {
         return true;
       case "file":
         if (action.index < ask.files.length) setFocus(action.index);
+        if (full !== null && ask.files[action.index]) setFull(action.index);
         return true;
       case "layout":
         toggleLayout();
         return true;
-      case "zoom":
-        if (ask.files[focus]?.kind === "picture") toggleActualSize(focus);
+      case "full":
+        if (full !== null) closeFull();
+        else openFull(focus);
         return true;
       default:
         return false;
@@ -112,8 +126,11 @@ export function useStage(ask: Ask): StageState {
     layout,
     focus,
     setFocus,
-    actualSize,
-    toggleActualSize,
+    full,
+    openFull,
+    closeFull,
+    view,
+    setView,
     toggleLayout,
     handle,
   };
@@ -156,8 +173,8 @@ export function Stage({
         layout={stage.layout}
         focus={stage.focus}
         onFocus={stage.setFocus}
-        actualSize={stage.actualSize}
-        onActualSize={stage.toggleActualSize}
+        full={stage.full}
+        onFull={stage.openFull}
         onDuration={onDuration}
         className="flex-1"
       />

@@ -2,7 +2,7 @@
 // (R2), all following one transport.
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
-import { Pause, Play, Repeat } from "lucide-react";
+import { Maximize2, Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { PluginViewer } from "@/plugins";
 import { client } from "@/lib/client";
@@ -10,6 +10,7 @@ import { clock, playhead } from "@/lib/format";
 import { KEYS } from "@/lib/keys";
 import { Transport } from "@/lib/playback";
 import type { Layout } from "@/lib/queue-view";
+import { hasFullView } from "@/lib/zoom";
 import { Key } from "./key";
 import { BuiltinViewer } from "./viewers";
 
@@ -38,9 +39,9 @@ export interface TakeProps {
   layout: Layout;
   focus: number;
   onFocus: (index: number) => void;
-  /** Indexes of pictures shown at 1:1. */
-  actualSize: ReadonlySet<number>;
-  onActualSize: (index: number) => void;
+  /** The file open in the full-size view, if any: the take under it stays quiet. */
+  full: number | null;
+  onFull: (index: number) => void;
   onDuration?: (index: number, seconds: number) => void;
   className?: string;
 }
@@ -58,9 +59,8 @@ function FileHead({
   index,
   focused,
   several,
-  actualSize,
   onFocus,
-  onActualSize,
+  onFull,
   compact,
 }: {
   ask: Ask;
@@ -68,9 +68,8 @@ function FileHead({
   focused: boolean;
   several: boolean;
   compact?: boolean;
-  actualSize: boolean;
   onFocus: () => void;
-  onActualSize: () => void;
+  onFull: () => void;
 }) {
   const file = ask.files[index]!;
   const choice = ask.choices.findIndex((c) => c.file === index);
@@ -88,15 +87,16 @@ function FileHead({
         )}
       </button>
       <span className="ml-auto flex shrink-0 items-center gap-2 pl-2 font-mono text-dim tabular">
-        {file.kind === "picture" && (
+        {hasFullView(file.kind) && (
           <button
             type="button"
-            onClick={onActualSize}
+            onClick={onFull}
             className="flex items-center gap-1.5 hover:text-foreground"
-            aria-pressed={actualSize}
+            aria-label={`Show ${title} full size`}
           >
-            {focused && <Key>{KEYS.zoom}</Key>}
-            {actualSize ? "1:1" : "fit"}
+            {focused && <Key>{KEYS.full}</Key>}
+            <Maximize2 className="size-3.5" />
+            {!compact && <span className="font-sans">full size</span>}
           </button>
         )}
         {!compact && file.duration !== undefined && <span>{clock(file.duration)}</span>}
@@ -112,7 +112,7 @@ export function FileView({
   index,
   transport,
   focused,
-  actualSize,
+  onOpen,
   onDuration,
   onShape,
   pageWidth,
@@ -121,7 +121,8 @@ export function FileView({
   index: number;
   transport: Transport;
   focused: boolean;
-  actualSize: boolean;
+  /** A click on a picture opens it full size. */
+  onOpen?: () => void;
   onDuration?: (index: number, seconds: number) => void;
   onShape?: (index: number, width: number, height: number) => void;
   pageWidth?: number;
@@ -142,7 +143,7 @@ export function FileView({
           url={url}
           playback={transport}
           focused={focused}
-          actualSize={actualSize}
+          onOpen={onOpen}
           onDuration={onDuration ? (seconds) => onDuration(index, seconds) : undefined}
           onShape={onShape ? (width, height) => onShape(index, width, height) : undefined}
           pageWidth={pageWidth}
@@ -153,15 +154,15 @@ export function FileView({
 }
 
 export function Take(props: TakeProps) {
-  const { ask, transport, layout, focus, onFocus, actualSize, onActualSize, onDuration } = props;
+  const { ask, transport, layout, focus, onFocus, full, onFull, onDuration } = props;
   const several = ask.files.length > 1;
   const viewer = (index: number) => (
     <FileView
       ask={ask}
       index={index}
       transport={transport}
-      focused={index === focus}
-      actualSize={actualSize.has(index)}
+      focused={index === focus && full === null}
+      onOpen={() => onFull(index)}
       onDuration={onDuration}
     />
   );
@@ -184,9 +185,8 @@ export function Take(props: TakeProps) {
                 focused={index === focus}
                 several
                 compact
-                actualSize={actualSize.has(index)}
                 onFocus={() => onFocus(index)}
-                onActualSize={() => onActualSize(index)}
+                onFull={() => onFull(index)}
               />
             </div>
           ))}
@@ -224,9 +224,8 @@ export function Take(props: TakeProps) {
             index={index}
             focused={index === focus}
             several={several}
-            actualSize={actualSize.has(index)}
             onFocus={() => onFocus(index)}
-            onActualSize={() => onActualSize(index)}
+            onFull={() => onFull(index)}
           />
           <div
             className="relative min-h-[40vh] flex-1 bg-stage md:min-h-0"

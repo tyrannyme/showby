@@ -34,6 +34,7 @@ import {
   PasskeyOffer,
   useFirstRunScreen,
 } from "@/components/this-device";
+import { FullView } from "@/components/full-view";
 import { AskHeader, Stage, useKeys, useStage, type StageState } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { client, onEvent } from "@/lib/client";
@@ -485,43 +486,65 @@ function AskScreen({
       .catch(() => {});
   };
 
+  const view = (
+    <FullView
+      stage={stage}
+      textInput={input}
+      answers={[
+        ...ask.choices.map((_, index) => ({
+          k: choiceKey(index),
+          label: choiceName(ask, index),
+          act: () => choose(index),
+        })),
+        ...(ask.choices.length > 0
+          ? [{ k: KEYS.none, label: "None of these", act: none, quiet: true }]
+          : []),
+        { k: KEYS.notNow, label: "Not now", act: notNow, quiet: true },
+      ]}
+    />
+  );
+
   if (along) {
     return (
-      <DeckAsk
-        ask={ask}
-        stage={stage}
-        along={along}
-        sideways={!!sideways}
-        onDuration={onDuration}
-        answers={
-          <DeckAnswers
-            ref={input}
-            ask={ask}
-            stage={stage}
-            text={text}
-            onText={(value) => {
-              setText(value);
-              onDraft(value);
-            }}
-            onChoice={choose}
-            onNone={none}
-            onNotNow={notNow}
-            onSubmitText={sendText}
-            onWrite={() => input.current?.focus()}
-            onAnswer={submit}
-            busy={busy}
-            typing={typing}
-            onTyping={setTyping}
-            compact={!!sideways}
-          />
-        }
-        typing={typing}
-      />
+      <>
+        {view}
+        <DeckAsk
+          ask={ask}
+          stage={stage}
+          along={along}
+          sideways={!!sideways}
+          onDuration={onDuration}
+          answers={
+            <DeckAnswers
+              ref={input}
+              ask={ask}
+              stage={stage}
+              text={text}
+              onText={(value) => {
+                setText(value);
+                onDraft(value);
+              }}
+              onChoice={choose}
+              onNone={none}
+              onNotNow={notNow}
+              onSubmitText={sendText}
+              onWrite={() => input.current?.focus()}
+              onAnswer={submit}
+              busy={busy}
+              typing={typing}
+              onTyping={setTyping}
+              compact={!!sideways}
+            />
+          }
+          typing={typing}
+        />
+      </>
     );
   }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-3 pb-3 md:px-6">
+      {view}
       <AskHeader ask={ask} />
       <Stage
         stage={stage}

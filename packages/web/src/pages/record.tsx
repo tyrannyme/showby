@@ -7,6 +7,7 @@ import { ChevronDown, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
+import { FullView } from "@/components/full-view";
 import { AskHeader, Stage, useKeys, useStage, type StageState } from "@/components/stage";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
@@ -364,10 +365,17 @@ function AskRecord({ detail }: { detail: AskDetail }) {
     if (action && stage.handle(action)) event.preventDefault();
   });
 
-  if (deck) return <DeckRecordAsk detail={detail} stage={stage} />;
+  if (deck)
+    return (
+      <>
+        <FullView stage={stage} />
+        <DeckRecordAsk detail={detail} stage={stage} />
+      </>
+    );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-3 md:flex-row md:px-6">
+      <FullView stage={stage} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div className="flex items-center gap-3 text-xs">
           <Link href="/record" className="text-dim hover:text-foreground">

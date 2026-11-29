@@ -13,7 +13,7 @@ export type KeyAction =
   | { type: "step"; frames: number }
   | { type: "file"; index: number }
   | { type: "layout" }
-  | { type: "zoom" }
+  | { type: "full" }
   | { type: "loop" }
   | { type: "rate"; by: number }
   | { type: "move"; by: number }
@@ -56,7 +56,10 @@ export const KEYS = {
   stepBack: ",",
   stepForward: ".",
   layout: "\\",
-  zoom: "=",
+  full: "↵",
+  zoomIn: "+",
+  zoomOut: "-",
+  actual: "\\",
   loop: ";",
   slower: "<",
   faster: ">",
@@ -121,8 +124,8 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
       return { type: "rate", by: -1 };
     case ">":
       return { type: "rate", by: 1 };
-    case "=":
-      return { type: "zoom" };
+    case "Enter":
+      return { type: "full" };
     case ";":
       return { type: "loop" };
     case ",":
@@ -160,5 +163,55 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
   if (letter === "r") return { type: "release" };
   if (letter === "e") return { type: "reword" };
   if (letter === "x") return { type: "return" };
+  return null;
+}
+
+/** What a key does inside the full-size view, before the page's own map. */
+export type ViewAction =
+  | { type: "close" }
+  | { type: "zoom"; by: 1 | -1 }
+  | { type: "actual" }
+  | { type: "file"; by: number }
+  | { type: "seek"; by: number }
+  | { type: "text" };
+
+export interface ViewContext {
+  /** Number of files in the take. */
+  files: number;
+  /** True when the take plays: then the arrows seek, as on the page. */
+  clocked: boolean;
+  /** True when the view can hand over to the text line. */
+  text: boolean;
+}
+
+/**
+ * The view takes only the keys it needs: the one that opened it closes it, the
+ * zoom keys, and the arrows, which flip files or, when the take plays, seek as
+ * on the page. Everything else,
+ * the answers and the file numbers included, falls through to the page (R4).
+ */
+export function viewActionFor(press: KeyPress, context: ViewContext): ViewAction | null {
+  if (press.ctrlKey || press.metaKey || press.altKey) return null;
+  switch (press.key) {
+    case "Enter":
+      return { type: "close" };
+    case "+":
+    case "=":
+      return { type: "zoom", by: 1 };
+    case "-":
+    case "_":
+      return { type: "zoom", by: -1 };
+    case "\\":
+      return { type: "actual" };
+    case "/":
+      return context.text ? { type: "text" } : null;
+    case "ArrowLeft":
+    case "ArrowRight": {
+      // The dialog keeps the arrows from the page, so the view seeks itself.
+      const by = press.key === "ArrowLeft" ? -1 : 1;
+      if (context.clocked) return { type: "seek", by: press.shiftKey ? by * 5 : by };
+      return context.files > 1 ? { type: "file", by } : null;
+    }
+  }
   return null;
 }

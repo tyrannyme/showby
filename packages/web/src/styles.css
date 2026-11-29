@@ -111,6 +111,21 @@
   --ok: #3f7a2b;
 }
 
+/*
+ * The full-size view is always the dark room, whatever the theme: a neutral
+ * dark surround judges a picture best. The accent stays the theme's own.
+ */
+.viewing-room {
+  color-scheme: dark;
+  --background: #181818;
+  --foreground: #e8e8e8;
+  --surface: #1f1f1f;
+  --raised: #2a2a2a;
+  --stage: #0e0e0e;
+  --line: #333333;
+  --dim: #8c8c8c;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/60;

@@ -15,13 +15,11 @@ import {
   ListVideo,
   Maximize2,
   Menu,
-  Minimize2,
   Monitor,
   Pause,
   Play,
   Repeat,
   RotateCcwClock,
-  Scan,
   Settings,
   Smartphone,
   X,
@@ -38,6 +36,7 @@ import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
 import { focusLabel, lanePath } from "@/lib/projects";
 import { hasClock } from "@/lib/queue-view";
+import { hasFullView } from "@/lib/zoom";
 import { Key } from "./key";
 import { FocusWords, ProjectList } from "./projects";
 import type { StageState } from "./stage";
@@ -565,7 +564,6 @@ export function DeckStage({
   const [shapes, setShapes] = useState<Record<number, { width: number; height: number }>>({});
   const [held, setHeld] = useState<number | null>(null);
   const [pageWidth, setPageWidth] = useState(DESK_PAGE);
-  const [full, setFull] = useState(false);
   const several = ask.files.length > 1;
   const side = several && stage.layout === "side";
   const shown = held ?? stage.focus;
@@ -585,9 +583,7 @@ export function DeckStage({
   // The room left for the take once the rows under it are counted.
   const below = bare
     ? 0
-    : (clocked ? TRANSPORT : 0) +
-      (file.kind === "picture" || file.kind === "page" ? INFO : 0) +
-      (several ? TABS : 0);
+    : (clocked ? TRANSPORT : 0) + (hasFullView(file.kind) ? INFO : 0) + (several ? TABS : 0);
   const aspect = side
     ? ask.files.reduce((sum, _, index) => sum + aspectOf(index), 0)
     : aspectOf(shown);
@@ -620,8 +616,8 @@ export function DeckStage({
       ask={ask}
       index={index}
       transport={transport}
-      focused={index === shown}
-      actualSize={stage.actualSize.has(index)}
+      focused={index === shown && stage.full === null}
+      onOpen={() => stage.openFull(index)}
       onDuration={onDuration}
       onShape={(at, w, h) =>
         setShapes((current) =>
@@ -636,24 +632,12 @@ export function DeckStage({
 
   const box = (
     <div
-      className={cn(
-        "relative shrink-0 overflow-hidden bg-stage",
-        full && "fixed inset-0 z-50 flex flex-col",
-      )}
-      style={full ? undefined : { width: sideways ? width : "100%", height }}
+      className="relative shrink-0 overflow-hidden bg-stage"
+      style={{ width: sideways ? width : "100%", height }}
     >
-      {full && (
-        <div className="flex h-12 shrink-0 items-center bg-surface pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] box-content">
-          <IconButton label="Leave full screen" onClick={() => setFull(false)}>
-            <Minimize2 className="size-5" />
-          </IconButton>
-          <span className="truncate font-mono text-xs text-dim">{file.name}</span>
-        </div>
-      )}
       <div
         className={cn(
-          "relative",
-          full ? "min-h-0 flex-1 pb-[env(safe-area-inset-bottom)]" : "size-full",
+          "relative size-full",
           side ? "flex" : "grid",
           file.kind === "sound" && !side && "px-3 py-5",
         )}
@@ -691,7 +675,7 @@ export function DeckStage({
     >
       {box}
       {!bare && clocked && <DeckTransport transport={transport} />}
-      {!bare && file.kind === "picture" && (
+      {!bare && hasFullView(file.kind) && file.kind !== "page" && (
         <div className="flex h-11 shrink-0 items-center gap-2 bg-stage pr-1 pl-4 text-xs text-dim">
           <span className="min-w-0 truncate font-mono">
             {file.name}
@@ -699,12 +683,11 @@ export function DeckStage({
           </span>
           <button
             type="button"
-            aria-pressed={stage.actualSize.has(shown)}
-            onClick={() => stage.toggleActualSize(shown)}
+            onClick={() => stage.openFull(shown)}
             className="ml-auto flex min-h-11 shrink-0 items-center gap-1.5 px-2 text-foreground"
           >
-            <Scan className="size-[18px]" />
-            {stage.actualSize.has(shown) ? "Fit" : "Actual size"}
+            <Maximize2 className="size-[18px]" />
+            Full size
           </button>
         </div>
       )}
@@ -735,7 +718,7 @@ export function DeckStage({
               </button>
             ))}
           </span>
-          <IconButton label="Full screen" onClick={() => setFull(true)}>
+          <IconButton label="Full size" onClick={() => stage.openFull(shown)}>
             <Maximize2 className="size-[18px]" />
           </IconButton>
         </div>

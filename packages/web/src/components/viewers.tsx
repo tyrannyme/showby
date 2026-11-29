@@ -2,6 +2,7 @@
 // with a clock joins the ask's transport, so every file plays in step (R2).
 import type { Playback } from "@showby/plugin";
 import type { Ask, TakeFile } from "@showby/protocol";
+import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
@@ -13,8 +14,8 @@ export interface ViewerProps {
   url: string;
   playback: Playback;
   focused: boolean;
-  /** Pictures: true for 1:1 with panning, false to fit. */
-  actualSize?: boolean;
+  /** Pictures: a click opens the full-size view. */
+  onOpen?: () => void;
   /** The real length of a clip or sound, once known. */
   onDuration?: (seconds: number) => void;
   /** The natural size of a clip or picture, once known, so the stage can hug it. */
@@ -110,51 +111,18 @@ export function ClipViewer({ file, url, playback, focused, onDuration, onShape }
   );
 }
 
-export function PictureViewer({ file, url, actualSize, onShape }: ViewerProps) {
-  const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
-  if (!actualSize) {
-    return (
-      <img
-        src={url}
-        alt={file.label ?? file.name}
-        className="size-full object-contain"
-        draggable={false}
-        onLoad={(event) =>
-          reportShape(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight, onShape)
-        }
-      />
-    );
-  }
+export function PictureViewer({ file, url, onOpen, onShape }: ViewerProps) {
   return (
-    <div
-      ref={box}
-      className="size-full cursor-grab overflow-auto active:cursor-grabbing"
-      onPointerDown={(event) => {
-        const element = box.current!;
-        element.setPointerCapture(event.pointerId);
-        drag.current = {
-          x: event.clientX,
-          y: event.clientY,
-          left: element.scrollLeft,
-          top: element.scrollTop,
-        };
-      }}
-      onPointerMove={(event) => {
-        const start = drag.current;
-        if (!start) return;
-        box.current!.scrollLeft = start.left - (event.clientX - start.x);
-        box.current!.scrollTop = start.top - (event.clientY - start.y);
-      }}
-      onPointerUp={() => (drag.current = null)}
-    >
-      <img
-        src={url}
-        alt={file.label ?? file.name}
-        className="m-auto max-w-none"
-        draggable={false}
-      />
-    </div>
+    <img
+      src={url}
+      alt={file.label ?? file.name}
+      className={cn("size-full object-contain", onOpen && "cursor-zoom-in")}
+      draggable={false}
+      onClick={onOpen}
+      onLoad={(event) =>
+        reportShape(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight, onShape)
+      }
+    />
   );
 }
 

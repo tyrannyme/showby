@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { actionFor, choiceKey, choiceName, type KeyContext } from "./keys.ts";
+import {
+  actionFor,
+  choiceKey,
+  choiceName,
+  viewActionFor,
+  type KeyContext,
+  type ViewContext,
+} from "./keys.ts";
 
 const queue: KeyContext = { choices: 3, files: 2, inText: false, mode: "queue" };
 const typing: KeyContext = { ...queue, inText: true };
@@ -38,7 +45,8 @@ describe("the keyboard map", () => {
     expect(actionFor({ key: "\\" }, queue)).toEqual({ type: "layout" });
     expect(actionFor({ key: "\\" }, { ...queue, files: 1 })).toBeNull();
     expect(actionFor({ key: "]" }, queue)).toEqual({ type: "move", by: 1 });
-    expect(actionFor({ key: "=" }, queue)).toEqual({ type: "zoom" });
+    expect(actionFor({ key: "Enter" }, queue)).toEqual({ type: "full" });
+    expect(actionFor({ key: "=" }, queue)).toBeNull();
     expect(actionFor({ key: ";" }, queue)).toEqual({ type: "loop" });
     expect(actionFor({ key: ">", shiftKey: true }, queue)).toEqual({ type: "rate", by: 1 });
   });
@@ -81,5 +89,39 @@ describe("choice names", () => {
     expect(choiceName(ask, 0)).toBe("a.webm");
     expect(choiceName(ask, 1)).toBe("Soft");
     expect(choiceName(ask, 2)).toBe("C");
+  });
+});
+
+describe("the keys of the full-size view", () => {
+  const pictures: ViewContext = { files: 4, clocked: false, text: true };
+
+  test("R1: the key that opens the view closes it, and the zoom keys zoom", () => {
+    expect(viewActionFor({ key: "Enter" }, pictures)).toEqual({ type: "close" });
+    expect(viewActionFor({ key: "+" }, pictures)).toEqual({ type: "zoom", by: 1 });
+    expect(viewActionFor({ key: "=" }, pictures)).toEqual({ type: "zoom", by: 1 });
+    expect(viewActionFor({ key: "-" }, pictures)).toEqual({ type: "zoom", by: -1 });
+    expect(viewActionFor({ key: "\\" }, pictures)).toEqual({ type: "actual" });
+    expect(viewActionFor({ key: "+", ctrlKey: true }, pictures)).toBeNull();
+  });
+
+  test("R2: the arrows flip files at full size, unless the take plays and they seek", () => {
+    expect(viewActionFor({ key: "ArrowRight" }, pictures)).toEqual({ type: "file", by: 1 });
+    expect(viewActionFor({ key: "ArrowLeft" }, pictures)).toEqual({ type: "file", by: -1 });
+    expect(viewActionFor({ key: "ArrowRight" }, { ...pictures, clocked: true })).toEqual({
+      type: "seek",
+      by: 1,
+    });
+    expect(
+      viewActionFor({ key: "ArrowLeft", shiftKey: true }, { ...pictures, clocked: true }),
+    ).toEqual({ type: "seek", by: -5 });
+    expect(viewActionFor({ key: "ArrowRight" }, { ...pictures, files: 1 })).toBeNull();
+  });
+
+  test("R4: answers and file numbers fall through to the page's own map", () => {
+    for (const key of ["a", "B", "0", "Backspace", "2", " ", "]"]) {
+      expect(viewActionFor({ key }, pictures)).toBeNull();
+    }
+    expect(viewActionFor({ key: "/" }, pictures)).toEqual({ type: "text" });
+    expect(viewActionFor({ key: "/" }, { ...pictures, text: false })).toBeNull();
   });
 });

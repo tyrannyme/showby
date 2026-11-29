@@ -18,6 +18,7 @@ import {
   TopCount,
 } from "@/components/deck";
 import { Key } from "@/components/key";
+import { FullView } from "@/components/full-view";
 import { AskHeader, Stage, useKeys, useStage, type StageState } from "@/components/stage";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
@@ -217,8 +218,10 @@ function HeldAsk({
       case "release":
         return release();
       case "reword":
+        stage.closeFull();
         return open("reword");
       case "return":
+        stage.closeFull();
         return open("return");
       case "submitText":
         return mode === "return" ? giveBack() : release();
@@ -230,9 +233,14 @@ function HeldAsk({
     }
   });
 
+  const view = (
+    <FullView stage={stage} answers={[{ k: KEYS.release, label: "Release", act: release }]} />
+  );
+
   if (along) {
     return (
       <>
+        {view}
         <input ref={bridge} aria-hidden tabIndex={-1} className="sr-only" />
         <DeckHeld
           ask={ask}
@@ -259,6 +267,7 @@ function HeldAsk({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-3 pb-3 md:px-6">
+      {view}
       <AskHeader ask={ask} />
       {ask.choices.length > 0 && (
         <p className="text-xs text-dim">
