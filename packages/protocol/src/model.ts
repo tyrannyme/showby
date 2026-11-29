@@ -492,6 +492,14 @@ export const PushDevice = z.object({
 });
 export type PushDevice = z.infer<typeof PushDevice>;
 
+/** A device whose page is open and in use right now, so notifications wait (N2). */
+export const Looker = z.object({
+  label: z.string(),
+  /** What it is looking at: the queue ("answer"), held asks ("review"), or both. */
+  scopes: z.array(Scope),
+});
+export type Looker = z.infer<typeof Looker>;
+
 /**
  * One line of the notification log: a message sent or tried, or a decision not
  * to send one, and why. The newest 200 are kept. Nothing secret: the push
@@ -500,7 +508,7 @@ export type PushDevice = z.infer<typeof PushDevice>;
  * outcome
  *   sent        the push service took it
  *   failed      it did not (see status or error); `next` says when it is tried again
- *   looking     held back: the person had the page open
+ *   looking     held back: the person was at the page; `viewer` names the device
  *   gap         inside the gap since the last one; `next` says when it goes
  *   nothing     not sent: the asks it was about had left (answered, snoozed, released)
  *   no_devices  no device is told about this kind
@@ -513,6 +521,8 @@ export const PushLogEntry = z.object({
   outcome: z.enum(["sent", "failed", "looking", "gap", "nothing", "no_devices", "off"]),
   /** The device, for a message sent or tried. */
   device: z.object({ id: z.number().int(), label: z.string() }).optional(),
+  /** For `looking`: the signed-in device (or devices) in use, such as "Chrome on Linux". */
+  viewer: z.string().optional(),
   /** 1 for the first try of a message, 2 for its first retry, and so on. */
   attempt: z.number().int().optional(),
   /** The push service's host name, such as fcm.googleapis.com. */

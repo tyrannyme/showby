@@ -1,19 +1,28 @@
 // The page's one way to the data: the same client every program uses, plus the
-// feed of events, woken by the /api/live socket, which is held only while the
-// page is shown (live.ts). With `?mock` in the address
+// feed of events, woken by the /api/live socket, which is held while the page
+// is open, shown or hidden (live.ts), and which carries this page's "here" beats while
+// the person is actually at it (presence.ts). With `?mock` in the address
 // the page runs on sample data instead (for demos and screenshots):
 // `?mock` on the person's own machine, `?mock=remote` signed in on a remote
 // Showby, `?mock=signed-out` at the sign-in screen.
 import { createClient, PATHS, type ShowbyClient, type ShowbyEvent } from "@showby/protocol";
 import { createAccessWatch } from "./access.ts";
-import {
-  HIDDEN_GRACE_MS,
-  initialPhase,
-  type LivePhase,
-  type LiveSignal,
-  stepLive,
-} from "./live.ts";
+import { type LivePhase, type LiveSignal, stepLive } from "./live.ts";
 import type { MockMode, MockShowby } from "./mock.ts";
+import {
+  initialPresence,
+  PRESENCE_LIMITS,
+  type PresenceLimits,
+  type PresenceSignal,
+  type PresenceState,
+  stepPresence,
+} from "./presence.ts";
+
+/** The beat and idle limit; a test build shortens them with VITE_SHOWBY_BEAT_MS and VITE_SHOWBY_IDLE_MS. */
+const presenceLimits: PresenceLimits = {
+  beatMs: Number(import.meta.env.VITE_SHOWBY_BEAT_MS) || PRESENCE_LIMITS.beatMs,
+  idleMs: Number(import.meta.env.VITE_SHOWBY_IDLE_MS) || PRESENCE_LIMITS.idleMs,
+};
 
 const MOCK_MODES: readonly MockMode[] = ["open", "remote", "signed-out"];
 
@@ -94,8 +103,10 @@ let fetching = false;
 let pending = false;
 let retry = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
-let graceTimer: ReturnType<typeof setTimeout> | undefined;
 let phase: LivePhase | undefined;
+let presence: PresenceState | undefined;
+let presenceTimer: ReturnType<typeof setTimeout> | undefined;
+let presenceWake: number | null = null;
 /** This device was signed out: no socket until it signs in again. */
 let ended = false;
 
@@ -132,7 +143,7 @@ async function catchUp(hint?: number) {
 function connect() {
   clearTimeout(retryTimer);
   retryTimer = undefined;
-  // A page that is put away holds no socket, so the person counts as away (N2).
+  // A page that is put away holds no socket: the browser is about to stop it.
   if (socket || listeners.size === 0 || phase === "closed" || ended) return;
   const url = new URL(PATHS.live, location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -141,6 +152,8 @@ function connect() {
   ws.addEventListener("open", () => {
     retry = 0;
     void catchUp();
+    // The server knows nothing of this socket yet: say "here" if it is so.
+    sense({ kind: "connected" });
   });
   ws.addEventListener("message", (message) => {
     let seq: number | undefined;
@@ -177,17 +190,17 @@ function disconnect() {
   ws?.close();
 }
 
-/** Follow the page being shown, hidden, frozen or left (live.ts decides). */
+/** Follow the page being frozen or left, and coming back (live.ts decides). */
 function signal(next: LiveSignal) {
   if (phase === undefined) return;
   const step = stepLive(phase, next);
   phase = step.phase;
-  if (step.cancelGrace) {
-    clearTimeout(graceTimer);
-    graceTimer = undefined;
-  }
-  if (step.startGrace) graceTimer = setTimeout(() => signal("grace-over"), HIDDEN_GRACE_MS);
   if (step.disconnect) disconnect();
+  // Back while the socket was lost (a background tab's retries are throttled): try now.
+  if (next === "back" && phase === "open" && !socket && !step.reconnect) {
+    retry = 0;
+    connect();
+  }
   if (step.reconnect) {
     retry = 0;
     // Opening catches up on the feed; the listeners refetch everything else.
@@ -196,17 +209,50 @@ function signal(next: LiveSignal) {
   }
 }
 
-function shown() {
-  signal(document.visibilityState === "hidden" ? "hidden" : "visible");
+/** Follow whether the person is at the page, and tell the server (presence.ts decides). */
+function sense(change: PresenceSignal) {
+  if (presence === undefined) return;
+  const step = stepPresence(presence, change, Date.now(), presenceLimits);
+  presence = step.state;
+  if (step.send && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(step.send));
+  if (step.wakeAt === presenceWake) return;
+  clearTimeout(presenceTimer);
+  presenceWake = step.wakeAt;
+  if (step.wakeAt === null) return;
+  presenceTimer = setTimeout(
+    () => {
+      presenceWake = null;
+      sense({ kind: "timer" });
+    },
+    Math.max(0, step.wakeAt - Date.now()),
+  );
+}
+
+const used = () => sense({ kind: "input" });
+
+function followPresence() {
+  presence = initialPresence(document.visibilityState === "visible", document.hasFocus());
+  addEventListener("focus", () => sense({ kind: "focus", value: true }));
+  addEventListener("blur", () => sense({ kind: "focus", value: false }));
+  document.addEventListener("visibilitychange", () =>
+    sense({ kind: "visible", value: document.visibilityState === "visible" }),
+  );
+  const options = { capture: true, passive: true };
+  for (const type of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "scroll"]) {
+    document.addEventListener(type, used, options);
+  }
 }
 
 function followVisibility() {
   if (phase !== undefined) return;
-  phase = initialPhase(document.visibilityState);
-  document.addEventListener("visibilitychange", shown);
-  // Back from the back-forward cache, or thawed: as shown or hidden as it now is.
-  addEventListener("pageshow", shown);
-  document.addEventListener("resume", shown);
+  // Open whether shown or hidden: a background tab keeps its badge true.
+  phase = "open";
+  followPresence();
+  const back = () => signal("back");
+  document.addEventListener("visibilitychange", back);
+  // Back from the back-forward cache, or thawed.
+  addEventListener("pageshow", back);
+  document.addEventListener("resume", back);
   addEventListener("pagehide", () => signal("put-away"));
   document.addEventListener("freeze", () => signal("put-away"));
 }

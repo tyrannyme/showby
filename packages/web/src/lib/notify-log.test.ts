@@ -75,12 +75,16 @@ describe("the notification log in plain words", () => {
     expect(line.detail).toBe("an ask waiting, try 2; fcm.googleapis.com took it");
   });
 
-  test("N2: held back because the person was looking", () => {
-    const line = logLine(entry({ outcome: "looking", asks: 2 }), NOW);
-    expect(line.headline).toBe("Not sent: Showby was open in front of you");
+  test("N2: held back because the person was looking names the device in use", () => {
+    const line = logLine(entry({ outcome: "looking", asks: 2, viewer: "Chrome on Linux" }), NOW);
+    expect(line.headline).toBe("Not sent: Showby was open and in use on Chrome on Linux");
     expect(line.detail).toBe("2 asks waiting; you could see them there");
     expect(line.sent).toBe(false);
     expect(line.failed).toBe(false);
+    // An older line, from before devices were named.
+    expect(logLine(entry({ outcome: "looking", asks: 1 }), NOW).headline).toBe(
+      "Not sent: Showby was open and in use on a signed-in device",
+    );
   });
 
   test("N2: inside the quiet gap says how long the gap is and when it goes", () => {

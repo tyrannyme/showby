@@ -150,6 +150,7 @@ interface PushLogRow {
   ms: number | null;
   asks: number | null;
   next: string | null;
+  viewer: string | null;
 }
 
 function toPushLogEntry(row: PushLogRow): PushLogEntry {
@@ -162,6 +163,7 @@ function toPushLogEntry(row: PushLogRow): PushLogEntry {
   if (row.ms !== null) entry.ms = row.ms;
   if (row.asks !== null) entry.asks = row.asks;
   if (row.next !== null) entry.next = row.next;
+  if (row.viewer !== null) entry.viewer = row.viewer;
   return entry;
 }
 
@@ -1569,8 +1571,8 @@ export function createCore(deps: CoreDeps): Core {
     logPush(entry: Omit<PushLogEntry, "id" | "at">) {
       sql.transaction(() => {
         sql.run(
-          `INSERT INTO push_log (at, kind, outcome, device_id, device_label, attempt, service, status, error, ms, asks, next)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO push_log (at, kind, outcome, device_id, device_label, attempt, service, status, error, ms, asks, next, viewer)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           iso(),
           entry.kind,
           entry.outcome,
@@ -1583,6 +1585,7 @@ export function createCore(deps: CoreDeps): Core {
           entry.ms ?? null,
           entry.asks ?? null,
           entry.next ?? null,
+          entry.viewer?.slice(0, 200) ?? null,
         );
         sql.run(
           "DELETE FROM push_log WHERE id <= (SELECT MAX(id) FROM push_log) - ?",

@@ -13,6 +13,11 @@
 // What it last told, and what it owes, is kept in the core, so a restart
 // neither repeats a notification nor loses one. Every message tried, and every
 // decision not to send one, goes into the notification log.
+//
+// While someone is at a page (presence.ts), nothing is sent and what is in
+// view counts as seen. An ask that arrived then is remembered as held back; if
+// the person leaves without having used the page since it arrived, it is due
+// again, subject to the gap, so walking away just as one lands still notifies.
 import { type Core, type PushTarget, VAPID_KEY } from "@showby/core";
 import {
   type Actor,
@@ -23,6 +28,7 @@ import {
   type PushPayload,
   type QueueView,
 } from "@showby/protocol";
+import type { Looking } from "../presence.ts";
 import { sendPush, type PushFetch, type PushOutcome } from "./send.ts";
 import { generateVapidKeys, type VapidKeys } from "./vapid.ts";
 
@@ -40,6 +46,13 @@ export const ORIGIN_KEY = "push.origin";
 const MAX_ATTEMPTS = 5;
 const MAX_BACKOFF_SECONDS = 60 * 60;
 const QUESTION_CHARS = 160;
+/**
+ * A push service can answer 410 (or 404) for a subscription made seconds ago:
+ * FCM does for several seconds after Chrome subscribes. So a device that has
+ * never taken a message is not called gone on the first such answer; the same
+ * message is tried again after these waits, and only then is it gone.
+ */
+export const NEW_SUBSCRIPTION_WAITS_MS = [2_000, 4_000, 8_000];
 
 /** A message owed to some devices, until each has taken it or the tries run out. */
 interface Owed {
@@ -62,6 +75,12 @@ interface KindState {
   dueAt?: string;
   /** A message decided on and not yet taken by every device. */
   owed?: Owed;
+  /**
+   * Asks that arrived, or were owed, while someone was at a page, with when.
+   * Each is dropped once that page reports input after it; any left when
+   * nobody is there any more are due again.
+   */
+  held?: { id: number; at: string }[];
   /** Kept by an older version: devices to try again. Read once as `owed`. */
   retry?: { devices: number[]; attempts: number; at: string };
 }
@@ -70,11 +89,14 @@ export interface NotifierDeps {
   core: Core;
   now: () => Date;
   fetch: PushFetch;
-  watching: (scope: WatchScope) => boolean;
+  /** The devices whose page is open and in use right now (presence.ts). */
+  lookers: () => readonly Looking[];
   /** A mailto: or https: URL for VAPID's `sub`, when the host sets one. */
   contact?: string;
   /** How long a push service has to answer; see PUSH_TIMEOUT_MS. */
   timeoutMs?: number;
+  /** Waits between quick tries to a new subscription; defaults to a timer. */
+  wait?: (ms: number) => Promise<void>;
 }
 
 export interface Notifier {
@@ -84,6 +106,10 @@ export interface Notifier {
   check(): Promise<void>;
   /** When something time-based is next due (possibly now), or null. */
   nextTick(): Date | null;
+  /** A page in use for these scopes saw input at this time: what arrived before it was seen. */
+  heard(scopes: readonly WatchScope[], inputAt: Date): void;
+  /** Someone may have left a page: decide again if anything was held back. True if it did. */
+  presenceEnded(): boolean;
   /** Send a "test" message to one device; true when its push service took it. */
   test(endpoint: string): Promise<boolean>;
   /** Send a "test" message to every device not marked failed; how many took it. */
@@ -124,6 +150,7 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     if (state.lastAt) clean.lastAt = state.lastAt;
     if (state.dueAt) clean.dueAt = state.dueAt;
     if (state.owed) clean.owed = state.owed;
+    if (state.held && state.held.length > 0) clean.held = state.held;
     core.setPrivate(`notify.${kind}`, JSON.stringify(clean));
   }
 
@@ -144,6 +171,11 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     if (raced) return JSON.parse(raced) as VapidKeys;
     core.setPrivate(VAPID_KEY, JSON.stringify(made));
     return made;
+  }
+
+  /** The devices in use for this scope now. */
+  function lookersFor(scope: WatchScope): Looking[] {
+    return deps.lookers().filter((looker) => looker.scopes.includes(scope));
   }
 
   function contact(): string | undefined {
@@ -201,18 +233,40 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       const scope = SCOPE_OF[kind];
       const state = load(kind);
       const now = deps.now();
-      const seen = state.seen.filter((id) => ids.includes(id));
-      const fresh = ids.filter((id) => !seen.includes(id));
+      let seen = state.seen.filter((id) => ids.includes(id));
+      let fresh = ids.filter((id) => !seen.includes(id));
+      const held = (state.held ?? []).filter((each) => ids.includes(each.id));
 
-      // Off, or the person is looking: everything there now counts as seen,
-      // and a message still owed has nothing left to say.
-      const off = !settings.notify.enabled;
-      if (off || deps.watching(scope)) {
-        if (fresh.length > 0 || state.owed) {
-          log({ kind, outcome: off ? "off" : "looking", asks: ids.length });
-        }
+      // Off: everything there now counts as seen, and nothing owed is sent.
+      if (!settings.notify.enabled) {
+        if (fresh.length > 0 || state.owed) log({ kind, outcome: "off", asks: ids.length });
         save(kind, { seen: ids, lastAt: state.lastAt });
         continue;
+      }
+
+      // Someone is at a page: everything there now counts as seen, and a
+      // message still owed has nothing left to say. What arrived is held, in
+      // case they were in fact just leaving.
+      const people = lookersFor(scope);
+      if (people.length > 0) {
+        if (fresh.length > 0 || state.owed) {
+          log({ kind, outcome: "looking", asks: ids.length, viewer: names(people) });
+        }
+        const owedHere = (state.owed?.asks ?? []).filter((id) => ids.includes(id));
+        save(kind, {
+          seen: ids,
+          lastAt: state.lastAt,
+          held: hold(held, [...fresh, ...owedHere], now),
+        });
+        continue;
+      }
+
+      // Nobody is there now. What was held back for them and never used the
+      // page after is due again, as if it had just arrived.
+      if (held.length > 0) {
+        const again = new Set(held.map((each) => each.id));
+        seen = seen.filter((id) => !again.has(id));
+        fresh = ids.filter((id) => !seen.includes(id));
       }
 
       // An ask that left (answered, snoozed, released) is forgotten, so it
@@ -263,9 +317,21 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       const scope = SCOPE_OF[kind];
 
       // Looked at again now: what it was about may have left, or be in view.
-      if (deps.watching(scope)) {
-        log({ kind, outcome: "looking", asks: ids.length, attempt: owed.attempt });
-        save(kind, { ...state, seen: ids, owed: undefined });
+      const people = lookersFor(scope);
+      if (people.length > 0) {
+        log({
+          kind,
+          outcome: "looking",
+          asks: ids.length,
+          attempt: owed.attempt,
+          viewer: names(people),
+        });
+        const held = hold(
+          state.held?.filter((each) => ids.includes(each.id)),
+          owed.asks.filter((id) => ids.includes(id)),
+          now,
+        );
+        save(kind, { ...state, seen: ids, owed: undefined, held });
         continue;
       }
       if (!owed.asks.some((id) => ids.includes(id))) {
@@ -330,15 +396,30 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     const vapid = await keys();
     const sub = contact();
     const now = deps.now();
+    // Devices that have taken a message before; any other may be too new for its push service.
+    const reached = new Set(
+      core
+        .listPushDevices(NOTIFIER, undefined)
+        .devices.filter((device) => device.lastSentAt)
+        .map((device) => device.id),
+    );
+    const wait = deps.wait ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
     return Promise.all(
       targets.map(async (target) => {
         const started = Date.now();
-        const outcome = await sendPush(
-          deps.fetch,
-          target,
-          { ...payload, waiting: badge(target) },
-          { keys: vapid, sub, now, timeoutMs: deps.timeoutMs },
-        );
+        const once = () =>
+          sendPush(
+            deps.fetch,
+            target,
+            { ...payload, waiting: badge(target) },
+            { keys: vapid, sub, now: deps.now(), timeoutMs: deps.timeoutMs },
+          );
+        let outcome = await once();
+        for (const ms of reached.has(target.id) ? [] : NEW_SUBSCRIPTION_WAITS_MS) {
+          if (outcome.kind !== "gone") break;
+          await wait(ms);
+          outcome = await once();
+        }
         const ms = Date.now() - started;
         record(target, outcome);
         const entry: Omit<PushLogEntry, "id" | "at"> = {
@@ -420,10 +501,37 @@ export function createNotifier(deps: NotifierDeps): Notifier {
         if (state.dueAt) times.push(Date.parse(state.dueAt));
         if (state.owed) times.push(Date.parse(state.owed.at));
       }
+      // Something held back for a page in use: look again when its presence ends.
+      for (const kind of ["queue", "held"] as const) {
+        if (!load(kind).held?.length) continue;
+        const people = lookersFor(SCOPE_OF[kind]);
+        times.push(
+          people.length > 0
+            ? Math.max(...people.map((looker) => looker.until))
+            : deps.now().getTime(),
+        );
+      }
       const snooze = core.nextSnoozeEnd();
       if (snooze) times.push(Date.parse(snooze));
       const valid = times.filter(Number.isFinite);
       return valid.length > 0 ? new Date(Math.min(...valid)) : null;
+    },
+
+    heard(scopes, inputAt) {
+      for (const kind of ["queue", "held"] as const) {
+        if (!scopes.includes(SCOPE_OF[kind])) continue;
+        const state = load(kind);
+        if (!state.held?.length) continue;
+        // Arrived before the page was last used: the person saw it there.
+        const held = state.held.filter((each) => Date.parse(each.at) >= inputAt.getTime());
+        if (held.length !== state.held.length) save(kind, { ...state, held });
+      }
+    },
+
+    presenceEnded() {
+      if (!(["queue", "held"] as const).some((kind) => load(kind).held?.length)) return false;
+      decide();
+      return true;
     },
 
     async test(endpoint) {
@@ -442,6 +550,24 @@ export function createNotifier(deps: NotifierDeps): Notifier {
 
     keys,
   };
+}
+
+/** Remember asks held back because someone was looking, keeping the first time for each. */
+function hold(
+  held: KindState["held"] = [],
+  ids: readonly number[],
+  now: Date,
+): NonNullable<KindState["held"]> {
+  const known = new Set(held.map((each) => each.id));
+  const added = [...new Set(ids)].filter((id) => !known.has(id));
+  return [...held, ...added.map((id) => ({ id, at: now.toISOString() }))];
+}
+
+/** The devices in use, as the log names them: "Chrome on Linux and Safari on iPhone". */
+function names(people: readonly Looking[]): string {
+  const labels = [...new Set(people.map((looker) => looker.label || "a browser"))];
+  if (labels.length <= 1) return labels[0] ?? "a browser";
+  return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
 }
 
 function sameOwed(a: Owed, b: Owed): boolean {

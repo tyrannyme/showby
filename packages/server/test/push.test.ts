@@ -31,8 +31,11 @@ function rig(
   const core = createCore({ sql, now });
   core.migrate();
   const service = options.service ?? pushService();
-  const watching = { answer: false, review: false };
+  /** Which scopes a page in use shows, as a host would report it; `until` is when its presence lapses. */
+  const watching = { answer: false, review: false, label: "Chrome on Linux", until: 0 };
   let scheduled = 0;
+  /** The quick waits the notifier took before trying a new subscription again. */
+  const waits: number[] = [];
   const deps: AppDeps = {
     core,
     blobs: {
@@ -47,7 +50,12 @@ function rig(
     now,
     pushFetch: (request) => service.fetch(request),
     pushTimeoutMs: options.timeoutMs,
-    watching: (scope) => watching[scope],
+    pushWait: async (ms) => void waits.push(ms),
+    lookers: () => {
+      const scopes = (["answer", "review"] as const).filter((scope) => watching[scope]);
+      if (scopes.length === 0) return [];
+      return [{ label: watching.label, scopes, until: watching.until || clock.at + 75_000 }];
+    },
     schedule: () => void scheduled++,
   };
   const app = createApp(deps);
@@ -63,6 +71,7 @@ function rig(
     app,
     service,
     watching,
+    waits,
     person,
     client,
     /** How many times the app asked the host to look at nextTick. */
@@ -79,6 +88,11 @@ function rig(
     },
     advance(minutes: number) {
       clock.at += minutes * 60_000;
+    },
+    /** The person uses the page a second later, so what arrived before counts as seen there. */
+    used(scopes: ("answer" | "review")[] = ["answer", "review"]) {
+      clock.at += 1000;
+      app.heard(scopes, { type: "here", idle: 0 });
     },
     async token(...scopes: Scope[]): Promise<ShowbyClient> {
       const { secret } = await person.createToken({ name: scopes.join("+"), scopes });
@@ -200,7 +214,7 @@ describe("the operations", () => {
     ).toBe("not_found");
 
     // With no endpoint, every device that is not gone gets one.
-    r.service.answer(other.endpoint, 410);
+    r.service.answer(other.endpoint, 410, 410, 410, 410);
     expect(await r.person.testPush({})).toEqual({ sent: true, devices: 1 });
     expect(await r.person.testPush()).toEqual({ sent: true, devices: 1 });
     expect(r.service.to(one.endpoint)).toHaveLength(3);
@@ -249,6 +263,7 @@ describe("when to send", () => {
     await r.settle();
     expect(r.service.received).toHaveLength(0);
 
+    r.used();
     r.watching.answer = false;
     r.advance(10);
     await r.app.tick();
@@ -274,8 +289,10 @@ describe("when to send", () => {
     await r.ask("Seen two?");
     await r.settle();
     // Put away at 09:02: its socket closes. What they saw is not sent later.
+    r.used();
     r.advance(1);
     r.watching.answer = false;
+    r.app.lookingChanged();
     expect(r.app.nextTick()).toBeNull();
     r.advance(10);
     await r.app.tick();
@@ -295,7 +312,7 @@ describe("when to send", () => {
     await r.ask("Later?");
     await r.settle();
     expect(r.service.to(endpoint)).toHaveLength(2);
-    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:17:00.000Z");
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:17:01.000Z");
     r.advance(4);
     await r.app.tick();
     expect(r.service.to(endpoint)).toHaveLength(3);
@@ -516,7 +533,7 @@ describe("when to send", () => {
     const r = rig();
     const gone = await r.device();
     const fine = await r.device();
-    r.service.answer(gone.endpoint, 410);
+    r.service.answer(gone.endpoint, 410, 410, 410, 410);
     await r.ask();
     await r.settle();
     const devices = (await r.person.listPushDevices()).devices;
@@ -533,6 +550,33 @@ describe("when to send", () => {
     // Subscribing again brings it back.
     await r.person.subscribePush(gone);
     expect((await r.person.listPushDevices()).devices[0]!.failed).toBeUndefined();
+  });
+
+  test("N1: a brand-new subscription's early 410 is tried again within seconds, so a test right after turning on arrives", async () => {
+    const r = rig();
+    const fresh = await r.device();
+    // FCM answers 410 for a few seconds after Chrome subscribes.
+    r.service.answer(fresh.endpoint, 410, 410);
+    expect(await r.person.testPush({ endpoint: fresh.endpoint })).toEqual({ sent: true });
+    expect(r.waits).toEqual([2000, 4000]);
+    expect((await r.person.listPushDevices()).devices[0]!.failed).toBeUndefined();
+    const [sent] = (await r.person.pushLog()).entries;
+    expect(sent).toMatchObject({ outcome: "sent", kind: "test" });
+
+    // Once it has taken a message, a 410 is believed at once.
+    r.service.answer(fresh.endpoint, 410);
+    expect(await r.person.testPush({ endpoint: fresh.endpoint })).toEqual({ sent: false });
+    expect(r.waits).toEqual([2000, 4000]);
+    expect((await r.person.listPushDevices()).devices[0]!.failed).toBe(true);
+  });
+
+  test("N1: a new subscription still gone after the quick tries is marked failed", async () => {
+    const r = rig();
+    const dead = await r.device();
+    r.service.answer(dead.endpoint, 410, 404, 410, 410);
+    expect(await r.person.testPush({ endpoint: dead.endpoint })).toEqual({ sent: false });
+    expect(r.waits).toEqual([2000, 4000, 8000]);
+    expect((await r.person.listPushDevices()).devices[0]!.failed).toBe(true);
   });
 
   test("N1: a 429 or 5xx is tried again later, not at once", async () => {
@@ -785,5 +829,130 @@ describe("the notification log", () => {
     expect(entries).toHaveLength(200);
     expect(entries[0]!.kind).toBe("test");
     expect(entries[0]!.id - entries.at(-1)!.id).toBe(199);
+  });
+});
+
+describe("someone at the page", () => {
+  test("N2: an ask held back while someone seemed to be looking is due when their presence lapses, unused", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    // A beat at 09:00 is believed until 09:01:15.
+    r.watching.answer = true;
+    r.watching.until = r.clock.at + 75_000;
+    await r.ask("Just as they left?");
+    await r.settle();
+    expect(r.service.received).toHaveLength(0);
+    // The host is asked to look again when that presence ends.
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:01:15.000Z");
+
+    // No more beats: at 09:01:15 nobody is there, and nobody used the page since it arrived.
+    r.clock.at += 75_000;
+    r.watching.answer = false;
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+    expect(r.service.received[0]!.payload.title).toBe("An ask is waiting");
+    // Told once: it is not sent again.
+    r.advance(10);
+    await r.app.tick();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+  });
+
+  test("N2: closing the page right after an ask arrived makes it due at once", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    r.watching.answer = true;
+    await r.ask("Arrived as the tab closed?");
+    await r.settle();
+    expect(r.service.received).toHaveLength(0);
+    r.advance(0.25);
+    r.watching.answer = false;
+    const before = r.scheduled;
+    r.app.lookingChanged();
+    expect(r.scheduled).toBe(before + 1);
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+  });
+
+  test('N2: an "away" beat reports the last input, so an ask seen before leaving stays seen', async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    r.watching.answer = true;
+    await r.ask("Seen before leaving?");
+    await r.settle();
+    // Ten seconds later the window loses focus; the last input was two seconds before that.
+    r.clock.at += 10_000;
+    r.watching.answer = false;
+    r.app.heard(["answer"], { type: "away", idle: 2_000 });
+    await r.settle();
+    expect(r.service.received).toHaveLength(0);
+
+    // But input from before an arrival does not count for it.
+    r.watching.answer = true;
+    await r.ask("Arrived after the last input?");
+    r.clock.at += 10_000;
+    r.watching.answer = false;
+    r.app.heard(["answer"], { type: "away", idle: 20_000 });
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+    expect(r.service.received[0]!.payload.title).toBe("2 asks are waiting");
+  });
+
+  test("N2: one held back and then answered is not sent when presence ends", async () => {
+    const r = rig();
+    await r.device();
+    r.watching.answer = true;
+    await r.ask("Answered from another device?");
+    await r.settle();
+    const queue = await r.person.queue();
+    for (const ask of queue.window) {
+      await r.person.answer({ id: ask.id, verdict: { kind: "none" } });
+    }
+    r.watching.answer = false;
+    r.app.lookingChanged();
+    await r.settle();
+    expect(r.service.received).toHaveLength(0);
+  });
+
+  test("N2: one held back is due again only after the gap", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    await r.ask("First?");
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+    r.advance(1);
+    r.watching.answer = true;
+    await r.ask("While looking?");
+    await r.settle();
+    r.advance(1);
+    r.watching.answer = false;
+    r.app.lookingChanged();
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+    // The gap counts from 09:00.
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:05:00.000Z");
+    r.advance(3);
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(2);
+  });
+
+  test("N2: the log names the device that was in use", async () => {
+    const r = rig();
+    await r.device();
+    r.watching.answer = true;
+    await r.ask("Seen?");
+    await r.settle();
+    const [entry] = (await r.person.pushLog()).entries;
+    expect(entry).toMatchObject({ outcome: "looking", viewer: "Chrome on Linux", asks: 1 });
+  });
+
+  test("N2: the device list says which devices are in use right now", async () => {
+    const r = rig();
+    await r.device(r.person, "Phone");
+    expect((await r.person.listPushDevices()).looking).toEqual([]);
+    r.watching.answer = true;
+    r.watching.review = true;
+    const listed = await r.person.listPushDevices();
+    expect(listed.looking).toEqual([{ label: "Chrome on Linux", scopes: ["answer", "review"] }]);
+    expect(listed.devices.map((device) => device.label)).toEqual(["Phone"]);
   });
 });

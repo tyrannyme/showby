@@ -13,7 +13,7 @@ import {
   signedInAgain,
   wasSignedOut,
 } from "./client.ts";
-import { keys, staleFor } from "./stale.ts";
+import { keys, refreshFor, staleFor } from "./stale.ts";
 
 export { keys, staleFor };
 
@@ -27,16 +27,36 @@ export const queryClient = new QueryClient({
   },
 });
 
-/** Refetch on every event, and everything when the page comes back from being put away. */
+const hidden = () => document.visibilityState === "hidden";
+
+/**
+ * Refetch on every event, and everything when the page comes back from being
+ * put away. A hidden page only marks things stale and refetches the badge's
+ * counts (refreshFor); being shown again refetches what is stale.
+ */
 export function useLive() {
   useEffect(() => {
     const stop = onEvent((event) => {
-      for (const key of staleFor(event)) void queryClient.invalidateQueries({ queryKey: key });
+      for (const { key, refetch } of refreshFor(event, hidden())) {
+        void queryClient.invalidateQueries({
+          queryKey: key,
+          refetchType: refetch ? "active" : "none",
+        });
+      }
     });
-    const back = onReturn(() => void queryClient.invalidateQueries());
+    const back = onReturn(() => {
+      void queryClient.invalidateQueries({ refetchType: hidden() ? "none" : "active" });
+      void queryClient.invalidateQueries({ queryKey: keys.badge });
+    });
+    // Timers in a background tab are throttled, so the badge is also checked whenever the page comes back.
+    const shown = () => void queryClient.invalidateQueries({ queryKey: keys.badge });
+    document.addEventListener("visibilitychange", shown);
+    addEventListener("pageshow", shown);
     return () => {
       stop();
       back();
+      document.removeEventListener("visibilitychange", shown);
+      removeEventListener("pageshow", shown);
     };
   }, []);
 }

@@ -166,12 +166,12 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
   const { client } = await connect(ctx);
 
   if (verb === undefined) {
-    const [current, { devices }] = await Promise.all([
+    const [current, { devices, looking = [] }] = await Promise.all([
       client.getSettings(),
       client.listPushDevices(),
     ]);
     if (values.json) {
-      json(ctx.stdout, { ...current.notify, devices });
+      json(ctx.stdout, { ...current.notify, devices, looking });
       return EXIT.done;
     }
     line(
@@ -185,6 +185,16 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
       const told = device.scopes.length > 0 ? device.scopes.join(", ") : "nothing";
       const state = device.failed ? "gone: subscribe again from that device" : `told about ${told}`;
       line(ctx.stdout, `${String(device.id).padStart(4)}  ${device.label}  (${state})`);
+    }
+    // Who holds notifications back right now (N2).
+    if (looking.length === 0) {
+      line(ctx.stdout, "nobody is using Showby right now, so arrivals notify");
+    }
+    for (const looker of looking) {
+      line(
+        ctx.stdout,
+        `in use now on ${looker.label}, looking at ${looker.scopes.join(", ")}: nothing of that kind is sent`,
+      );
     }
     return EXIT.done;
   }

@@ -26,8 +26,10 @@ import { relative, rough } from "@/lib/format";
 import { addPasskey, passkeysHere } from "@/lib/passkeys";
 import { passkeyProblem } from "@/lib/webauthn";
 import {
+  forgetLost,
   label,
   pushKeys,
+  pushLost,
   sendTest,
   thisDeviceId,
   turnOff,
@@ -95,7 +97,7 @@ export function ThisDevice({ admin }: { admin: boolean }) {
         <h2 className="text-base font-medium">Notifications</h2>
         <p className="text-xs text-dim">
           One notification when asks arrive for you or are held for a second look, not one per ask,
-          and none while Showby is open in front of you.
+          and none while you are using Showby on some device.
         </p>
       </div>
 
@@ -115,6 +117,12 @@ export function ThisDevice({ admin }: { admin: boolean }) {
       )}
 
       {words && <p className="text-dim">{words}</p>}
+      {state.data === "off" && pushLost() && (
+        <p className="text-dim">
+          Notifications stopped reaching this device: its push service dropped the subscription.
+          Turn them on again.
+        </p>
+      )}
       {state.data === "off" && (
         <div className="flex items-center gap-3">
           <Button className="h-9" disabled={on.isPending} onClick={() => on.mutate()}>
@@ -285,8 +293,9 @@ function useSeen(): boolean {
   );
 }
 
-/** The first run is over for good on this device. */
+/** The first run is over for good on this device, and any offer to turn notifications on again with it. */
 function finishFirstRun() {
+  forgetLost();
   try {
     localStorage.setItem(FIRST_RUN_KEY, "done");
   } catch {
@@ -305,7 +314,9 @@ function useFirstRun() {
     if (state.data === "on") setSeen(true);
   }, [state.data]);
   let offer: "notify" | "install-steps" | "install" | null = null;
-  if (!seen && state.data) {
+  // Notifications that stopped reaching this device are offered again, once.
+  if (state.data === "off" && pushLost()) offer = "notify";
+  else if (!seen && state.data) {
     if (state.data === "off") offer = "notify";
     else if (state.data === "install-first" && installing === "ios-steps") offer = "install-steps";
     else if (installing === "prompt") offer = "install";
@@ -337,7 +348,11 @@ export function FirstRun({ deck }: { deck?: boolean }) {
   if (offer === "notify") {
     body = (
       <>
-        <span>Get one notification when asks arrive, instead of checking.</span>
+        <span>
+          {pushLost()
+            ? "Notifications stopped reaching this device."
+            : "Get one notification when asks arrive, instead of checking."}
+        </span>
         <button
           type="button"
           disabled={on.isPending}
@@ -418,7 +433,7 @@ export function FirstRunScreen() {
         <h1 className="text-2xl font-semibold tracking-[-0.01em]">Know when asks wait</h1>
         <p className="text-[15px] leading-normal text-dim">
           This device gets one notification when asks arrive in front of you, not one for each ask,
-          and none while you have the queue open. Tap it to open the first ask.
+          and none while you are using Showby. Tap it to open the first ask.
         </p>
         <div className="flex items-start gap-3 rounded-lg border border-line bg-surface px-3.5 py-3">
           <img

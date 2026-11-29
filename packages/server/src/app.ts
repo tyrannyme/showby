@@ -13,6 +13,7 @@ import {
 import {
   type Actor,
   type BlobRecord,
+  type Looker,
   type Me,
   OPERATIONS,
   type OperationName,
@@ -82,9 +83,10 @@ export function createApp(deps: AppDeps): App {
     core,
     now: deps.now ?? (() => new Date()),
     fetch: deps.pushFetch ?? ((request) => fetch(request)),
-    watching: deps.watching ?? (() => false),
+    lookers: deps.lookers ?? (() => []),
     contact: deps.pushContact,
     timeoutMs: deps.pushTimeoutMs,
+    wait: deps.pushWait,
   });
 
   function safeLastSeq(): number {
@@ -584,6 +586,8 @@ export function createApp(deps: AppDeps): App {
     }
     let output = call(actor, input);
     if (name === "subscribePush") rememberOrigin(request);
+    if (name === "listPushDevices" && isRecord(output))
+      output = { ...output, looking: lookingNow() };
     if (name === "startPairing" && isRecord(output) && typeof output.url === "string") {
       output = { ...output, url: devices.pairingUrl(output.url, request) };
     }
@@ -626,6 +630,25 @@ export function createApp(deps: AppDeps): App {
     );
   });
 
+  function lookingChanged() {
+    try {
+      if (notifier.presenceEnded()) deps.schedule?.();
+    } catch (error) {
+      console.error("The notifier failed:", error);
+    }
+  }
+
+  /** The devices in use now, one line per device name, for `listPushDevices`. */
+  function lookingNow(): Looker[] {
+    const byLabel = new Map<string, Set<Looker["scopes"][number]>>();
+    for (const looker of deps.lookers?.() ?? []) {
+      const scopes = byLabel.get(looker.label) ?? new Set();
+      for (const scope of looker.scopes) scopes.add(scope);
+      byLabel.set(looker.label, scopes);
+    }
+    return [...byLabel].map(([label, scopes]) => ({ label, scopes: [...scopes] }));
+  }
+
   return {
     fetch: async (request) => app.fetch(request),
     authenticate,
@@ -638,6 +661,20 @@ export function createApp(deps: AppDeps): App {
       noticeChanges(false);
     },
     nextTick: () => notifier.nextTick(),
+    liveLabel(request, actor) {
+      const session = actor.sessionId === undefined ? null : core.sessionInfo(actor.sessionId);
+      return session?.label || deviceLabel(request.headers.get("user-agent"));
+    },
+    heard(scopes, beat) {
+      try {
+        const at = (deps.now ?? (() => new Date()))().getTime();
+        notifier.heard(scopes, new Date(at - beat.idle));
+        if (beat.type === "away") lookingChanged();
+      } catch (error) {
+        console.error("The notifier failed:", error);
+      }
+    },
+    lookingChanged,
     accessKey(actor) {
       if (deps.open) return "open";
       if (actor.sessionId !== undefined) return `session:${actor.sessionId}`;

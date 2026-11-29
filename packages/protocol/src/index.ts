@@ -3,3 +3,4 @@ export * from "./operations.ts";
 export * from "./devices.ts";
 export { qr } from "./qr.ts";
 export { createClient, type ClientOptions } from "./client.ts";
+export * from "./presence.ts";

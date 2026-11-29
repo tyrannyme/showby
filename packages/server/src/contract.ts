@@ -1,6 +1,7 @@
 // What a host passes to the server, and what it gets back.
 import type { Blobs, Core, Hasher } from "@showby/core";
-import type { Actor } from "@showby/protocol";
+import type { Actor, LiveBeat } from "@showby/protocol";
+import type { Looking, WatchScope } from "./presence.ts";
 
 export interface AppDeps {
   core: Core;
@@ -32,11 +33,12 @@ export interface AppDeps {
    */
   pushContact?: string;
   /**
-   * Whether the person has the page open for this scope right now: a browser
-   * holds the live socket with "answer" (the queue) or "review" (held asks).
-   * While true, no notification of that kind is sent (N2). Defaults to never.
+   * The devices whose page is open and in use right now: a browser's live
+   * socket that has said "here" recently (presence.ts), one entry per socket,
+   * with the scopes it shows. While one shows a scope, no notification of that
+   * kind is sent (N2). Defaults to nobody.
    */
-  watching?: (scope: "answer" | "review") => boolean;
+  lookers?: () => readonly Looking[];
   /**
    * Called synchronously, inside the request, after a change whose
    * notification the server has decided on: `nextTick()` may now be sooner,
@@ -50,6 +52,8 @@ export interface AppDeps {
   pushFetch?: (request: Request) => Promise<Response>;
   /** How long a push service has to answer before the try counts as failed. Tests shorten it. */
   pushTimeoutMs?: number;
+  /** How the notifier waits between quick tries to a brand-new subscription. Tests pass one that does not sleep. */
+  pushWait?: (ms: number) => Promise<void>;
   /** The clock the notifier and passkey challenges read. Defaults to the system clock. */
   now?: () => Date;
   /**
@@ -72,6 +76,17 @@ export interface App {
   tick(): Promise<void>;
   /** When `tick` should next run, or null when nothing is waiting on time. */
   nextTick(): Date | null;
+  /** The name a live socket's device goes by: its session's label, or one from its User-Agent. */
+  liveLabel(request: Request, actor: Actor): string;
+  /**
+   * A live socket showing these scopes sent a beat. The host stores the
+   * socket's new presence (presenceAfter) first, then calls this: input the
+   * beat reports means what arrived before it was seen, and an "away" lets
+   * the notifier decide again.
+   */
+  heard(scopes: readonly WatchScope[], beat: LiveBeat): void;
+  /** A live socket that may have been in use closed: the notifier decides again if it held anything back. */
+  lookingChanged(): void;
   /**
    * What gave an actor access, as a short string a host keeps with each live
    * socket: "session:<id>", "token:<id>", "person:<mark>" or "open".

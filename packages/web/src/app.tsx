@@ -4,7 +4,7 @@ import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCw, WifiOff } from "lucide-react";
-import { Component, useEffect, useState } from "react";
+import { Component, useEffect, useState, useSyncExternalStore } from "react";
 import { Link, Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
 import { DeckScreen, Plain } from "@/components/screens";
@@ -16,6 +16,7 @@ import { can, describe, keys, useLive, useMe, useSignedOut } from "@/lib/data";
 import { PAIR_PATH } from "@/lib/pair-route";
 import { PairPage, SignIn } from "@/pages/signin";
 import { setBadge, useUpdateReady } from "@/lib/pwa";
+import { showTabBadge } from "@/lib/tab-badge";
 import { useDeck, useVisualViewport } from "@/lib/use-layout";
 import { useTheme } from "@/lib/use-theme";
 import { QueuePage } from "@/pages/queue";
@@ -158,27 +159,53 @@ function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
-/** The app icon's badge follows what waits for this person while the page is open (N5). */
+/**
+ * The app icon's badge, and the tab's icon and title, follow what waits for
+ * this person while the page is open, shown or hidden (N5). Its own small
+ * query, so a hidden tab refreshes only this.
+ */
+function useOnline(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      addEventListener("online", listener);
+      addEventListener("offline", listener);
+      return () => {
+        removeEventListener("online", listener);
+        removeEventListener("offline", listener);
+      };
+    },
+    () => navigator.onLine,
+  );
+}
+
 function useAppBadge(answer: boolean, review: boolean) {
   const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
-  const held = useQuery({
-    queryKey: keys.held,
-    queryFn: async () => (await client.held()).asks,
-    enabled: review && !answer,
-  });
   // The same count a push message carries, so the badge does not jump.
   const scopes = answer ? ["answer"] : review ? ["review"] : [];
-  const ready = answer ? queue.data : held.data;
-  const count = ready
-    ? badgeCount(scopes, {
-        window: queue.data?.window.length ?? 0,
-        waiting: queue.data?.waiting.count ?? 0,
-        held: held.data?.length ?? 0,
-      })
-    : null;
+  const badge = useQuery({
+    queryKey: keys.badge,
+    queryFn: async () => {
+      if (answer) {
+        const view = await client.queue();
+        return badgeCount(scopes, {
+          window: view.window.length,
+          waiting: view.waiting.count,
+          held: 0,
+        });
+      }
+      return badgeCount(scopes, { window: 0, waiting: 0, held: (await client.held()).asks.length });
+    },
+    enabled: answer || review,
+  });
+  // Not known (an error, or offline): the plain icon, never a stale count.
+  const count = badge.isError || badge.data === undefined ? null : badge.data;
+  const online = useOnline();
   useEffect(() => {
     if (count !== null) setBadge(count);
-  }, [count]);
+    showTabBadge(online ? count : null);
+  }, [count, online]);
+  // Signed out, closed or gone: the plain icon and title.
+  useEffect(() => () => showTabBadge(null), []);
   const front = queue.data?.window.length;
   useEffect(() => {
     if (front !== undefined) rememberReached(front);

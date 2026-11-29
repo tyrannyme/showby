@@ -6,7 +6,7 @@ import type { PushLogEntry } from "@showby/protocol";
 export type LogLine = {
   /** When, in local time, with the date when it is not today. */
   when: string;
-  /** What happened and why, such as "Not sent: Showby was open in front of you". */
+  /** What happened and why, such as "Not sent: Showby was open and in use on Chrome on Linux". */
   headline: string;
   /** What the message was about, and what the push service said. */
   detail: string;
@@ -91,7 +91,7 @@ export function logLine(
     }
     case "looking":
       return line(
-        "Not sent: Showby was open in front of you",
+        `Not sent: Showby was open and in use on ${entry.viewer || "a signed-in device"}`,
         `${what}${tried}; you could see ${entry.asks && entry.asks > 1 ? "them" : "it"} there`,
       );
     case "gap": {

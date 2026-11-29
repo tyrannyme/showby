@@ -2,13 +2,18 @@ import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_SETTINGS,
   ShowbyError,
+  type Looker,
   type PushDevice,
   type PushLogEntry,
   type Settings,
 } from "@showby/protocol";
 import { fakeClient, harness } from "./helpers.ts";
 
-function notifyClient(devices: PushDevice[] = [], tested = { sent: true, devices: 2 }) {
+function notifyClient(
+  devices: PushDevice[] = [],
+  tested = { sent: true, devices: 2 },
+  looking?: Looker[],
+) {
   let settings: Settings = { ...DEFAULT_SETTINGS };
   const client = fakeClient({
     getSettings: () => settings,
@@ -16,7 +21,7 @@ function notifyClient(devices: PushDevice[] = [], tested = { sent: true, devices
       settings = { ...settings, ...change };
       return settings;
     },
-    listPushDevices: () => ({ devices }),
+    listPushDevices: () => ({ devices, looking }),
     testPush: () => tested,
   });
   return { client, settings: () => settings };
@@ -33,6 +38,28 @@ describe("showby notify", () => {
     expect(h.out()).toContain("notifications are on, at most one of each kind every 5 min");
     expect(h.out()).toContain("Phone  (told about answer, review)");
     expect(h.out()).toContain("Old laptop  (gone: subscribe again from that device)");
+  });
+
+  test("N2: says which devices are in use right now, holding notifications back", async () => {
+    const quiet = harness(notifyClient([], undefined, []).client);
+    expect(await quiet.run(["notify"])).toBe(0);
+    expect(quiet.out()).toContain("nobody is using Showby right now, so arrivals notify");
+
+    const busy = harness(
+      notifyClient([], undefined, [{ label: "Chrome on Linux", scopes: ["answer", "review"] }])
+        .client,
+    );
+    expect(await busy.run(["notify"])).toBe(0);
+    expect(busy.out()).toContain(
+      "in use now on Chrome on Linux, looking at answer, review: nothing of that kind is sent",
+    );
+    const json = harness(
+      notifyClient([], undefined, [{ label: "Chrome on Linux", scopes: ["answer"] }]).client,
+    );
+    expect(await json.run(["notify", "--json"])).toBe(0);
+    expect(JSON.parse(json.out()).looking).toEqual([
+      { label: "Chrome on Linux", scopes: ["answer"] },
+    ]);
   });
 
   test("N2: on, off and gap change only the notify settings", async () => {
@@ -113,7 +140,14 @@ describe("showby notify log", () => {
         asks: 2,
         next: "2026-11-29T04:10:00.000Z",
       },
-      { id: 2, at: "2026-11-29T04:08:00.000Z", kind: "held", outcome: "looking", asks: 1 },
+      {
+        id: 2,
+        at: "2026-11-29T04:08:00.000Z",
+        kind: "held",
+        outcome: "looking",
+        asks: 1,
+        viewer: "Chrome on Linux",
+      },
       { id: 1, at: "2026-11-29T04:07:00.000Z", kind: "queue", outcome: "no_devices", asks: 1 },
     ];
     const h = harness(fakeClient({ pushLog: () => ({ entries }) }));
@@ -123,7 +157,7 @@ describe("showby notify log", () => {
       "2026-11-29 04:13:37Z  not sent asks waiting, try 3: the asks it was about were answered or left before it went",
       "2026-11-29 04:11:37Z  NOT sent asks waiting to Phone (#1), try 2: fcm.googleapis.com: no answer in 15 s; trying again at 04:13:37Z",
       "2026-11-29 04:09:00Z  not yet asks waiting: inside the gap since the last one; goes at 04:10:00Z",
-      "2026-11-29 04:08:00Z  not sent held asks: the page was open, so the person could see them",
+      "2026-11-29 04:08:00Z  not sent held asks: Showby was open and in use on Chrome on Linux",
       "2026-11-29 04:07:00Z  not sent asks waiting: no device is told about these; turn notifications on from the page",
     ]);
   });

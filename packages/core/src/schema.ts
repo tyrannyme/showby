@@ -214,6 +214,8 @@ const MIGRATIONS: Step[][] = [
       next TEXT
     )`,
   ],
+  // A notification held back names the device the person was using.
+  [`ALTER TABLE push_log ADD COLUMN viewer TEXT`],
 ];
 
 /** The schema version this code expects. */

@@ -9,3 +9,12 @@ export {
   verifyVapid,
   type VapidKeys,
 } from "./push/vapid.ts";
+export {
+  lookingNow,
+  presenceAfter,
+  presenceLimits,
+  type Looking,
+  type Presence,
+  type PresenceLimits,
+  type WatchScope,
+} from "./presence.ts";

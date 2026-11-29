@@ -17,6 +17,7 @@ import {
   ProjectSummary,
   PushDevice,
   PushLogEntry,
+  Looker,
   PushSubscriptionInput,
   QueueView,
   Scope,
@@ -178,7 +179,12 @@ export const OPERATIONS = {
   /** Idempotent by endpoint; stores the caller's answer and review scopes. */
   subscribePush: op(ANSWER_OR_REVIEW, PushSubscriptionInput, PushDevice),
   unsubscribePush: op(ANSWER_OR_REVIEW, Endpoint, z.object({ removed: z.boolean() })),
-  listPushDevices: op(ANSWER_OR_REVIEW, None, z.object({ devices: z.array(PushDevice) })),
+  /** The devices told about asks, and, from the host, those in use right now (`looking`). */
+  listPushDevices: op(
+    ANSWER_OR_REVIEW,
+    None,
+    z.object({ devices: z.array(PushDevice), looking: z.array(Looker).optional() }),
+  ),
   removePushDevice: op("admin", Id, z.object({ removed: z.boolean() })),
   /**
    * Sends a "test" payload to that one device, or with no endpoint to every
@@ -288,8 +294,9 @@ export type ShowbyClient = {
  *   POST   /api/passkey/options       -> PasskeyRequestOptions
  *   POST   /api/passkey/verify        PasskeyAssertion -> Me, sets the cookie
  *   GET    /api/live                  WebSocket; the server sends {"seq":n} after each change (scope: any).
- *                                      A browser's socket (one that sent Origin) counts as the person
- *                                      looking, for its answer and review scopes: no notification then.
+ *                                      A browser's socket (one that sent Origin) that sends presence
+ *                                      beats (presence.ts) counts as the person looking, for its answer
+ *                                      and review scopes: no notification then.
  *
  * A body too large for one request (Cloudflare refuses over 100 MB) is cut into
  * parts, each PUT with `?part` under its own SHA-256, then joined in order. The

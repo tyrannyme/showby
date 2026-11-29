@@ -15,6 +15,8 @@ export const keys = {
   projects: ["projects"] as const,
   sessions: ["sessions"] as const,
   passkeys: ["passkeys"] as const,
+  /** The counts the tab and app icon show (N5): small, so a hidden tab fetches only these. */
+  badge: ["badge"] as const,
   /** The notification log, read only while it is open. */
   pushLog: ["push", "log"] as const,
 };
@@ -42,4 +44,22 @@ export function staleFor(event: Pick<ShowbyEvent, "type" | "askId">): (readonly 
   ];
   if (event.askId !== undefined) touched.push(keys.ask(event.askId));
   return touched;
+}
+
+/**
+ * What to do after a feed event: every key it makes stale is marked, but a
+ * hidden page refetches only the badge's counts. Everything else waits until
+ * the page is shown again (refetchOnWindowFocus), so a background tab never
+ * pulls asks, takes or media nobody is looking at.
+ */
+export function refreshFor(
+  event: Pick<ShowbyEvent, "type" | "askId">,
+  hidden: boolean,
+): { key: readonly unknown[]; refetch: boolean }[] {
+  const touched = staleFor(event);
+  const plan = touched.map((key) => ({ key, refetch: !hidden }));
+  if (touched.includes(keys.queue) || touched.includes(keys.held)) {
+    plan.push({ key: keys.badge, refetch: true });
+  }
+  return plan;
 }

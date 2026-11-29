@@ -4,8 +4,17 @@ import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
 import { createCore, type Hasher } from "@showby/core";
-import { PATHS } from "@showby/protocol";
-import { createApp, redirectedPush, viewingScopes } from "@showby/server";
+import { PATHS, readBeat } from "@showby/protocol";
+import {
+  createApp,
+  lookingNow,
+  type Looking,
+  type Presence,
+  presenceAfter,
+  presenceLimits,
+  redirectedPush,
+  viewingScopes,
+} from "@showby/server";
 import { createAssets, pageSource } from "./assets.ts";
 import { diskBlobs } from "./blobs.ts";
 import { acquireLock, checkBinding, urlHost } from "./lock.ts";
@@ -43,11 +52,15 @@ export const REMOTE_IDLE_SECONDS = 120;
 /** setTimeout's longest wait; a later tick is simply rescheduled. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
-/** What each live socket records: what its browser shows the person, and what let it in. */
+/** What each live socket records: what its browser shows the person, what let it in, and whether they are there. */
 interface LiveData {
   viewing: ("answer" | "review")[];
   /** The app's accessKey for the session or token that opened it. */
   access: string;
+  /** The device's name, for the notification log. */
+  label: string;
+  /** Set by its last "here" beat; none means nobody is at that page. */
+  presence?: Presence | null;
 }
 
 /** The close code for a socket whose sign-in has ended. */
@@ -120,6 +133,11 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
 
     // Open live sockets, for telling the notifier whether the person is looking.
     const sockets = new Set<ServerWebSocket<LiveData>>();
+    // Shortened by tests only; the page has its own copy of these.
+    const limits = presenceLimits({
+      beatSeconds: process.env.SHOWBY_TEST_BEAT_SECONDS,
+      idleSeconds: process.env.SHOWBY_TEST_IDLE_SECONDS,
+    });
     /** Close every socket whose sign-in no longer works: ended, revoked or lapsed. */
     function closeEnded() {
       for (const ws of sockets) {
@@ -163,9 +181,13 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       sha256: nativeSha256,
       assets: createAssets(await pageSource()),
       // A socket whose sign-in has ended, or lapsed, is closed here and does not count.
-      watching: (scope) => {
+      lookers: () => {
         closeEnded();
-        return [...sockets].some((ws) => ws.readyState === 1 && ws.data.viewing.includes(scope));
+        const now = Date.now();
+        return [...sockets].flatMap((ws): Looking[] => {
+          const looking = ws.readyState === 1 ? lookingNow(ws.data, now, limits) : null;
+          return looking ? [looking] : [];
+        });
       },
       // A notification was decided on: run the tick when it is due, often at once.
       schedule: () => schedule(),
@@ -203,7 +225,11 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
           if (!actor) {
             return refuse(401, "unauthorized", "Sign in with a token to follow live changes.");
           }
-          const data = { viewing: viewingScopes(request, actor), access: app.accessKey(actor) };
+          const data: LiveData = {
+            viewing: viewingScopes(request, actor),
+            access: app.accessKey(actor),
+            label: app.liveLabel(request, actor),
+          };
           if (self.upgrade(request, { data })) {
             return undefined;
           }
@@ -217,9 +243,14 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
           },
           close(ws) {
             sockets.delete(ws);
+            if (ws.data.presence) app.lookingChanged();
           },
-          message() {
-            // The feed only goes one way.
+          // The page's only message: whether the person is at it (N2).
+          message(ws, message) {
+            const beat = readBeat(message);
+            if (!beat || ws.data.viewing.length === 0) return;
+            ws.data.presence = presenceAfter(beat, Date.now());
+            app.heard(ws.data.viewing, beat);
           },
         },
       });

@@ -22,7 +22,7 @@ export function logLine(entry: PushLogEntry): string {
       return `${at}  NOT sent ${kind}${to}${tried}: ${answer(entry)}${again}`;
     }
     case "looking":
-      return `${at}  not sent ${kind}${tried}: the page was open, so the person could see them`;
+      return `${at}  not sent ${kind}${tried}: Showby was open and in use on ${entry.viewer || "a signed-in device"}`;
     case "gap":
       return `${at}  not yet ${kind}: inside the gap since the last one; goes at ${next}`;
     case "nothing":

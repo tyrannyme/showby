@@ -3,10 +3,18 @@
 import { DurableObject } from "cloudflare:workers";
 import { type Core, createCore } from "@showby/core";
 import { PATHS, ShowbyError } from "@showby/protocol";
-import { type App, createApp, redirectedPush, viewingScopes } from "@showby/server";
+import { type App, createApp, presenceLimits, redirectedPush, viewingScopes } from "@showby/server";
 import pkg from "../package.json" with { type: "json" };
 import { createBlobs } from "./blobs.ts";
-import { accessTag, endedSockets, looking, viewingTag } from "./live.ts";
+import {
+  accessTag,
+  type Attachment,
+  attachmentOf,
+  endedSockets,
+  lookers,
+  takeBeat,
+  viewingTag,
+} from "./live.ts";
 import { sameOrigin } from "./origin.ts";
 import { createSql } from "./sql.ts";
 
@@ -17,6 +25,9 @@ export type ShowbyEnv = Env & {
   SHOWBY_ORIGIN?: string;
   /** Testing on one machine only: send every push here instead (see redirectedPush). */
   SHOWBY_PUSH_TEST_TARGET?: string;
+  /** Testing only: the page's beat interval and idle limit, shortened (see presenceLimits). */
+  SHOWBY_TEST_BEAT_SECONDS?: string;
+  SHOWBY_TEST_IDLE_SECONDS?: string;
 };
 
 /** The close code for a socket whose sign-in has ended. */
@@ -28,6 +39,10 @@ export class Queue extends DurableObject<ShowbyEnv> {
 
   constructor(ctx: DurableObjectState, env: ShowbyEnv) {
     super(ctx, env);
+    const limits = presenceLimits({
+      beatSeconds: env.SHOWBY_TEST_BEAT_SECONDS,
+      idleSeconds: env.SHOWBY_TEST_IDLE_SECONDS,
+    });
     const core = createCore({ sql: createSql(ctx.storage), now: () => new Date() });
     // Synchronous, and the constructor finishes before any request is delivered.
     core.migrate();
@@ -47,16 +62,18 @@ export class Queue extends DurableObject<ShowbyEnv> {
         ? redirectedPush(env.SHOWBY_PUSH_TEST_TARGET)
         : undefined,
       publicOrigin: env.SHOWBY_ORIGIN || undefined,
-      // A hibernating socket is still open; getWebSockets leaves out closed ones,
-      // and a phone that puts the page away drops its socket. One whose
-      // sign-in has ended does not count, even before it is closed.
-      watching: (scope) => {
+      // A hibernating socket is still open, and its attachment, which holds
+      // its presence, survives hibernation; getWebSockets leaves out closed
+      // ones. One whose sign-in has ended does not count, even before it is closed.
+      lookers: () => {
         this.closeEnded();
-        return looking(
-          ctx.getWebSockets(viewingTag(scope)),
+        return lookers(
+          ctx.getWebSockets(),
           (socket) => ctx.getTags(socket),
           (socket) => socket.readyState === WebSocket.OPEN,
           (key) => this.app.accessValid(key),
+          Date.now(),
+          limits,
         );
       },
       // Inside the request: the alarm write is held to the response like any
@@ -137,6 +154,8 @@ export class Queue extends DurableObject<ShowbyEnv> {
       ...viewingScopes(request, actor).map(viewingTag),
       accessTag(this.app.accessKey(actor)),
     ]);
+    const attachment: Attachment = { label: this.app.liveLabel(request, actor) };
+    server.serializeAttachment(attachment);
     server.send(JSON.stringify({ seq: this.core.lastSeq() }));
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -154,11 +173,18 @@ export class Queue extends DurableObject<ShowbyEnv> {
     }
   }
 
-  override async webSocketMessage(): Promise<void> {
-    // The page has nothing to say on this socket.
+  /**
+   * The page's only message: a beat saying whether the person is at it (N2).
+   * Each one wakes this object, so the page sends them only while someone is
+   * actually there, about every 30 seconds, and stops when they leave.
+   */
+  override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const heard = takeBeat(socket, message, (each) => this.ctx.getTags(each), Date.now());
+    if (heard) this.app.heard(heard.scopes, heard.beat);
   }
 
   override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void> {
+    if (attachmentOf(socket).presence) this.app.lookingChanged();
     try {
       socket.close(code === 1005 || code === 1006 ? 1000 : code, reason);
     } catch {
