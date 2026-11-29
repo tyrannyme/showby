@@ -2,6 +2,10 @@
 // tests. The page uses it when the address has `?mock`. Its media lives in
 // /mock/ beside the page.
 import {
+  BACKDROP_DEFAULTS,
+  BACKDROP_LIMITS,
+  BACKDROP_MAX_BYTES,
+  type EmptyPage,
   CODE_ALPHABET,
   DEFAULT_PROJECT,
   DEFAULT_SETTINGS,
@@ -190,6 +194,117 @@ const SPECS: Spec[] = [
   },
 ];
 
+/** A new value for one of the empty queue's words, or the one kept when none was given. */
+function keptOr(given: string | null | undefined, kept: string | undefined) {
+  return given === undefined ? kept : given?.trim() || undefined;
+}
+
+/** Asks answered before the sample starts, with what was answered and when. */
+const PAST: {
+  spec: Omit<Spec, "id" | "state">;
+  answer: Verdict["answer"];
+  answeredMinutesAgo: number;
+}[] = [
+  {
+    spec: {
+      project: "game",
+      lane: "backgrounds",
+      question: "Does the dusk sky read as evening, not night?",
+      choices: ["Yes", "Not yet"],
+      files: [{ media: "picture", name: "dusk-sky.jpg", kind: "picture" }],
+      minutesAgo: 70,
+    },
+    answer: { kind: "choice", choice: 0 },
+    answeredMinutesAgo: 18,
+  },
+  {
+    spec: {
+      project: "game",
+      lane: "ui-polish",
+      question: "Is the inventory open animation too slow?",
+      choices: ["Ship it", "Not yet"],
+      files: [{ media: "clip-a", name: "inventory-open.webm", kind: "clip" }],
+      minutesAgo: 95,
+    },
+    answer: { kind: "choice", choice: 1, text: "Halve the ease-in." },
+    answeredMinutesAgo: 41,
+  },
+  {
+    spec: {
+      project: "site",
+      lane: "landing",
+      question: "Which pricing table layout?",
+      choices: ["A", "B"],
+      choiceFiles: true,
+      files: [
+        { media: "page", name: "pricing-a.html", kind: "page" },
+        { media: "page", name: "pricing-b.html", kind: "page" },
+      ],
+      minutesAgo: 160,
+    },
+    answer: { kind: "none", text: "Both bury the free plan." },
+    answeredMinutesAgo: 75,
+  },
+  {
+    spec: {
+      project: "game",
+      lane: "sfx",
+      question: "Does the coin pickup sound too sharp?",
+      files: [{ media: "sound", name: "coin.ogg", kind: "sound" }],
+      minutesAgo: 200,
+    },
+    answer: { kind: "text", text: "A little. Take 2 dB off the top end and try again." },
+    answeredMinutesAgo: 110,
+  },
+  {
+    spec: {
+      project: "tools",
+      lane: "export",
+      question: "Is the new export summary clear?",
+      choices: ["Clear", "Confusing"],
+      files: [{ media: "notes", name: "summary.txt", kind: "file" }],
+      minutesAgo: 300,
+    },
+    answer: { kind: "choice", choice: 0 },
+    answeredMinutesAgo: 190,
+  },
+  {
+    spec: {
+      project: "game",
+      lane: "levels",
+      question: "Rate the fog density in level 2",
+      files: [{ media: "clip-b", name: "level2-fog.webm", kind: "clip" }],
+      minutesAgo: 420,
+    },
+    answer: { kind: "custom", control: "rating/stars", value: 4 },
+    answeredMinutesAgo: 260,
+  },
+  {
+    spec: {
+      project: "game",
+      lane: "icons",
+      question: "Is the map icon distinct from the quest icon?",
+      choices: ["Yes", "Not yet"],
+      files: [{ media: "picture", name: "map-icon.jpg", kind: "picture" }],
+      minutesAgo: 600,
+    },
+    answer: { kind: "choice", choice: 0 },
+    answeredMinutesAgo: 380,
+  },
+  {
+    spec: {
+      project: "site",
+      lane: "blog",
+      question: "Does the header image crop well on phones?",
+      choices: ["Looks right", "Crop is off"],
+      files: [{ media: "picture", name: "header.jpg", kind: "picture" }],
+      minutesAgo: 900,
+    },
+    answer: { kind: "choice", choice: 1 },
+    answeredMinutesAgo: 600,
+  },
+];
+
 function build(spec: Spec, now: number): Ask {
   const at = new Date(now - spec.minutesAgo * 60_000).toISOString();
   const files: TakeFile[] = spec.files.map((file, index) => {
@@ -231,7 +346,7 @@ function build(spec: Spec, now: number): Ask {
  * a remote Showby, with devices and passkeys. signed-out: at the sign-in
  * screen of a remote Showby.
  */
-export type MockMode = "open" | "remote" | "signed-out";
+export type MockMode = "open" | "remote" | "signed-out" | "empty";
 
 /** Where a sample device, passkey, token or plugin came from. */
 type Parent = { kind: "person" } | { kind: "session" | "passkey" | "token"; id: number };
@@ -282,7 +397,9 @@ function randomId(bytes = 16): string {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A client over sample data, plus a way to follow its events and to stage R7. */
-export function createMockClient(now = Date.now(), mode: MockMode = "open") {
+export function createMockClient(now = Date.now(), asked: MockMode = "open") {
+  // "empty" is the person's own machine with everything in front answered (T3).
+  const mode: Exclude<MockMode, "empty"> = asked === "empty" ? "open" : asked;
   const asks = new Map<number, Ask>();
   const media = new Map<string, string>();
   const verdicts: Verdict[] = [];
@@ -714,6 +831,46 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
   asks.get(139)!.returnReason = "The icon is blurred at 16 px; export it at 1x.";
   link(139, 152);
 
+  // A believable record of answers, for "Your last answers" beside the empty queue (T3).
+  for (const [i, past] of PAST.entries()) {
+    const ask = build({ ...past.spec, id: 100 + i, state: "open" }, now);
+    asks.set(ask.id, ask);
+    past.spec.files.forEach((file, index) =>
+      media.set(`${ask.id}/${index}`, MEDIA[file.media]!.url),
+    );
+    history.set(ask.id, [{ seq: ++seq, at: ask.createdAt, type: "ask.created" }]);
+    answerAsk(ask, past.answer, false);
+    ask.verdict!.at = new Date(now - past.answeredMinutesAgo * 60_000).toISOString();
+  }
+  if (asked === "empty") {
+    let minutes = 3;
+    for (const ask of asks.values()) {
+      if (ask.state === "held") ask.state = "returned";
+      if (ask.state !== "open") continue;
+      answerAsk(
+        ask,
+        ask.choices.length > 0
+          ? { kind: "choice", choice: 0 }
+          : { kind: "text", text: "Looks right to me." },
+        false,
+      );
+      ask.verdict!.at = new Date(now - minutes * 60_000).toISOString();
+      minutes += 4;
+    }
+  }
+
+  // The empty queue: a backdrop for the dark scheme, none for the light one (T3).
+  let emptyPage: EmptyPage = {
+    dark: {
+      url: "/mock/backdrop.png",
+      mime: "image/png",
+      size: 3511,
+      ...BACKDROP_DEFAULTS,
+      at: new Date(now - 86_400_000).toISOString(),
+    },
+  };
+  let backdropVersion = 1;
+
   function link(old: number, next: number) {
     asks.get(old)!.replacedBy = next;
     asks.get(next)!.replaces = old;
@@ -1032,6 +1189,92 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
         }
       }
       return (await summaries()).find((each) => each.name === name)!;
+    },
+    async emptyPage() {
+      return copy(emptyPage);
+    },
+    async setBackdrop(input) {
+      const { scheme = "both", blob, ...changes } = input;
+      const at = new Date().toISOString();
+      if (blob !== undefined) {
+        const bytes = blobs.get(blob);
+        if (!bytes) {
+          throw new ShowbyError("missing_blob", "The picture's bytes were never uploaded.");
+        }
+        const head = new Uint8Array(await bytes.slice(0, 32).arrayBuffer());
+        const text = new TextDecoder("latin1").decode(head);
+        const type =
+          head[0] === 0x89 && head[1] === 0x50
+            ? "image/png"
+            : head[0] === 0xff && head[1] === 0xd8
+              ? "image/jpeg"
+              : text.startsWith("RIFF") && text.slice(8, 12) === "WEBP"
+                ? "image/webp"
+                : text.startsWith("GIF8")
+                  ? "image/gif"
+                  : text.slice(4, 8) === "ftyp" && /avi[fs]/.test(text.slice(8, 32))
+                    ? "image/avif"
+                    : null;
+        if (!type || bytes.size > BACKDROP_MAX_BYTES) {
+          const what = !type
+            ? "That file is not a picture Showby takes as a backdrop."
+            : `That file is ${(bytes.size / 1024 / 1024).toFixed(1)} MB.`;
+          throw new ShowbyError("invalid", `${what} ${BACKDROP_LIMITS}`, {
+            hint: "Export it as a PNG, JPEG or WebP, smaller if it is too large, and try again.",
+          });
+        }
+        const picture = {
+          url: URL.createObjectURL(new Blob([bytes], { type })),
+          mime: type,
+          size: bytes.size,
+          ...BACKDROP_DEFAULTS,
+          ...changes,
+          at,
+        };
+        if (scheme === "light") emptyPage = { ...emptyPage, light: picture };
+        else
+          emptyPage = {
+            ...emptyPage,
+            dark: picture,
+            ...(scheme === "both" ? { light: undefined } : {}),
+          };
+      } else {
+        const which = scheme === "both" ? (["dark", "light"] as const) : [scheme];
+        if (!which.some((each) => emptyPage[each])) {
+          throw new ShowbyError("not_found", "There is no backdrop to change.", {
+            hint: "Choose a picture first: showby backdrop set <file>",
+          });
+        }
+        for (const each of which) {
+          const was = emptyPage[each];
+          if (was) emptyPage = { ...emptyPage, [each]: { ...was, ...changes, at } };
+        }
+      }
+      backdropVersion++;
+      emit("empty.changed", undefined, { version: backdropVersion });
+      return copy(emptyPage);
+    },
+    async clearBackdrop(input) {
+      const scheme = input?.scheme ?? "both";
+      if (scheme !== "light") emptyPage = { ...emptyPage, dark: undefined };
+      if (scheme !== "dark") emptyPage = { ...emptyPage, light: undefined };
+      emit("empty.changed", undefined, { scheme });
+      return copy(emptyPage);
+    },
+    async setEmptyWords(input) {
+      emptyPage = {
+        ...emptyPage,
+        headline: keptOr(input.headline, emptyPage.headline),
+        line: keptOr(input.line, emptyPage.line),
+      };
+      emit("empty.changed", undefined, { words: true });
+      return copy(emptyPage);
+    },
+    async lastAnswers(input) {
+      const answered = [...asks.values()]
+        .filter((ask) => ask.state === "answered" && ask.verdict)
+        .toSorted((a, b) => b.verdict!.at.localeCompare(a.verdict!.at));
+      return { asks: copy(answered.slice(0, input?.limit ?? 8)) };
     },
     async setProjectIcon({ project: name, blob, by }) {
       project(name);

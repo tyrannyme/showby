@@ -39,6 +39,7 @@ import {
 import { activeTheme } from "@/lib/themes";
 import { setPreviewTheme } from "@/lib/use-theme";
 import { usePluginStatus } from "@/plugins";
+import { EmptySection } from "@/components/empty-settings";
 
 function Problem({ error }: { error: unknown }) {
   if (!error) return null;
@@ -56,6 +57,7 @@ const PARTS = {
   device: "Notifications",
   pace: "Pace and held lanes",
   themes: "Themes",
+  empty: "Empty queue",
   tokens: "Tokens",
   plugins: "Plugins",
 } as const;
@@ -67,6 +69,7 @@ export function SettingsPage({ part }: { part?: string }) {
   const admin = can(me.data?.scopes, "admin");
   const watch = can(me.data?.scopes, "watch");
   const notified = can(me.data?.scopes, "answer") || can(me.data?.scopes, "review");
+  const answers = can(me.data?.scopes, "answer");
   if (deck) {
     if (part && part in PARTS) {
       const which = part as Part;
@@ -88,6 +91,7 @@ export function SettingsPage({ part }: { part?: string }) {
               {which === "device" && notified && <ThisDevice admin={admin} />}
               {which === "pace" && watch && <PaceSection admin={admin} />}
               {which === "themes" && watch && <ThemesSection admin={admin} />}
+              {which === "empty" && (watch || answers) && <EmptySection canChange={answers} />}
               {which === "tokens" && admin && me.data && <TokensSection me={me.data} deck />}
               {which === "plugins" && watch && <PluginsSection admin={admin} />}
             </div>
@@ -113,6 +117,12 @@ export function SettingsPage({ part }: { part?: string }) {
             <>
               <PaceSection admin={admin} />
               <ThemesSection admin={admin} />
+              <Section
+                title="Empty queue"
+                note="A picture and your own words for when nothing waits. It never shows behind a take."
+              >
+                <EmptySection canChange={answers} />
+              </Section>
               {admin && me.data && <TokensSection me={me.data} deck={false} />}
               <PluginsSection admin={admin} />
             </>
@@ -995,6 +1005,11 @@ function DeckSettings({
                   </span>
                 }
                 href="/settings/themes"
+              />
+              <Row
+                name="Empty queue"
+                hint="A picture and your words for when nothing waits"
+                href="/settings/empty"
               />
               <Row
                 name="Plugins"

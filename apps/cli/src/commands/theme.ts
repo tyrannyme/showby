@@ -40,6 +40,10 @@ export const THEME_HELP = [
   '  showby ask "Keep the Calm light theme?" calm-light-preview.html --thing theme \\',
   '    --choice Keep --choice Adjust --choice "Go back"',
   "Go back with: showby theme use room (dark) or showby theme use paper (light).",
+  "",
+  "A backdrop for the empty queue is a separate thing from a theme: showby backdrop set <file>,",
+  'run by the person or with the person\'s token. Asked for "a nice background", ask the person',
+  "which picture to use rather than choosing art for them, unless they named or gave the file.",
   "The full guide: https://showby.tyranny.me/themes.md",
 ].join("\n");
 

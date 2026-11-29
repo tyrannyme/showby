@@ -94,6 +94,10 @@ export type Core = {
       actor: Actor,
       project: string,
     ): { blob: string; mime: string; size: number; version: number } | null;
+    /** The blob and sniffed type behind a scheme's current backdrop, with its version (T3). */
+    backdropBlob(
+      scheme: string,
+    ): { blob: string; mime: string; size: number; version: number } | null;
     /** The blob and type behind an enabled plugin's file. */
     pluginBlob(pluginId: string, path: string): { blob: string; mime: string; size: number } | null;
     /** The highest event sequence number so far; 0 when none. */

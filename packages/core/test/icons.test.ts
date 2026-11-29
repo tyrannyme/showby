@@ -7,7 +7,8 @@ const bytes = (value: string) => new TextEncoder().encode(value);
 describe("project icons in the core", () => {
   test("J9: a database from before icons gains them, and its projects have none", () => {
     const sql = memorySql();
-    migrate(sql, SCHEMA_VERSION - 1);
+    // Icons came two migrations before the latest; backdrops (T3) came after them.
+    migrate(sql, SCHEMA_VERSION - 2);
     sql.run("INSERT INTO projects (name, paused, created_at) VALUES ('game', 0, '2026-11-01')");
     const core = createCore({ sql, now: () => new Date("2026-11-29T00:00:00.000Z") });
     core.migrate();

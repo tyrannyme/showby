@@ -316,14 +316,14 @@ function HeldAsk({
                       maxLength={2000}
                       disabled={busy}
                       placeholder={giving ? "What is wrong, and what to do about it" : ""}
-                      className="min-h-[76px] resize-none rounded-lg border border-key bg-raised px-3 py-2.5 text-[15px] leading-[1.4] text-foreground outline-none placeholder:text-dim"
+                      className="field-open min-h-[76px] resize-none rounded-lg border px-3 py-2.5 text-[15px] leading-[1.4] text-foreground outline-none placeholder:text-dim placeholder:italic"
                     />
                   </label>
                   <div className="flex items-center gap-3 text-xs text-dim">
                     <button
                       type="submit"
                       disabled={busy || (giving && !reason.trim())}
-                      className="flex min-h-11 flex-1 items-center gap-3 rounded-lg border border-line bg-raised px-3 text-left text-[15px] text-foreground hover:border-dim disabled:opacity-50"
+                      className="flex min-h-11 flex-1 items-center gap-3 rounded-lg border border-line bg-raised px-3 text-left text-[15px] text-foreground hover:border-dim disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
                     >
                       <Key next className="h-6 min-w-6 text-xs">
                         {KEYS.submit}
@@ -437,13 +437,13 @@ function DeckHeld({
               enterKeyHint={giving ? "send" : "done"}
               aria-label={giving ? "Reason" : "Question"}
               placeholder={giving ? "What is wrong, and what to do about it" : ""}
-              className="min-h-[76px] resize-none rounded-lg border border-key bg-raised px-3.5 py-3 text-base leading-[1.4] outline-none placeholder:text-dim"
+              className="field-open min-h-[76px] resize-none rounded-lg border px-3.5 py-3 text-base leading-[1.4] outline-none placeholder:text-dim placeholder:italic"
             />
             <button
               type="submit"
               disabled={busy || (giving && !value.trim())}
               className={cn(
-                "flex min-h-12 items-center justify-center gap-2 rounded-lg border text-[15px] font-semibold disabled:opacity-50",
+                "flex min-h-12 items-center justify-center gap-2 rounded-lg border text-[15px] font-semibold disabled:cursor-progress disabled:border-dashed disabled:opacity-40",
                 giving
                   ? "border-danger/70 bg-transparent text-danger"
                   : "border-key bg-key text-key-foreground",
@@ -491,7 +491,7 @@ function DeckHeld({
             type="button"
             onClick={onRelease}
             disabled={busy}
-            className="flex min-h-[52px] items-center justify-center gap-2 rounded-lg border border-key bg-key text-base font-semibold text-key-foreground disabled:opacity-50"
+            className="flex min-h-[52px] items-center justify-center gap-2 rounded-lg border border-key bg-key text-base font-semibold text-key-foreground disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
           >
             <Check className="size-[18px]" />
             Release to the queue
@@ -501,7 +501,7 @@ function DeckHeld({
               type="button"
               onClick={() => onOpen("reword")}
               disabled={busy}
-              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-lg border border-line bg-raised text-[15px] disabled:opacity-50"
+              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-lg border border-line bg-raised text-[15px] disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
             >
               <Pencil className="size-[17px]" />
               Reword
@@ -510,7 +510,7 @@ function DeckHeld({
               type="button"
               onClick={() => onOpen("return")}
               disabled={busy}
-              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-lg border border-danger/70 text-[15px] text-danger disabled:opacity-50"
+              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-lg border border-danger/70 text-[15px] text-danger disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
             >
               <CornerUpLeft className="size-[17px]" />
               Return

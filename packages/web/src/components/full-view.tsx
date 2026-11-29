@@ -515,8 +515,8 @@ function Bar({
               onClick={answer.act}
               className={cn(
                 "flex min-h-11 min-w-0 items-center gap-2 rounded-sm px-1.5 text-left sm:min-h-8",
-                "pointer-coarse:border pointer-coarse:border-line pointer-coarse:px-3",
-                answer.quiet ? "text-dim hover:text-foreground" : "text-foreground",
+                "pointer-coarse:border pointer-coarse:border-line pointer-coarse:bg-raised pointer-coarse:px-3",
+                "text-foreground hover:bg-raised",
               )}
             >
               <Key next={!answer.quiet}>{answer.k}</Key>

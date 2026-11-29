@@ -126,6 +126,17 @@
   --dim: #8c8c8c;
 }
 
+@layer components {
+  /* A field open for typing: set into the surface, with the accent's ring and caret, so it never
+     reads as one of the buttons around it. */
+  .field-open {
+    border-color: var(--accent);
+    background-color: var(--background);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+    caret-color: var(--accent);
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/60;

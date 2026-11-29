@@ -235,6 +235,7 @@ export const EVENT_TYPES = [
   "project.paused",
   "project.resumed",
   "project.icon",
+  "empty.changed",
   "focus.changed",
   "device.paired",
 ] as const;
@@ -448,7 +449,7 @@ export const PluginControl = z.object({
 });
 export type PluginControl = z.infer<typeof PluginControl>;
 
-export const PANEL_SLOTS = ["queue.side", "ask.below", "page"] as const;
+export const PANEL_SLOTS = ["queue.side", "queue.empty", "ask.below", "page"] as const;
 export const PluginPanel = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
   name: z.string(),

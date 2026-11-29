@@ -31,16 +31,16 @@ The guide to writing one is [packages/plugin/README.md](../packages/plugin/READM
 }
 ```
 
-| Field         | Required | Meaning                                                                                                                                                   |
-| ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | yes      | `[a-z0-9][a-z0-9-]*`, up to 63 characters.                                                                                                                |
-| `name`        | yes      | Shown in Settings and in the note when the plugin fails.                                                                                                  |
-| `version`     | yes      | Installing a new version, or the same one again, makes the page load the module afresh.                                                                   |
-| `description` | no       | One sentence for Settings.                                                                                                                                |
-| `entry`       | no       | Path of the ES module in the folder. Without it the plugin only declares kinds and prices.                                                                |
-| `kinds`       | no       | New kinds of file. A file whose extension or MIME type matches gets the kind `"<id>/<kind>"` and costs `price` seconds.                                   |
-| `controls`    | no       | Controls on an ask. `kinds` lists the file kinds it applies to (built-in or plugin kinds); without it, every ask. `answers: true` lets it give a verdict. |
-| `panels`      | no       | Panels. `slot` is `queue.side` (beside the queue), `ask.below` (under the ask in front) or `page` (a page of its own in the navigation).                  |
+| Field         | Required | Meaning                                                                                                                                                    |
+| ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | yes      | `[a-z0-9][a-z0-9-]*`, up to 63 characters.                                                                                                                 |
+| `name`        | yes      | Shown in Settings and in the note when the plugin fails.                                                                                                   |
+| `version`     | yes      | Installing a new version, or the same one again, makes the page load the module afresh.                                                                    |
+| `description` | no       | One sentence for Settings.                                                                                                                                 |
+| `entry`       | no       | Path of the ES module in the folder. Without it the plugin only declares kinds and prices.                                                                 |
+| `kinds`       | no       | New kinds of file. A file whose extension or MIME type matches gets the kind `"<id>/<kind>"` and costs `price` seconds.                                    |
+| `controls`    | no       | Controls on an ask. `kinds` lists the file kinds it applies to (built-in or plugin kinds); without it, every ask. `answers: true` lets it give a verdict.  |
+| `panels`      | no       | Panels. `slot` is `queue.side` (beside the queue), `queue.empty` (on the empty queue), `ask.below` (under the ask in front) or `page` (a page of its own). |
 
 The schema is `PluginManifest` in `packages/protocol/src/model.ts`. The core reads `kinds` as data to price files, so pricing never runs plugin code.
 
@@ -53,6 +53,12 @@ The module's default export is an object with `viewers`, `controls` and `panels`
 - **PanelContext**: the `client` with every operation, the `ask` when the panel sits on one, and `onEvent` for the live feed.
 
 The types are in `packages/plugin/src/index.ts`. Modules are loaded with `import()` from `/plugins/<id>/<entry>` without a bundler, so first-party plugins are plain JavaScript with JSDoc types, checked with `tsc -p plugins`.
+
+## The empty queue's slot
+
+A panel in `queue.empty` sits under the words of the empty queue, over the person's backdrop when there is one, and only while nothing waits.
+It gets no `ask`. Keep it small and quiet: plain text in the theme's colours, nothing that competes with the words.
+It leaves the moment an ask arrives, with the backdrop, so nothing of it is ever beside a take.
 
 ## When a plugin fails
 

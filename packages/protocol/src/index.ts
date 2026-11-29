@@ -6,3 +6,4 @@ export { createClient, type ClientOptions } from "./client.ts";
 export * from "./presence.ts";
 export * from "./themes.ts";
 export * from "./colour.ts";
+export * from "./backdrop.ts";

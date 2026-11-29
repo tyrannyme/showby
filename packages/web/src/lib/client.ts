@@ -4,7 +4,8 @@
 // the person is actually at it (presence.ts). With `?mock` in the address
 // the page runs on sample data instead (for demos and screenshots):
 // `?mock` on the person's own machine, `?mock=remote` signed in on a remote
-// Showby, `?mock=signed-out` at the sign-in screen.
+// Showby, `?mock=signed-out` at the sign-in screen, `?mock=empty` with
+// nothing in front, to show the empty queue and its backdrop (T3).
 import { createClient, PATHS, type ShowbyClient, type ShowbyEvent } from "@showby/protocol";
 import { createAccessWatch } from "./access.ts";
 import { type LivePhase, type LiveSignal, stepLive } from "./live.ts";
@@ -24,7 +25,7 @@ const presenceLimits: PresenceLimits = {
   idleMs: Number(import.meta.env.VITE_SHOWBY_IDLE_MS) || PRESENCE_LIMITS.idleMs,
 };
 
-const MOCK_MODES: readonly MockMode[] = ["open", "remote", "signed-out"];
+const MOCK_MODES: readonly MockMode[] = ["open", "remote", "signed-out", "empty"];
 
 function mockMode(value: string | null): MockMode | null {
   if (value === null) return null;

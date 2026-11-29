@@ -201,7 +201,7 @@ export function PluginControls(props: {
 
 /** Plugin panels in a slot. For a page, pass the id from `usePluginPages`. */
 export function PluginPanels(props: {
-  slot: "queue.side" | "ask.below" | "page";
+  slot: "queue.side" | "queue.empty" | "ask.below" | "page";
   ask?: Ask;
   panelId?: string;
 }): ReactNode {

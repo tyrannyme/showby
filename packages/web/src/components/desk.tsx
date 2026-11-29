@@ -111,7 +111,7 @@ export function DeskRow({
   children,
   onClick,
   disabled,
-  quiet,
+  icon,
   next,
   tall,
   className,
@@ -120,8 +120,8 @@ export function DeskRow({
   children: React.ReactNode;
   onClick: () => void;
   disabled?: boolean;
-  /** Not now: no surface, dim words. */
-  quiet?: boolean;
+  /** A mark after the key, such as Not now's clock. */
+  icon?: React.ReactNode;
   /** The key in the accent: what the keyboard does next. */
   next?: boolean;
   /** As tall as a choice. */
@@ -134,15 +134,16 @@ export function DeskRow({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "flex w-full min-w-0 items-center gap-3 rounded-lg border border-line px-3 text-left text-[15px] transition-colors hover:border-dim disabled:opacity-50",
+        "flex w-full min-w-0 items-center gap-3 rounded-lg border border-line px-3 text-left text-[15px] transition-colors hover:border-dim disabled:cursor-progress disabled:border-dashed disabled:opacity-40",
         tall ? "min-h-[52px]" : "min-h-11",
-        quiet ? "bg-transparent text-dim hover:text-foreground" : "bg-raised",
+        "bg-raised text-foreground",
         className,
       )}
     >
       <Key next={next} className="h-6 min-w-6 text-xs">
         {k}
       </Key>
+      {icon && <span className="-ml-1 shrink-0 text-dim [&>svg]:size-4">{icon}</span>}
       <span className="min-w-0 truncate">{children}</span>
     </button>
   );

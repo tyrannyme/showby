@@ -39,6 +39,7 @@ import {
 import type { Core, CoreDeps, CoreOperationName, PushTarget, Sql, SqlValue } from "./ports.ts";
 import { createDevices, parentOf } from "./devices.ts";
 import { createIcons } from "./icons.ts";
+import { createBackdrops, lastAnsweredIds } from "./backdrops.ts";
 import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -479,6 +480,7 @@ export function createCore(deps: CoreDeps): Core {
   }
 
   const icons = createIcons({ sql, emit, getBlob });
+  const backdrops = createBackdrops({ sql, emit, getBlob });
 
   function askRow(id: number): AskRow {
     const row = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", id));
@@ -1477,7 +1479,13 @@ export function createCore(deps: CoreDeps): Core {
       return { sent: row.failed_at === null };
     },
 
+    lastAnswers(_actor, input, now) {
+      const view = windowNow(now);
+      return { asks: lastAnsweredIds(sql, input?.limit ?? 8).map((id) => toAsk(askRow(id), view)) };
+    },
+
     ...icons.handlers,
+    ...backdrops.handlers,
     ...devices.handlers,
   };
 
@@ -1534,6 +1542,8 @@ export function createCore(deps: CoreDeps): Core {
     },
 
     projectIconBlob: icons.iconFile,
+
+    backdropBlob: backdrops.backdropFile,
 
     pluginBlob(pluginId: string, path: string) {
       const row = one(

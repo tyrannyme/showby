@@ -35,6 +35,7 @@ import {
   sessionCookie,
 } from "./devices.ts";
 import { mountIcons } from "./icons.ts";
+import { mountBackdrops } from "./backdrops.ts";
 import { createNotifier, ORIGIN_KEY } from "./push/notifier.ts";
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -321,7 +322,7 @@ export function createApp(deps: AppDeps): App {
   app.on(["GET", "PUT"], "/api/blobs/:sha256", async (c) => {
     if (c.req.method === "GET")
       throw new ShowbyError("not_found", "Blobs are read through /api/files.");
-    requireActor(c.req.raw, ["ask", "admin"]);
+    requireActor(c.req.raw, ["ask", "answer", "admin"]);
     const sha256 = blobName(c.req.param("sha256"));
     const body = c.req.raw.body ?? new Blob([]).stream();
     if (c.req.query("part") !== undefined) {
@@ -352,7 +353,7 @@ export function createApp(deps: AppDeps): App {
   // between calls, so an interrupted upload resumes by uploading the parts
   // that are missing and joining again.
   app.post("/api/blobs/:sha256/join", async (c) => {
-    requireActor(c.req.raw, ["ask", "admin"]);
+    requireActor(c.req.raw, ["ask", "answer", "admin"]);
     const sha256 = blobName(c.req.param("sha256"));
     const parts = readParts(await readJson(c.req.raw));
     const existing = core.getBlob(sha256);
@@ -469,7 +470,7 @@ export function createApp(deps: AppDeps): App {
     if (mime) record.mime = mime;
     if (found.duration !== undefined) record.duration = found.duration;
     // The upload may have taken a long time: the caller must still be allowed.
-    if (options.request) requireActor(options.request, ["ask", "admin"]);
+    if (options.request) requireActor(options.request, ["ask", "answer", "admin"]);
     core.registerBlob(record);
     return record;
   }
@@ -563,6 +564,14 @@ export function createApp(deps: AppDeps): App {
     disposition,
   });
 
+  const backdrops = mountBackdrops(app, {
+    core,
+    blobs,
+    requireReader: (request) => void requireActor(request, ["answer", "review", "watch"]),
+    isDocumentRequest,
+    disposition,
+  });
+
   app.post("/api/:operation", async (c) => {
     const name = c.req.param("operation");
     if (!Object.hasOwn(OPERATIONS, name)) {
@@ -595,6 +604,9 @@ export function createApp(deps: AppDeps): App {
     }
     if (name === "setProjectIcon" && permits(OPERATIONS.setProjectIcon.scope, actor.scopes)) {
       await icons.sniff(input);
+    }
+    if (name === "setBackdrop" && permits(OPERATIONS.setBackdrop.scope, actor.scopes)) {
+      await backdrops.sniff(input);
     }
     let output = call(actor, input);
     if (name === "subscribePush") rememberOrigin(request);

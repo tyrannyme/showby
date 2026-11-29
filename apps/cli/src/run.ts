@@ -12,6 +12,7 @@ import { focus, pause, projects, resume } from "./commands/projects.ts";
 import { devices, signin } from "./commands/devices.ts";
 import { tryCommand } from "./commands/try.ts";
 import { ICON_ADVICE, projectCommand } from "./commands/icon.ts";
+import { backdrop, BACKDROP_HELP } from "./commands/backdrop.ts";
 
 interface Command {
   usage: string;
@@ -259,6 +260,34 @@ const COMMANDS: Record<string, Command> = {
       "and --scheme is required).",
     ].join("\n"),
     run: theme,
+  },
+  backdrop: {
+    lead: BACKDROP_HELP,
+    usage: [
+      "showby backdrop set <file> [--scheme dark|light|both] [--fit cover|contain] [--anchor A]",
+      "                    [--pixels crisp|smooth|auto] [--scrim 0..1] [--json]",
+      "showby backdrop show [--json]",
+      "showby backdrop clear [--scheme dark|light|both] [--json]",
+    ].join("\n"),
+    about:
+      "give the empty queue a picture of the person's choosing; it only appears when nothing waits",
+    details: [
+      "set      a PNG, JPEG, WebP, AVIF or GIF of at most 8 MB, its type read from its bytes. Without",
+      "         a file, changes the options of the current picture.",
+      "--scheme both (the default) uses one picture in the dark and the light scheme; light or dark",
+      "         sets that scheme's own. With only the dark one set, the light scheme uses it too.",
+      "--fit    cover (the default) fills the area and crops; contain shows the whole picture.",
+      "--anchor where it is held when cropped: center (the default), top, bottom, left, right,",
+      "         top-left, top-right, bottom-left or bottom-right.",
+      "--pixels crisp for pixel art, smooth for photographs; auto (the default) decides from the",
+      "         picture's size and the area it fills.",
+      "--scrim  how strongly the room's colour is laid under the words, from 0 to 1. Leave it out and",
+      "         the page works it out from the picture, so the words read at 4.5:1.",
+      "show     what is set, for each scheme, and the words.",
+      "clear    removes the picture. Nothing is deleted: old pictures stay in the record.",
+      "The words themselves are changed on the page: Settings, Empty queue.",
+    ].join("\n"),
+    run: backdrop,
   },
   open: { usage: "showby open", about: "open the page in a browser", run: open },
 };

@@ -4,6 +4,7 @@
 // change one that has shipped.
 import { DEVICE_TABLES, DEVICE_TABLES_ENDED, DEVICE_TABLES_TREE } from "./devices.ts";
 import { ICON_TABLES } from "./icons.ts";
+import { BACKDROP_TABLES } from "./backdrops.ts";
 import type { Sql } from "./ports.ts";
 
 type Step = string | ((sql: Sql) => void);
@@ -219,6 +220,8 @@ const MIGRATIONS: Step[][] = [
   [`ALTER TABLE push_log ADD COLUMN viewer TEXT`],
   // Project icons (J9): every change is a row, so nothing is lost.
   ICON_TABLES,
+  // The empty queue (T3): backdrops and the person's words, every change a row.
+  BACKDROP_TABLES,
 ];
 
 /** The schema version this code expects. */

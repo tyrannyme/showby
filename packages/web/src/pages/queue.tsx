@@ -52,6 +52,16 @@ import type { LayoutMode } from "@/lib/layout";
 import { useLayout, useSize } from "@/lib/use-layout";
 import { usePushState } from "@/lib/push";
 import { emptyWords, type WayOut } from "@/lib/projects";
+import { emptyRoom } from "@/lib/empty";
+import {
+  EmptyPanels,
+  EmptyScene,
+  LastAnswers,
+  ListHead,
+  personWords,
+  type SceneWords,
+  useBackdrop,
+} from "@/components/empty";
 
 type Notice = { tone: "plain" | "warn"; text: string; back?: number };
 
@@ -545,9 +555,9 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
         )}
         <label
           className={cn(
-            "flex w-full items-center gap-3 rounded-lg border bg-raised px-3",
+            "flex w-full items-center gap-3 rounded-lg border px-3 has-disabled:cursor-progress has-disabled:border-dashed has-disabled:opacity-40",
             choices ? "min-h-11" : "min-h-[52px]",
-            typing ? "border-key" : "border-line hover:border-dim",
+            typing ? "field-open" : "border-line bg-raised hover:border-dim",
           )}
         >
           <Key className="h-6 min-w-6 text-xs">{KEYS.text}</Key>
@@ -566,8 +576,11 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
             }
             className={cn(
               "h-10 min-w-0 flex-1 bg-transparent text-[15px] outline-none",
-              // Until it is used, the line reads as the row "Write a line".
-              choices && !typing ? "placeholder:text-foreground" : "placeholder:text-dim",
+              // Until it is used, the line reads as the row "Write a line"; open, as a field
+              // whose placeholder is plainly a placeholder.
+              choices && !typing
+                ? "cursor-pointer placeholder:text-foreground"
+                : "placeholder:text-dim placeholder:italic",
             )}
           />
           {withText && (
@@ -599,7 +612,13 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
             </span>
           </p>
         )}
-        <DeskRow k={KEYS.notNow} onClick={props.onNotNow} disabled={busy} quiet>
+        <DeskRow
+          k={KEYS.notNow}
+          onClick={props.onNotNow}
+          disabled={busy}
+          icon={<Clock />}
+          className="mt-1"
+        >
           Not now
         </DeskRow>
         <KeysFoot
@@ -784,10 +803,8 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
           })}
         <label
           className={cn(
-            showField
-              ? "flex items-center gap-2 rounded-lg border bg-raised pr-1.5 pl-3.5"
-              : "sr-only",
-            typing ? "min-h-[52px] border-key" : "min-h-12 border-line",
+            showField ? "flex items-center gap-2 rounded-lg border pr-1.5 pl-3.5" : "sr-only",
+            typing ? "field-open min-h-[52px]" : "min-h-12 border-line bg-raised",
           )}
         >
           {!typing && <PenLine className="size-[18px] shrink-0 text-dim" />}
@@ -811,7 +828,7 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
               onMouseDown={keepFocus}
               onClick={props.onSubmitText}
               disabled={busy || !withText}
-              className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-key px-3 text-sm font-semibold text-key-foreground disabled:opacity-50"
+              className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-key px-3 text-sm font-semibold text-key-foreground disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
             >
               <Send className="size-4" />
               Send
@@ -829,7 +846,7 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
                 onMouseDown={keepFocus}
                 onClick={() => props.onChoice(index)}
                 disabled={busy}
-                className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-sm disabled:opacity-50"
+                className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-sm disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
               >
                 <span className="font-mono text-[13px] font-semibold text-key">
                   {choiceKey(index)}
@@ -876,60 +893,89 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
   },
 );
 
-/** Nothing in front: say so, and where work may still be. */
+/** How much of the deck's lists shows under the empty queue's words, as a hint to scroll. */
+const PEEK = 76;
+
+/**
+ * Nothing in front (T3): the person's own page. Their backdrop and words in
+ * the area where a take would be, and beside it (under it, on a phone) what
+ * was put back, what waits for a second look and their last answers.
+ */
 function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNode }) {
   const me = useMe();
   const review = can(me.data?.scopes, "review");
   const watch = can(me.data?.scopes, "watch");
+  const answer = can(me.data?.scopes, "answer");
   const push = usePushState();
   const [, navigate] = useLocation();
-  const [putBack, setPutBack] = useState(false);
   const { held, snoozed, paused } = screen.counts;
   const asks = useSnoozed(watch && snoozed > 0);
   const next = asks.data?.[0];
-  const words = useEmptyWords(screen);
+  const special = useEmptyWords(screen);
+  const { page, backdrop } = useBackdrop(watch || answer);
   const [problem, setProblem] = useState<string | null>(null);
-  const message = (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-stage px-8 text-center">
-      <p className="text-xl font-medium">{words?.title ?? "Nothing waits for you."}</p>
-      <p className="text-[15px] leading-[1.45] text-dim">
-        {words ? words.body : "New asks appear here as agents send them."}
-        {!words && push.data === "on" ? " This device gets a notification when they do." : ""}
-      </p>
-      {words?.way && (
-        <button
-          type="button"
-          onClick={() =>
-            void takeWayOut(words.way!, () => setDeck({ menu: true })).catch((error) =>
-              setProblem(describe(error).message),
-            )
-          }
-          className="mt-3 min-h-[52px] rounded-lg border border-line bg-raised px-6 text-base"
-        >
-          {words.way.label}
-        </button>
-      )}
-      {problem && <p className="text-sm text-danger">{problem}</p>}
-    </div>
-  );
-  const rows = (
+  const own = personWords(page);
+  // When pause or focus empties the window, the product says so in its own
+  // words with the way out; the person's words never hide that.
+  const words: SceneWords = special
+    ? {
+        headline: special.title,
+        line: special.body,
+        action: (
+          <>
+            {special.way && (
+              <button
+                type="button"
+                onClick={() =>
+                  void takeWayOut(special.way!, () => setDeck({ menu: true })).catch((error) =>
+                    setProblem(describe(error).message),
+                  )
+                }
+                className="mt-5 min-h-[52px] self-start rounded-lg border border-line bg-raised px-6 text-base"
+              >
+                {special.way.label}
+              </button>
+            )}
+            {problem && <p className="mt-2 text-sm text-danger">{problem}</p>}
+          </>
+        ),
+      }
+    : {
+        headline: own.headline,
+        line:
+          page?.line === undefined && push.data === "on"
+            ? `${own.line} This device gets a notification when they do.`
+            : own.line,
+      };
+  // Drawn only while the window is empty; any ask in front gets the neutral room.
+  const shown = emptyRoom(screen) ? backdrop : undefined;
+  const lists = (
     <>
-      {putBack && <PutBackList onDone={() => setPutBack(false)} />}
-      <EmptyRow
-        icon={<Eye />}
-        name="Second look"
-        hint="held for a reviewer"
-        value={held}
-        onClick={review ? () => navigate("/review") : undefined}
-      />
-      <EmptyRow
-        icon={<Clock />}
-        name="Put back"
-        hint={next ? `#${next.id} comes back ${relative(next.snoozedUntil!)}` : "with “not now”"}
-        value={snoozed}
-        open={putBack}
-        onClick={watch && snoozed > 0 ? () => setPutBack((open) => !open) : undefined}
-      />
+      {snoozed > 0 &&
+        (watch ? (
+          <section aria-label="Put back">
+            <ListHead right={snoozed}>Put back</ListHead>
+            <PutBackList />
+          </section>
+        ) : (
+          <EmptyRow
+            icon={<Clock />}
+            name="Put back"
+            hint={
+              next ? `#${next.id} comes back ${relative(next.snoozedUntil!)}` : "with “not now”"
+            }
+            value={snoozed}
+          />
+        ))}
+      {review && (
+        <EmptyRow
+          icon={<Eye />}
+          name="Held for a second look"
+          hint={held > 0 ? "waiting for you to release or return" : "nothing held"}
+          value={held}
+          onClick={() => navigate("/review")}
+        />
+      )}
       {paused > 0 && (
         <EmptyRow
           icon={<PauseCircle />}
@@ -939,14 +985,17 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNo
           onClick={watch ? () => setDeck({ menu: true }) : undefined}
         />
       )}
+      <div className={cn((snoozed > 0 || review || paused > 0) && "border-t border-line")}>
+        <LastAnswers deck={desk === undefined} />
+      </div>
     </>
   );
   if (desk !== undefined) {
-    // The desk: the words on the stage; the column holds the notices that no
-    // longer sit above a take, and where work may still be.
+    // The desk: the backdrop and words where a take would be; the column holds
+    // the notices that no longer sit above a take, and the lists.
     return (
       <DeskFrame
-        take={message}
+        take={<EmptyScene backdrop={shown} words={words} below={<EmptyPanels />} />}
         column={
           <>
             <ColumnTop right="0 in front" />
@@ -955,23 +1004,48 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNo
               <PasskeyOffer deck />
               <FirstRun deck />
             </div>
-            <div className="mt-auto min-h-0 overflow-y-auto border-b border-line">{rows}</div>
-            <KeysFoot context={{ mode: "queue", choices: 0, files: 0 }} />
+            <div className="min-h-0 flex-1 overflow-y-auto">{lists}</div>
+            <div className="border-t border-line">
+              <KeysFoot context={{ mode: "queue", choices: 0, files: 0 }} />
+            </div>
             <div className="h-3 shrink-0" />
           </>
         }
       />
     );
   }
+  // The phone: the backdrop fills the screen behind the top bar, the words sit
+  // above the lists, which peek up from the bottom and scroll up over the picture.
+  const clear = `calc(${PEEK}px + var(--deck-bottom, 0px))`;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <DeckTop>
-        <span className="ml-auto pr-3.5 font-mono text-xs text-dim">0 in front</span>
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <EmptyScene
+        className="absolute inset-0"
+        backdrop={shown}
+        words={words}
+        deck
+        footer={clear}
+        below={<EmptyPanels />}
+        after={
+          <div className="min-h-[60%] rounded-t-xl border-t border-line bg-surface pb-[calc(0.5rem+var(--deck-bottom))]">
+            <div aria-hidden className="mx-auto mt-2 h-1 w-9 rounded-full bg-line" />
+            {lists}
+          </div>
+        }
+      />
+      <DeckTop
+        className="absolute inset-x-0 top-0 z-10"
+        style={
+          shown
+            ? {
+                background:
+                  "linear-gradient(to bottom, color-mix(in srgb, var(--stage) 80%, transparent), transparent)",
+              }
+            : undefined
+        }
+      >
+        <span className="ml-auto pr-3.5 font-mono text-xs text-foreground">0 in front</span>
       </DeckTop>
-      {message}
-      <div className="max-h-[60%] shrink-0 overflow-y-auto border-b border-line bg-surface pb-[calc(0.5rem+var(--deck-bottom))]">
-        {rows}
-      </div>
     </div>
   );
 }

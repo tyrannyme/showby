@@ -1,0 +1,99 @@
+// The empty queue (T3), as the page decides it: whether the backdrop may show
+// at all, and the last answers as rows. Pure, so it is tested without a browser.
+import type { Ask } from "@showby/protocol";
+import { choiceName } from "./keys.ts";
+import { lanePath } from "./projects.ts";
+import type { QueueScreen } from "./queue-view.ts";
+
+/**
+ * Whether the backdrop may show: only when no ask is in front of the person.
+ * The moment one is, the room is neutral again, so nothing colours a take.
+ */
+export function emptyRoom(screen: Pick<QueueScreen, "current"> | null): boolean {
+  return screen !== null && screen.current === null;
+}
+
+/** How a verdict is coloured beside its words. */
+export type VerdictTone = "chosen" | "none" | "line";
+
+export interface AnswerRow {
+  id: number;
+  /** The verdict in a word or a few: the chosen label, None of these, a line's first words. */
+  word: string;
+  tone: VerdictTone;
+  question: string;
+  /** `<project>/<lane>`, in the mono face. */
+  where: string;
+  project: string;
+  /** When it was answered. */
+  at: string;
+  /** The file whose thumbnail stands for the take: the chosen one's, or the first. */
+  file: number;
+}
+
+/** The first few words of a line, so a long answer fits a row. */
+export function firstWords(text: string, words = 5, characters = 32): string {
+  const all = text.trim().split(/\s+/);
+  let out = all.slice(0, words).join(" ");
+  if (out.length > characters) out = out.slice(0, characters).trimEnd();
+  return out.length < text.trim().length ? `${out}…` : out;
+}
+
+/** A custom control's value as a short word. */
+function valueWords(value: unknown): string {
+  if (typeof value === "string") return firstWords(value);
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value === null || value === undefined) return "answered";
+  const json = JSON.stringify(value);
+  return json.length > 24 ? `${json.slice(0, 23)}…` : json;
+}
+
+/** An answered ask as a row of "Your last answers"; null for one with no verdict. */
+export function answerRow(ask: Ask): AnswerRow | null {
+  const verdict = ask.verdict;
+  if (!verdict) return null;
+  const answer = verdict.answer;
+  let word: string;
+  let tone: VerdictTone;
+  let file = 0;
+  switch (answer.kind) {
+    case "choice":
+      word = choiceName(ask, answer.choice) || "?";
+      tone = "chosen";
+      file = ask.choices[answer.choice]?.file ?? 0;
+      break;
+    case "none":
+      word = "None of these";
+      tone = "none";
+      break;
+    case "text":
+      word = firstWords(answer.text);
+      tone = "line";
+      break;
+    case "custom":
+      word = valueWords(answer.value);
+      tone = "chosen";
+      break;
+    case "not_now":
+      return null;
+  }
+  return {
+    id: ask.id,
+    word,
+    tone,
+    question: ask.question,
+    where: lanePath(ask),
+    project: ask.project,
+    at: verdict.at,
+    file: Math.min(file, Math.max(0, ask.files.length - 1)),
+  };
+}
+
+/** The last answers as rows, newest first, at most `limit`. */
+export function answerRows(asks: readonly Ask[], limit = 8): AnswerRow[] {
+  return asks
+    .map(answerRow)
+    .filter((row): row is AnswerRow => row !== null)
+    .toSorted((a, b) => b.at.localeCompare(a.at))
+    .slice(0, limit);
+}

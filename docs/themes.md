@@ -13,6 +13,8 @@ A theme is a named set of CSS custom properties for one scheme, light or dark. I
 
 It never changes the layout, the sizes of things, what is shown, or the full-size viewing room, which stays a neutral dark grey so a take is judged against a neutral surround. A token a theme leaves out comes from the built-in theme of its scheme: `room` (dark) or `paper` (light). Those two ids are reserved.
 
+A backdrop for the empty queue is a separate thing from a theme: a picture that shows only when nothing waits, set with `showby backdrop set <file>` by the person or with the person's token. Asked for "a nice background", ask the person which picture to use rather than choosing art for them, unless they named or gave the file.
+
 ## The steps
 
 ```sh

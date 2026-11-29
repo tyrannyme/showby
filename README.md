@@ -346,6 +346,16 @@ Using slate for the dark scheme. The page changes at once wherever it is open, a
 
 `showby theme tokens` lists every token, `showby theme check <file>` warns about text that would be hard to read, and `showby theme use room` or `paper` goes back. You can also add a theme in Settings, as JSON or as CSS custom properties.
 
+**A backdrop for the empty queue.** When nothing waits, the area where a take would be can show a picture of your choosing, edge to edge, with your own words over it and your last answers beside it. It never appears behind a take: the moment an ask arrives, the room is neutral again.
+
+```sh
+$ showby backdrop set dusk.png                 # one picture for the dark and the light scheme
+$ showby backdrop set noon.jpg --scheme light  # a different one for the light scheme
+$ showby backdrop clear
+```
+
+A PNG, JPEG, WebP, AVIF or GIF of up to 8 MB. Small pixel art is drawn with crisp pixels, and the picture is darkened under the words just enough for them to read. Settings, Empty queue, previews it and sets the rest.
+
 **Plugins.** A plugin is a folder with a manifest and a plain ES module that the page loads. No plugin code runs on the server, so plugins work the same everywhere. The first-party ones are in [plugins/](plugins):
 
 | Plugin         | What it does                                                                 |

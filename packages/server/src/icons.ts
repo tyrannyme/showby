@@ -12,6 +12,8 @@ const EXTENSIONS: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/webp": "webp",
   "image/svg+xml": "svg",
+  "image/avif": "avif",
+  "image/gif": "gif",
 };
 
 export interface IconDeps {
@@ -30,28 +32,7 @@ export function mountIcons(app: Hono, deps: IconDeps) {
     const actor = deps.requireActor(c.req.raw);
     const icon = core.projectIconBlob(actor, c.req.param("project"));
     if (!icon) throw new ShowbyError("not_found", "This project has no icon.");
-    const etag = `"${icon.blob}"`;
-    // The address names its version, so the current one may be kept for good;
-    // an old address still answers, with the current icon, but is checked again.
-    const current = c.req.query("v") === String(icon.version);
-    const headers = new Headers({
-      "Content-Type": icon.mime,
-      "Content-Disposition": deps.disposition(
-        deps.isDocumentRequest(c.req.raw) ? "attachment" : "inline",
-        `icon.${EXTENSIONS[icon.mime] ?? "bin"}`,
-      ),
-      "Content-Security-Policy": "sandbox",
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": current ? "private, max-age=31536000, immutable" : "private, no-cache",
-      Vary: "Sec-Fetch-Dest, Accept",
-      ETag: etag,
-    });
-    if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
-    headers.set("Content-Length", String(icon.size));
-    if (c.req.method === "HEAD") return new Response(null, { headers });
-    const stored = await blobs.get(icon.blob);
-    if (!stored) throw new ShowbyError("not_found", "This icon's bytes are missing from storage.");
-    return new Response(stored.body, { headers });
+    return servePicture(c.req.raw, deps, blobs, icon, "icon", c.req.query("v"));
   });
 
   return {
@@ -82,4 +63,43 @@ export function mountIcons(app: Hono, deps: IconDeps) {
       if (record.mime !== type) core.registerBlob({ ...record, mime: type });
     },
   };
+}
+
+/**
+ * An uploaded picture, served only as a picture: its sniffed type, never
+ * sniffed again by the browser, sandboxed, and a download when opened as a
+ * page. The address names its version, so the current one may be kept for
+ * good; an old address still answers, with the current picture, but is checked
+ * again.
+ */
+export async function servePicture(
+  request: Request,
+  deps: Pick<IconDeps, "isDocumentRequest" | "disposition">,
+  blobs: Blobs,
+  picture: { blob: string; mime: string; size: number; version: number },
+  name: string,
+  version: string | undefined,
+): Promise<Response> {
+  const etag = `"${picture.blob}"`;
+  const current = version === String(picture.version);
+  const headers = new Headers({
+    "Content-Type": picture.mime,
+    "Content-Disposition": deps.disposition(
+      deps.isDocumentRequest(request) ? "attachment" : "inline",
+      `${name}.${EXTENSIONS[picture.mime] ?? "bin"}`,
+    ),
+    "Content-Security-Policy": "sandbox",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": current ? "private, max-age=31536000, immutable" : "private, no-cache",
+    Vary: "Sec-Fetch-Dest, Accept",
+    ETag: etag,
+  });
+  if (request.headers.get("if-none-match") === etag) {
+    return new Response(null, { status: 304, headers });
+  }
+  headers.set("Content-Length", String(picture.size));
+  if (request.method === "HEAD") return new Response(null, { headers });
+  const stored = await blobs.get(picture.blob);
+  if (!stored) throw new ShowbyError("not_found", `This ${name}'s bytes are missing from storage.`);
+  return new Response(stored.body, { headers });
 }

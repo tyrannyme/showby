@@ -37,6 +37,7 @@ import {
   type PasskeyAssertion,
   type PasskeyRequestOptions,
 } from "./devices.ts";
+import { BackdropScheme, EmptyPage, EmptyWordsInput, SetBackdropInput } from "./backdrop.ts";
 
 const Id = z.object({ id: z.number().int() });
 const None = z.object({}).optional();
@@ -178,6 +179,30 @@ export const OPERATIONS = {
   /** The person removes a project's icon. Agents may set one again later. */
   clearProjectIcon: op("answer", z.object({ project: ProjectName }), IconResult),
 
+  // The empty queue (T3): the person's backdrop and words, and their last answers.
+  /** The backdrop for each scheme and the person's words, when set. */
+  emptyPage: op(["answer", "watch"], None, EmptyPage),
+  /**
+   * The person sets a backdrop: an uploaded PNG, JPEG, WebP, AVIF or GIF of at
+   * most 8 MB, its type sniffed from its bytes, or new options for the current
+   * one. Only shown when nothing waits.
+   */
+  setBackdrop: op("answer", SetBackdropInput, EmptyPage),
+  /** The person removes a backdrop. "both" removes the dark and the light one. */
+  clearBackdrop: op(
+    "answer",
+    z.object({ scheme: z.enum(["dark", "light", "both"]).default("both") }),
+    EmptyPage,
+  ),
+  /** The person's headline and line for the empty queue; null or empty for the built-in words. */
+  setEmptyWords: op("answer", EmptyWordsInput, EmptyPage),
+  /** The latest answered asks, the latest answer first. */
+  lastAnswers: op(
+    "watch",
+    z.object({ limit: z.number().int().min(1).max(50).optional() }).optional(),
+    z.object({ asks: z.array(Ask) }),
+  ),
+
   // Settings, themes, plugins, tokens
   getSettings: op("watch", None, Settings),
   putSettings: op("admin", Settings.partial(), Settings),
@@ -308,13 +333,15 @@ export type ShowbyClient = {
  * HTTP surface. Everything is under /api, JSON unless noted.
  *
  *   POST   /api/<operation>           body: the operation's input; 200 with its output
- *   HEAD   /api/blobs/<sha256>        200 if stored, 404 if not           (scope: ask or admin)
- *   PUT    /api/blobs/<sha256>        body: the bytes; 200 BlobRecord     (scope: ask or admin)
+ *   HEAD   /api/blobs/<sha256>        200 if stored, 404 if not           (scope: ask, answer or admin)
+ *   PUT    /api/blobs/<sha256>        body: the bytes; 200 BlobRecord     (scope: ask, answer or admin)
  *   PUT    /api/blobs/<sha256>?part   a part of a larger upload: stored, not registered; HEAD ?part too
- *   POST   /api/blobs/<sha256>/join   { parts: [sha256, ...] } -> BlobRecord (scope: ask or admin)
+ *   POST   /api/blobs/<sha256>/join   { parts: [sha256, ...] } -> BlobRecord (scope: ask, answer or admin)
  *   GET    /api/files/<ask>/<index>   the file, with Range support        (scope: answer, review or watch)
  *   GET    /api/projects/<project>/icon?v=<version>
  *                                      a project's icon, as an image only     (any caller who may read its name)
+ *   GET    /api/backdrop/<dark|light>?v=<version>
+ *                                      the empty queue's backdrop, as an image only (scope: answer, review or watch)
  *   GET    /plugins/<id>/<path>       a plugin's file                     (scope: any)
  *   POST   /api/session               { token, label? } -> Me; makes a session and sets its cookie
  *   DELETE /api/session               ends the session and clears the cookie
@@ -343,6 +370,7 @@ export const PATHS = {
   plugin: (id: string, path: string) => `/plugins/${id}/${path}`,
   projectIcon: (project: string, version: number) =>
     `/api/projects/${encodeURIComponent(project)}/icon?v=${version}`,
+  backdrop: (scheme: BackdropScheme, version: number) => `/api/backdrop/${scheme}?v=${version}`,
   session: "/api/session",
   pair: "/api/pair",
   passkeyOptions: "/api/passkey/options",

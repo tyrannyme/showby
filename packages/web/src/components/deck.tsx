@@ -117,12 +117,14 @@ export function MenuButton({ dot, small }: { dot?: boolean; small?: boolean }) {
 export function DeckTop({
   children,
   className,
+  style,
 }: {
   children?: React.ReactNode;
   className?: string;
+  style?: React.CSSProperties;
 }) {
   return (
-    <div className={cn("flex h-12 shrink-0 items-center px-1", className)}>
+    <div className={cn("flex h-12 shrink-0 items-center px-1", className)} style={style}>
       <MenuButton />
       {children}
     </div>
@@ -394,7 +396,7 @@ export function ChoiceRow({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "flex w-full items-center rounded-lg border border-line bg-raised text-left transition-colors active:border-dim active:bg-line disabled:opacity-50",
+        "flex w-full items-center rounded-lg border border-line bg-raised text-left transition-colors active:border-dim active:bg-line disabled:cursor-progress disabled:border-dashed disabled:opacity-40",
         desk
           ? "min-h-[52px] gap-3 px-3 hover:border-dim"
           : compact
@@ -450,7 +452,7 @@ export function Cell({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line px-1 transition-colors active:border-dim active:bg-raised disabled:opacity-50 [&_svg]:size-[19px]",
+        "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line bg-raised px-1 text-foreground transition-colors active:border-dim active:bg-line disabled:cursor-progress disabled:border-dashed disabled:opacity-40 [&_svg]:size-[19px]",
         compact ? "min-h-[52px] text-[11.5px] [&_svg]:size-[17px]" : "min-h-14 text-[12.5px]",
       )}
     >
@@ -917,7 +919,7 @@ export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
           <button
             type="button"
             disabled={busy !== null}
-            className="min-h-11 shrink-0 rounded-lg border border-line bg-raised px-3 text-sm disabled:opacity-50"
+            className="min-h-11 shrink-0 rounded-lg border border-line bg-raised px-3 text-sm disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
             onClick={async () => {
               setBusy(ask.id);
               setProblem(null);
