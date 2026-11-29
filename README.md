@@ -1,4 +1,4 @@
-<!-- banner: .github/banner.png -->
+<p align="center"><img alt="Showby. Agents show. You answer with one key. An ask with three clips, each with its A, B or C answer button." src=".github/banner.png" width="1280"></p>
 
 # Showby
 
