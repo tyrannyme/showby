@@ -13,7 +13,7 @@ One queue where AI agents show you what they made and ask one question about it.
 
 Agents make pictures, clips, sounds and pages faster than one person can look at them, and only a person can say whether they look or sound right. Today each agent asks in its own chat window, so you hunt for the ones that are waiting, get flooded when several finish at once, and relay answers by hand. Showby puts every ask in one place and sends each answer back to the agent that asked.
 
-- **One queue for every agent.** Claude Code, Codex, a shell script or you at a terminal all ask the same way: `showby ask "<question>" <files…>`. Each asker is a lane.
+- **One queue for every agent.** Claude Code, Codex, a shell script or you at a terminal all ask the same way: `showby ask "<question>" <files…>`. Each asker is a lane within a project, such as `my-game/main`, and one queue serves every project.
 - **A pace the queue protects.** Every ask has a price in seconds of attention: a picture 5 s, a clip its length plus 5 s, a page 60 s. You see at most 600 s of it at once, and each lane has one ask in front and up to three waiting. The rest waits its turn.
 - **Answers go back to the agent that asked.** A choice, "none of these", a line of text, or "not now". The agent reads it with `showby answers`, waits for it, or is woken if it had stopped.
 - **A record of everything.** Every ask, every take's bytes and every answer is kept. Nothing is deleted and ids are never reused.
@@ -59,7 +59,7 @@ ask 1 is open, in front of the person now
 | [Codex](recipes/codex.md)                 | `AGENTS.md` |
 | [A person or a script](recipes/script.md) | nothing     |
 
-From then on, when the agent has something you must judge by eye or ear, it runs `showby ask` like the one above. The lane comes from the folder it runs in: `<repository>/<branch>` inside a git checkout.
+From then on, when the agent has something you must judge by eye or ear, it runs `showby ask` like the one above. The project comes from the repository it runs in and the lane from the branch, so an agent on `main` of `my-game` asks in `my-game/main`. A project needs no setting up: it exists from its first ask.
 
 **4. Answer it.** The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now.
 
@@ -114,7 +114,7 @@ ask 4 is open, waiting behind its lane's first ask
   lane: my-game/main
 ...
 $ showby ask "Is the shadow too hard?" cover-b.png
-Lane "my-game/main" already has 4 unanswered asks (2, 3, 4, 5), its limit of 4.
+Lane my-game/main already has 4 unanswered asks (2, 3, 4, 5), its limit of 4.
 Name what the ask is about with --thing NAME: asking again about the same thing replaces the earlier ask instead of adding one. Or withdraw an ask that matters less: showby withdraw ID
 ```
 
@@ -148,7 +148,7 @@ ask 8 is open, waiting behind its lane's first ask
   wake: runs when the answer arrives (~/.local/share/showby/wakes/<server>-8.json)
 ```
 
-The command gets `SHOWBY_ASK`, `SHOWBY_LANE`, `SHOWBY_URL` and `SHOWBY_LETTER` (the answer as JSON). Wakes are files on disk, so they survive a restart. If the ask is replaced by a new ask about the same thing, its wake moves to the new one; if it is withdrawn, or its answer was already read, the wake is dropped. `showby serve` runs the waker; with a remote Showby, `showby ask --wake` starts one in the background. Each [recipe](recipes/) gives the exact wake command that resumes that tool's session, and says how it avoids waking a session that is still open.
+The command gets `SHOWBY_ASK`, `SHOWBY_PROJECT`, `SHOWBY_LANE`, `SHOWBY_URL` and `SHOWBY_LETTER` (the answer as JSON). Wakes are files on disk, so they survive a restart. If the ask is replaced by a new ask about the same thing, its wake moves to the new one; if it is withdrawn, or its answer was already read, the wake is dropped. `showby serve` runs the waker; with a remote Showby, `showby ask --wake` starts one in the background. Each [recipe](recipes/) gives the exact wake command that resumes that tool's session, and says how it avoids waking a session that is still open.
 
 ### A second look
 
@@ -173,6 +173,22 @@ returned ask 10 to lane intern/sprites
 ```
 
 The page has the same view, with `R` to release, `E` to reword and `X` to return.
+
+### Several projects
+
+One Showby serves every project you work on. The project comes from the repository, or from `--project` and `SHOWBY_PROJECT`; inside a git worktree it is the repository the worktree belongs to, not the worktree's own folder. Every ask shows its project, and the pace numbers, themes and plugins are shared by all of them.
+
+```console
+$ showby projects
+my-game: 3 open asks, 1 in the window
+my-tool: 1 open ask, 1 in the window
+$ showby pause my-tool
+paused my-tool: its 1 open ask wait out of the window, and new ones are still taken. Undo with: showby resume my-tool
+$ showby focus my-game
+focused on my-game: only its asks enter the window until you run: showby focus --off
+```
+
+A paused project's agents can still ask, and answers already given still reach them; its asks simply wait. A focus lets only one project's asks in. Neither changes an ask's place in line, so when you resume or lift the focus, each ask rejoins where its age puts it. Pausing the focused project lifts the focus, and focusing a paused project resumes it, so the two never leave the window empty between them. Notifications follow both, and name the project when every ask waiting belongs to one, such as "my-game: 3 asks are waiting".
 
 ## Running it somewhere else
 
@@ -205,15 +221,15 @@ saved the login for http://100.101.102.103:4747 in ~/.local/share/showby/login.j
 checked: Showby answers there, served by the showby command; this token has the scopes ask, review, answer, watch, admin
 ```
 
-Give each agent its own token, never the person token. `--lane` limits which lanes it may ask in:
+Give each agent its own token, never the person token. `--project` limits which projects it may ask in, and `--lane` which lanes within them:
 
 ```console
-$ showby token new my-game-agent --scope ask --scope watch --lane 'my-game/*'
+$ showby token new my-game-agent --scope ask --scope watch --project my-game
 sby_lvqY…
 Token 1 "my-game-agent" made. The secret above is shown once; store it now.
 ```
 
-`ask` lets the agent ask, read and wait for its answers, and withdraw; it cannot answer. `watch` adds `showby status` and lets the waker clear wakes for asks that were withdrawn or replaced, but it can read every lane's asks, so to keep lanes apart, give `ask` only. On the agent's machine, set `SHOWBY_URL` and `SHOWBY_TOKEN`, or run `showby login <url> --token <agent token>`. `showby token list` and `showby token revoke <id>` manage tokens.
+`ask` lets the agent ask, read and wait for its answers, and withdraw; it cannot answer. `watch` adds `showby status` and lets the waker clear wakes for asks that were withdrawn or replaced, but it can read every project's asks, so to keep projects apart, give `ask` only. On the agent's machine, set `SHOWBY_URL` and `SHOWBY_TOKEN`, or run `showby login <url> --token <agent token>`. `showby token list` and `showby token revoke <id>` manage tokens.
 
 ### In your own Cloudflare account
 
@@ -225,7 +241,7 @@ It asks for one secret, `SHOWBY_PERSON_TOKEN`. Generate it with `openssl rand -b
 
 ```sh
 showby login https://showby.<your-subdomain>.workers.dev --token <person token>
-showby token new my-agent --scope ask --scope watch   # give this one to an agent
+showby token new my-agent --scope ask --scope watch --project my-game   # give this one to an agent
 ```
 
 Your machines then need only the `showby` command line. Wakes still run on the agent's machine. [apps/cloudflare/README.md](apps/cloudflare/README.md) covers deploying by hand, costs and upload limits.
@@ -271,12 +287,12 @@ The tokens are listed in [packages/web/THEMES.md](packages/web/THEMES.md).
 
 **Plugins.** A plugin is a folder with a manifest and a plain ES module that the page loads. No plugin code runs on the server, so plugins work the same everywhere. The first-party ones are in [plugins/](plugins):
 
-| Plugin         | What it does                                                  |
-| -------------- | ------------------------------------------------------------- |
-| `markdown`     | Shows `.md` files as formatted text, priced at 30 s.          |
-| `rating`       | Answer any ask with a score from 1 to 5, by key or by click.  |
-| `loop`         | Play one stretch of a clip or sound over and over.            |
-| `lane-history` | Under the ask, the same lane's recent asks and their answers. |
+| Plugin         | What it does                                                                 |
+| -------------- | ---------------------------------------------------------------------------- |
+| `markdown`     | Shows `.md` files as formatted text, priced at 30 s.                         |
+| `rating`       | Answer any ask with a score from 1 to 5, by key or by click.                 |
+| `loop`         | Play one stretch of a clip or sound over and over.                           |
+| `lane-history` | Under the ask, the same lane's recent asks in its project and their answers. |
 
 A plugin is installed turned off. Turn it on once you have read it, because its module runs in the page with your access. From a clone of this repository:
 
@@ -296,7 +312,7 @@ If a plugin fails, the ask falls back to the plain view and the queue carries on
 - Every operation is defined once in `packages/protocol` and served at `POST /api/<operation>`; the command line, the page and plugins all use it.
 - `packages/core` holds the rules, each operation one SQLite transaction, so twenty simultaneous asks stay within every limit.
 - The same server runs on your machine (Bun, SQLite and files on disk, inside the `showby` binary) and on Cloudflare (a Durable Object and R2).
-- Answers become letters for the lane, delivered until the agent marks them read, so none is lost.
+- Answers become letters for the lane within its project, delivered until the agent marks them read, so none is lost.
 - The waker runs on the agent's machine, follows its lane's letters and runs stored wake commands.
 
 More in [docs/architecture.md](docs/architecture.md).

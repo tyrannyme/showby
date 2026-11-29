@@ -40,32 +40,45 @@ These follow from the product requirements. Change one only by changing the requ
 - A take's bytes are stored by SHA-256 when uploaded, before the ask exists, so the record never depends on the original files (H4).
 - A file over 32 MiB goes up in parts of 32 MiB, so no request comes near Cloudflare's body limit. Each part is stored under its own SHA-256 with `PUT /api/blobs/<sha256>?part` and not registered, then `POST /api/blobs/<sha256>/join` streams them together, checks the whole against its name and registers it. The server keeps no upload state, so an upload resumes by sending only the missing parts.
 
+### Projects
+
+- An ask belongs to a project and to a lane within it (J1). A lane's identity is the pair, printed `<project>/<lane>`: everything per lane (the limit, replacement, letters, the inbox) is per lane within its project. A project name is 1 to 100 characters with no `/` and no `*`. An ask that names no project goes to `default`, so a script that names only a lane still works.
+- A project needs no setting up: the first ask that names it creates it (J2). None is ever deleted.
+- One queue and one window serve every project (J3). Pace numbers, themes and plugins are shared by all of them.
+- The person can pause a project (J4). Its asks are still accepted, with the lane limit, and wait with place `paused`, out of the window, until it is resumed.
+- The person can focus on one project (J5). Only its asks enter the window; the others' wait with place `paused` until the focus is lifted.
+- Pause and focus never change an ask's `queuedAt`: when they end, each ask rejoins the line where its age puts it.
+- The last of the two wins, so they never empty the window between them: pausing the focused project lifts the focus, and focusing a paused project resumes it.
+- Pause and focus hold back what the person sees, never what the agent receives: an answer or a return writes its letter as always.
+- Existing data from before projects was moved by splitting each lane at its first slash: `showby/main` became project `showby`, lane `main`. A lane with no slash went to `default`. Tokens' lane patterns split the same way; one with no slash was kept to `default`, so no token gained access.
+
 ### Asking
 
-- An ask names its lane. A lane may have `laneFront + laneWaiting` unanswered asks (1 + 3). One more is refused with `lane_full` and a hint (A3).
+- An ask names its project and lane. A lane may have `laneFront + laneWaiting` unanswered asks (1 + 3). One more is refused with `lane_full` and a hint (A3).
 - Unanswered means `held` or `open`, snoozed or not.
 - An ask replaces an unanswered ask in the same lane when it names the same `thing`, or names that ask with `after` (A4). The replaced ask becomes `superseded` and both point at each other (A7). A replacement is free against the limit, joins the back of the line, and inherits `snoozedUntil` (A8).
 - An ask with no `thing` succeeds with a warning (A9).
-- A lane matching `heldLanes` has its asks created `held` (S1). A held ask is not in the queue. Release puts it at the back of the line, counted from the release (Q3). Return sends a letter to the lane (S3).
+- A lane whose `<project>/<lane>` matches `heldLanes` has its asks created `held` (S1): `game/*` holds a whole project and `game/art*` some of its lanes. A held ask is not in the queue. Release puts it at the back of the line, counted from the release (Q3). Return sends a letter to the lane (S3).
 
 ### The queue
 
 - Each file has a price: a clip's or sound's length plus the extra, a picture's and a page's flat price, a plugin kind's declared price, and `price.unknown` when a length is not known. An ask's price is the sum of its files'.
-- Candidates are, per lane, its oldest open ask that is not snoozed. They are ordered by `queuedAt`, oldest first. The window takes candidates in order while the total price stays within `windowSeconds` (Q1). It never skips ahead to fit a cheaper one.
+- Candidates are, per lane within its project, its oldest open ask that is not snoozed, from projects that are not paused and, with a focus, only from the focused project. They are ordered by `queuedAt`, oldest first. The window takes candidates in order while the total price stays within `windowSeconds` (Q1). It never skips ahead to fit a cheaper one.
 - If the first candidate alone costs more than the window, it enters an empty window by itself (Q2).
 - "Not now" sets `snoozedUntil`. When that time passes the ask is a candidate again, with `queuedAt` set to that time.
 
 ### Answering and answers back
 
 - A verdict on a `superseded` ask is refused with `superseded` and `replacedBy` (R7). A verdict on any ask that is not `open` is refused with `conflict`.
-- Answering and returning each write a letter for the lane. `inbox` returns unacked letters, and returns them again until `ack` (B2). A program prints the letter first and acks second.
+- Answering and returning each write a letter for the lane within its project. `inbox` returns unacked letters, and returns them again until `ack` (B2). A program prints the letter first and acks second.
 - "Not now" is not an answer and writes no letter.
 
 ### Wakes
 
 - A wake command never leaves the agent's machine (B5). `showby ask --wake` stores it as a file in `wakes/` in the local state directory, keyed by server and ask id. A waker claims a wake by renaming it into `wakes/running/`, so two wakers never run the same one, and afterwards moves it to `wakes/done/`, `wakes/failed/` or `wakes/dropped/`. Nothing is deleted.
-- For each server with waiting wakes, the waker holds one WebSocket to `/api/live`. It reads the inbox of every lane with a waiting wake when the socket opens, when a message with a sequence number arrives, when a new wake file appears, and every five minutes. Between those it sends no requests, so a hosted Showby can sleep. Only if the socket cannot be opened at all, but the server answers, does it long-poll the inbox for five minutes and then try the socket again. A server that does not answer is tried again after a backoff of up to a minute.
-- When a letter arrives for an ask with a waiting wake, the waker runs the command in the folder where the agent asked, with `SHOWBY_ASK`, `SHOWBY_LANE`, `SHOWBY_URL` and `SHOWBY_LETTER` set: `sh -c` on Linux and macOS, and on Windows `cmd /d /s /c` with the whole command wrapped in one pair of quotes, which `cmd` removes. Exit 0 moves the wake to `done`. Any other exit is retried with backoff (5 s, 10 s, 20 s, 40 s), using the letter it kept, and after 5 runs in all the wake moves to `failed`. The waker never acks the letter; the woken agent does that when it reads its answers.
+- For each server with waiting wakes, the waker holds one WebSocket to `/api/live`. It reads the inbox of every lane, within its project, with a waiting wake when the socket opens, when a message with a sequence number arrives, when a new wake file appears, and every five minutes. Between those it sends no requests, so a hosted Showby can sleep. Only if the socket cannot be opened at all, but the server answers, does it long-poll the inbox for five minutes and then try the socket again. A server that does not answer is tried again after a backoff of up to a minute.
+- When a letter arrives for an ask with a waiting wake, the waker runs the command in the folder where the agent asked, with `SHOWBY_ASK`, `SHOWBY_PROJECT`, `SHOWBY_LANE`, `SHOWBY_URL` and `SHOWBY_LETTER` set: `sh -c` on Linux and macOS, and on Windows `cmd /d /s /c` with the whole command wrapped in one pair of quotes, which `cmd` removes. Exit 0 moves the wake to `done`. Any other exit is retried with backoff (5 s, 10 s, 20 s, 40 s), using the letter it kept, and after 5 runs in all the wake moves to `failed`. The waker never acks the letter; the woken agent does that when it reads its answers.
+- A wake file names its project and lane. One written before projects names only a lane, and is read by splitting it at its first slash, as the data was.
 - Wakes are files, so they survive restarts. A waker that starts, and every five minutes after, looks up the ask of each waiting wake (B3). A withdrawn ask's wake moves to `dropped`. A superseded ask's wake follows `replacedBy` to the newest ask and waits for that one, since the agent asked again about the same thing; if that ask has a wake of its own, the old one is dropped instead. An answered or returned ask whose letter was already read, as by `showby wait`, has its wake dropped. This check needs the `watch` scope; with a token that lacks it, the waker skips it, and only wakes whose letter arrives ever leave `wakes/`.
 - `showby serve` runs a waker in the same process. With a remote Showby, `showby ask --wake` starts one in the background if none is running; `showby waker` runs one by hand, and `showby waker --once` checks every wake once and exits.
 
@@ -74,6 +87,8 @@ These follow from the product requirements. Change one only by changing the requ
 - Scopes are `ask`, `review`, `answer`, `watch` and `admin`. Each operation needs one, or any one of a list, named in `OPERATIONS` and read with `permits`. The push operations take `answer` or `review`, except `removePushDevice`, which takes `admin`.
 - **Open mode** is the person's own machine: the server listens on loopback, every request is the person, and requests whose `Host` is not a loopback name are refused. That stops a proxy or a rebinding page from borrowing the trust.
 - **Remote mode** needs a token on every request (W5). It does not change where the server listens: that is `--host`, loopback unless given. To serve other machines, listen on a private address such as the machine's Tailscale address, or keep loopback and put `tailscale serve` in front. The person's token comes from the environment (`SHOWBY_PERSON_TOKEN`); other tokens are made with `createToken` and stored hashed. With no usable person token the server answers everything with `closed` (W6).
+- A token may carry a project pattern and a lane pattern (J7), where `*` matches any run; the lane pattern matches the lane within the project. Such a token may ask, withdraw, read the inbox and ack letters only where both match. Anything outside looks as if it did not exist: withdrawing is `not_found`, acking skips the letter, and `--after` warns that there is no such ask.
+- Pausing, resuming and focusing take `answer`; listing projects takes `watch`.
 - A browser exchanges a token for an HttpOnly cookie at `/api/session`, so `<video src>` works.
 
 ### Notifications
@@ -81,7 +96,8 @@ These follow from the product requirements. Change one only by changing the requ
 - A device turns notifications on from the page with `subscribePush`. It is told about what its subscriber's token may do: the queue for `answer`, held asks for `review`, or both. Devices are not part of the record; unsubscribing deletes one.
 - The server sends Web Push itself, with Web Crypto and `fetch` only (RFC 8291 encryption, RFC 8292 VAPID), so it is the same on both hosts (N4). The VAPID key pair is made the first time it is needed and kept in the core's private table, which no operation exposes; `pushKey` gives only the public half. VAPID's `sub` is `SHOWBY_PUSH_CONTACT` when set, otherwise the page's https address; no address is invented.
 - The core stores and lists; it never sends. After every change, and on a tick, the server looks at the window and the held asks:
-  - **Queue** (to `answer` devices): when an ask is in the window that was not there at the last notification, one message for the whole window, such as "3 asks are waiting", tag `showby-queue`, opening `/`.
+  - **Queue** (to `answer` devices): when an ask is in the window that was not there at the last notification, one message for the whole window, such as "3 asks are waiting", tag `showby-queue`, opening `/`. Pause and focus decide the window, so notifications follow them with no rule of their own (J6): a paused or unfocused project's asks notify no one, and resuming brings them in as new.
+  - When every ask in the message belongs to one project other than `default`, the title names it, such as "game: 3 asks are waiting". The held message does the same, and its body names the ask's `<project>/<lane>`.
   - **Held** (to `review` devices): when an ask is held that was not before, tag `showby-held`, opening `/review`.
   - No more than one of each kind per `notify.minGapMinutes`. What arrives during the gap is sent when it ends, unless it has left the window by then.
   - None while the person is looking: a browser holding the live socket with that scope (a socket that sent `Origin`, which the waker's never does) makes everything in view count as seen. The page closes its socket ten seconds after it is hidden, and at once on `pagehide` or `freeze`, and opens it again and refetches when it is shown, so a tab left open in the background does not hold notifications back. The gap still counts from the last message sent.
@@ -103,19 +119,22 @@ These follow from the product requirements. Change one only by changing the requ
 
 ```
 showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]
-showby ask "<question>" <file>... [--lane L] [--thing T] [--after ID]
+showby ask "<question>" <file>... [--project P] [--lane L] [--thing T] [--after ID]
            [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]
            [--wake COMMAND] [--wait] [--json]
-showby answers [--lane L] [--peek] [--json]     print undelivered letters, then ack them
-showby wait [--ask ID] [--lane L] [--timeout SECONDS] [--json]
+showby answers [--project P] [--lane L] [--peek] [--json]   print undelivered letters, then ack them
+showby wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]
 showby withdraw <id>
-showby status [--lane L] [--json]
+showby status [--project P] [--lane L] [--json]
 showby show <id> [--json]
 showby held [--json]                            the held lane patterns and the held asks
 showby release <id> [--question TEXT]
 showby return <id> --reason TEXT
-showby hold <lane pattern>                      hold new asks from matching lanes
-showby unhold <lane pattern>
+showby projects [--json]                        each project, its counts, paused or focused
+showby pause <project> | resume <project>
+showby focus <project> | focus --off
+showby hold <project>/<lane pattern>            hold new asks from matching lanes
+showby unhold <project>/<lane pattern>
 showby settings [--json]                        print every setting
 showby settings set <key> <value>               windowSeconds, laneFront, laneWaiting,
                                                 notNowMinutes, price.clipExtra, price.soundExtra,
@@ -124,7 +143,7 @@ showby notify [--json]                          notification settings and device
 showby notify on|off | gap <minutes> | test     test sends to every device
 showby waker [--once]
 showby login <url> [--token T]                  remember a remote Showby
-showby token new <name> --scope S... [--lane PATTERN] | list | revoke <id>
+showby token new <name> --scope S... [--project PATTERN] [--lane PATTERN] | list | revoke <id>
 showby plugin add <dir> [--enable] | list | enable <id> | disable <id> | remove <id>
 showby theme add <file> | list | use <id>
 showby open                                     open the page in a browser
@@ -135,7 +154,9 @@ showby open                                     open the page in a browser
 - `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold`, `settings set` and `notify on|off|gap` need `admin`.
 - `plugin add` installs a plugin turned off and prints the command that turns it on; `--enable` does both (X6).
 - The server comes from `SHOWBY_URL`, then the saved login, then `http://127.0.0.1:4747`. The token comes from `SHOWBY_TOKEN`, then the saved login.
-- The lane comes from `--lane`, then `SHOWBY_LANE`, then `<repository folder>/<branch>` inside a git checkout, then the current folder's name.
+- The project comes from `--project`, then `SHOWBY_PROJECT`, then the main repository's folder name inside a git checkout, then the current folder's name. In a linked worktree that is the repository the worktree belongs to, found as `git rev-parse --git-common-dir` finds it (the worktree's `commondir` file), not the worktree's own folder. A submodule is a project of its own.
+- The lane comes from `--lane`, then `SHOWBY_LANE`, then the branch inside a git checkout, then `main`.
+- Every command prints the pair as `<project>/<lane>`. `pause`, `resume` and `focus` need `answer`; `projects` needs `watch`.
 - With the default local server and nothing listening, a command starts `showby serve` in the background first, so asking works with nothing running (U1).
 - Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out.
 - State lives in `SHOWBY_HOME`, or the platform's data directory: `~/.local/share/showby`, `~/Library/Application Support/showby`, `%LOCALAPPDATA%\showby`.

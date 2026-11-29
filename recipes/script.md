@@ -22,18 +22,21 @@ showby answers         # prints every answer not yet read, then marks them read
 showby answers --peek  # prints them and leaves them unread
 ```
 
+The project is the repository's folder inside a git checkout (for a worktree, the repository it belongs to), otherwise the current folder's name; the lane is the branch, otherwise `main`. Name them with `--project` and `--lane`, or `SHOWBY_PROJECT` and `SHOWBY_LANE`. A script that calls the HTTP API and names only a lane asks in the project `default`.
+
 Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out. Add `--json` to any of these to read the result from a program.
 
 ## 2. Be woken
 
 `--wake` takes any command. When the answer arrives, the waker runs it in the folder where you asked, with these set:
 
-| Variable        | What it holds               |
-| --------------- | --------------------------- |
-| `SHOWBY_ASK`    | The ask's id.               |
-| `SHOWBY_LANE`   | The lane it was asked from. |
-| `SHOWBY_URL`    | The Showby it was asked of. |
-| `SHOWBY_LETTER` | The answer, as JSON.        |
+| Variable         | What it holds                                    |
+| ---------------- | ------------------------------------------------ |
+| `SHOWBY_ASK`     | The ask's id.                                    |
+| `SHOWBY_PROJECT` | The project it was asked in.                     |
+| `SHOWBY_LANE`    | The lane, within the project, it was asked from. |
+| `SHOWBY_URL`     | The Showby it was asked of.                      |
+| `SHOWBY_LETTER`  | The answer, as JSON.                             |
 
 ```sh
 showby ask "Approve the mix?" mix.wav --thing mix --wake "./after-review.sh"
@@ -49,4 +52,4 @@ Wakes are kept on this machine and survive a restart. `showby serve` runs the wa
 
 ## 3. From another machine
 
-With a remote Showby, ask the person for a token made with `showby token new <name> --scope ask --scope watch`, then set `SHOWBY_URL` and `SHOWBY_TOKEN`, or run `showby login <url> --token <token>`. `ask` covers asking, answers and withdrawing; `watch` adds `showby status` and lets the waker clear wakes for withdrawn or replaced asks, and can read every lane's asks. To keep lanes apart, the person gives `--scope ask` only.
+With a remote Showby, ask the person for a token made with `showby token new <name> --scope ask --scope watch --project <project>`, then set `SHOWBY_URL` and `SHOWBY_TOKEN`, or run `showby login <url> --token <token>`. `ask` covers asking, answers and withdrawing, and `--project` keeps them to that project; `watch` adds `showby status` and lets the waker clear wakes for withdrawn or replaced asks, and can read every project's asks. To keep projects apart, the person gives `--scope ask` only.

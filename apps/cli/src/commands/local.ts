@@ -110,7 +110,7 @@ export async function login(argv: string[], ctx: Context): Promise<number> {
       const where = me.host === "cloudflare" ? "on Cloudflare" : "served by the showby command";
       const may = me.open
         ? "it is in open mode, so every request may do everything"
-        : `this token has the scopes ${me.scopes.join(", ") || "(none)"}`;
+        : `this token has the scopes ${me.scopes.join(", ") || "(none)"}${limits(me)}`;
       line(ctx.stdout, `checked: Showby answers there, ${where}; ${may}`);
     } catch (error) {
       const why = isShowbyError(error) ? describeError(error) : String(error);
@@ -128,4 +128,13 @@ export async function open(argv: string[], ctx: Context): Promise<number> {
   await ctx.openUrl(server.url);
   line(ctx.stdout, `opened ${server.url}`);
   return EXIT.done;
+}
+
+/** ", limited to projects matching "game"", or nothing for an unlimited token. */
+function limits(me: { project?: string; lane?: string }): string {
+  const parts = [
+    me.project === undefined ? undefined : `projects matching "${me.project}"`,
+    me.lane === undefined ? undefined : `lanes matching "${me.lane}"`,
+  ].filter(Boolean);
+  return parts.length > 0 ? `, limited to ${parts.join(" and ")}` : "";
 }

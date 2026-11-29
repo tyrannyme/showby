@@ -46,10 +46,10 @@ For `wrangler dev`, copy `.dev.vars.example` at the repository root to `.dev.var
 
 ```sh
 showby login https://showby.<your-subdomain>.workers.dev --token <person token>
-showby token new my-agent --scope ask --scope watch   # give this one to an agent
+showby token new my-agent --scope ask --scope watch --project my-game   # give this one to an agent
 ```
 
-`ask` lets the agent ask, read its answers and withdraw. `watch` adds `showby status` and lets its waker clear wakes for withdrawn or replaced asks, but it can read every lane's asks; to keep lanes apart, give `--scope ask` only. On another machine, an agent needs only `showby login <url> --token <agent token>`, or `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment. Open the address in a browser and sign in with the person token to answer.
+`ask` lets the agent ask, read its answers and withdraw, and `--project` keeps it to that project (`*` matches any run, and `--lane` narrows it to some lanes within the project). `watch` adds `showby status` and lets its waker clear wakes for withdrawn or replaced asks, but it can read every project's asks; to keep projects apart, give `--scope ask` only. On another machine, an agent needs only `showby login <url> --token <agent token>`, or `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment. Open the address in a browser and sign in with the person token to answer.
 
 ## Notifications
 
