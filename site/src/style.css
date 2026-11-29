@@ -19,6 +19,7 @@
   color-scheme: dark;
   --background: #181818;
   --foreground: #e8e8e8;
+  --soft: #c4c4c4;
   --surface: #1f1f1f;
   --raised: #2a2a2a;
   --stage: #0e0e0e;
@@ -44,6 +45,7 @@
     color-scheme: light;
     --background: #ededed;
     --foreground: #161616;
+    --soft: #383838;
     --surface: #e4e4e4;
     --raised: #fafafa;
     --stage: #d6d6d6;
@@ -100,8 +102,7 @@ h3 {
 
 code,
 kbd,
-pre,
-.mono {
+pre {
   font-family: var(--type-mono);
   font-size: 0.875em;
 }
@@ -174,71 +175,37 @@ kbd {
   color: var(--foreground);
 }
 
-/* The notice line under the bar, like the app's: here it speaks to agents. */
-.notice {
-  margin: 0;
-  padding: 8px var(--edge);
-  border-bottom: 1px solid var(--line);
-  color: var(--dim);
-  font-size: 0.8125rem;
-  overflow-wrap: anywhere;
-}
-.notice a {
-  color: var(--foreground);
-  font-family: var(--type-mono);
-  font-size: 0.95em;
-}
-
-main > section,
-main > figure {
+main > section {
   margin: 96px 0 0;
   padding: 0 var(--edge);
 }
-.hero > *,
 .prose > * {
   max-width: var(--column);
 }
 
+/* The top says what Showby does for you, shows the real page doing it, and
+   offers one thing to do: copy the line for your agent. The line for agents
+   stays first in the source, so a fetcher meets it early, and sits quietly
+   at the foot of the hero. */
 main > .hero {
-  margin-top: 48px;
+  margin-top: 40px;
+  display: flex;
+  flex-direction: column;
 }
 .hero h1 {
-  font-size: 2.75rem;
-  letter-spacing: -0.03em;
+  font-size: clamp(2.25rem, 1.3rem + 2.8vw, 3.5rem);
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+  font-weight: 650;
+  text-wrap: balance;
 }
-.lede {
-  margin: 12px 0 0;
-  font-size: 1.3125rem;
-  line-height: 1.45;
-  color: var(--foreground);
-  max-width: 36em;
-}
-
-.start {
-  margin-top: 36px;
-}
-.label {
-  margin: 28px 0 8px;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--dim);
-  letter-spacing: 0;
-}
-.start .label:first-child {
-  margin-top: 0;
-}
-.os {
-  margin: 14px 0 6px;
-  font-size: 0.8125rem;
-  color: var(--dim);
-}
-.after {
-  margin: 24px 0 0;
-  color: var(--dim);
-  font-size: 0.9375rem;
-}
-.after a {
-  color: var(--foreground);
+.sub {
+  margin: 20px 0 0;
+  max-width: 32em;
+  font-size: 1.1875rem;
+  line-height: 1.5;
+  color: var(--soft);
+  text-wrap: pretty;
 }
 
 /* A command on one line, with its copy button beside it. */
@@ -262,9 +229,10 @@ main > .hero {
   border-color: var(--accent);
 }
 .command.primary pre {
-  white-space: pre-wrap;
+  padding: 16px 18px;
   font-size: 1.0625rem;
-  padding: 16px 16px;
+  white-space: pre-wrap;
+  align-self: center;
 }
 .copy {
   flex: none;
@@ -282,9 +250,132 @@ main > .hero {
   border-color: var(--dim);
 }
 .primary .copy {
+  margin: 7px;
+  min-width: 6.25em;
+  padding: 0 20px;
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-foreground);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+/* The one thing to do: the line, a large Copy, and what happens next. */
+.give {
+  margin-top: 28px;
+  max-width: 36rem;
+}
+.give-label {
+  margin: 0 0 10px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.give-next {
+  margin: 12px 0 0;
+  max-width: 34em;
+  color: var(--dim);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+/* The reasons not to wait, in plain words. A separator that would start a
+   line falls outside the list and is clipped, so none dangles. */
+.assure {
+  list-style: none;
+  margin: 24px 0 0 -25px;
+  padding: 0;
+  clip-path: inset(0 0 0 25px);
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+.assure li {
+  position: relative;
+  padding-left: 25px;
+  white-space: nowrap;
+}
+.assure li::before {
+  content: "/";
+  position: absolute;
+  left: 9px;
+  color: var(--line);
+}
+.more {
+  margin: 12px 0 0;
+  color: var(--dim);
+  font-size: 0.875rem;
+}
+.more a {
+  color: var(--soft);
+}
+
+/* The line for agents: first in the source, last on screen. */
+.agents {
+  order: 99;
+  margin: 40px 0 0;
+  color: var(--dim);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.agents a {
+  color: var(--dim);
+  font-family: var(--type-mono);
+}
+
+/* The real page, recorded: the desk on wide screens, the phone on narrow ones. */
+.proof {
+  margin: 0;
+}
+.screen video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage);
+}
+.screen.phone video {
+  border-radius: 14px;
+}
+/* The recordings show the app's dark theme, so on the light page they sit in
+   a dark frame, as on a screen: the dark theme's surface and line. */
+@media (prefers-color-scheme: light) {
+  .screen {
+    padding: 6px;
+    border-radius: 8px;
+    background: #1f1f1f;
+  }
+  .screen.phone {
+    border-radius: 20px;
+  }
+  .screen video {
+    border-color: #333333;
+  }
+}
+.proof figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 0.8125rem;
+}
+.pause {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.pause:hover {
+  color: var(--foreground);
 }
 
 /* The take at full size: captures as large as the screen allows. */
@@ -299,17 +390,10 @@ main > .hero {
   border-radius: var(--radius);
   background: var(--stage);
 }
-main > .shot.wide {
-  margin-top: 56px;
-}
 figcaption {
   margin-top: 10px;
   color: var(--dim);
   font-size: 0.875rem;
-}
-figcaption .mono {
-  color: var(--foreground);
-  margin-right: 4px;
 }
 
 section > h2 {
@@ -352,8 +436,7 @@ section > h2 {
   margin: 10px 0 0;
   color: var(--dim);
 }
-.step-text p a,
-.feature-text p a {
+.step-text p a {
   color: var(--foreground);
 }
 .num {
@@ -439,27 +522,8 @@ section > h2 {
   background: var(--raised);
 }
 
-@media (min-width: 1000px) {
-  .steps li.pair {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    gap: 48px;
-    align-items: start;
-  }
-  .split {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-    align-items: start;
-    gap: 48px;
-  }
-  .split .shot.phone {
-    justify-self: start;
-  }
-  .facts {
-    grid-template-columns: 1fr 1fr;
-    column-gap: 48px;
-  }
-}
-
-/* Set it up: rendered from SETUP.md, the same text as /setup.md. */
+/* Set it up: the install commands, then the guide rendered from SETUP.md, the
+   same text as /setup.md. */
 .setup .source {
   color: var(--dim);
   font-size: 0.875rem;
@@ -471,10 +535,6 @@ section > h2 {
 .setup h3 {
   margin: 36px 0 0;
   font-size: 1.125rem;
-}
-.setup h4 {
-  margin: 24px 0 0;
-  font-size: 1rem;
 }
 .setup pre {
   max-width: 60rem;
@@ -491,7 +551,6 @@ section > h2 {
   margin: 12px 0 0;
 }
 .setup ul,
-.setup ol,
 .for-agents ul {
   margin: 12px 0 0;
   padding-left: 1.25em;
@@ -500,24 +559,33 @@ section > h2 {
 .for-agents li + li {
   margin-top: 6px;
 }
-.setup table {
-  margin-top: 12px;
-  border-collapse: collapse;
-  font-size: 0.875rem;
-  display: block;
-  overflow-x: auto;
-}
-.setup th,
-.setup td {
-  text-align: left;
-  padding: 6px 12px 6px 0;
-  border-bottom: 1px solid var(--line);
-}
 .setup blockquote {
   margin: 12px 0 0;
   padding-left: 14px;
   border-left: 2px solid var(--line);
   color: var(--dim);
+}
+.install {
+  max-width: 48rem;
+}
+.install h3:first-child {
+  margin-top: 28px;
+}
+.os {
+  margin: 14px 0 6px;
+  font-size: 0.8125rem;
+  color: var(--dim);
+}
+.install .command {
+  max-width: 40rem;
+}
+.install .command pre {
+  max-width: none;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  font-size: 0.875rem;
 }
 
 .for-agents p a {
@@ -550,6 +618,119 @@ section > h2 {
   margin: 16px 0 0;
 }
 
+@media (min-width: 760px) {
+  .screen.phone {
+    display: none;
+  }
+}
+
+@media (min-width: 1000px) {
+  /* The problem, the relief and the line, centred over the page in motion. */
+  .hero {
+    align-items: center;
+    text-align: center;
+  }
+  .hero h1 {
+    max-width: 16em;
+    font-size: 4rem;
+  }
+  .sub {
+    max-width: 38em;
+  }
+  .give {
+    width: 40rem;
+    max-width: 100%;
+  }
+  .give-next {
+    margin-inline: auto;
+  }
+  .hero .command {
+    text-align: left;
+  }
+  /* On one centred line, so only the first separator goes. */
+  .assure {
+    justify-content: center;
+    margin-left: 0;
+    clip-path: none;
+  }
+  .assure li:first-child {
+    padding-left: 0;
+  }
+  .assure li:first-child::before {
+    content: none;
+  }
+  .proof {
+    width: 100%;
+    max-width: 68rem;
+    margin-top: 36px;
+    text-align: left;
+  }
+
+  .steps li.pair {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 48px;
+    align-items: start;
+  }
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    align-items: start;
+    gap: 48px;
+  }
+  .split .shot.phone {
+    justify-self: start;
+  }
+  .facts {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 48px;
+  }
+}
+
+@media (max-width: 759px) {
+  main > .hero {
+    margin-top: 28px;
+  }
+  .hero h1 {
+    font-size: 2.25rem;
+  }
+  .sub {
+    margin-top: 14px;
+    font-size: 1.0625rem;
+  }
+  .give {
+    margin-top: 24px;
+  }
+  /* Under the thumb: the line, then a full-width Copy. */
+  .command.primary {
+    flex-direction: column;
+  }
+  .command.primary pre {
+    align-self: stretch;
+    padding: 14px 14px 6px;
+    font-size: 1rem;
+  }
+  .primary .copy {
+    min-height: 48px;
+    margin: 8px;
+  }
+  .assure {
+    margin-top: 18px;
+  }
+  .proof {
+    margin-top: 32px;
+  }
+  .screen.desk {
+    display: none;
+  }
+  .screen.phone {
+    width: min(300px, 82%);
+    margin: 0 auto;
+  }
+  .proof figcaption {
+    width: min(300px, 82%);
+    margin: 10px auto 0;
+  }
+}
+
 @media (max-width: 600px) {
   .bar nav {
     gap: 14px;
@@ -557,34 +738,19 @@ section > h2 {
   .bar nav a:first-child {
     display: none;
   }
-  main > .hero {
-    margin-top: 32px;
-  }
-  .hero h1 {
-    font-size: 2.25rem;
-  }
-  .lede {
-    font-size: 1.1875rem;
-  }
-  .command.primary pre {
-    font-size: 0.9375rem;
-    padding: 14px 12px;
-  }
   /* An install command wraps at its spaces, never inside its address. */
   .command:not(.primary) {
     flex-direction: column;
   }
   .command:not(.primary) pre {
     white-space: pre-wrap;
-    padding-bottom: 4px;
   }
   .command:not(.primary) .copy {
     align-self: flex-end;
     margin-top: 0;
     padding: 6px 14px;
   }
-  main > section,
-  main > figure {
+  main > section {
     margin-top: 72px;
   }
   section > h2 {
@@ -596,7 +762,7 @@ section > h2 {
     object-fit: cover;
     object-position: right center;
   }
-  /* The hero already shows the phone capture at this width. */
+  /* The hero's recording already shows this ask on a phone at this width. */
   .wide-only {
     display: none;
   }

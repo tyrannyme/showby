@@ -89,6 +89,10 @@ let page = readFileSync(join(src, "index.html"), "utf8");
 page = page.replace("{{STYLE_VERSION}}", version(join(src, "style.css")));
 page = page.replace("<!--{{SETUP}}-->", () => renderSetup(setup));
 page = captures(page);
+// A recording or poster by its address, with its content hash.
+page = page.replace(/\{\{capture:([^}]+)\}\}/g, (_, file: string) => {
+  return `/captures/${file}?v=${version(join(src, "captures", file))}`;
+});
 await Bun.write(join(dist, "index.html"), page);
 
 await Bun.write(join(dist, "setup.md"), setup);
@@ -105,6 +109,10 @@ const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
 const styleBytes = Bun.file(join(dist, "style.css")).size;
 const fonts = Object.keys(FROM_APP).filter((path) => path.startsWith("fonts/"));
 const fontBytes = fonts.reduce((sum, path) => sum + Bun.file(join(dist, path)).size, 0);
+const recordings = [...page.matchAll(/\/captures\/(hero-[\w-]+\.(?:webm|mp4|webp))/g)].map(
+  ([, file]) => `${file} ${kb(Bun.file(join(dist, "captures", file!)).size)}`,
+);
 console.log(
   `site built in ${dist}: page ${kb(Buffer.byteLength(page))}, styles ${kb(styleBytes)}, fonts ${kb(fontBytes)}, setup from ${setupPath === join(root, "SETUP.md") ? "SETUP.md" : setupPath}`,
 );
+if (recordings.length) console.log(`recordings: ${[...new Set(recordings)].join(", ")}`);

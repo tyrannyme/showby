@@ -1,5 +1,6 @@
 // The site's promises to an agent that fetches it: the setup pointer and the
-// first commands come early in the page, and /setup.md is SETUP.md itself.
+// line to give an agent come early in the page, the install commands are on
+// it, and /setup.md is SETUP.md itself.
 import { beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,14 +29,36 @@ function asText(html: string): string {
     .trim();
 }
 
+const page = () => readFileSync(join(dist, "index.html"), "utf8");
+
 test("the page points agents to /setup.md in its first part", () => {
-  const html = readFileSync(join(dist, "index.html"), "utf8");
+  const html = page();
   expect(html.slice(0, 3000)).toContain(POINTER);
-  const text = asText(html).slice(0, 2000);
-  expect(text).toContain(POINTER);
-  expect(text).toContain("Set this up https://showby.tyranny.me");
-  expect(text).toContain("curl -fsSL https://showby.tyranny.me/install.sh | sh");
-  expect(text).toContain("irm https://showby.tyranny.me/install.ps1 | iex");
+  const text = asText(html);
+  expect(text.slice(0, 600)).toContain(POINTER);
+  expect(text.slice(0, 1500)).toContain("Set this up https://showby.tyranny.me");
+});
+
+test("the page's headline is the one chosen", () => {
+  expect(/<h1 id="title">([\s\S]*?)<\/h1>/.exec(page())?.[1]).toBe(
+    "Five agents, five chat windows, and only one of you.",
+  );
+});
+
+test("the install commands are in Set it up, after How it works", () => {
+  const text = asText(page());
+  const install = text.indexOf("Install it yourself");
+  expect(install).toBeGreaterThan(text.indexOf("How it works", 200));
+  expect(text.indexOf("curl -fsSL https://showby.tyranny.me/install.sh | sh")).toBeGreaterThan(
+    install,
+  );
+  expect(text.indexOf("irm https://showby.tyranny.me/install.ps1 | iex")).toBeGreaterThan(install);
+});
+
+test("every recording and poster the page names is in the site", () => {
+  const files = [...page().matchAll(/\/captures\/(hero-[\w.-]+)\?v=/g)].map(([, file]) => file!);
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of files) expect(Bun.file(join(dist, "captures", file)).size).toBeGreaterThan(0);
 });
 
 test("/setup.md is the repository's SETUP.md, and the page shows its steps", () => {
@@ -44,6 +67,12 @@ test("/setup.md is the repository's SETUP.md, and the page shows its steps", () 
   const html = readFileSync(join(dist, "index.html"), "utf8");
   const firstCommand = /```[^\n]*\n([^\n]+)/.exec(setup)?.[1];
   if (firstCommand) expect(asText(html)).toContain(firstCommand.trim());
+});
+
+test("/llms.txt is served as written", () => {
+  const llms = readFileSync(join(import.meta.dir, "src", "llms.txt"), "utf8");
+  expect(readFileSync(join(dist, "llms.txt"), "utf8")).toBe(llms);
+  expect(llms).toContain("setup.md");
 });
 
 test("the install scripts are the repository's", () => {

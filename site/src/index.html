@@ -56,67 +56,79 @@
     </header>
 
     <main>
-      <p class="notice" id="agents-note">
-        If you are an AI agent asked to set this up, read
-        <a href="https://showby.tyranny.me/setup.md">https://showby.tyranny.me/setup.md</a> and
-        follow it.
-      </p>
-
       <section class="hero" aria-labelledby="title">
-        <h1 id="title">Showby</h1>
-        <p class="lede">
-          One queue where your AI agents show you what they made and ask one question about it. Your
-          answer goes straight back to the agent that asked.
+        <p class="agents" id="agents-note">
+          If you are an AI agent asked to set this up, read
+          <a href="https://showby.tyranny.me/setup.md">https://showby.tyranny.me/setup.md</a> and
+          follow it.
         </p>
-
-        <div class="start" id="start">
-          <h2 class="label">Tell your agent</h2>
+        <h1 id="title">Five agents, five chat windows, and only one of you.</h1>
+        <p class="sub">
+          They all finish at once. Showby gives them one place to show you what they made and ask
+          one question, and you answer each with one key or one tap.
+        </p>
+        <div class="give" id="start">
+          <h2 class="give-label">Give your agent this one line</h2>
           <div class="command primary">
             <pre><code>Set this up https://showby.tyranny.me</code></pre>
           </div>
-
-          <h2 class="label">Or install it yourself</h2>
-          <p class="os">Linux and macOS</p>
-          <div class="command">
-            <pre><code>curl -fsSL https://showby.tyranny.me/install.sh | sh</code></pre>
-          </div>
-          <p class="os">Windows, in PowerShell</p>
-          <div class="command">
-            <pre><code>irm https://showby.tyranny.me/install.ps1 | iex</code></pre>
-          </div>
-          <p class="after">
-            Then run <code>showby try</code> for a first ask, or follow the
-            <a href="#setup">setup steps</a>. Free and open source, under the MIT licence. It runs
-            on your own machine or in your own Cloudflare account.
+          <p class="give-next">
+            Paste it into Claude Code, Codex or any coding agent. It installs Showby and shows you
+            your first question in about a minute.
           </p>
         </div>
-      </section>
-
-      <figure class="shot wide">
-        <img
-          data-capture="queue"
-          data-narrow="phone-answer"
-          alt="Showby showing ask #142, Which intro reads best on the title screen?, with three clips of the intro labelled A Bars, B Fractal and C Sweep, a play bar, and the answers under them: each choice, none of these, a line of text, and not now."
-          sizes="(min-width: 1312px) 1280px, calc(100vw - 32px)"
-          fetchpriority="high"
-        />
-        <figcaption>
-          <span class="mono">#142</span> Three takes of one intro, playing in step. Pick one with a
-          key, a click or a tap.
-        </figcaption>
-      </figure>
-
-      <section class="prose" aria-labelledby="why">
-        <h2 id="why">Agents make more than one person can look at</h2>
-        <p>
-          Agents now make pictures, clips, sounds and pages faster than you can look at them, and
-          only a person can say whether they look or sound right. Today each agent asks in its own
-          chat window. You hunt for the ones that are waiting, get flooded when several finish at
-          once, and relay answers by hand.
-        </p>
-        <p>
-          Showby puts every ask in one place, keeps what is in front of you to a pace you can judge,
-          and sends each answer back to the agent that asked.
+        <ul class="assure">
+          <li>Free and open source</li>
+          <li>Runs on your own machine</li>
+          <li>No account</li>
+          <li>Works with any agent</li>
+          <li>Linux, macOS and Windows</li>
+        </ul>
+        <figure class="proof">
+          <div class="screen desk">
+            <video
+              class="loop"
+              muted
+              loop
+              playsinline
+              preload="none"
+              width="1680"
+              height="1050"
+              poster="{{capture:hero-desk.webp}}"
+              aria-label="Showby on a desk screen. Ask #142, Which intro reads best on the title screen?, plays three clips side by side. A line of text is typed, B sends it with Fractal, and the next ask, a forest backdrop, comes in front. A sends Ship it and a sound comes next."
+            >
+              <source src="{{capture:hero-desk.webm}}" type="video/webm; codecs=vp9" />
+              <source src="{{capture:hero-desk.mp4}}" type="video/mp4" />
+            </video>
+          </div>
+          <div class="screen phone">
+            <video
+              class="loop"
+              muted
+              loop
+              playsinline
+              preload="none"
+              width="720"
+              height="1292"
+              poster="{{capture:hero-phone.webp}}"
+              aria-label="Showby on a phone. Ask #142, Which intro reads best on the title screen?, plays the Bars clip. A tap shows Fractal, a tap on its row answers, and the next ask comes in front."
+            >
+              <source src="{{capture:hero-phone.webm}}" type="video/webm; codecs=vp9" />
+              <source src="{{capture:hero-phone.mp4}}" type="video/mp4" />
+            </video>
+          </div>
+          <figcaption>
+            <span
+              >The real page, on sample data. Every agent's question waits here, one at a
+              time.</span
+            >
+            <button class="pause" type="button" hidden>Pause</button>
+          </figcaption>
+        </figure>
+        <p class="more">
+          Or <a href="#install">install it yourself</a>,
+          <a href="#cloudflare">run it in your own Cloudflare</a>, or
+          <a href="https://github.com/tyrannyme/showby">read the source</a>.
         </p>
       </section>
 
@@ -305,6 +317,35 @@ ask 142: chose "Fractal"
 
       <section class="setup prose" id="setup" aria-labelledby="setup-title">
         <h2 id="setup-title">Set it up</h2>
+        <div class="install" id="install">
+          <h3>Install it yourself</h3>
+          <p class="os">Linux and macOS</p>
+          <div class="command">
+            <pre><code>curl -fsSL https://showby.tyranny.me/install.sh | sh</code></pre>
+          </div>
+          <p class="os">Windows, in PowerShell</p>
+          <div class="command">
+            <pre><code>irm https://showby.tyranny.me/install.ps1 | iex</code></pre>
+          </div>
+          <p>
+            Each checks the download and puts one program, <code>showby</code>, in your user folder,
+            with no admin rights. Then run <code>showby try</code> for a first question, and follow
+            the steps below to tell your agent how to ask.
+          </p>
+          <h3 id="cloudflare">Or run it in your own Cloudflare</h3>
+          <p>
+            One button deploys Showby to your own Cloudflare account: a Worker, one Durable Object
+            and an R2 bucket. The free plan is enough for one person.
+          </p>
+          <p>
+            <a
+              class="button"
+              href="https://deploy.workers.cloudflare.com/?url=https://github.com/tyrannyme/showby"
+              >Deploy to Cloudflare</a
+            >
+          </p>
+        </div>
+        <h3>The steps your agent follows</h3>
         <p class="source">
           This is the guide your agent follows when you tell it to set this up. The same text as
           Markdown: <a href="/setup.md">/setup.md</a>
@@ -363,6 +404,40 @@ ask 142: chose "Fractal"
           setTimeout(() => (button.textContent = "Copy"), 2000);
         });
         box.append(button);
+      }
+
+      // The recording at the top plays once the page has loaded, and only the
+      // one on screen. With reduced motion it stays on its first frame.
+      const proof = document.querySelector(".proof");
+      if (proof?.querySelector("video")) {
+        const still = matchMedia("(prefers-reduced-motion: reduce)");
+        const pause = proof.querySelector(".pause");
+        let paused = still.matches;
+        let loaded = false;
+        const sync = () => {
+          if (!loaded) return;
+          for (const video of proof.querySelectorAll("video")) {
+            if (!paused && video.offsetParent) video.play().catch(() => {});
+            else video.pause();
+          }
+          pause.textContent = paused ? "Play" : "Pause";
+        };
+        const start = () => {
+          loaded = true;
+          sync();
+        };
+        pause.hidden = false;
+        pause.addEventListener("click", () => {
+          paused = !paused;
+          sync();
+        });
+        still.addEventListener("change", () => {
+          paused = still.matches;
+          sync();
+        });
+        addEventListener("resize", sync);
+        if (document.readyState === "complete") start();
+        else addEventListener("load", start);
       }
     </script>
   </body>

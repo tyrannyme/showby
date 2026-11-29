@@ -28,6 +28,8 @@ export type Page = {
   until: (expression: string, ms?: number) => Promise<void>;
   /** A PNG of the viewport, of the whole page with `full`, or of one region. */
   shot: (options?: { full?: boolean; clip?: Clip }) => Promise<Uint8Array>;
+  /** Calls `handler` with the params of each event of this name from the page. */
+  on: (method: string, handler: (params: any) => void) => void;
   close: () => Promise<void>;
 };
 
@@ -88,8 +90,10 @@ export async function launch(args: string[] = []): Promise<Browser> {
 
   let next = 0;
   const pending = new Map<number, Pending>();
+  const listeners = new Map<string, (params: any) => void>();
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(String(event.data));
+    if (message.method) listeners.get(`${message.sessionId}:${message.method}`)?.(message.params);
     const waiter = message.id === undefined ? undefined : pending.get(message.id);
     if (!waiter) return;
     pending.delete(message.id);
@@ -174,6 +178,9 @@ export async function launch(args: string[] = []): Promise<Browser> {
           }
           const { data } = await send("Page.captureScreenshot", params);
           return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        },
+        on(method, handler) {
+          listeners.set(`${sessionId}:${method}`, handler);
         },
         async close() {
           await call("Target.closeTarget", { targetId });
