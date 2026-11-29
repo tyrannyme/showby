@@ -8,6 +8,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { RecentNotifications } from "@/components/notify-log";
 import { client } from "@/lib/client";
 import {
   can,
@@ -192,6 +193,7 @@ export function ThisDevice({ admin }: { admin: boolean }) {
       <Problem error={devices.error ?? remove.error} />
 
       {admin && <NotifySettings />}
+      {admin && <RecentNotifications />}
     </section>
   );
 }

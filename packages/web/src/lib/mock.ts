@@ -17,6 +17,7 @@ import {
   type Passkey,
   type ProjectSummary,
   type PushDevice,
+  type PushLogEntry,
   type Session,
   type Settings,
   type ShowbyClient,
@@ -388,6 +389,89 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       },
     ],
   ]);
+  // The notification log, newest first: why each notification went or did not.
+  const laptop = { id: 1, label: "Firefox on Linux" };
+  const SERVICE = "push.example";
+  const logAt = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const pushLog: PushLogEntry[] = [
+    { kind: "queue", outcome: "nothing", attempt: 1, asks: 1, at: logAt(12) },
+    { kind: "queue", outcome: "gap", asks: 1, at: logAt(14), next: logAt(12) },
+    { kind: "queue", outcome: "looking", asks: 2, at: logAt(41) },
+    {
+      kind: "queue",
+      outcome: "sent",
+      device: laptop,
+      attempt: 2,
+      service: SERVICE,
+      status: 201,
+      ms: 288,
+      asks: 3,
+      at: logAt(60),
+    },
+    {
+      kind: "queue",
+      outcome: "failed",
+      device: laptop,
+      attempt: 1,
+      service: SERVICE,
+      status: 503,
+      ms: 1204,
+      asks: 3,
+      at: logAt(61),
+      next: logAt(60),
+    },
+    {
+      kind: "held",
+      outcome: "sent",
+      device: laptop,
+      attempt: 1,
+      service: SERVICE,
+      status: 201,
+      ms: 342,
+      asks: 1,
+      at: logAt(95),
+    },
+    { kind: "queue", outcome: "looking", asks: 1, at: logAt(130) },
+    {
+      kind: "queue",
+      outcome: "sent",
+      device: laptop,
+      attempt: 1,
+      service: SERVICE,
+      status: 201,
+      ms: 251,
+      asks: 2,
+      at: logAt(60 * 20),
+    },
+    { kind: "queue", outcome: "gap", asks: 1, at: logAt(60 * 20 + 3), next: logAt(60 * 20) },
+    {
+      kind: "test",
+      outcome: "sent",
+      device: laptop,
+      attempt: 1,
+      service: SERVICE,
+      status: 201,
+      ms: 410,
+      at: logAt(60 * 26),
+    },
+    { kind: "queue", outcome: "off", asks: 1, at: logAt(60 * 30) },
+    { kind: "queue", outcome: "no_devices", asks: 2, at: logAt(60 * 96) },
+    // Older days: a sent one and a held-back one, twice a day.
+    ...Array.from({ length: 12 }, (_, day) => [
+      {
+        kind: "queue",
+        outcome: "sent",
+        device: laptop,
+        attempt: 1,
+        service: SERVICE,
+        status: 201,
+        ms: 230 + day * 7,
+        asks: 1 + (day % 3),
+        at: logAt(60 * (100 + day * 24)),
+      },
+      { kind: "queue", outcome: "looking", asks: 1, at: logAt(60 * (104 + day * 24)) },
+    ]).flat(),
+  ].map((entry, index, all) => ({ id: all.length - index, ...entry }) as PushLogEntry);
   // Three projects: the game, its web site, and its tools, paused.
   const paused = new Set<string>(["tools"]);
   let focus: string | null = null;
@@ -1055,6 +1139,9 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       }
       for (const device of to) device.lastSentAt = new Date().toISOString();
       return { sent: to.length > 0, devices: to.length };
+    },
+    async pushLog(input) {
+      return { entries: copy(pushLog.slice(0, input?.limit ?? 200)) };
     },
     async hasBlob() {
       return true;
