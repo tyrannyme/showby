@@ -1,4 +1,4 @@
-// The deck's settings: grouped rows with large targets.
+// Settings: the desk's sections, and the deck's grouped rows with large targets.
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import { Link } from "wouter";
@@ -66,4 +66,30 @@ export function Row({
     );
   // A row holding a switch is a label, so the whole row toggles it.
   return <label className={row}>{body}</label>;
+}
+
+/** A part of the desk's settings: a title, a line about it, and what it holds. */
+export function Section({
+  title,
+  note,
+  id,
+  children,
+}: {
+  title: string;
+  note?: string;
+  id?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      className="flex scroll-mt-4 flex-col gap-3 border-t border-line pt-5 first:border-t-0 first:pt-0"
+    >
+      <div>
+        <h2 className="text-base font-medium">{title}</h2>
+        {note && <p className="text-xs text-dim">{note}</p>}
+      </div>
+      {children}
+    </section>
+  );
 }

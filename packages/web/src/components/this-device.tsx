@@ -9,9 +9,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { client } from "@/lib/client";
-import { can, describe, keys, queryClient, useMe, useSettings } from "@/lib/data";
+import {
+  can,
+  describe,
+  doneOfferingPasskey,
+  keys,
+  queryClient,
+  signedInHere,
+  useMe,
+  useOfferPasskey,
+  useSettings,
+} from "@/lib/data";
 import { installState, unblockHint, type InstallState, type PushState } from "@/lib/device";
 import { relative, rough } from "@/lib/format";
+import { addPasskey, passkeysHere } from "@/lib/passkeys";
+import { passkeyProblem } from "@/lib/webauthn";
 import {
   label,
   pushKeys,
@@ -79,7 +91,7 @@ export function ThisDevice({ admin }: { admin: boolean }) {
   return (
     <section className="flex flex-col gap-3">
       <div>
-        <h2 className="text-base font-medium">This device</h2>
+        <h2 className="text-base font-medium">Notifications</h2>
         <p className="text-xs text-dim">
           One notification when asks arrive for you or are held for a second look, not one per ask,
           and none while Showby is open in front of you.
@@ -305,7 +317,8 @@ function useFirstRun() {
  */
 export function useFirstRunScreen(): boolean {
   const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-  return useFirstRun().offer === "notify" && touch;
+  // A device that just signed in gets slim lines instead, so the queue is not held up.
+  return useFirstRun().offer === "notify" && touch && !signedInHere();
 }
 
 /**
@@ -442,5 +455,75 @@ export function FirstRunScreen() {
         </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Once, after this device signed in with a code, a link or a token: a slim
+ * line offering a passkey, so next time needs no other device (D2). It sits
+ * above the queue, never over it, and goes once used or dismissed.
+ */
+export function PasskeyOffer({ deck }: { deck?: boolean }) {
+  const offered = useOfferPasskey();
+  const me = useMe();
+  const [said, setSaid] = useState<{ text: string; warn: boolean } | null>(null);
+  const add = useMutation({
+    mutationFn: addPasskey,
+    onSuccess: () => {
+      doneOfferingPasskey();
+      setSaid({ text: "Passkey added. Next time, sign in with it on this device.", warn: false });
+      void queryClient.invalidateQueries({ queryKey: keys.passkeys });
+    },
+    onError: (error) => {
+      const problem = passkeyProblem(error, "add");
+      setSaid({ text: problem.message, warn: problem.kind !== "cancelled" });
+    },
+  });
+  const answers = can(me.data?.scopes, "answer") || can(me.data?.scopes, "review");
+  if ((!offered && !said) || me.data?.open !== false || !answers || passkeysHere() !== "ok") {
+    return null;
+  }
+  const done = () => {
+    doneOfferingPasskey();
+    setSaid(null);
+  };
+  const button = cn(
+    "text-foreground underline decoration-line underline-offset-2 hover:decoration-foreground",
+    deck && "min-h-11 px-1 no-underline",
+  );
+  return (
+    <p
+      role="status"
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line text-dim",
+        deck ? "min-h-11 bg-surface py-1 pr-1 pl-4 text-[13px]" : "px-4 py-1.5 text-xs md:px-6",
+        said?.warn && "border-danger/45 text-foreground",
+      )}
+    >
+      {said ? (
+        <span className="min-w-0 flex-1">{said.text}</span>
+      ) : (
+        <>
+          <span className="min-w-0 flex-1 sm:flex-none">
+            Sign in next time with your fingerprint, face or device PIN.
+          </span>
+          <button
+            type="button"
+            disabled={add.isPending}
+            className={button}
+            onClick={() => add.mutate()}
+          >
+            {add.isPending ? "Adding…" : "Add a passkey"}
+          </button>
+        </>
+      )}
+      <button
+        type="button"
+        className={cn("ml-auto hover:text-foreground", deck && "min-h-11 px-2.5")}
+        onClick={done}
+      >
+        {said && !said.warn ? "Done" : "Dismiss"}
+      </button>
+    </p>
   );
 }

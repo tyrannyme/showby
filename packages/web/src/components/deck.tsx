@@ -1120,7 +1120,7 @@ export function MenuSheet({ me, pages }: { me: Me; pages: { id: string; name: st
               ? "Sample data"
               : me.open
                 ? "On this machine, no sign-in needed"
-                : "Signed in with a token"}
+                : `Signed in as ${me.session?.label ?? "this device"}`}
           </span>
           {!me.open && (
             <button

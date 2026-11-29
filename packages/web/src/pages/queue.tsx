@@ -28,7 +28,12 @@ import {
 } from "@/components/deck";
 import { Key } from "@/components/key";
 import { FocusWords } from "@/components/projects";
-import { FirstRun, FirstRunScreen, useFirstRunScreen } from "@/components/this-device";
+import {
+  FirstRun,
+  FirstRunScreen,
+  PasskeyOffer,
+  useFirstRunScreen,
+} from "@/components/this-device";
 import { AskHeader, Stage, useKeys, useStage, type StageState } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { client, onEvent } from "@/lib/client";
@@ -237,6 +242,7 @@ export function QueuePage() {
             {notice.text}
           </DeckNotice>
         )}
+        <PasskeyOffer deck />
         <FirstRun deck />
         <FocusBar focus={queue.data.focus} paused={queue.data.paused} />
         {current ? (
@@ -261,6 +267,7 @@ export function QueuePage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 gap-4">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <PasskeyOffer />
           <FirstRun />
           {notice && (
             <p

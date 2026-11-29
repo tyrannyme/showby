@@ -71,9 +71,9 @@ export function createPairOnce(secret: string | null) {
     send<T>(post: (secret: string) => Promise<T>): Promise<T> | null {
       if (sent) return sent as Promise<T>;
       if (held === null) return null;
-      const secret = held;
+      const taken = held;
       held = null;
-      sent = post(secret);
+      sent = post(taken);
       return sent as Promise<T>;
     },
   };

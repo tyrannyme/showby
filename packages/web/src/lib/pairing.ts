@@ -115,7 +115,11 @@ export function madeByWords(row: Lineage): string | null {
   if (kind === "person") return "from the person token";
   if (kind === "token") return named ? `from the token ${named}` : "from a token";
   if (kind === "passkey") return named ? `from the passkey ${named}` : "from a passkey";
-  if (kind === "session") return named ? `from ${named}` : "from another device";
+  if (kind === "session") {
+    const left = (made as { state?: unknown }).state;
+    const gone = left === "left" ? ", now signed out" : left === "lapsed" ? ", now lapsed" : "";
+    return named ? `from ${named}${gone}` : "from another device";
+  }
   return named ? `from ${named}` : null;
 }
 
@@ -127,12 +131,102 @@ export function viaWords(via: string): string {
   return via;
 }
 
-/** The question asked before ending something that takes others with it; null to end it at once. */
-export function endingQuestion(what: "device" | "passkey", row: Lineage): string | null {
+/**
+ * How a device got in and from what, in one phrase: "with the person token",
+ * "with the token orchestrator", "with the passkey Pixel", "with a code or
+ * link from Chrome on Mac".
+ */
+export function howWords(row: Lineage & { via: string }): string {
+  const made = row.madeBy as { kind?: unknown } | undefined;
+  if (row.via === "token" && made?.kind === "person") return "with the person token";
+  if (row.via === made?.kind) {
+    return madeByWords(row)!.replace(/^from /, "with ");
+  }
+  const from = madeByWords(row);
+  return from ? `${viaWords(row.via)} ${from}` : viaWords(row.via);
+}
+
+/**
+ * Whether a listed device is still signed in. A device that signed itself
+ * out ("left") or went unused for 90 days ("lapsed") stays listed while
+ * devices or passkeys made from it are live. Rows without the field are live.
+ */
+export type RowState = "live" | "left" | "lapsed";
+
+export function stateOf(row: object): RowState {
+  const state = (row as { state?: unknown }).state;
+  return state === "left" || state === "lapsed" ? state : "live";
+}
+
+/** A few words for a device that is no longer signed in; null for a live one. */
+export function stateWords(state: RowState): string | null {
+  if (state === "left") return "Signed out";
+  if (state === "lapsed") return "Lapsed after 90 days unused";
+  return null;
+}
+
+/** "1 other device or passkey", "3 other devices and passkeys". */
+export function othersWords(n: number, other = true): string {
+  const word = other ? "other " : "";
+  return n === 1 ? `1 ${word}device or passkey` : `${n} ${word}devices and passkeys`;
+}
+
+/**
+ * The question asked before throwing out something that takes others with
+ * it; null to do it at once. `takesThisDevice` says this device is among them.
+ */
+export function endingQuestion(
+  what: "device" | "passkey",
+  row: Lineage,
+  takesThisDevice = false,
+): string | null {
   const n = descendantsOf(row);
   if (n === 0) return null;
-  const others = n === 1 ? "1 other device or passkey" : `${n} other devices and passkeys`;
+  const self = takesThisDevice ? " This device is one of them, so it will be signed out too." : "";
+  if (stateOf(row) !== "live") {
+    return `Sign out everything from it? ${othersWords(n, false)} signed in from it will end.${self}`;
+  }
+  const others = othersWords(n);
   return what === "device"
-    ? `Sign it out? ${others} signed in from it will end too.`
-    : `Remove it? ${others} signed in with it will end too.`;
+    ? `Sign it out? ${others} signed in from it will end too.${self}`
+    : `Remove it? ${others} signed in with it will end too.${self}`;
+}
+
+/** What a sign-out or a removal ended, from the server's `ended`, in one line. */
+export function endedWords(what: "device" | "passkey", ended: unknown): string {
+  const n = typeof ended === "number" && ended > 0 ? ended : 0;
+  const done = what === "device" ? "Signed out" : "Removed";
+  return n === 0 ? `${done}.` : `${done}, with ${othersWords(n)}.`;
+}
+
+interface Linked {
+  id: number;
+  madeBy?: unknown;
+}
+
+/**
+ * True when throwing out `target` would end the device `current`: `target`
+ * is `current` or is found walking up from `current` through what made it.
+ */
+export function endsDevice(
+  target: { kind: "session" | "passkey"; id: number },
+  current: number | undefined,
+  rows: { sessions: readonly Linked[]; passkeys: readonly Linked[] },
+): boolean {
+  if (current === undefined) return false;
+  let at: { kind: string; id: number } | null = { kind: "session", id: current };
+  const seen = new Set<string>();
+  while (at && !seen.has(`${at.kind}:${at.id}`)) {
+    if (at.kind === target.kind && at.id === target.id) return true;
+    seen.add(`${at.kind}:${at.id}`);
+    const list = at.kind === "session" ? rows.sessions : rows.passkeys;
+    const made = list.find((row) => row.id === at!.id)?.madeBy as
+      | { kind?: unknown; id?: unknown }
+      | undefined;
+    at =
+      made && (made.kind === "session" || made.kind === "passkey") && typeof made.id === "number"
+        ? { kind: made.kind, id: made.id }
+        : null;
+  }
+  return false;
 }

@@ -3,23 +3,19 @@
 // sign-in link or its QR code opens.
 import { type Me, ShowbyError } from "@showby/protocol";
 import { cn } from "cn";
-import { Check, ChevronDown, ClipboardPaste } from "lucide-react";
+import { Check, ChevronDown, ClipboardPaste, Fingerprint } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { navigate } from "wouter/use-browser-location";
 import { DeckScreen, Plain } from "@/components/screens";
 import { Button } from "@/components/ui/button";
 import { client } from "@/lib/client";
 import { describe, signedIn, useMe } from "@/lib/data";
-import { deviceLabel } from "@/lib/device";
 import { pairLink } from "@/lib/pair-capture";
 import { pairStart } from "@/lib/pair-route";
+import { passkeysHere, signInWithPasskey, thisDeviceLabel } from "@/lib/passkeys";
 import { codeHint, formatCode, isWholeCode, readCode } from "@/lib/signin";
 import { useDeck } from "@/lib/use-layout";
-
-/** The name this device gives itself, such as "Chrome on Android". It can be renamed later. */
-export function thisDeviceLabel(): string {
-  return deviceLabel(navigator.userAgent, navigator.maxTouchPoints);
-}
+import { passkeyProblem } from "@/lib/webauthn";
 
 function framed(): boolean {
   try {
@@ -204,16 +200,78 @@ function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }
   );
 }
 
+/** Sign in with a passkey: first, and large, where this browser and address allow it (D2). */
+function PasskeyButton({
+  deck,
+  busy,
+  onBusy,
+}: {
+  deck: boolean;
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
+}) {
+  const [said, setSaid] = useState<{ text: string; quiet: boolean } | null>(null);
+  const [working, setWorking] = useState(false);
+  const run = async () => {
+    setWorking(true);
+    onBusy(true);
+    setSaid(null);
+    try {
+      signedIn(await signInWithPasskey(), "passkey");
+    } catch (error) {
+      const problem = passkeyProblem(error, "sign-in");
+      setSaid({
+        text: problem.message,
+        quiet: problem.kind === "cancelled" || problem.kind === "none-here",
+      });
+    } finally {
+      setWorking(false);
+      onBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <Button
+        className={cn(
+          "gap-2 rounded-lg bg-key text-key-foreground hover:bg-key/90",
+          deck ? "h-14 text-[17px]" : "h-12 text-base",
+        )}
+        disabled={busy}
+        onClick={() => void run()}
+      >
+        <Fingerprint className="size-5" />
+        {working ? "Waiting for the passkey…" : "Sign in with a passkey"}
+      </Button>
+      {said && (
+        <p role="status" className={cn("text-sm", said.quiet ? "text-dim" : "text-danger")}>
+          {said.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Or() {
+  return (
+    <div className="flex items-center gap-3 text-xs text-dim">
+      <span className="h-px flex-1 bg-line" />
+      or
+      <span className="h-px flex-1 bg-line" />
+    </div>
+  );
+}
+
 export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
   const deck = useDeck();
   const [busy, setBusy] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const done = (me: Me) => signedIn(me);
+  const passkeys = passkeysHere() === "ok";
   const sendCode = async (code: string) => {
     setBusy(true);
     setProblem(null);
     try {
-      done(await client.pair({ code, label: thisDeviceLabel() }));
+      signedIn(await client.pair({ code, label: thisDeviceLabel() }), "pairing");
     } catch (error) {
       // The server answers a wrong, spent, expired or voided code alike.
       setProblem(
@@ -233,7 +291,13 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
           {SIGNED_OUT_LINE}
         </p>
       )}
-      <CodeField deck={deck} busy={busy} onCode={(code) => void sendCode(code)} />
+      {passkeys && (
+        <>
+          <PasskeyButton deck={deck} busy={busy || passkeyBusy} onBusy={setPasskeyBusy} />
+          <Or />
+        </>
+      )}
+      <CodeField deck={deck} busy={busy || passkeyBusy} onCode={(code) => void sendCode(code)} />
       {busy && <p className="text-sm text-dim">Signing in…</p>}
       {problem && (
         <p className="text-sm text-danger" role="alert">
@@ -241,7 +305,7 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
         </p>
       )}
       <div className="border-t border-line pt-3">
-        <TokenFold deck={deck} onDone={done} />
+        <TokenFold deck={deck} onDone={(me) => signedIn(me, "token")} />
       </div>
     </>
   );
@@ -286,7 +350,7 @@ export function PairPage() {
     setPhase("sending");
     sending.then(
       (made) => {
-        signedIn(made);
+        signedIn(made, "pairing");
         navigate("/", { replace: true });
       },
       () => setPhase("failed"),

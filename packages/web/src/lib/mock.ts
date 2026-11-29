@@ -232,9 +232,26 @@ function build(spec: Spec, now: number): Ask {
  */
 export type MockMode = "open" | "remote" | "signed-out";
 
-/** Sessions and passkeys as the server is about to list them, with their lineage. */
-type MockSession = Session;
-type MockPasskey = Passkey;
+/** Where a sample device or passkey came from. */
+type Parent =
+  | { kind: "person" }
+  | { kind: "token"; id: number; label: string }
+  | { kind: "session" | "passkey"; id: number };
+
+/**
+ * Sessions and passkeys as the sample keeps them: each with its maker, and
+ * a session that left or lapsed kept while what it made is live, as the
+ * server lists them. `madeBy` and `descendants` are worked out on listing.
+ */
+type MockSession = Omit<Session, "madeBy" | "descendants" | "current" | "state"> & {
+  parent: Parent;
+  state: "live" | "left" | "lapsed" | "ended";
+};
+type MockPasskey = Omit<Passkey, "madeBy" | "descendants"> & { parent: Parent; ended?: boolean };
+
+/** Whether a sample row was made by the session or passkey named. */
+const madeFrom = (row: { parent: Parent }, kind: "session" | "passkey", id: number) =>
+  row.parent.kind === kind && "id" in row.parent && row.parent.id === id;
 
 /** A code the sample sign-in screen takes, besides one made on a sample device. */
 export const MOCK_CODE = "K7MW-3QXP";
@@ -350,40 +367,53 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
   let seq = 0;
 
   // Signed-in devices and passkeys, for a remote Showby. This browser is
-  // session 3, signed in with the laptop's code; it paired the phone.
+  // session 3, signed in with the person token, with a passkey of its own.
+  // The Linux laptop signed itself out but the phone it paired is still in;
+  // an Android phone lapsed, and its passkey still works.
   const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const ALL: Session["scopes"] = ["review", "answer", "watch", "admin"];
   let signedIn = mode === "remote";
   let current = 3;
-  let sessions: MockSession[] = [
+  const sessions: MockSession[] = [
     {
       id: 1,
       label: "Firefox on Linux",
-      scopes: ["review", "answer", "watch", "admin"],
+      scopes: ALL,
       via: "token",
       createdAt: ago(60 * 24 * 6),
-      lastUsedAt: ago(40),
-      descendants: 2,
-      madeBy: { kind: "person" },
+      lastUsedAt: ago(60 * 24 * 2),
+      parent: { kind: "person" },
+      state: "left",
+    },
+    {
+      id: 2,
+      label: "Chrome on Android",
+      scopes: ALL,
+      via: "pairing",
+      createdAt: ago(60 * 24 * 130),
+      lastUsedAt: ago(60 * 24 * 95),
+      parent: { kind: "person" },
+      state: "lapsed",
     },
     {
       id: 3,
       label: "Chrome on Mac",
-      scopes: ["review", "answer", "watch", "admin"],
-      via: "pairing",
+      scopes: ALL,
+      via: "token",
       createdAt: ago(60 * 26),
       lastUsedAt: ago(0),
-      descendants: 1,
-      madeBy: { kind: "session", label: "Firefox on Linux" },
+      parent: { kind: "person" },
+      state: "live",
     },
     {
       id: 4,
       label: "Safari on iPhone",
-      scopes: ["review", "answer", "watch", "admin"],
+      scopes: ["review", "answer", "watch"],
       via: "pairing",
-      createdAt: ago(60 * 3),
+      createdAt: ago(60 * 24 * 3),
       lastUsedAt: ago(12),
-      descendants: 0,
-      madeBy: { kind: "session", label: "Chrome on Mac" },
+      parent: { kind: "session", id: 1 },
+      state: "live",
     },
     {
       id: 5,
@@ -393,25 +423,99 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
       via: "token",
       createdAt: ago(60 * 24 * 2),
       lastUsedAt: ago(60 * 5),
-      descendants: 0,
-      madeBy: { kind: "token", label: "orchestrator" },
+      parent: { kind: "token", id: 2, label: "orchestrator" },
+      state: "live",
     },
   ];
-  let passkeys: MockPasskey[] = [
+  const passkeys: MockPasskey[] = [
     {
       id: 1,
-      label: "Firefox on Linux",
-      scopes: ["review", "answer", "watch", "admin"],
-      createdAt: ago(60 * 24 * 5),
+      label: "Chrome on Mac",
+      scopes: ALL,
+      createdAt: ago(60 * 25),
       lastUsedAt: ago(60 * 24),
-      descendants: 1,
-      madeBy: { kind: "session", label: "Firefox on Linux" },
+      parent: { kind: "session", id: 3 },
+    },
+    {
+      id: 2,
+      label: "Chrome on Android",
+      scopes: ALL,
+      createdAt: ago(60 * 24 * 120),
+      parent: { kind: "session", id: 2 },
     },
   ];
   /** Credential ids the fake authenticator holds, by passkey id. */
   const credentials = new Map<number, string>([[1, "bW9jay1wYXNza2V5LTE"]]);
   let pairing: { code: string; secret: string; expiresAt: number } | null = null;
   let pairingTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Live sessions and passkeys under one, however deep, through ones that left. */
+  function descendants(kind: "session" | "passkey", id: number): number {
+    let count = 0;
+    for (const each of sessions) {
+      if (each.state === "ended" || !madeFrom(each, kind, id)) continue;
+      count += (each.state === "live" ? 1 : 0) + descendants("session", each.id);
+    }
+    for (const each of passkeys) {
+      if (each.ended || !madeFrom(each, kind, id)) continue;
+      count += 1 + descendants("passkey", each.id);
+    }
+    return count;
+  }
+
+  /** Throw out everything under one; returns how many live ones ended. */
+  function endUnder(kind: "session" | "passkey", id: number): number {
+    let count = 0;
+    for (const each of sessions) {
+      if (each.state === "ended" || !madeFrom(each, kind, id)) continue;
+      count += each.state === "live" ? 1 : 0;
+      each.state = "ended";
+      count += endUnder("session", each.id);
+    }
+    for (const each of passkeys) {
+      if (each.ended || !madeFrom(each, kind, id)) continue;
+      each.ended = true;
+      credentials.delete(each.id);
+      count += 1 + endUnder("passkey", each.id);
+    }
+    return count;
+  }
+
+  function madeByOf(parent: Parent): Session["madeBy"] {
+    if (parent.kind === "person") return { kind: "person" };
+    if (parent.kind === "token") return { kind: "token", id: parent.id, label: parent.label };
+    if (parent.kind === "passkey") {
+      const passkey = passkeys.find((each) => each.id === parent.id && !each.ended);
+      return { kind: "passkey", id: parent.id, label: passkey?.label };
+    }
+    const session = sessions.find((each) => each.id === parent.id && each.state !== "ended");
+    return {
+      kind: "session",
+      id: parent.id,
+      label: session?.label,
+      ...(session && session.state !== "ended" ? { state: session.state } : {}),
+    };
+  }
+
+  function listed(session: MockSession): Session {
+    const { parent, state, ...rest } = session;
+    return {
+      ...copy(rest),
+      state: state === "ended" ? "left" : state,
+      current: signedIn && session.id === current,
+      madeBy: madeByOf(parent),
+      descendants: descendants("session", session.id),
+    };
+  }
+
+  function listedPasskey(passkey: MockPasskey): Passkey {
+    const { parent, ended: _ended, ...rest } = passkey;
+    return {
+      ...copy(rest),
+      madeBy: madeByOf(parent),
+      descendants: descendants("passkey", passkey.id),
+    };
+  }
 
   for (const spec of SPECS) {
     const ask = build(spec, now);
@@ -522,22 +626,20 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
     };
   }
 
-  /** A new session for this browser, made from `madeBy`. */
-  function signInAs(via: Session["via"], label: string | undefined, madeBy: MockSession["madeBy"]) {
+  /** A new session for this browser, made from `parent`. */
+  function signInAs(via: Session["via"], label: string | undefined, parent: Parent) {
     const id = Math.max(0, ...sessions.map((each) => each.id)) + 1;
-    sessions = [
-      ...sessions,
-      {
-        id,
-        label: label ?? "Chrome on Android",
-        scopes: ["review", "answer", "watch", "admin"],
-        via,
-        createdAt: new Date().toISOString(),
-        lastUsedAt: new Date().toISOString(),
-        descendants: 0,
-        madeBy,
-      },
-    ];
+    const at = new Date().toISOString();
+    sessions.push({
+      id,
+      label: label ?? "Chrome on Android",
+      scopes: ALL,
+      via,
+      createdAt: at,
+      lastUsedAt: at,
+      parent,
+      state: "live",
+    });
     current = id;
     signedIn = true;
     return meNow();
@@ -871,23 +973,24 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
     },
     async signOut() {
       if (mode === "open") return;
-      sessions = sessions.filter((each) => each.id !== current);
+      const session = sessions.find((each) => each.id === current);
+      if (session) session.state = "left";
       signedIn = false;
     },
     async pair(request) {
       await sleep(500);
-      const madeBy = { kind: "session" as const, id: 3, label: "Chrome on Mac" };
+      const from: Parent = { kind: "session", id: 3 };
       if ("secret" in request) {
         if (!pairing || request.secret !== pairing.secret) throw unusableCode();
         pairing = null;
-        return signInAs("pairing", request.label, madeBy);
+        return signInAs("pairing", request.label, from);
       }
       const code = normalizeCode(request.code);
       const made =
         pairing && normalizeCode(pairing.code) === code && pairing.expiresAt > Date.now();
       if (!made && code !== normalizeCode(MOCK_CODE)) throw unusableCode();
       if (made) pairing = null;
-      return signInAs("pairing", request.label, madeBy);
+      return signInAs("pairing", request.label, from);
     },
     async passkeyOptions() {
       return {
@@ -901,31 +1004,47 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
     async passkeySignIn(assertion) {
       await sleep(300);
       const found = [...credentials].find(([, id]) => id === assertion.credentialId);
-      const passkey = found && passkeys.find((each) => each.id === found[0]);
+      const passkey = found && passkeys.find((each) => each.id === found[0] && !each.ended);
       if (!passkey) throw unusablePasskey();
       passkey.lastUsedAt = new Date().toISOString();
-      return signInAs("passkey", assertion.label, { kind: "passkey", label: passkey.label });
+      return signInAs("passkey", assertion.label, { kind: "passkey", id: passkey.id });
     },
     async listSessions() {
       needSignedIn();
       return {
-        sessions: copy(sessions).map((each) => ({ ...each, current: each.id === current })),
+        sessions: sessions
+          .filter(
+            (each) =>
+              each.state === "live" ||
+              (each.state !== "ended" && descendants("session", each.id) > 0),
+          )
+          .map(listed),
       };
     },
     async revokeSession({ id }) {
       needSignedIn();
-      const before = sessions.length;
-      const ended = sessions.find((each) => each.id === id)?.descendants ?? 0;
-      sessions = sessions.filter((each) => each.id !== id);
-      if (id === current) signedIn = false;
-      return { revoked: sessions.length < before, ended: id === current ? 0 : ended };
+      const session = sessions.find((each) => each.id === id && each.state !== "ended");
+      if (!session) return { revoked: false, ended: 0 };
+      if (id === current) {
+        // Leaving: only this device ends; what it made stays.
+        session.state = "left";
+        signedIn = false;
+        return { revoked: true, ended: 0 };
+      }
+      // Throwing out: it and everything it made.
+      session.state = "ended";
+      const ended = endUnder("session", id);
+      if (sessions.find((each) => each.id === current)?.state === "ended") signedIn = false;
+      return { revoked: true, ended };
     },
     async renameSession({ id, label }) {
       needSignedIn();
       const session = sessions.find((each) => each.id === (id ?? current));
-      if (!session) throw new ShowbyError("not_found", `There is no signed-in device ${id}.`);
+      if (!session || session.state === "ended") {
+        throw new ShowbyError("not_found", `There is no signed-in device ${id}.`);
+      }
       session.label = label.trim();
-      return { ...copy(session), current: session.id === current };
+      return listed(session);
     },
     async startPairing(input) {
       needSignedIn();
@@ -937,29 +1056,24 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
         expiresAt: Date.now() + PAIRING_MINUTES * 60_000,
       };
       pairing = made;
+      const maker = current;
       // A phone opens the link a few seconds later, as one would.
       pairingTimer = setTimeout(() => {
         if (pairing !== made) return;
         pairing = null;
-        const label = input?.label ?? "Safari on iPhone";
+        const label = input?.label ?? "Chrome on Pixel";
         const id = Math.max(0, ...sessions.map((each) => each.id)) + 1;
-        sessions = [
-          ...sessions,
-          {
-            id,
-            label,
-            scopes: ["review", "answer", "watch", "admin"],
-            via: "pairing",
-            createdAt: new Date().toISOString(),
-            lastUsedAt: new Date().toISOString(),
-            descendants: 0,
-            madeBy: {
-              kind: "session",
-              id: current,
-              label: sessions.find((s) => s.id === current)?.label,
-            },
-          },
-        ];
+        const at = new Date().toISOString();
+        sessions.push({
+          id,
+          label,
+          scopes: ["review", "answer", "watch", "admin"],
+          via: "pairing",
+          createdAt: at,
+          lastUsedAt: at,
+          parent: { kind: "session", id: maker },
+          state: "live",
+        });
         emit("device.paired", undefined, { session: id, label, scopes: ["review", "answer"] });
       }, 6000);
       return {
@@ -1000,25 +1114,25 @@ export function createMockClient(now = Date.now(), mode: MockMode = "open") {
         label: input.label ?? session.label,
         scopes: session.scopes,
         createdAt: new Date().toISOString(),
-        descendants: 0,
-        madeBy: { kind: "session", label: session.label },
+        parent: { kind: "session", id: session.id },
       };
-      passkeys = [...passkeys, passkey];
+      passkeys.push(passkey);
       credentials.set(passkey.id, input.credentialId);
-      session.descendants = (session.descendants ?? 0) + 1;
-      return copy(passkey);
+      return listedPasskey(passkey);
     },
     async listPasskeys() {
       needSignedIn();
-      return { passkeys: copy(passkeys) };
+      return { passkeys: passkeys.filter((each) => !each.ended).map(listedPasskey) };
     },
     async removePasskey({ id }) {
       needSignedIn();
-      const before = passkeys.length;
-      const ended = passkeys.find((each) => each.id === id)?.descendants ?? 0;
-      passkeys = passkeys.filter((each) => each.id !== id);
+      const passkey = passkeys.find((each) => each.id === id && !each.ended);
+      if (!passkey) return { removed: false, ended: 0 };
+      passkey.ended = true;
       credentials.delete(id);
-      return { removed: passkeys.length < before, ended };
+      const ended = endUnder("passkey", id);
+      if (sessions.find((each) => each.id === current)?.state === "ended") signedIn = false;
+      return { removed: true, ended };
     },
   };
 

@@ -1,16 +1,17 @@
 // Settings: this device, then the pace numbers, held lanes, tokens, themes and
 // plugins. Only an admin may change those; anyone who may watch can read them.
 // Anyone who answers or reviews may set up this device without watching.
-import { Scope, type Settings, type Theme, type Token } from "@showby/protocol";
+import { type Me, Scope, type Settings, type Theme, type Token } from "@showby/protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { PlainTop } from "@/components/deck";
-import { Group, Row } from "@/components/rows";
+import { Group, Row, Section } from "@/components/rows";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { DeckDevices, DevicesSection } from "@/components/devices";
 import { ThisDevice } from "@/components/this-device";
 import { installState } from "@/lib/device";
 import { sendTest, turnOff, turnOn, usePushDevices, usePushState } from "@/lib/push";
@@ -19,6 +20,7 @@ import { useDeck } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, describe, keys, queryClient, useMe, useSettings, useThemes } from "@/lib/data";
 import { relative } from "@/lib/format";
+import { stateOf } from "@/lib/pairing";
 import {
   BUILTIN_THEMES,
   guessScheme,
@@ -30,26 +32,6 @@ import {
 import { activeTheme } from "@/lib/themes";
 import { setPreviewTheme } from "@/lib/use-theme";
 import { usePluginStatus } from "@/plugins";
-
-function Section({
-  title,
-  note,
-  children,
-}: {
-  title: string;
-  note?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="flex flex-col gap-3 border-t border-line pt-5 first:border-t-0 first:pt-0">
-      <div>
-        <h2 className="text-base font-medium">{title}</h2>
-        {note && <p className="text-xs text-dim">{note}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 function Problem({ error }: { error: unknown }) {
   if (!error) return null;
@@ -63,7 +45,8 @@ function Problem({ error }: { error: unknown }) {
 
 /** The parts of Settings the deck opens as pages of their own. */
 const PARTS = {
-  device: "This device",
+  devices: "Devices",
+  device: "Notifications",
   pace: "Pace and held lanes",
   themes: "Themes",
   tokens: "Tokens",
@@ -80,6 +63,16 @@ export function SettingsPage({ part }: { part?: string }) {
   if (deck) {
     if (part && part in PARTS) {
       const which = part as Part;
+      if (which === "devices") {
+        return (
+          <>
+            <PlainTop title={PARTS.devices} back="/settings" />
+            <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+var(--deck-bottom))]">
+              {me.data && !me.data.open && <DeckDevices me={me.data} />}
+            </div>
+          </>
+        );
+      }
       return (
         <>
           <PlainTop title={PARTS[which]} back="/settings" />
@@ -100,6 +93,7 @@ export function SettingsPage({ part }: { part?: string }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-6 md:px-6">
       {notified && <ThisDevice admin={admin} />}
+      {me.data && !me.data.open && <DevicesSection me={me.data} focus={part === "devices"} />}
       {watch && !admin && (
         <p className="text-dim">You can read these settings. Changing them needs an admin token.</p>
       )}
@@ -888,7 +882,7 @@ function DeckSettings({
               />
             )}
             <Row
-              name="Devices"
+              name="Notified devices"
               hint="Every device with notifications"
               value={devices.data?.length ?? "–"}
               href="/settings/device"
@@ -905,6 +899,7 @@ function DeckSettings({
             The push service refused it. Turn notifications off and on again.
           </p>
         )}
+        {!open && me.data && <DeckSigningIn me={me.data} admin={admin} />}
         {watch && s && (
           <>
             <Group title="Pace">
@@ -957,15 +952,6 @@ function DeckSettings({
           {admin && (
             <Row name="Tokens" value={tokens.data?.length ?? "–"} href="/settings/tokens" />
           )}
-          {!open && (
-            <Row
-              name="Sign out"
-              onClick={async () => {
-                await client.signOut().catch(() => {});
-                window.location.assign("/");
-              }}
-            />
-          )}
           {open && <Row name="On this machine" hint="No sign-in needed here" />}
         </Group>
         {watch && !admin && (
@@ -975,5 +961,50 @@ function DeckSettings({
         )}
       </div>
     </>
+  );
+}
+
+/** The deck's way into Devices: this device, signing in another, passkeys, every device. */
+function DeckSigningIn({ me, admin }: { me: Me; admin: boolean }) {
+  const sessions = useQuery({
+    queryKey: keys.sessions,
+    queryFn: async () => (await client.listSessions()).sessions,
+    enabled: admin,
+  });
+  const passkeys = useQuery({
+    queryKey: keys.passkeys,
+    queryFn: async () => (await client.listPasskeys()).passkeys,
+    enabled: admin,
+  });
+  const pairs = can(me.scopes, "answer") || can(me.scopes, "review");
+  const live = sessions.data?.filter((row) => stateOf(row) === "live").length;
+  return (
+    <Group title="Signing in">
+      <Row
+        name={me.session?.label ?? "This device"}
+        hint="This device: rename it or sign it out"
+        href="/settings/devices"
+      />
+      {pairs && (
+        <Row
+          name="Sign in another device"
+          hint="With a QR code or a short code"
+          href="/settings/devices"
+        />
+      )}
+      {admin && (
+        <Row name="Passkeys" value={passkeys.data?.length ?? "–"} href="/settings/devices" />
+      )}
+      {admin && <Row name="Signed-in devices" value={live ?? "–"} href="/settings/devices" />}
+      <Row
+        name="Sign out"
+        hint="Other devices stay signed in"
+        danger
+        onClick={async () => {
+          await client.signOut().catch(() => {});
+          window.location.assign("/");
+        }}
+      />
+    </Group>
   );
 }

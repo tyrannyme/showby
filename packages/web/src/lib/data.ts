@@ -51,34 +51,62 @@ export function useSignedOut(): boolean {
   return useSyncExternalStore(onSignedOut, wasSignedOut);
 }
 
-const NEW_DEVICE = "showby.newDevice";
+/** Set when this device signed in on the page; the passkey offer shows while it is. */
+const OFFER_PASSKEY = "showby.offerPasskey";
+/** Set once this device has signed in on the page at all. */
+const SIGNED_IN_HERE = "showby.signedInHere";
 
-/** Signed in just now, by any way: the page carries on as this person, and offers what helps next time. */
-export function signedIn(me: Me) {
-  queryClient.setQueryData(keys.me, me);
-  signedInAgain();
+function store(key: string, value: string | null) {
   try {
-    localStorage.setItem(NEW_DEVICE, "1");
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
   } catch {
-    // Not offered; no harm.
+    // Not kept; at worst an offer shows again or not at all.
   }
 }
 
-/** True once after this device signed in, until the offer is used or dismissed. */
-export function isNewDevice(): boolean {
+function stored(key: string): boolean {
   try {
-    return localStorage.getItem(NEW_DEVICE) === "1";
+    return localStorage.getItem(key) === "1";
   } catch {
     return false;
   }
 }
 
-export function doneWithNewDevice() {
-  try {
-    localStorage.removeItem(NEW_DEVICE);
-  } catch {
-    // It shows again next time.
-  }
+/**
+ * Signed in just now: the page carries on as this person, and offers what
+ * helps next time. A device that signed in with a passkey is not offered
+ * another. (Being signed out already dropped what the page held.)
+ */
+export function signedIn(me: Me, via: "token" | "pairing" | "passkey") {
+  queryClient.setQueryData(keys.me, me);
+  signedInAgain();
+  store(SIGNED_IN_HERE, "1");
+  store(OFFER_PASSKEY, via === "passkey" ? null : "1");
+  for (const listener of offerListeners) listener();
+}
+
+const offerListeners = new Set<() => void>();
+
+/** True after this device signed in on the page, until the passkey offer is used or dismissed. */
+export function useOfferPasskey(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      offerListeners.add(listener);
+      return () => offerListeners.delete(listener);
+    },
+    () => stored(OFFER_PASSKEY),
+  );
+}
+
+export function doneOfferingPasskey() {
+  store(OFFER_PASSKEY, null);
+  for (const listener of offerListeners) listener();
+}
+
+/** True once this device has signed in on the page: first-run offers are slim lines, not a screen. */
+export function signedInHere(): boolean {
+  return stored(SIGNED_IN_HERE);
 }
 
 export function useMe() {
