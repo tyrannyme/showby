@@ -2,7 +2,7 @@
 // in, and passkeys. The shapes and operations live here, apart from the rest
 // of the protocol, and are spread into OPERATIONS.
 import { z } from "zod";
-import { Scope } from "./model.ts";
+import { MadeBy, Scope, ThrowOut } from "./model.ts";
 import type { OperationScope } from "./operations.ts";
 
 function op<I extends z.ZodType, O extends z.ZodType>(scope: OperationScope, input: I, output: O) {
@@ -32,22 +32,6 @@ const Base64url = (max: number) =>
 /** How a session was made. */
 export const SessionVia = z.enum(["token", "pairing", "passkey"]);
 export type SessionVia = z.infer<typeof SessionVia>;
-
-/**
- * What really made a device or passkey: the token or person token it came
- * from, or the session or passkey that made it. It never changes, even after
- * the maker signs itself out.
- */
-export const MadeBy = z.object({
-  kind: z.enum(["person", "token", "session", "passkey"]),
-  /** The token's, session's or passkey's id; absent for the person token. */
-  id: z.number().int().optional(),
-  /** Its name or label, when it still exists. */
-  label: z.string().optional(),
-  /** For a session maker: whether it is still signed in, or has left or lapsed. */
-  state: z.enum(["live", "left", "lapsed"]).optional(),
-});
-export type MadeBy = z.infer<typeof MadeBy>;
 
 /**
  * live    signed in and working
@@ -200,11 +184,7 @@ export const DEVICE_OPERATIONS = {
    * needs admin: that is throwing it out, and everything it made ends too
    * (`ended` counts those).
    */
-  revokeSession: op(
-    null,
-    Id,
-    z.object({ revoked: z.boolean(), ended: z.number().int().nonnegative() }),
-  ),
+  revokeSession: op(null, Id, ThrowOut.extend({ revoked: z.boolean() })),
   /**
    * Rename a device. Without `id`, the session that asks. A session holding
    * answer or review may rename itself; renaming another needs admin.
@@ -230,11 +210,7 @@ export const DEVICE_OPERATIONS = {
    * Remove a passkey: it is thrown out, with every session and passkey that
    * came from it, however deep (`ended` counts those).
    */
-  removePasskey: op(
-    "admin",
-    Id,
-    z.object({ removed: z.boolean(), ended: z.number().int().nonnegative() }),
-  ),
+  removePasskey: op("admin", Id, ThrowOut.extend({ removed: z.boolean() })),
 } as const;
 
 /**

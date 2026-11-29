@@ -163,7 +163,14 @@ export function createApp(deps: AppDeps): App {
     const key = sha256Hex(old);
     let made = recentUpgrades.get(key)?.made;
     if (!made || !core.sessionInfo(made.actor.sessionId!)) {
-      made = core.createSession(grantOf(actor, deviceLabel(request.headers.get("user-agent"))));
+      try {
+        made = core.createSession(grantOf(actor, deviceLabel(request.headers.get("user-agent"))));
+      } catch (error) {
+        // An old cookie that cannot be exchanged, as at a limit, is signed
+        // out: the request goes on without it and the cookie is cleared.
+        if (error instanceof ShowbyError) return clearedCookie(isHttps(request));
+        throw error;
+      }
       recentUpgrades.set(key, { made, at });
       accessEnded();
     }

@@ -38,8 +38,19 @@ describe("showby signin", () => {
     expect(out).toContain("https://showby.example/pair#secret-part");
     expect(out).toContain("ABCD-EFGH");
     expect(out).toContain("for the next 10 minutes");
-    expect(out).toContain("review, answer, watch, admin");
+    // Admin is left out unless asked for.
+    expect(out).toContain("able to: review, answer, watch.");
     expect(out).toContain("▀");
+  });
+
+  test("D1: --admin adds admin to the scopes the device gets", async () => {
+    const client = fakeClient({ me: () => PERSON_ME, startPairing: pairing });
+    const h = harness(client);
+    expect(await h.run(["signin", "--admin", "--no-qr"])).toBe(0);
+    expect(client.calls.at(-1)?.args).toEqual([
+      { scopes: ["review", "answer", "watch", "admin"], label: undefined },
+    ]);
+    expect(h.out()).toContain("able to: review, answer, watch, admin.");
   });
 
   test("D1: --no-qr leaves the picture out, and --scope is passed on", async () => {
@@ -144,20 +155,28 @@ describe("showby devices", () => {
   });
 
   test("D4: revoke signs a device out by its id", async () => {
-    const client = fakeClient({ revokeSession: () => ({ revoked: true, ended: 2 }) });
+    const client = fakeClient({
+      revokeSession: () => ({ revoked: true, ended: 2, pluginsOff: 1 }),
+    });
     const h = harness(client);
     expect(await h.run(["devices", "revoke", "3"])).toBe(0);
     expect(client.calls).toEqual([{ method: "revokeSession", args: [{ id: 3 }] }]);
     expect(h.out()).toContain(
-      "signed out device 3, and 2 other devices and passkeys that it signed in",
+      "signed out device 3, and 2 other devices, passkeys and tokens that it signed in or made",
     );
+    expect(h.out()).toContain("switched off 1 plugin it had installed or changed");
   });
 
   test("D4: remove-passkey says how many others ended with it", async () => {
-    const client = fakeClient({ removePasskey: () => ({ removed: true, ended: 1 }) });
+    const client = fakeClient({
+      removePasskey: () => ({ removed: true, ended: 1, pluginsOff: 0 }),
+    });
     const h = harness(client);
     expect(await h.run(["devices", "remove-passkey", "1"])).toBe(0);
-    expect(h.out()).toContain("removed passkey 1, and 1 other device or passkey that came from it");
+    expect(h.out()).toContain(
+      "removed passkey 1, and 1 other device, passkey or token that came from it",
+    );
+    expect(h.out()).not.toContain("plugin");
   });
 
   test("D4: without admin the listing is refused with exit 2", async () => {
@@ -165,5 +184,43 @@ describe("showby devices", () => {
     const h = harness(client);
     expect(await h.run(["devices"])).toBe(2);
     expect(h.err()).toContain("admin");
+  });
+});
+
+describe("showby token", () => {
+  test("D4: token list shows what made each token, and revoke says what ended with it", async () => {
+    const client = fakeClient({
+      listTokens: () => ({
+        tokens: [
+          {
+            id: 1,
+            name: "agent",
+            scopes: ["ask"],
+            createdAt: "x",
+            madeBy: { kind: "person" },
+            descendants: 0,
+          },
+          {
+            id: 2,
+            name: "backup",
+            scopes: ["answer"],
+            createdAt: "x",
+            madeBy: { kind: "session", id: 3, label: "Phone", state: "left" },
+            descendants: 2,
+          },
+        ],
+      }),
+      revokeToken: () => ({ revoked: true, ended: 2, pluginsOff: 0 }),
+    });
+    const h = harness(client);
+    expect(await h.run(["token", "list"])).toBe(0);
+    expect(h.out()).toContain("   1  agent  ask  made by the person token");
+    expect(h.out()).toContain(
+      '   2  backup  answer  made by device 3 "Phone" (signed out)  (2 more end with it)',
+    );
+    expect(await h.run(["token", "revoke", "2"])).toBe(0);
+    expect(h.out()).toContain(
+      "revoked token 2, and 2 other devices, passkeys and tokens that came from it",
+    );
   });
 });

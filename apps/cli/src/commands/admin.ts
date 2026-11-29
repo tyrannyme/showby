@@ -7,6 +7,7 @@ import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect } from "../session.ts";
 import { count } from "../print.ts";
 import { uploadFiles } from "./ask.ts";
+import { madeByWords, others, pluginsOffLine } from "./devices.ts";
 
 function sub(command: string, argv: string[], verbs: string[]): [string, string[]] {
   const [verb, ...rest] = argv;
@@ -78,9 +79,10 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
       for (const t of tokens) {
         const project = t.project ? `  project ${t.project}` : "";
         const lane = t.lane ? `  lane ${t.lane}` : "";
+        const below = t.descendants ? `  (${t.descendants} more end with it)` : "";
         line(
           ctx.stdout,
-          `${String(t.id).padStart(4)}  ${t.name}  ${t.scopes.join(",")}${project}${lane}`,
+          `${String(t.id).padStart(4)}  ${t.name}  ${t.scopes.join(",")}${project}${lane}  ${madeByWords(t.madeBy)}${below}`,
         );
       }
     }
@@ -89,8 +91,15 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
   const { positionals } = parse("token", rest, {});
   const tokenId = id("token revoke", positionals[0], "a token id");
   const { client } = await connect(ctx);
-  const { revoked } = await client.revokeToken({ id: tokenId });
-  line(ctx.stdout, revoked ? `revoked token ${tokenId}` : `token ${tokenId} was already revoked`);
+  const { revoked, ended, pluginsOff } = await client.revokeToken({ id: tokenId });
+  line(
+    ctx.stdout,
+    revoked
+      ? `revoked token ${tokenId}${others(ended, "came from it")}`
+      : `token ${tokenId} was already revoked`,
+  );
+  const off = pluginsOffLine(pluginsOff);
+  if (off) line(ctx.stdout, off);
   return EXIT.done;
 }
 
@@ -160,7 +169,11 @@ export async function plugin(argv: string[], ctx: Context): Promise<number> {
     else {
       for (const p of plugins) {
         const state = p.enabled ? "on" : "off";
-        line(ctx.stdout, `${p.manifest.id}  ${p.manifest.version}  ${state}  ${p.manifest.name}`);
+        const by = p.madeBy ? `  ${madeByWords(p.madeBy).replace("made by", "by")}` : "";
+        line(
+          ctx.stdout,
+          `${p.manifest.id}  ${p.manifest.version}  ${state}  ${p.manifest.name}${by}`,
+        );
       }
     }
     return EXIT.done;

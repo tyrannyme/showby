@@ -125,7 +125,7 @@ describe("live sockets end with their sign-in", () => {
     const laptopLive = await browserSocket(h, laptop.cookie!);
     const phoneLive = await browserSocket(h, phone.cookie!);
     const revoked = await h.call("/api/revokeSession", { id: laptop.body.session.id }, h.bearer());
-    expect(revoked.body).toEqual({ revoked: true, ended: 1 });
+    expect(revoked.body).toMatchObject({ revoked: true, ended: 1 });
     expect(await within(laptopLive.closed)).toBe(4001);
     expect(await within(phoneLive.closed)).toBe(4001);
   });

@@ -164,11 +164,13 @@ const COMMANDS: Record<string, Command> = {
     run: login,
   },
   signin: {
-    usage: "showby signin [--label NAME] [--scope S]... [--no-qr] [--json]",
+    usage: "showby signin [--label NAME] [--scope S]... [--admin] [--no-qr] [--json]",
     about: "sign in another device, such as a phone, with a link, a picture or a short code",
     details: [
       "Prints a link, its QR code and a short code. Each works once, for 10 minutes.",
-      "The device gets your scopes without ask, unless --scope names others you hold.",
+      "The device gets your scopes without ask and without admin, unless --scope names others you hold.",
+      "--admin adds admin, which lets it make tokens, install plugins and sign other devices out;",
+      "a phone rarely needs it, and a stolen phone is worse with it.",
       "--label names the device; it can also name itself when it signs in.",
     ].join("\n"),
     run: signin,

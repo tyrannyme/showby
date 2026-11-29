@@ -144,8 +144,8 @@ describe("tokens", () => {
   test("W5: a revoked token no longer authenticates", () => {
     const r = rig();
     const { token, secret } = r.core.createToken(PERSON, { name: "x", scopes: ["watch"] });
-    expect(r.core.revokeToken(PERSON, { id: token.id })).toEqual({ revoked: true });
-    expect(r.core.revokeToken(PERSON, { id: token.id })).toEqual({ revoked: false });
+    expect(r.core.revokeToken(PERSON, { id: token.id })).toMatchObject({ revoked: true });
+    expect(r.core.revokeToken(PERSON, { id: token.id })).toMatchObject({ revoked: false });
     expect(r.core.authenticate(secret)).toBeNull();
     expect(r.core.listTokens(PERSON, undefined).tokens).toEqual([]);
   });

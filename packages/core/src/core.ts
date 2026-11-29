@@ -34,7 +34,7 @@ import {
   type VerdictInput,
 } from "@showby/protocol";
 import type { Core, CoreDeps, CoreOperationName, PushTarget, Sql, SqlValue } from "./ports.ts";
-import { createDevices } from "./devices.ts";
+import { createDevices, parentOf } from "./devices.ts";
 import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -114,11 +114,13 @@ interface TokenRow {
   scopes: string;
   project: string | null;
   lane: string | null;
+  parent: string;
   created_at: string;
   last_used_at: string | null;
 }
 
 interface PushRow {
+  made_by: string | null;
   id: number;
   endpoint: string;
   p256dh: string;
@@ -138,6 +140,7 @@ interface PluginRow {
   manifest: string;
   enabled: number;
   installed_at: string;
+  made_by: string | null;
 }
 
 const UNANSWERED = "state IN ('held', 'open')";
@@ -388,6 +391,14 @@ export function createCore(deps: CoreDeps): Core {
 
   const devices = createDevices({ sql, now: deps.now, random, emit });
 
+  function describedToken(row: TokenRow): Token {
+    return {
+      ...toToken(row),
+      madeBy: devices.madeBy(row.parent),
+      descendants: devices.descendants(`token:${row.id}`),
+    };
+  }
+
   function loadSettings(): Settings {
     const row = one(sql.all<{ value: string }>("SELECT value FROM settings WHERE id = 1"));
     const stored = row ? (JSON.parse(row.value) as Partial<Settings>) : {};
@@ -580,12 +591,14 @@ export function createCore(deps: CoreDeps): Core {
         row.id,
       )
       .map((f) => ({ path: f.path, blob: f.blob, size: f.size, mime: f.mime }));
-    return {
+    const plugin: InstalledPlugin = {
       manifest: JSON.parse(row.manifest) as PluginManifest,
       enabled: row.enabled === 1,
       files,
       installedAt: row.installed_at,
     };
+    if (row.made_by !== null) plugin.madeBy = devices.madeBy(row.made_by);
+    return plugin;
   }
 
   function pluginRow(id: string): PluginRow {
@@ -1156,7 +1169,7 @@ export function createCore(deps: CoreDeps): Core {
       return loadSettings();
     },
 
-    putSettings(_actor, input, now) {
+    putSettings(actor, input, now) {
       const merged = parse(
         SettingsSchema,
         mergeSettings(loadSettings(), input as Partial<Settings>),
@@ -1165,7 +1178,10 @@ export function createCore(deps: CoreDeps): Core {
         "INSERT INTO settings (id, value) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET value = excluded.value",
         JSON.stringify(merged),
       );
-      emit("settings.changed", now, { data: { changed: Object.keys(input) } });
+      // Who changed it, so the record shows it if that device is later thrown out.
+      emit("settings.changed", now, {
+        data: { changed: Object.keys(input), by: parentOf(actor) },
+      });
       return merged;
     },
 
@@ -1220,7 +1236,7 @@ export function createCore(deps: CoreDeps): Core {
       return { plugins: pluginRows(false).map(toPlugin) };
     },
 
-    putPlugin(_actor, input, now) {
+    putPlugin(actor, input, now) {
       const manifest = input.manifest;
       const paths = new Set<string>();
       const files: PluginFile[] = input.files.map((file) => {
@@ -1251,11 +1267,12 @@ export function createCore(deps: CoreDeps): Core {
       }
       const existing = one(sql.all<PluginRow>("SELECT * FROM plugins WHERE id = ?", manifest.id));
       sql.run(
-        "INSERT INTO plugins (id, manifest, enabled, installed_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET manifest = excluded.manifest, installed_at = excluded.installed_at",
+        "INSERT INTO plugins (id, manifest, enabled, installed_at, made_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET manifest = excluded.manifest, installed_at = excluded.installed_at, made_by = excluded.made_by",
         manifest.id,
         JSON.stringify(manifest),
         existing?.enabled ?? 0,
         now,
+        parentOf(actor),
       );
       sql.run("DELETE FROM plugin_files WHERE plugin_id = ?", manifest.id);
       for (const f of files) {
@@ -1269,15 +1286,22 @@ export function createCore(deps: CoreDeps): Core {
         );
       }
       emit("plugin.changed", now, {
-        data: { id: manifest.id, version: manifest.version, installed: true },
+        data: { id: manifest.id, version: manifest.version, installed: true, by: parentOf(actor) },
       });
       return toPlugin(pluginRow(manifest.id));
     },
 
-    setPluginEnabled(_actor, input, now) {
+    setPluginEnabled(actor, input, now) {
       pluginRow(input.id);
-      sql.run("UPDATE plugins SET enabled = ? WHERE id = ?", input.enabled ? 1 : 0, input.id);
-      emit("plugin.changed", now, { data: { id: input.id, enabled: input.enabled } });
+      sql.run(
+        "UPDATE plugins SET enabled = ?, made_by = ? WHERE id = ?",
+        input.enabled ? 1 : 0,
+        parentOf(actor),
+        input.id,
+      );
+      emit("plugin.changed", now, {
+        data: { id: input.id, enabled: input.enabled, by: parentOf(actor) },
+      });
       return toPlugin(pluginRow(input.id));
     },
 
@@ -1292,33 +1316,37 @@ export function createCore(deps: CoreDeps): Core {
     },
 
     listTokens() {
-      const rows = sql.all<TokenRow>("SELECT * FROM tokens WHERE revoked_at IS NULL ORDER BY id");
-      return { tokens: rows.map(toToken) };
+      const rows = sql
+        .all<TokenRow>("SELECT * FROM tokens WHERE revoked_at IS NULL ORDER BY id")
+        .filter((row) => devices.methods.tokenLive(row.id));
+      return { tokens: rows.map(describedToken) };
     },
 
-    createToken(_actor, input, now) {
+    // A token joins the tree: it records its maker, gets no more than its
+    // maker holds, and ends when its maker is thrown out.
+    createToken(actor, input, now) {
       const secret = TOKEN_PREFIX + base64url(random(32));
       const scopes = [...new Set(input.scopes)];
+      const placed = devices.newToken(actor, { ...input, scopes }, now);
       const id = sql.all<{ id: number }>(
-        "INSERT INTO tokens (name, scopes, project, lane, secret_hash, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO tokens (name, scopes, project, lane, secret_hash, created_at, parent) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
         input.name,
         JSON.stringify(scopes),
-        input.project ?? null,
-        input.lane ?? null,
+        placed.project,
+        placed.lane,
         sha256Hex(secret),
         now,
+        placed.parent,
       )[0]!.id;
       const row = one(sql.all<TokenRow>("SELECT * FROM tokens WHERE id = ?", id))!;
-      return { token: toToken(row), secret };
+      return { token: describedToken(row), secret };
     },
 
     revokeToken(_actor, input, now) {
       const live =
         sql.all("SELECT id FROM tokens WHERE id = ? AND revoked_at IS NULL", input.id).length > 0;
-      if (live) sql.run("UPDATE tokens SET revoked_at = ? WHERE id = ?", now, input.id);
-      // Signing in with a token makes sessions; they end with it.
-      if (live) devices.revokeToken(input.id, now);
-      return { revoked: live };
+      if (!live) return { revoked: false, ended: 0, pluginsOff: 0 };
+      return { revoked: true, ...devices.revokeToken(input.id, now) };
     },
 
     pushKey() {
@@ -1336,17 +1364,20 @@ export function createCore(deps: CoreDeps): Core {
       checkEndpoint(input.endpoint);
       const scopes = PUSH_SCOPES.filter((scope) => actor.scopes.includes(scope));
       const label = input.label || "A browser";
+      // The subscription ends with the session or token that made it.
       sql.run(
-        `INSERT INTO push_devices (endpoint, p256dh, auth, label, scopes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO push_devices (endpoint, p256dh, auth, label, scopes, created_at, made_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth,
-           label = excluded.label, scopes = excluded.scopes, failed_at = NULL`,
+           label = excluded.label, scopes = excluded.scopes, failed_at = NULL,
+           made_by = excluded.made_by`,
         input.endpoint,
         input.keys.p256dh,
         input.keys.auth,
         label,
         JSON.stringify(scopes),
         now,
+        parentOf(actor),
       );
       return toPushDevice(pushRow(input.endpoint)!);
     },
@@ -1422,7 +1453,8 @@ export function createCore(deps: CoreDeps): Core {
             sha256Hex(secret),
           ),
         );
-        if (!row) return null;
+        // A token made by a device works only while nothing above it was thrown out.
+        if (!row || !devices.methods.tokenLive(row.id)) return null;
         sql.run("UPDATE tokens SET last_used_at = ? WHERE id = ?", iso(), row.id);
         const actor: Actor = { scopes: JSON.parse(row.scopes) as Scope[], tokenId: row.id };
         if (row.project !== null) actor.project = row.project;
@@ -1470,10 +1502,14 @@ export function createCore(deps: CoreDeps): Core {
     },
 
     pushTargets(scope: "answer" | "review") {
-      return sql
-        .all<PushRow>("SELECT * FROM push_devices WHERE failed_at IS NULL ORDER BY id")
-        .map(toPushTarget)
-        .filter((target) => target.scopes.includes(scope));
+      return (
+        sql
+          .all<PushRow>("SELECT * FROM push_devices WHERE failed_at IS NULL ORDER BY id")
+          // A subscription whose session lapsed, or whose maker no longer works, is told nothing.
+          .filter((row) => row.made_by === null || devices.makerWorks(row.made_by))
+          .map(toPushTarget)
+          .filter((target) => target.scopes.includes(scope))
+      );
     },
 
     pushTarget(endpoint: string) {

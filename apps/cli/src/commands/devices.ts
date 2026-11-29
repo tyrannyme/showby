@@ -1,5 +1,5 @@
 // Signing in another device from the terminal, and the list of signed-in devices.
-import { qr, Scope } from "@showby/protocol";
+import { type MadeBy, qr, Scope } from "@showby/protocol";
 import { id, parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect } from "../session.ts";
@@ -41,15 +41,31 @@ function below(descendants: number): string {
 }
 
 /** ", and 2 other devices and passkeys it signed in", or nothing for none. */
-function others(ended: number, how: string): string {
+export function others(ended: number, how: string): string {
   if (ended === 0) return "";
-  return `, and ${ended} other ${ended === 1 ? "device or passkey" : "devices and passkeys"} that ${how}`;
+  return `, and ${ended} other ${ended === 1 ? "device, passkey or token" : "devices, passkeys and tokens"} that ${how}`;
+}
+
+/** A line saying how many plugins a throw-out switched off, or nothing. */
+export function pluginsOffLine(count: number): string | null {
+  if (!count) return null;
+  return `switched off ${count} plugin${count === 1 ? "" : "s"} it had installed or changed; check them with showby plugin list`;
+}
+
+/** "made by device 3 \"Laptop\" (signed out)", for listings. */
+export function madeByWords(by: MadeBy | undefined): string {
+  if (!by || by.kind === "person") return "made by the person token";
+  const name = by.label ? ` "${by.label}"` : "";
+  const kind = by.kind === "session" ? "device" : by.kind;
+  const state = by.state === "left" ? " (signed out)" : by.state === "lapsed" ? " (unused)" : "";
+  return `made by ${kind} ${by.id}${name}${state}`;
 }
 
 export async function signin(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("signin", argv, {
     label: { type: "string" },
     scope: { type: "string", multiple: true },
+    admin: { type: "boolean" },
     "no-qr": { type: "boolean" },
     json: { type: "boolean" },
   });
@@ -66,14 +82,20 @@ export async function signin(argv: string[], ctx: Context): Promise<number> {
       "This Showby is in open mode, so nothing needs signing in. Run it with --remote and SHOWBY_PERSON_TOKEN set, then log in to it with showby login.",
     );
   }
-  const scopes = values.scope as Scope[] | undefined;
+  // Without --scope the device gets this login's scopes without ask and admin;
+  // --admin adds admin to whichever set is asked for.
+  const base =
+    (values.scope as Scope[] | undefined) ??
+    (values.admin ? me.scopes.filter((scope) => scope !== "ask" && scope !== "admin") : undefined);
+  const scopes =
+    values.admin && base && !base.includes("admin") ? [...base, "admin" as Scope] : base;
   const pairing = await client.startPairing({ scopes, label: values.label });
   if (values.json) {
     json(ctx.stdout, pairing);
     return EXIT.done;
   }
   const minutes = Math.max(1, Math.round((Date.parse(pairing.expiresAt) - Date.now()) / 60_000));
-  const granted = scopes ?? me.scopes.filter((scope) => scope !== "ask");
+  const granted = scopes ?? me.scopes.filter((scope) => scope !== "ask" && scope !== "admin");
   line(ctx.stdout, "On the new device, open this link or scan the picture:");
   line(ctx.stdout, `  ${pairing.url}`);
   line(ctx.stdout, `Or type this code on its sign-in page:  ${pairing.code}`);
@@ -100,21 +122,25 @@ export async function devices(argv: string[], ctx: Context): Promise<number> {
     const target = id(`devices ${verb}`, positionals[0], what);
     const { client } = await connect(ctx);
     if (verb === "revoke") {
-      const { revoked, ended } = await client.revokeSession({ id: target });
+      const { revoked, ended, pluginsOff } = await client.revokeSession({ id: target });
       line(
         ctx.stdout,
         revoked
-          ? `signed out device ${target}${others(ended, "it signed in")}`
+          ? `signed out device ${target}${others(ended, "it signed in or made")}`
           : `device ${target} was not signed in`,
       );
+      const off = pluginsOffLine(pluginsOff);
+      if (off) line(ctx.stdout, off);
     } else {
-      const { removed, ended } = await client.removePasskey({ id: target });
+      const { removed, ended, pluginsOff } = await client.removePasskey({ id: target });
       line(
         ctx.stdout,
         removed
           ? `removed passkey ${target}${others(ended, "came from it")}`
           : `there is no passkey ${target}`,
       );
+      const off = pluginsOffLine(pluginsOff);
+      if (off) line(ctx.stdout, off);
     }
     return EXIT.done;
   }

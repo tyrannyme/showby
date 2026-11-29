@@ -311,6 +311,31 @@ export const QueueView = z.object({
 });
 export type QueueView = z.infer<typeof QueueView>;
 
+/**
+ * What really made a device, passkey, token or plugin: the token or person token it came
+ * from, or the session or passkey that made it. It never changes, even after
+ * the maker signs itself out.
+ */
+export const MadeBy = z.object({
+  kind: z.enum(["person", "token", "session", "passkey"]),
+  /** The token's, session's or passkey's id; absent for the person token. */
+  id: z.number().int().optional(),
+  /** Its name or label, when it still exists. */
+  label: z.string().optional(),
+  /** For a session maker: whether it is still signed in, or has left or lapsed. */
+  state: z.enum(["live", "left", "lapsed"]).optional(),
+});
+export type MadeBy = z.infer<typeof MadeBy>;
+
+/** What throwing something out ended, so the person can be told. */
+export const ThrowOut = z.object({
+  /** Other sessions, passkeys and tokens that ended with it. */
+  ended: z.number().int().nonnegative(),
+  /** Plugins it, or anything below it, had installed or changed, now switched off. */
+  pluginsOff: z.number().int().nonnegative(),
+});
+export type ThrowOut = z.infer<typeof ThrowOut>;
+
 export const Token = z.object({
   id: z.number().int(),
   name: z.string(),
@@ -321,6 +346,10 @@ export const Token = z.object({
   lane: z.string().optional(),
   createdAt: z.string(),
   lastUsedAt: z.string().optional(),
+  /** What made it: the person token, or a device, passkey or token. */
+  madeBy: MadeBy.optional(),
+  /** Live sessions, passkeys and tokens below it that end if it is revoked. */
+  descendants: z.number().int().nonnegative().optional(),
 });
 export type Token = z.infer<typeof Token>;
 
@@ -430,6 +459,8 @@ export const InstalledPlugin = z.object({
   enabled: z.boolean(),
   files: z.array(PluginFile),
   installedAt: z.string(),
+  /** Who installed or last changed it, when known. */
+  madeBy: MadeBy.optional(),
 });
 export type InstalledPlugin = z.infer<typeof InstalledPlugin>;
 

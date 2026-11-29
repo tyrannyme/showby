@@ -110,4 +110,30 @@ describe("the core checks the caller inside each transaction", () => {
     expect(error.code).toBe("conflict");
     expect(error.message).toBe("This Showby already has 50 passkeys.");
   });
+
+  test("D5: the person token is never refused: past 20 of its sessions, its own least used one gives way", () => {
+    const r = rig();
+    const first = personSession(r);
+    for (let i = 0; i < 25; i++) {
+      r.advance(1);
+      personSession(r);
+    }
+    expect(r.core.sessionInfo(first.sessionId!)).toBeNull();
+    const live = r.sql.all<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM sessions WHERE parent = 'person' AND ended IS NULL",
+    )[0]!.n;
+    expect(live).toBe(20);
+  });
+
+  test("D4: a push subscription whose session lapsed is told nothing", () => {
+    const r = rig();
+    const actor = personSession(r);
+    r.core.subscribePush(actor, {
+      endpoint: "https://push.example.net/lapse",
+      keys: { p256dh: "BPub", auth: "auth" },
+    });
+    expect(r.core.pushTargets("answer")).toHaveLength(1);
+    r.advance(91 * 24 * 60 * 60);
+    expect(r.core.pushTargets("answer")).toEqual([]);
+  });
 });

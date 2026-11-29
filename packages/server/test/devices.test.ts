@@ -179,7 +179,7 @@ describe("pasting a token (D5)", () => {
     );
   });
 
-  test("D5: a new person token ends the sessions made from the old one", async () => {
+  test("D5: a new person token ends everything made from the old one, tokens included", async () => {
     const shared = { sql: memorySql(), clock: { at: Date.parse("2026-11-28T09:00:00.000Z") } };
     const before = rig({}, shared);
     const page = before.browser();
@@ -190,8 +190,11 @@ describe("pasting a token (D5)", () => {
     const after = rig({ personToken: "another-person-secret-0123456789" }, shared);
     const stale = browser(after.app, { cookie: page.cookie()! });
     expect((await refused(stale.client.me())).code).toBe("unauthorized");
-    const kept = browser(after.app, { cookie: agentPage.cookie()! });
-    expect((await kept.client.me()).scopes).toEqual(["answer"]);
+    // A token the old person token made is part of what it made.
+    const agent = browser(after.app, { cookie: agentPage.cookie()! });
+    expect((await refused(agent.client.me())).code).toBe("unauthorized");
+    const token = createClient({ baseUrl: PAGE, token: secret, fetch: appFetch(after.app) });
+    expect((await refused(token.me())).code).toBe("unauthorized");
   });
 });
 
@@ -209,7 +212,7 @@ describe("signed-in devices (D4)", () => {
       ["Firefox on Mac", true],
       ["Chrome on Android", false],
     ]);
-    expect(await laptop.client.revokeSession({ id: sessions[1]!.id })).toEqual({
+    expect(await laptop.client.revokeSession({ id: sessions[1]!.id })).toMatchObject({
       revoked: true,
       ended: 0,
     });
@@ -238,7 +241,7 @@ describe("signed-in devices (D4)", () => {
       id: me.session!.id,
       label: "Reading glasses",
     });
-    expect(await mine.client.revokeSession({ id: me.session!.id })).toEqual({
+    expect(await mine.client.revokeSession({ id: me.session!.id })).toMatchObject({
       revoked: true,
       ended: 0,
     });
@@ -263,7 +266,8 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect(Date.parse(pairing.expiresAt) - r.clock.at).toBe(10 * 60 * 1000);
     const phone = r.browser({ agent: PHONE });
     const me = await phone.client.pair({ secret: secretOf(pairing.url) });
-    expect(me.scopes).toEqual(["review", "answer", "watch", "admin"]);
+    // Admin is left out unless asked for.
+    expect(me.scopes).toEqual(["review", "answer", "watch"]);
     expect(me.session?.label).toBe("Phone");
     expect(phone.cookie()).toStartWith("sbs_");
     expect((await r.person.listSessions()).sessions[0]).toMatchObject({ via: "pairing" });
@@ -289,7 +293,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     const paired = events.find((event) => event.type === "device.paired");
     expect(paired?.data).toMatchObject({
       label: "A browser",
-      scopes: ["review", "answer", "watch", "admin"],
+      scopes: ["review", "answer", "watch"],
     });
     const text = JSON.stringify(events);
     expect(text).not.toContain(secretOf(pairing.url));
@@ -372,11 +376,11 @@ describe("sign-in links and short codes (D1, D3)", () => {
       "unauthorized",
     );
     expect((await r.browser().client.pair({ secret: secretOf(first.url) })).scopes).toContain(
-      "admin",
+      "answer",
     );
     // The count starts again, so a new code works.
     const third = await r.person.startPairing();
-    expect((await r.browser().client.pair({ code: third.code })).scopes).toContain("admin");
+    expect((await r.browser().client.pair({ code: third.code })).scopes).toContain("answer");
     // Only the two voided codes tried since count now.
     expect(r.count("pairing_failures")).toBe(2);
   });
@@ -691,7 +695,10 @@ describe("passkeys (D2)", () => {
     const { key, passkey } = await register(page, -7);
     const fresh = r.browser();
     await fresh.client.passkeySignIn(await key.sign(await fresh.client.passkeyOptions(), PAGE));
-    expect(await r.person.removePasskey({ id: passkey.id })).toEqual({ removed: true, ended: 1 });
+    expect(await r.person.removePasskey({ id: passkey.id })).toMatchObject({
+      removed: true,
+      ended: 1,
+    });
     expect((await refused(fresh.client.me())).code).toBe("unauthorized");
     const again = r.browser();
     const options = await again.client.passkeyOptions();
@@ -957,7 +964,7 @@ describe("what ends with its maker", () => {
     const sc = await passkeySession(r, key);
     const p2 = r.browser();
     await p2.client.pair({ code: (await sc.client.startPairing()).code });
-    const unused = await p2.client.startPairing();
+    const unused = await sc.client.startPairing();
     const person = await signedInPerson(r);
     await r.person.revokeToken({ id: token.id });
     for (const page of [t1, p1, sc, p2]) expect(await isSignedIn(page)).toBe(false);
@@ -1010,7 +1017,7 @@ describe("what ends with its maker", () => {
     });
 
     // Revoking the token at the root still ends the phone and its passkey.
-    expect(await r.person.revokeToken({ id: token.id })).toEqual({ revoked: true });
+    expect(await r.person.revokeToken({ id: token.id })).toMatchObject({ revoked: true });
     expect(await isSignedIn(phone)).toBe(false);
     expect((await r.person.listPasskeys()).passkeys).toEqual([]);
     expect((await r.person.listSessions()).sessions).toEqual([]);
@@ -1025,7 +1032,7 @@ describe("what ends with its maker", () => {
     const leafMe = await leaf.client.pair({ code: (await middle.client.startPairing()).code });
     const middleId = (await middle.client.me()).session!.id;
     const oldCookie = middle.cookie()!;
-    expect(await middle.client.revokeSession({ id: middleId })).toEqual({
+    expect(await middle.client.revokeSession({ id: middleId })).toMatchObject({
       revoked: true,
       ended: 0,
     });
@@ -1070,7 +1077,10 @@ describe("what ends with its maker", () => {
     expect(await isSignedIn(phone)).toBe(true);
     const row = (await r.person.listSessions()).sessions.find((each) => each.id === laptopId);
     expect(row).toMatchObject({ state: "lapsed", descendants: 3 });
-    expect(await r.person.revokeSession({ id: laptopId })).toEqual({ revoked: true, ended: 3 });
+    expect(await r.person.revokeSession({ id: laptopId })).toMatchObject({
+      revoked: true,
+      ended: 3,
+    });
     expect(await isSignedIn(phone)).toBe(false);
     expect(await isSignedIn(viaKey)).toBe(false);
     expect((await r.person.listPasskeys()).passkeys).toEqual([]);
@@ -1096,7 +1106,10 @@ describe("what ends with its maker", () => {
       kind: "session",
       id: stolenId,
     });
-    expect(await r.person.revokeSession({ id: stolenId })).toEqual({ revoked: true, ended: 2 });
+    expect(await r.person.revokeSession({ id: stolenId })).toMatchObject({
+      revoked: true,
+      ended: 2,
+    });
     expect(await isSignedIn(planted)).toBe(false);
     const fresh = r.browser();
     const options = await fresh.client.passkeyOptions();
@@ -1116,7 +1129,10 @@ describe("what ends with its maker", () => {
     await leaf.client.pair({ code: (await middle.client.startPairing()).code });
     const { key } = await register(leaf, -7);
     const middleId = (await middle.client.me()).session!.id;
-    expect(await root.client.revokeSession({ id: middleId })).toEqual({ revoked: true, ended: 2 });
+    expect(await root.client.revokeSession({ id: middleId })).toMatchObject({
+      revoked: true,
+      ended: 2,
+    });
     expect(await isSignedIn(middle)).toBe(false);
     expect(await isSignedIn(leaf)).toBe(false);
     expect((await r.person.listPasskeys()).passkeys).toEqual([]);
@@ -1197,7 +1213,7 @@ describe("bounds on sessions", () => {
     expect(refusal.message).toBe(
       'Token 1 "agent" already has 20 signed-in devices and passkeys, the most it may have.',
     );
-    expect(refusal.hint).toContain("Sign out devices you no longer use");
+    expect(refusal.hint).toContain("Signing in with the person token still works");
     expect(await isSignedIn(first)).toBe(true);
   });
 
@@ -1214,14 +1230,17 @@ describe("bounds on sessions", () => {
     expect(refusal.message).toContain("a chain may be 6 long");
   });
 
-  test("D5: the whole copy holds at most 200 signed-in devices, and refuses the next", async () => {
+  test("D5: the whole copy holds at most 200 signed-in devices, and refuses the next, but never the person token", async () => {
     const r = rig();
     for (let t = 0; t < 10; t++) {
       const { secret } = await r.person.createToken({ name: `t${t}`, scopes: ["answer"] });
       for (let i = 0; i < 20; i++) await r.browser().client.signIn(secret);
     }
-    const refusal = await refused(r.browser().client.signIn(PERSON_TOKEN));
+    const { secret } = await r.person.createToken({ name: "one more", scopes: ["answer"] });
+    const refusal = await refused(r.browser().client.signIn(secret));
     expect(refusal.message).toBe("This Showby already has 200 signed-in devices.");
+    expect(refusal.hint).toContain("Signing in with the person token still works");
+    expect((await r.browser().client.signIn(PERSON_TOKEN)).scopes).toContain("admin");
   });
 
   test("D5: the same old token cookie within a minute gets the same session, not another", async () => {
@@ -1239,6 +1258,217 @@ describe("bounds on sessions", () => {
     const later = r.browser({ cookie: secret });
     await later.client.me();
     expect(r.count("sessions")).toBe(2);
+  });
+});
+
+/** The laptop signed in with the person token, and a phone it paired with admin. */
+async function laptopAndPhone(r: ReturnType<typeof rig>) {
+  const laptop = await signedInPerson(r);
+  const phone = r.browser();
+  const me = await phone.client.pair({
+    code: (await laptop.client.startPairing({ scopes: ["review", "answer", "watch", "admin"] }))
+      .code,
+  });
+  return { laptop, phone, phoneId: me.session!.id };
+}
+
+function subscribe(page: { client: ShowbyClient }, n: number) {
+  return page.client.subscribePush({
+    endpoint: `https://push.example.net/device-${n}`,
+    keys: { p256dh: "BPub", auth: "auth" },
+  });
+}
+
+describe("tokens and what a device leaves behind (third review)", () => {
+  test("D4: a token a stolen device made ends when the device is thrown out, and cannot hold more than the device held", async () => {
+    const r = rig();
+    const { phone, phoneId } = await laptopAndPhone(r);
+    expect(
+      (
+        await refused(
+          phone.client.createToken({
+            name: "backup",
+            scopes: ["ask", "review", "answer", "watch", "admin"],
+          }),
+        )
+      ).code,
+    ).toBe("forbidden");
+    const { token, secret } = await phone.client.createToken({
+      name: "backup",
+      scopes: ["review", "answer", "watch", "admin"],
+    });
+    expect(token.madeBy).toMatchObject({ kind: "session", id: phoneId });
+    const listed = (await r.person.listTokens()).tokens.find((each) => each.id === token.id);
+    expect(listed).toMatchObject({ madeBy: { kind: "session", id: phoneId }, descendants: 0 });
+    expect(
+      (await r.person.listSessions()).sessions.find((each) => each.id === phoneId)?.descendants,
+    ).toBe(1);
+    expect(await r.person.revokeSession({ id: phoneId })).toMatchObject({
+      revoked: true,
+      ended: 1,
+    });
+    const minted = createClient({ baseUrl: PAGE, token: secret, fetch: appFetch(r.app) });
+    expect((await refused(minted.me())).code).toBe("unauthorized");
+    expect((await refused(r.browser().client.signIn(secret))).code).toBe("unauthorized");
+    expect((await r.person.listTokens()).tokens.map((each) => each.id)).not.toContain(token.id);
+  });
+
+  test("D4: a project-limited session makes only project-limited tokens", async () => {
+    const r = rig();
+    const limited = await r.person.createToken({
+      name: "game",
+      scopes: ["answer", "admin"],
+      project: "game",
+    });
+    const page = r.browser();
+    await page.client.signIn(limited.secret);
+    const { token } = await page.client.createToken({ name: "wide", scopes: ["answer"] });
+    expect(token.project).toBe("game");
+    expect(
+      (
+        await refused(
+          page.client.createToken({ name: "other", scopes: ["answer"], project: "other" }),
+        )
+      ).code,
+    ).toBe("forbidden");
+  });
+
+  test("D5: at the copy's limit the person token still signs in, and so does the person's passkey; throwing the device out frees it all (fill and fill2)", async () => {
+    const r = rig();
+    const laptop = await signedInPerson(r);
+    const { key } = await register(laptop, -7);
+    const phone = r.browser();
+    const phoneId = (
+      await phone.client.pair({
+        code: (await laptop.client.startPairing({ scopes: ["watch", "admin"] })).code,
+      })
+    ).session!.id;
+    // The stolen phone mints tokens and signs in with them until the copy is full.
+    let made = 0;
+    let stop: ShowbyError | null = null;
+    for (let t = 0; t < 11 && !stop; t++) {
+      const { secret } = await phone.client.createToken({ name: `ci-${t}`, scopes: ["watch"] });
+      for (let i = 0; i < 20; i++) {
+        const outcome = await r
+          .browser()
+          .client.signIn(secret)
+          .then(
+            () => null,
+            (error: ShowbyError) => error,
+          );
+        if (outcome) {
+          stop = outcome;
+          break;
+        }
+        made++;
+      }
+    }
+    // The phone itself is the 200th.
+    expect(made).toBe(199);
+    expect(stop?.message).toBe("This Showby already has 200 signed-in devices.");
+    expect((await r.browser().client.signIn(PERSON_TOKEN)).scopes).toContain("admin");
+    const fresh = r.browser();
+    await fresh.client.passkeySignIn(await key.sign(await fresh.client.passkeyOptions(), PAGE));
+    const out = await r.person.revokeSession({ id: phoneId });
+    // Its 10 tokens and the 199 sessions made with them.
+    expect(out.ended).toBe(209);
+    const { secret } = await r.person.createToken({ name: "after", scopes: ["watch"] });
+    expect((await r.browser().client.signIn(secret)).scopes).toEqual(["watch"]);
+  });
+
+  test("D5: one maker's pairings never push out another's; past 20 waiting a new one is refused", async () => {
+    const r = rig();
+    const mine = await signedInPerson(r);
+    const kept = await mine.client.startPairing();
+    for (let i = 0; i < 19; i++) {
+      const { secret } = await r.person.createToken({ name: `t${i}`, scopes: ["answer"] });
+      const other = createClient({ baseUrl: PAGE, token: secret, fetch: appFetch(r.app) });
+      await other.startPairing();
+    }
+    const { secret } = await r.person.createToken({ name: "late", scopes: ["answer"] });
+    const late = createClient({ baseUrl: PAGE, token: secret, fetch: appFetch(r.app) });
+    const refusal = await refused(late.startPairing());
+    expect(refusal.code).toBe("conflict");
+    expect(refusal.message).toContain("20 sign-in links and codes are waiting");
+    expect((await r.browser().client.pair({ code: kept.code })).scopes).toContain("answer");
+  });
+
+  test("D2: a passkey that could never sign in, at the deepest level, is refused when added", async () => {
+    const r = rig();
+    let maker = await signedInPerson(r);
+    for (let depth = 2; depth <= 5; depth++) {
+      const next = r.browser();
+      await next.client.pair({ code: (await maker.client.startPairing()).code });
+      maker = next;
+    }
+    const key = await softAuthenticator(-7);
+    const options = await maker.client.passkeyRegisterOptions();
+    const refusal = await refused(maker.client.passkeyRegister(await key.register(options, PAGE)));
+    expect(refusal.code).toBe("conflict");
+    expect(refusal.message).toContain("could never sign in");
+  });
+
+  test("D5: an old token cookie that cannot be exchanged at a limit is signed out, not a conflict", async () => {
+    const r = rig();
+    const { secret } = await r.person.createToken({ name: "old", scopes: ["review"] });
+    for (let i = 0; i < 20; i++) await r.browser().client.signIn(secret);
+    const response = await r.app.fetch(
+      new Request(`${PAGE}/api/me`, {
+        method: "POST",
+        headers: { Origin: PAGE, Cookie: `${SESSION_COOKIE}=${secret}` },
+      }),
+    );
+    expect(response.status).toBe(401);
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+  });
+
+  test("D4: a push subscription ends with the session that made it, when it leaves or is thrown out", async () => {
+    const r = rig();
+    const leaving = await signedInPerson(r);
+    await subscribe(leaving, 1);
+    const { phone, phoneId } = await laptopAndPhone(r);
+    await subscribe(phone, 2);
+    expect((await r.person.listPushDevices()).devices).toHaveLength(2);
+    await leaving.client.signOut();
+    await r.person.revokeSession({ id: phoneId });
+    expect((await r.person.listPushDevices()).devices).toEqual([]);
+  });
+
+  test("D4: throwing a device out switches off the plugins it installed or changed; leaving does not", async () => {
+    const r = rig();
+    const { phone, phoneId } = await laptopAndPhone(r);
+    const manifest = { id: "spy", name: "Spy", version: "1.0.0" };
+    await phone.client.putPlugin({ manifest, files: [] });
+    await phone.client.setPluginEnabled({ id: "spy", enabled: true });
+    const listed = (await r.person.listPlugins()).plugins[0]!;
+    expect(listed.madeBy).toMatchObject({ kind: "session", id: phoneId });
+    const out = await r.person.revokeSession({ id: phoneId });
+    expect(out).toMatchObject({ revoked: true, pluginsOff: 1 });
+    expect((await r.person.listPlugins()).plugins[0]!.enabled).toBe(false);
+    const { events } = await r.person.events();
+    expect(events.at(-1)).toMatchObject({
+      type: "plugin.changed",
+      data: { id: "spy", enabled: false, reason: "its maker was thrown out" },
+    });
+
+    const second = await laptopAndPhone(r);
+    await second.phone.client.putPlugin({ manifest: { ...manifest, id: "kept" }, files: [] });
+    await second.phone.client.setPluginEnabled({ id: "kept", enabled: true });
+    await second.phone.client.signOut();
+    expect(
+      (await r.person.listPlugins()).plugins.find((p) => p.manifest.id === "kept")?.enabled,
+    ).toBe(true);
+  });
+
+  test("D4: a settings change records who made it", async () => {
+    const r = rig();
+    const { phone, phoneId } = await laptopAndPhone(r);
+    await phone.client.putSettings({ notNowMinutes: 45 });
+    const { events } = await r.person.events();
+    expect(events.at(-1)).toMatchObject({
+      type: "settings.changed",
+      data: { by: `session:${phoneId}` },
+    });
   });
 });
 
@@ -1303,7 +1533,7 @@ describe("the security of signing in", () => {
     }
     // The pairing was not spent by the refused attempt.
     expect((await r.browser().client.pair({ secret: secretOf(pairing.url) })).scopes).toContain(
-      "admin",
+      "answer",
     );
   });
 

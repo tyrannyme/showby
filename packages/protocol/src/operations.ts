@@ -23,6 +23,7 @@ import {
   Sha256,
   ShowbyEvent,
   Theme,
+  ThrowOut,
   Token,
   TokenInput,
   VerdictInput,
@@ -166,7 +167,8 @@ export const OPERATIONS = {
   listTokens: op("admin", None, z.object({ tokens: z.array(Token) })),
   /** `secret` is shown once and never stored in the clear. */
   createToken: op("admin", TokenInput, z.object({ token: Token, secret: z.string() })),
-  revokeToken: op("admin", Id, z.object({ revoked: z.boolean() })),
+  /** Revoking a token throws it out, with everything made from it (`ended`, `pluginsOff`). */
+  revokeToken: op("admin", Id, ThrowOut.extend({ revoked: z.boolean() })),
 
   // Push notifications. A device is told about what its subscriber may do:
   // asks to answer, held asks to review, or both.
