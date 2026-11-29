@@ -515,13 +515,17 @@ export function createApp(deps: AppDeps): App {
       return new Response(null, { status: 416, headers });
     }
     const { offset, length } = range ?? { offset: 0, length: file.size };
-    headers.set("Content-Length", String(length));
+    // A page shown in the page's frame gets quiet scrollbars; a download, a
+    // range and the stored bytes stay exactly as they were sent.
+    const framed = !range && served.type === "text/html" && isFrameRequest(c.req.raw, file.mime);
+    headers.set("Content-Length", String(framed ? length + FRAME_STYLE.length : length));
     if (range) headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${file.size}`);
     const status = range ? 206 : 200;
     if (c.req.method === "HEAD") return new Response(null, { status, headers });
     const stored = await blobs.get(file.blob, range ? { offset, length } : undefined);
     if (!stored) throw new ShowbyError("not_found", "This file's bytes are missing from storage.");
-    return new Response(stored.body, { status, headers });
+    const body = framed ? stored.body.pipeThrough(appending(FRAME_STYLE)) : stored.body;
+    return new Response(body, { status, headers });
   });
 
   app.get("/plugins/:id/:path{.+}", async (c) => {
@@ -969,6 +973,33 @@ export function fileType(stored: string): { type: string; scripts: boolean } {
   const media = top === "image" || top === "video" || top === "audio";
   if (media && !/xml|svg|html/.test(sub)) return { type: essence, scripts: false };
   return { type: "application/octet-stream", scripts: false };
+}
+
+/**
+ * What a page take shown in the page's frame gets after its own bytes: thin
+ * scrollbars in a grey that sits on a light page or a dark one, over no track,
+ * so the frame's chrome matches the page around it instead of the browser's
+ * default. At zero specificity, so any scrollbar the page styles itself wins.
+ * Appended rather than put first, so it can never come before a doctype.
+ */
+export const FRAME_STYLE = new TextEncoder().encode(
+  "\n<style data-showby-frame>:where(*){scrollbar-width:thin}" +
+    ":where(:root){scrollbar-color:rgb(128 128 128 / 0.5) transparent}</style>\n",
+);
+
+/** A page's frame asking for a take whose text an ASCII style can follow (not UTF-16). */
+function isFrameRequest(request: Request, mime: string): boolean {
+  if (request.headers.get("sec-fetch-dest")?.toLowerCase() !== "iframe") return false;
+  return !/utf-?16/i.test(parseType(mime)?.charset ?? "");
+}
+
+/** A stream that passes every chunk through, then adds `tail`. */
+function appending(tail: Uint8Array): TransformStream<Uint8Array, Uint8Array> {
+  return new TransformStream({
+    flush(controller) {
+      controller.enqueue(tail);
+    },
+  });
 }
 
 /**

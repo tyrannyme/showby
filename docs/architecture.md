@@ -214,6 +214,8 @@ The page is a viewing room. Its job is to let someone judge a picture, a clip or
 - **The keys that answer, shown as keys.** The keys that answer (the choices, `0`, `/`, not now, and `Space` beside play) are always drawn beside what they do, because every answer can be given by keyboard alone (R4). Every other action keeps its key and is listed in the keys sheet that `?` opens, built from the same keyboard map, so it cannot drift from the real keys. A touch device (`pointer: coarse`) shows no key caps: they mean nothing to a thumb.
 - **Numbers in a mono face.** Ids, prices and times line up, and so do names that identify, such as `<project>/<lane>`. Projects get no colour of their own; they are told apart by name.
 
+- **Quiet scrollbars.** Every scrollbar is thin, in the theme's dim grey, over no track. A page take runs in its own origin, out of the page's reach, so when its frame asks for it the server appends one zero-specificity style (`FRAME_STYLE` in `packages/server`) giving it thin grey scrollbars that sit on a light page or a dark one; any scrollbar the take styles itself wins. A download, a range and the stored bytes are never changed.
+
 Avoid glows, gradient wordmarks, glass cards and pill chips.
 
 **Decoration only where nothing is judged.** The page is a viewing room: nothing may colour the judgement of a take. So decoration is allowed only where nothing is being judged: the person's backdrop (T3) appears only when the window is empty, and the moment an ask is in front the room is neutral again, with no backdrop behind, around or near a take, in the full-size view, in the second look or in the record.

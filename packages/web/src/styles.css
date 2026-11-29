@@ -522,6 +522,13 @@ html {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
+  /* Scrollbars are chrome: thin, in the theme's dim grey, over no track. */
+  html {
+    scrollbar-color: color-mix(in oklab, var(--dim) 50%, transparent) transparent;
+  }
+  * {
+    scrollbar-width: thin;
+  }
 }
 
 @utility tabular {

@@ -274,6 +274,15 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
 }
 
 /**
+ * A page's frame. Chrome draws the page's scrollbar track over the frame's own
+ * background, not the page's, so that is the stage's neutral grey, under the
+ * thin grey thumb the server gives the page (FRAME_STYLE). The frame is dark
+ * so a page that sets no background still shows on white, as in a tab: a page
+ * whose colour scheme differs from its frame's is drawn on its own canvas.
+ */
+const FRAME = "border-0 bg-stage [color-scheme:dark]";
+
+/**
  * A page take in a sandbox. Clicking into it sends keys to the page, which is
  * how the person uses it on purpose; when the pointer leaves it, focus comes
  * back so every answer works by keyboard again (R4).
@@ -320,7 +329,7 @@ export function PageViewer({ file, url, pageWidth }: ViewerProps) {
             src={url}
             title={file.label ?? file.name}
             sandbox="allow-scripts"
-            className="absolute top-0 left-0 origin-top-left border-0 bg-white"
+            className={cn(FRAME, "absolute top-0 left-0 origin-top-left")}
             style={{
               width: pageWidth,
               height: room.height > 0 ? room.height / scale : "100%",
@@ -334,7 +343,7 @@ export function PageViewer({ file, url, pageWidth }: ViewerProps) {
           src={url}
           title={file.label ?? file.name}
           sandbox="allow-scripts"
-          className="min-h-0 w-full flex-1 border-0 bg-white"
+          className={cn(FRAME, "min-h-0 w-full flex-1")}
         />
       )}
       {inside && (

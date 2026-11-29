@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SESSION_COOKIE } from "@showby/protocol";
-import { MAX_JSON_BYTES } from "../src/app.ts";
+import { FRAME_STYLE, MAX_JSON_BYTES } from "../src/app.ts";
 import type { AppDeps } from "../src/contract.ts";
 import { AGENT_TOKEN, ORIGIN, PERSON_TOKEN, setup, sha256Hex } from "./fake.ts";
 
@@ -248,5 +248,52 @@ describe("the session cookie", () => {
   test("ignores X-Forwarded-Proto in open mode", async () => {
     const { app } = setup();
     expect(await signIn(app, { "X-Forwarded-Proto": "https" })).not.toContain("Secure");
+  });
+});
+
+describe("a page take in the page's frame", () => {
+  async function withPage(body: string, mime = "text/html") {
+    const ctx = setup();
+    const bytes = new TextEncoder().encode(body);
+    const sha = await sha256Hex(bytes);
+    await ctx.app.fetch(new Request(`${ORIGIN}/api/blobs/${sha}`, { method: "PUT", body: bytes }));
+    ctx.state.files.set("1/0", { blob: sha, mime, name: "page.html" });
+    return ctx;
+  }
+  const PAGE = "<!doctype html><title>t</title><p>long</p>";
+  const style = new TextDecoder().decode(FRAME_STYLE);
+
+  test("R1: gets thin, neutral scrollbars after its own bytes, which its own styles override", async () => {
+    const { app } = await withPage(PAGE);
+    const response = await get(app, "/api/files/1/0", DESTINATIONS.iframe);
+    const text = await response.text();
+    expect(text).toBe(PAGE + style);
+    expect(text.startsWith("<!doctype html>")).toBe(true);
+    expect(style).toContain(":where(");
+    expect(response.headers.get("content-length")).toBe(String(text.length));
+    expect(response.headers.get("content-security-policy")).toBe("sandbox allow-scripts");
+  });
+
+  test("R1: a download, a fetch, a range and anything but a page are served exactly as stored", async () => {
+    const { app } = await withPage(PAGE);
+    for (const dest of ["document", "fetch", "image"] as const) {
+      expect(await (await get(app, "/api/files/1/0", DESTINATIONS[dest])).text()).toBe(PAGE);
+    }
+    const part = await get(app, "/api/files/1/0", { ...DESTINATIONS.iframe, Range: "bytes=0-4" });
+    expect(await part.text()).toBe(PAGE.slice(0, 5));
+    const plain = await withPage("hello", "text/plain");
+    expect(await (await get(plain.app, "/api/files/1/0", DESTINATIONS.iframe)).text()).toBe(
+      "hello",
+    );
+    const wide = await withPage(PAGE, "text/html; charset=utf-16");
+    expect(await (await get(wide.app, "/api/files/1/0", DESTINATIONS.iframe)).text()).toBe(PAGE);
+  });
+
+  test("R1: HEAD gives the length the frame will get", async () => {
+    const { app } = await withPage(PAGE);
+    const head = await app.fetch(
+      new Request(`${ORIGIN}/api/files/1/0`, { method: "HEAD", headers: DESTINATIONS.iframe }),
+    );
+    expect(head.headers.get("content-length")).toBe(String(PAGE.length + FRAME_STYLE.length));
   });
 });
