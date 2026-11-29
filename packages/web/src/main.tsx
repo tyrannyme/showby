@@ -1,3 +1,6 @@
+// First, before anything else runs: on /pair, take the sign-in secret out of
+// the address (lib/pair-route.ts).
+import "./lib/pair-capture.ts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

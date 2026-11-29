@@ -2,16 +2,22 @@
 // tests. The page uses it when the address has `?mock`. Its media lives in
 // /mock/ beside the page.
 import {
+  CODE_ALPHABET,
   DEFAULT_PROJECT,
   DEFAULT_SETTINGS,
+  normalizeCode,
+  PAIRING_MINUTES,
   ShowbyError,
   type Ask,
   type AskDetail,
   type AskState,
   type InstalledPlugin,
   type Input,
+  type Me,
+  type Passkey,
   type ProjectSummary,
   type PushDevice,
+  type Session,
   type Settings,
   type ShowbyClient,
   type ShowbyEvent,
@@ -219,8 +225,47 @@ function build(spec: Spec, now: number): Ask {
   };
 }
 
+/**
+ * open: the person's own machine, nothing to sign in to. remote: signed in on
+ * a remote Showby, with devices and passkeys. signed-out: at the sign-in
+ * screen of a remote Showby.
+ */
+export type MockMode = "open" | "remote" | "signed-out";
+
+/** Sessions and passkeys as the server is about to list them, with their lineage. */
+type MockSession = Session;
+type MockPasskey = Passkey;
+
+/** A code the sample sign-in screen takes, besides one made on a sample device. */
+export const MOCK_CODE = "K7MW-3QXP";
+
+const unusableCode = () =>
+  new ShowbyError("unauthorized", "That code or link did not work.", {
+    hint: "Make a new one on a device that is signed in (showby signin, or Settings → Devices), and use it within 10 minutes.",
+  });
+
+const unusablePasskey = () =>
+  new ShowbyError("unauthorized", "That passkey did not sign you in.", {
+    hint: "Try again, or sign in with a code from a device that is already signed in.",
+  });
+
+function randomCode(): string {
+  let code = "";
+  for (let i = 0; i < 8; i++)
+    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}
+
+function randomId(bytes = 16): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** A client over sample data, plus a way to follow its events and to stage R7. */
-export function createMockClient(now = Date.now()) {
+export function createMockClient(now = Date.now(), mode: MockMode = "open") {
   const asks = new Map<number, Ask>();
   const media = new Map<string, string>();
   const verdicts: Verdict[] = [];
@@ -303,6 +348,70 @@ export function createMockClient(now = Date.now()) {
   let focus: string | null = null;
   let nextId = 160;
   let seq = 0;
+
+  // Signed-in devices and passkeys, for a remote Showby. This browser is
+  // session 3, signed in with the laptop's code; it paired the phone.
+  const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  let signedIn = mode === "remote";
+  let current = 3;
+  let sessions: MockSession[] = [
+    {
+      id: 1,
+      label: "Firefox on Linux",
+      scopes: ["review", "answer", "watch", "admin"],
+      via: "token",
+      createdAt: ago(60 * 24 * 6),
+      lastUsedAt: ago(40),
+      descendants: 2,
+      madeBy: { kind: "person" },
+    },
+    {
+      id: 3,
+      label: "Chrome on Mac",
+      scopes: ["review", "answer", "watch", "admin"],
+      via: "pairing",
+      createdAt: ago(60 * 26),
+      lastUsedAt: ago(0),
+      descendants: 1,
+      madeBy: { kind: "session", label: "Firefox on Linux" },
+    },
+    {
+      id: 4,
+      label: "Safari on iPhone",
+      scopes: ["review", "answer", "watch", "admin"],
+      via: "pairing",
+      createdAt: ago(60 * 3),
+      lastUsedAt: ago(12),
+      descendants: 0,
+      madeBy: { kind: "session", label: "Chrome on Mac" },
+    },
+    {
+      id: 5,
+      label: "Review laptop",
+      scopes: ["review"],
+      project: "game",
+      via: "token",
+      createdAt: ago(60 * 24 * 2),
+      lastUsedAt: ago(60 * 5),
+      descendants: 0,
+      madeBy: { kind: "token", label: "orchestrator" },
+    },
+  ];
+  let passkeys: MockPasskey[] = [
+    {
+      id: 1,
+      label: "Firefox on Linux",
+      scopes: ["review", "answer", "watch", "admin"],
+      createdAt: ago(60 * 24 * 5),
+      lastUsedAt: ago(60 * 24),
+      descendants: 1,
+      madeBy: { kind: "session", label: "Firefox on Linux" },
+    },
+  ];
+  /** Credential ids the fake authenticator holds, by passkey id. */
+  const credentials = new Map<number, string>([[1, "bW9jay1wYXNza2V5LTE"]]);
+  let pairing: { code: string; secret: string; expiresAt: number } | null = null;
+  let pairingTimer: ReturnType<typeof setTimeout> | undefined;
 
   for (const spec of SPECS) {
     const ask = build(spec, now);
@@ -389,14 +498,67 @@ export function createMockClient(now = Date.now()) {
     });
   }
 
-  const client: ShowbyClient = {
-    async me() {
+  function meNow(): Me {
+    if (mode === "open") {
       return {
         scopes: ["ask", "review", "answer", "watch", "admin"],
         host: "local",
         open: true,
         version: "0.0.0-demo",
       };
+    }
+    if (!signedIn) {
+      throw new ShowbyError("unauthorized", "This Showby needs a token.", {
+        hint: "Send it as `Authorization: Bearer <token>`, or sign in on the page.",
+      });
+    }
+    const session = sessions.find((each) => each.id === current)!;
+    return {
+      scopes: session.scopes,
+      host: "cloudflare",
+      open: false,
+      version: "0.0.0-demo",
+      session: { id: session.id, label: session.label },
+    };
+  }
+
+  /** A new session for this browser, made from `madeBy`. */
+  function signInAs(via: Session["via"], label: string | undefined, madeBy: MockSession["madeBy"]) {
+    const id = Math.max(0, ...sessions.map((each) => each.id)) + 1;
+    sessions = [
+      ...sessions,
+      {
+        id,
+        label: label ?? "Chrome on Android",
+        scopes: ["review", "answer", "watch", "admin"],
+        via,
+        createdAt: new Date().toISOString(),
+        lastUsedAt: new Date().toISOString(),
+        descendants: 0,
+        madeBy,
+      },
+    ];
+    current = id;
+    signedIn = true;
+    return meNow();
+  }
+
+  function needSignedIn() {
+    if (mode !== "open" && !signedIn) meNow();
+    if (mode === "open") {
+      throw new ShowbyError(
+        "invalid",
+        "This Showby is in open mode, so nothing needs signing in.",
+        {
+          hint: "Run it with --remote and SHOWBY_PERSON_TOKEN set to sign in other devices.",
+        },
+      );
+    }
+  }
+
+  const client: ShowbyClient = {
+    async me() {
+      return meNow();
     },
     async ask(input: Input<"ask">) {
       const id = nextId++;
@@ -697,14 +859,211 @@ export function createMockClient(now = Date.now()) {
     },
     fileUrl: (askId, index) => media.get(`${askId}/${index}`) ?? "/mock/missing",
     pluginUrl: (pluginId, path) => `/plugins/${pluginId}/${path}`,
-    async signIn() {
-      return client.me();
+    async signIn(token, label) {
+      if (mode === "open") return meNow();
+      await sleep(400);
+      if (!token.startsWith("sby_") || token.length < 12) {
+        throw new ShowbyError("unauthorized", "That token is not valid here.", {
+          hint: "Check it was copied whole, and that it has not been revoked.",
+        });
+      }
+      return signInAs("token", label, { kind: "person" });
     },
-    async signOut() {},
+    async signOut() {
+      if (mode === "open") return;
+      sessions = sessions.filter((each) => each.id !== current);
+      signedIn = false;
+    },
+    async pair(request) {
+      await sleep(500);
+      const madeBy = { kind: "session" as const, id: 3, label: "Chrome on Mac" };
+      if ("secret" in request) {
+        if (!pairing || request.secret !== pairing.secret) throw unusableCode();
+        pairing = null;
+        return signInAs("pairing", request.label, madeBy);
+      }
+      const code = normalizeCode(request.code);
+      const made =
+        pairing && normalizeCode(pairing.code) === code && pairing.expiresAt > Date.now();
+      if (!made && code !== normalizeCode(MOCK_CODE)) throw unusableCode();
+      if (made) pairing = null;
+      return signInAs("pairing", request.label, madeBy);
+    },
+    async passkeyOptions() {
+      return {
+        challenge: "bW9jay1jaGFsbGVuZ2UtZm9yLXNpZ25pbmctaW4",
+        rpId: location.hostname,
+        timeout: 300_000,
+        userVerification: "required",
+        allowCredentials: [],
+      };
+    },
+    async passkeySignIn(assertion) {
+      await sleep(300);
+      const found = [...credentials].find(([, id]) => id === assertion.credentialId);
+      const passkey = found && passkeys.find((each) => each.id === found[0]);
+      if (!passkey) throw unusablePasskey();
+      passkey.lastUsedAt = new Date().toISOString();
+      return signInAs("passkey", assertion.label, { kind: "passkey", label: passkey.label });
+    },
+    async listSessions() {
+      needSignedIn();
+      return {
+        sessions: copy(sessions).map((each) => ({ ...each, current: each.id === current })),
+      };
+    },
+    async revokeSession({ id }) {
+      needSignedIn();
+      const before = sessions.length;
+      const ended = sessions.find((each) => each.id === id)?.descendants ?? 0;
+      sessions = sessions.filter((each) => each.id !== id);
+      if (id === current) signedIn = false;
+      return { revoked: sessions.length < before, ended: id === current ? 0 : ended };
+    },
+    async renameSession({ id, label }) {
+      needSignedIn();
+      const session = sessions.find((each) => each.id === (id ?? current));
+      if (!session) throw new ShowbyError("not_found", `There is no signed-in device ${id}.`);
+      session.label = label.trim();
+      return { ...copy(session), current: session.id === current };
+    },
+    async startPairing(input) {
+      needSignedIn();
+      await sleep(250);
+      clearTimeout(pairingTimer);
+      const made = {
+        code: randomCode(),
+        secret: randomId(24),
+        expiresAt: Date.now() + PAIRING_MINUTES * 60_000,
+      };
+      pairing = made;
+      // A phone opens the link a few seconds later, as one would.
+      pairingTimer = setTimeout(() => {
+        if (pairing !== made) return;
+        pairing = null;
+        const label = input?.label ?? "Safari on iPhone";
+        const id = Math.max(0, ...sessions.map((each) => each.id)) + 1;
+        sessions = [
+          ...sessions,
+          {
+            id,
+            label,
+            scopes: ["review", "answer", "watch", "admin"],
+            via: "pairing",
+            createdAt: new Date().toISOString(),
+            lastUsedAt: new Date().toISOString(),
+            descendants: 0,
+            madeBy: {
+              kind: "session",
+              id: current,
+              label: sessions.find((s) => s.id === current)?.label,
+            },
+          },
+        ];
+        emit("device.paired", undefined, { session: id, label, scopes: ["review", "answer"] });
+      }, 6000);
+      return {
+        code: made.code,
+        url: `${location.origin}/pair#${made.secret}`,
+        expiresAt: new Date(made.expiresAt).toISOString(),
+      };
+    },
+    async passkeyRegisterOptions() {
+      needSignedIn();
+      return {
+        challenge: "bW9jay1jaGFsbGVuZ2UtZm9yLWFkZGluZw",
+        rp: { id: location.hostname, name: "Showby" },
+        user: { id: "bW9jay11c2Vy", name: "showby", displayName: "Showby" },
+        pubKeyCredParams: [
+          { type: "public-key", alg: -8 },
+          { type: "public-key", alg: -7 },
+          { type: "public-key", alg: -257 },
+        ],
+        timeout: 300_000,
+        attestation: "none",
+        authenticatorSelection: {
+          residentKey: "required",
+          requireResidentKey: true,
+          userVerification: "required",
+        },
+        excludeCredentials: [...credentials.values()].map((id) => ({
+          type: "public-key",
+          id,
+        })),
+      };
+    },
+    async passkeyRegister(input) {
+      needSignedIn();
+      const session = sessions.find((each) => each.id === current)!;
+      const passkey: MockPasskey = {
+        id: Math.max(0, ...passkeys.map((each) => each.id)) + 1,
+        label: input.label ?? session.label,
+        scopes: session.scopes,
+        createdAt: new Date().toISOString(),
+        descendants: 0,
+        madeBy: { kind: "session", label: session.label },
+      };
+      passkeys = [...passkeys, passkey];
+      credentials.set(passkey.id, input.credentialId);
+      session.descendants = (session.descendants ?? 0) + 1;
+      return copy(passkey);
+    },
+    async listPasskeys() {
+      needSignedIn();
+      return { passkeys: copy(passkeys) };
+    },
+    async removePasskey({ id }) {
+      needSignedIn();
+      const before = passkeys.length;
+      const ended = passkeys.find((each) => each.id === id)?.descendants ?? 0;
+      passkeys = passkeys.filter((each) => each.id !== id);
+      credentials.delete(id);
+      return { removed: passkeys.length < before, ended };
+    },
+  };
+
+  /**
+   * A pretend authenticator for `?mock`, standing in for
+   * navigator.credentials: it asks nothing and answers after a moment.
+   */
+  const authenticator = {
+    async create(): Promise<unknown> {
+      await sleep(700);
+      const rawId = new TextEncoder().encode(`mock-passkey-${randomId(4)}`).buffer;
+      const empty = new Uint8Array(37).buffer;
+      return {
+        rawId,
+        response: {
+          clientDataJSON: new TextEncoder().encode("{}").buffer,
+          getAuthenticatorData: () => empty,
+          getPublicKey: () => new Uint8Array(91).buffer,
+          getPublicKeyAlgorithm: () => -7,
+          getTransports: () => ["internal"],
+        },
+      };
+    },
+    async get(): Promise<unknown> {
+      await sleep(700);
+      const latest = [...credentials.values()].at(-1);
+      if (!latest)
+        throw new DOMException(
+          "The operation either timed out or was not allowed.",
+          "NotAllowedError",
+        );
+      const bytes = Uint8Array.from(atob(latest.replace(/-/g, "+").replace(/_/g, "/")), (c) =>
+        c.charCodeAt(0),
+      );
+      const empty = new Uint8Array(37).buffer;
+      return {
+        rawId: bytes.buffer,
+        response: { clientDataJSON: empty, authenticatorData: empty, signature: empty },
+      };
+    },
   };
 
   return {
     client,
+    authenticator,
     onEvent(listener: (event: ShowbyEvent) => void) {
       listeners.add(listener);
       return () => {

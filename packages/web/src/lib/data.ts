@@ -2,9 +2,17 @@
 // feed refetches what it touches. Local state (a half-typed answer) lives in
 // components, so a refetch never loses it.
 import { QueryClient, useQuery } from "@tanstack/react-query";
-import { DEFAULT_SETTINGS, ShowbyError, type Scope } from "@showby/protocol";
-import { useEffect } from "react";
-import { client, onEvent, onReturn } from "./client.ts";
+import { DEFAULT_SETTINGS, type Me, ShowbyError, type Scope } from "@showby/protocol";
+import { useEffect, useSyncExternalStore } from "react";
+import {
+  access,
+  client,
+  onEvent,
+  onReturn,
+  onSignedOut,
+  signedInAgain,
+  wasSignedOut,
+} from "./client.ts";
 import { keys, staleFor } from "./stale.ts";
 
 export { keys, staleFor };
@@ -33,10 +41,54 @@ export function useLive() {
   }, []);
 }
 
+// Signed out from elsewhere: what the page held belonged to that session.
+onSignedOut(() => {
+  if (wasSignedOut()) queryClient.clear();
+});
+
+/** True while the page shows the sign-in screen because this device was signed out. */
+export function useSignedOut(): boolean {
+  return useSyncExternalStore(onSignedOut, wasSignedOut);
+}
+
+const NEW_DEVICE = "showby.newDevice";
+
+/** Signed in just now, by any way: the page carries on as this person, and offers what helps next time. */
+export function signedIn(me: Me) {
+  queryClient.setQueryData(keys.me, me);
+  signedInAgain();
+  try {
+    localStorage.setItem(NEW_DEVICE, "1");
+  } catch {
+    // Not offered; no harm.
+  }
+}
+
+/** True once after this device signed in, until the offer is used or dismissed. */
+export function isNewDevice(): boolean {
+  try {
+    return localStorage.getItem(NEW_DEVICE) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function doneWithNewDevice() {
+  try {
+    localStorage.removeItem(NEW_DEVICE);
+  } catch {
+    // It shows again next time.
+  }
+}
+
 export function useMe() {
   return useQuery({
     queryKey: keys.me,
-    queryFn: () => client.me(),
+    queryFn: async () => {
+      const me = await client.me();
+      if (!me.open) access.signedIn();
+      return me;
+    },
     retry: false,
     staleTime: 60_000,
   });

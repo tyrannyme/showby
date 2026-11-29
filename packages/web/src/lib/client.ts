@@ -1,8 +1,11 @@
 // The page's one way to the data: the same client every program uses, plus the
 // feed of events, woken by the /api/live socket, which is held only while the
 // page is shown (live.ts). With `?mock` in the address
-// the page runs on sample data instead (for demos and screenshots).
+// the page runs on sample data instead (for demos and screenshots):
+// `?mock` on the person's own machine, `?mock=remote` signed in on a remote
+// Showby, `?mock=signed-out` at the sign-in screen.
 import { createClient, PATHS, type ShowbyClient, type ShowbyEvent } from "@showby/protocol";
+import { createAccessWatch } from "./access.ts";
 import {
   HIDDEN_GRACE_MS,
   initialPhase,
@@ -10,27 +13,78 @@ import {
   type LiveSignal,
   stepLive,
 } from "./live.ts";
-import type { MockShowby } from "./mock.ts";
+import type { MockMode, MockShowby } from "./mock.ts";
 
-function wantsMock(): boolean {
+const MOCK_MODES: readonly MockMode[] = ["open", "remote", "signed-out"];
+
+function mockMode(value: string | null): MockMode | null {
+  if (value === null) return null;
+  return MOCK_MODES.find((mode) => mode === value) ?? "open";
+}
+
+function wantsMock(): MockMode | null {
+  const param = new URLSearchParams(location.search).get("mock");
   try {
-    const param = new URLSearchParams(location.search).get("mock");
     if (param === "0") sessionStorage.removeItem("showby.mock");
-    else if (param !== null) sessionStorage.setItem("showby.mock", "1");
-    return sessionStorage.getItem("showby.mock") === "1";
+    else if (param !== null) sessionStorage.setItem("showby.mock", mockMode(param)!);
+    return mockMode(sessionStorage.getItem("showby.mock"));
   } catch {
-    return new URLSearchParams(location.search).has("mock");
+    return mockMode(param);
   }
 }
 
-export const mock: MockShowby | undefined = wantsMock()
-  ? (await import("./mock.ts")).createMockClient()
+const mode = wantsMock();
+export const mock: MockShowby | undefined = mode
+  ? (await import("./mock.ts")).createMockClient(Date.now(), mode)
   : undefined;
 
 // Lets a demo or a test stage events, such as a replacement (R7).
 if (mock) Object.assign(globalThis, { showbyMock: mock });
 
-export const client: ShowbyClient = mock?.client ?? createClient({ baseUrl: "" });
+const signedOutListeners = new Set<() => void>();
+let signedOut = false;
+
+/** Watches every answer and the live socket for this device being signed out elsewhere. */
+export const access = createAccessWatch(() => {
+  signedOut = true;
+  endLive();
+  for (const listener of signedOutListeners) listener();
+});
+
+/** True once this device was signed out from elsewhere, until it signs in again. */
+export function wasSignedOut(): boolean {
+  return signedOut;
+}
+
+export function onSignedOut(listener: () => void): () => void {
+  signedOutListeners.add(listener);
+  return () => signedOutListeners.delete(listener);
+}
+
+/** Signed in again: the live socket may open, and the signed-out line goes. */
+export function signedInAgain() {
+  access.signedIn();
+  ended = false;
+  if (signedOut) {
+    signedOut = false;
+    for (const listener of signedOutListeners) listener();
+  }
+  connect();
+}
+
+/** fetch, with every answer shown to the access watch. */
+const watched = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const response = await globalThis.fetch(input, init);
+  access.response(typeof input === "string" ? input : String(input), response.status);
+  return response;
+};
+
+export const client: ShowbyClient =
+  mock?.client ??
+  createClient({
+    baseUrl: "",
+    fetch: watched as typeof fetch,
+  });
 
 const listeners = new Set<(event: ShowbyEvent) => void>();
 const returns = new Set<() => void>();
@@ -42,6 +96,8 @@ let retry = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let graceTimer: ReturnType<typeof setTimeout> | undefined;
 let phase: LivePhase | undefined;
+/** This device was signed out: no socket until it signs in again. */
+let ended = false;
 
 /** Read every event after the last one seen and hand each to the listeners. */
 async function catchUp(hint?: number) {
@@ -77,7 +133,7 @@ function connect() {
   clearTimeout(retryTimer);
   retryTimer = undefined;
   // A page that is put away holds no socket, so the person counts as away (N2).
-  if (socket || listeners.size === 0 || phase === "closed") return;
+  if (socket || listeners.size === 0 || phase === "closed" || ended) return;
   const url = new URL(PATHS.live, location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(url);
@@ -96,13 +152,21 @@ function connect() {
     }
     void catchUp(seq);
   });
-  ws.addEventListener("close", () => {
+  ws.addEventListener("close", (event) => {
     if (socket !== ws) return;
     socket = undefined;
-    if (listeners.size === 0 || phase === "closed") return;
+    // The server ended this device's access: never reconnect on its own.
+    if (access.socketClosed(event.code)) ended = true;
+    if (listeners.size === 0 || phase === "closed" || ended) return;
     retry = Math.min(retry + 1, 6);
     retryTimer = setTimeout(connect, 500 * 2 ** retry);
   });
+}
+
+/** Signed out: close the socket and open no other until signing in again. */
+function endLive() {
+  ended = true;
+  disconnect();
 }
 
 function disconnect() {

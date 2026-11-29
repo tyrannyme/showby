@@ -3,15 +3,18 @@
 import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
-import { ClipboardPaste, RotateCw, WifiOff } from "lucide-react";
-import { Component, useEffect, useRef, useState } from "react";
+import { RotateCw, WifiOff } from "lucide-react";
+import { Component, useEffect, useState } from "react";
 import { Link, Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
+import { DeckScreen, Plain } from "@/components/screens";
 import { ProjectsControl } from "@/components/projects";
 import { Button } from "@/components/ui/button";
 import { PluginPanels, usePluginPages } from "@/plugins";
 import { client, mock } from "@/lib/client";
-import { can, describe, keys, queryClient, useLive, useMe } from "@/lib/data";
+import { can, describe, keys, useLive, useMe, useSignedOut } from "@/lib/data";
+import { PAIR_PATH } from "@/lib/pair-route";
+import { PairPage, SignIn } from "@/pages/signin";
 import { setBadge, useUpdateReady } from "@/lib/pwa";
 import { useDeck, useVisualViewport } from "@/lib/use-layout";
 import { useTheme } from "@/lib/use-theme";
@@ -22,8 +25,14 @@ import { SettingsPage } from "@/pages/settings";
 
 export function App() {
   const me = useMe();
+  const signedOut = useSignedOut();
+  const [path] = useLocation();
   useTheme(can(me.data?.scopes, "watch"));
 
+  // Signed out from elsewhere: straight to the sign-in screen, with the line
+  // that says so, whatever the requests still in flight answer.
+  if (signedOut) return <SignIn signedOut />;
+  if (path === PAIR_PATH) return <PairPage />;
   if (me.isPending) return null;
   if (me.isError) {
     const error = me.error;
@@ -146,16 +155,6 @@ function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
         Try again
       </Button>
     </Plain>
-  );
-}
-
-/** A deck screen outside the signed-in frame: sign-in and offline. */
-function DeckScreen({ children }: { children: React.ReactNode }) {
-  useVisualViewport(true);
-  return (
-    <div className="fixed inset-x-0 top-[var(--vv-top,0px)] flex h-[var(--vv-height,100dvh)] flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
-      {children}
-    </div>
   );
 }
 
@@ -318,18 +317,9 @@ function TopBar({ me, pages }: { me: Me; pages: { id: string; name: string }[] }
           </button>
         )}
         {!me.open && (
-          <button
-            type="button"
-            className="hover:text-foreground"
-            onClick={async () => {
-              await client.signOut().catch(() => {});
-              // Start over: the cache, the live socket and loaded plugins all
-              // belonged to the token that just left.
-              window.location.assign("/");
-            }}
-          >
-            Sign out
-          </button>
+          <Link href="/settings/devices" className="hover:text-foreground">
+            {me.session?.label ?? "This device"}
+          </Link>
         )}
       </span>
     </nav>
@@ -355,136 +345,4 @@ class Crash extends Component<{ children: React.ReactNode }, { error: unknown }>
       </Plain>
     );
   }
-}
-
-function Plain({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="flex min-h-full items-center justify-center p-6">
-      <div className="flex w-full max-w-md flex-col gap-3">
-        <h1 className="text-lg font-medium">{title}</h1>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function SignIn() {
-  const [token, setToken] = useState("");
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const deck = useDeck();
-  const field = useRef<HTMLInputElement>(null);
-  const canPaste = typeof navigator.clipboard?.readText === "function";
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!token.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const me = await client.signIn(token.trim());
-      queryClient.setQueryData(keys.me, me);
-    } catch (problem) {
-      setError(problem);
-    } finally {
-      setBusy(false);
-    }
-  };
-  // A token is long: it is pasted, not typed.
-  const paste = async () => {
-    try {
-      const text = (await navigator.clipboard.readText()).trim();
-      if (text) setToken(text);
-    } catch {
-      // Refused: the field still takes a long press and paste.
-    }
-    field.current?.focus();
-  };
-  const words = (
-    <>
-      This Showby runs away from your own machine, so it needs a token. Paste yours: the person
-      token, or one made with <code className="font-mono text-foreground">showby token new</code>.
-    </>
-  );
-  const problem = error !== null && (
-    <p className="text-sm text-danger">
-      {describe(error).message} {describe(error).hint}
-    </p>
-  );
-  const input = (className: string) => (
-    <input
-      ref={field}
-      type="password"
-      autoFocus={!deck}
-      autoComplete="current-password"
-      value={token}
-      onChange={(event) => setToken(event.target.value)}
-      placeholder="sby_…"
-      aria-label="Token"
-      className={className}
-    />
-  );
-  const pasteButton = canPaste && (
-    <button
-      type="button"
-      onClick={paste}
-      className="flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm text-foreground"
-    >
-      <ClipboardPaste className="size-4" />
-      Paste
-    </button>
-  );
-
-  if (deck) {
-    return (
-      <DeckScreen>
-        <form className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6" onSubmit={submit}>
-          <div className="flex flex-1 flex-col justify-center gap-3.5 py-6">
-            <img
-              src="/icons/icon-192.png"
-              alt=""
-              width={64}
-              height={64}
-              className="size-16 rounded-[14px] outline-1 outline-line"
-            />
-            <h1 className="text-2xl font-semibold tracking-[-0.01em]">Sign in to Showby</h1>
-            <p className="text-[15px] leading-normal text-dim">{words}</p>
-            <div className="flex min-h-[52px] items-center gap-2 rounded-lg border border-line bg-raised pr-1.5 pl-3.5 focus-within:border-key">
-              {input(
-                "h-11 min-w-0 flex-1 bg-transparent font-mono text-base outline-none placeholder:text-dim",
-              )}
-              {pasteButton}
-            </div>
-            {problem}
-          </div>
-          <div className="pb-[calc(0.75rem+var(--deck-bottom))]">
-            <Button
-              type="submit"
-              className="h-[52px] w-full rounded-lg bg-key text-base text-key-foreground hover:bg-key/90"
-              disabled={busy || !token.trim()}
-            >
-              {busy ? "Signing in…" : "Sign in"}
-            </Button>
-          </div>
-        </form>
-      </DeckScreen>
-    );
-  }
-
-  return (
-    <Plain title="Sign in to Showby">
-      <p className="text-dim">{words}</p>
-      <form className="flex flex-col gap-2" onSubmit={submit}>
-        <div className="flex items-center gap-1 rounded-lg border border-input pr-1 focus-within:border-ring">
-          {input(
-            "h-11 min-w-0 flex-1 bg-transparent px-2.5 font-mono text-sm outline-none placeholder:text-dim",
-          )}
-          {pasteButton}
-        </div>
-        <Button type="submit" className="h-11" disabled={busy || !token.trim()}>
-          {busy ? "Signing in…" : "Sign in"}
-        </Button>
-        {problem}
-      </form>
-    </Plain>
-  );
 }

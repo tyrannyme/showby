@@ -13,6 +13,8 @@ export const keys = {
   plugins: ["plugins"] as const,
   tokens: ["tokens"] as const,
   projects: ["projects"] as const,
+  sessions: ["sessions"] as const,
+  passkeys: ["passkeys"] as const,
 };
 
 /** What a feed event makes stale. */
@@ -20,6 +22,7 @@ export function staleFor(event: Pick<ShowbyEvent, "type" | "askId">): (readonly 
   if (event.type === "settings.changed") return [keys.settings, keys.queue, keys.held];
   if (event.type === "theme.changed") return [keys.themes, keys.settings];
   if (event.type === "plugin.changed") return [keys.plugins];
+  if (event.type === "device.paired") return [keys.sessions];
   // Pause and focus decide the window, and every place an ask stands.
   if (
     event.type === "project.paused" ||
