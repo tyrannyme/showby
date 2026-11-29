@@ -72,13 +72,15 @@ export function PluginViewer(props: {
 }): ReactNode {
   const match = resolveViewer(usePluginEntries(), props.file.kind);
   if (!match || match.state === "loading") return props.fallback;
+  // The note sits inside the viewer's box, under the plain view, so it never
+  // spills over the transport below.
   const failed = (
-    <>
-      {props.fallback}
-      <p className="mt-1 text-xs text-muted-foreground" role="status">
+    <div className="flex size-full flex-col">
+      <div className="relative min-h-0 flex-1">{props.fallback}</div>
+      <p className="shrink-0 px-2 py-1 text-xs text-muted-foreground" role="status">
         The {match.entry.plugin.manifest.name} plugin failed, so this is the plain view.
       </p>
-    </>
+    </div>
   );
   if (match.state === "failed") return failed;
   const pluginId = match.entry.plugin.manifest.id;

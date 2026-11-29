@@ -51,6 +51,7 @@ export class Transport implements Playback {
   #members = new Set<Joined>();
   #listeners = new Set<() => void>();
   #stop: (() => void) | undefined;
+  #version = 0;
   readonly #now: () => number;
   readonly #schedule: (tick: () => void) => () => void;
 
@@ -77,6 +78,11 @@ export class Transport implements Playback {
       if (Number.isFinite(member.duration)) longest = Math.max(longest, member.duration);
     }
     return longest;
+  }
+
+  /** Grows on every change listeners hear of; a stable snapshot for React. */
+  get version() {
+    return this.#version;
   }
 
   get time() {
@@ -228,6 +234,7 @@ export class Transport implements Playback {
   }
 
   #emit() {
+    this.#version++;
     for (const listener of this.#listeners) listener();
   }
 }

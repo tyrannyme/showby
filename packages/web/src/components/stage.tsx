@@ -27,6 +27,10 @@ function rememberLayout(shape: string, layout: Layout) {
   }
 }
 
+function narrow() {
+  return typeof matchMedia === "function" && matchMedia("(max-width: 767px)").matches;
+}
+
 export interface StageState {
   ask: Ask;
   transport: Transport;
@@ -44,7 +48,13 @@ export interface StageState {
 export function useStage(ask: Ask): StageState {
   const transport = useTransport(ask.id);
   const shape = askShape(ask);
-  const [layout, setLayout] = useState<Layout>(() => layoutFor(ask, readLayouts()));
+  const [layout, setLayout] = useState<Layout>(() => {
+    const remembered = readLayouts();
+    // A phone has no room to put options side by side: they stack, and the
+    // answers fall far below. Flip in place unless the person chose otherwise.
+    if (remembered[askShape(ask)] === undefined && ask.files.length > 1 && narrow()) return "flip";
+    return layoutFor(ask, remembered);
+  });
   const [focus, setFocus] = useState(0);
   const [actualSize, setActualSize] = useState<ReadonlySet<number>>(new Set());
 

@@ -27,6 +27,12 @@ export interface Blobs {
     sha256: string,
     range?: { offset: number; length?: number },
   ): Promise<{ body: ReadableStream<Uint8Array>; size: number } | null>;
+  /**
+   * Remove a blob, if the host can. Optional: the server only uses it to drop
+   * the parts of an upload once they are joined. Removing a missing blob is
+   * not an error.
+   */
+  delete?(sha256: string): Promise<void>;
 }
 
 export interface CoreDeps {

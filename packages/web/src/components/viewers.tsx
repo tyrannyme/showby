@@ -274,14 +274,56 @@ export function SoundViewer({ file, url, playback, focused, onDuration }: Viewer
   );
 }
 
+/**
+ * A page take in a sandbox. Clicking into it sends keys to the page, which is
+ * how the person uses it on purpose; when the pointer leaves it, focus comes
+ * back so every answer works by keyboard again (R4).
+ */
 export function PageViewer({ file, url }: ViewerProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [inside, setInside] = useState(false);
+
+  useEffect(() => {
+    // The window blurs when focus moves into the frame.
+    const check = () =>
+      setTimeout(() => setInside(!!frame.current && document.activeElement === frame.current));
+    window.addEventListener("blur", check);
+    window.addEventListener("focus", check);
+    return () => {
+      window.removeEventListener("blur", check);
+      window.removeEventListener("focus", check);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!inside) return;
+    // The page sees no pointer events while the pointer is over the frame, so
+    // the first one it sees means the pointer has left it.
+    const giveBack = (event: PointerEvent) => {
+      if (event.target === frame.current) return;
+      if (document.activeElement === frame.current) box.current?.focus({ preventScroll: true });
+      setInside(false);
+    };
+    document.addEventListener("pointermove", giveBack);
+    return () => document.removeEventListener("pointermove", giveBack);
+  }, [inside]);
+
   return (
-    <iframe
-      src={url}
-      title={file.label ?? file.name}
-      sandbox="allow-scripts"
-      className="size-full border-0 bg-white"
-    />
+    <div ref={box} tabIndex={-1} className="flex size-full flex-col outline-none">
+      <iframe
+        ref={frame}
+        src={url}
+        title={file.label ?? file.name}
+        sandbox="allow-scripts"
+        className="min-h-0 w-full flex-1 border-0 bg-white"
+      />
+      {inside && (
+        <p role="status" className="shrink-0 bg-surface px-2 py-1 text-xs text-dim">
+          Keys go to this page now. Move the pointer off it to answer by keyboard.
+        </p>
+      )}
+    </div>
   );
 }
 

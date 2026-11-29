@@ -144,6 +144,13 @@ export const BlobRecord = z.object({
 });
 export type BlobRecord = z.infer<typeof BlobRecord>;
 
+export interface PutBlobOptions {
+  /** Bytes per part. A larger body of known size goes up in parts. Default 32 MiB. */
+  partSize?: number;
+  /** Called after each part, skipped or sent, and once when a single upload is done. */
+  onProgress?: (progress: { sent: number; total: number }) => void;
+}
+
 /**
  * The client every program uses: the CLI, the page, plugins, outside programs.
  * One method per operation, plus the few calls that are not JSON in, JSON out.
@@ -155,10 +162,15 @@ export type ShowbyClient = {
 } & {
   /** True when the server already holds this blob. */
   hasBlob(sha256: string): Promise<boolean>;
-  /** Upload bytes under their SHA-256. Safe to repeat. */
+  /**
+   * Upload bytes under their SHA-256. Safe to repeat. A body of known size
+   * larger than one part goes up in parts that are then joined, so no request
+   * is large and an interrupted upload resumes where it stopped.
+   */
   putBlob(
     sha256: string,
     body: Blob | ArrayBuffer | Uint8Array | ReadableStream<Uint8Array>,
+    options?: PutBlobOptions,
   ): Promise<BlobRecord>;
   /** URL of a take's file, for <video src> or a download. */
   fileUrl(askId: number, index: number): string;
@@ -175,11 +187,18 @@ export type ShowbyClient = {
  *   POST   /api/<operation>           body: the operation's input; 200 with its output
  *   HEAD   /api/blobs/<sha256>        200 if stored, 404 if not           (scope: ask or admin)
  *   PUT    /api/blobs/<sha256>        body: the bytes; 200 BlobRecord     (scope: ask or admin)
+ *   PUT    /api/blobs/<sha256>?part   a part of a larger upload: stored, not registered; HEAD ?part too
+ *   POST   /api/blobs/<sha256>/join   { parts: [sha256, ...] } -> BlobRecord (scope: ask or admin)
  *   GET    /api/files/<ask>/<index>   the file, with Range support        (scope: answer, review or watch)
  *   GET    /plugins/<id>/<path>       a plugin's file                     (scope: any)
  *   POST   /api/session               { token } -> Me, sets the cookie
  *   DELETE /api/session               clears the cookie
  *   GET    /api/live                  WebSocket; the server sends {"seq":n} after each change (scope: any)
+ *
+ * A body too large for one request (Cloudflare refuses over 100 MB) is cut into
+ * parts, each PUT with `?part` under its own SHA-256, then joined in order. The
+ * join checks the whole against its name and registers it as a PUT would; a
+ * missing part is `missing_blob`. The server keeps no upload state.
  *
  * A token travels as `Authorization: Bearer <secret>` or as the session cookie.
  * Errors are an ErrorBody with the status from ERROR_CODES.
@@ -187,6 +206,7 @@ export type ShowbyClient = {
 export const PATHS = {
   operation: (name: OperationName) => `/api/${name}`,
   blob: (sha256: string) => `/api/blobs/${sha256}`,
+  blobJoin: (sha256: string) => `/api/blobs/${sha256}/join`,
   file: (askId: number, index: number) => `/api/files/${askId}/${index}`,
   plugin: (id: string, path: string) => `/plugins/${id}/${path}`,
   session: "/api/session",

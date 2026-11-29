@@ -64,6 +64,19 @@ describe("pricing", () => {
     expect(after.price).toBe(9);
   });
 
+  test("Q1: a changed price writes ask.repriced with the old and new price; an unchanged one does not", () => {
+    const r = rig();
+    const ask = r.ask({ files: [r.file("c.mp4", { blobMime: "video/mp4" })] }).ask;
+    const repriced = () =>
+      r.core.events(PERSON, undefined).events.filter((e) => e.type === "ask.repriced");
+    r.core.setDuration(PERSON, { id: ask.id, index: 0, duration: 4 });
+    expect(repriced()).toEqual([
+      expect.objectContaining({ askId: ask.id, lane: ask.lane, data: { from: 30, to: 9 } }),
+    ]);
+    r.core.setDuration(PERSON, { id: ask.id, index: 0, duration: 4 });
+    expect(repriced()).toHaveLength(1);
+  });
+
   test("X1: an enabled plugin's kind matches by extension or mime and carries its price", () => {
     const r = rig();
     r.core.putPlugin(PERSON, {

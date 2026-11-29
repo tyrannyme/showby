@@ -1,7 +1,22 @@
 // The client every program uses: the CLI, the page, plugins and outside
 // programs. Web-standard APIs only.
 import { ERROR_CODES, type ErrorCode, type Me, ShowbyError } from "./model.ts";
-import { type BlobRecord, OPERATIONS, PATHS, type ShowbyClient } from "./operations.ts";
+import {
+  type BlobRecord,
+  OPERATIONS,
+  PATHS,
+  type PutBlobOptions,
+  type ShowbyClient,
+} from "./operations.ts";
+
+/**
+ * Bytes per part of a large upload. Far under Cloudflare's 100 MB request
+ * limit, and small enough that one part is cheap to hold and to hash.
+ */
+const PART_SIZE = 32 * 1024 * 1024;
+
+type Sized = Blob | ArrayBuffer | Uint8Array;
+type Body = Sized | ReadableStream<Uint8Array>;
 
 export interface ClientOptions {
   /** Where Showby is, such as "http://127.0.0.1:4747". "" for the page's own server. */
@@ -58,6 +73,39 @@ export function createClient(options: ClientOptions): ShowbyClient {
     });
   }
 
+  async function putOne(path: string, body: Body) {
+    const response = await request(path, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: body as RequestInit["body"],
+      ...(body instanceof ReadableStream ? { duplex: "half" as const } : {}),
+    });
+    return json<BlobRecord>(response);
+  }
+
+  /**
+   * Each part is read and hashed as it is sliced, sent under its own SHA-256
+   * unless the server already has it, and then all are joined. Only one part
+   * is in memory at a time.
+   */
+  async function putInParts(sha256: string, body: Sized, partSize: number, upload: PutBlobOptions) {
+    const total = sizeOf(body);
+    const parts: string[] = [];
+    let sent = 0;
+    for (let start = 0; start < total; start += partSize) {
+      const bytes = await slice(body, start, Math.min(total, start + partSize));
+      const part = await hex(bytes);
+      const path = `${PATHS.blob(part)}?part`;
+      const head = await request(path, { method: "HEAD" });
+      if (head.status === 404) await putOne(path, bytes);
+      else if (!head.ok) throw errorFrom(head, undefined);
+      parts.push(part);
+      sent += bytes.byteLength;
+      upload.onProgress?.({ sent, total });
+    }
+    return json<BlobRecord>(await post(PATHS.blobJoin(sha256), { parts }));
+  }
+
   const operations = Object.fromEntries(
     Object.keys(OPERATIONS).map((name) => [
       name,
@@ -75,15 +123,22 @@ export function createClient(options: ClientOptions): ShowbyClient {
       return true;
     },
 
-    async putBlob(sha256, body) {
-      const stream = body instanceof ReadableStream;
-      const response = await request(PATHS.blob(sha256), {
-        method: "PUT",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: body as RequestInit["body"],
-        ...(stream ? { duplex: "half" as const } : {}),
-      });
-      return json<BlobRecord>(response);
+    async putBlob(sha256, body, upload = {}) {
+      const partSize = upload.partSize ?? PART_SIZE;
+      if (!(partSize > 0)) throw new ShowbyError("invalid", "A part size must be above 0.");
+      if (body instanceof ReadableStream || sizeOf(body) <= partSize) {
+        const record = await putOne(PATHS.blob(sha256), body);
+        upload.onProgress?.({ sent: record.size, total: record.size });
+        return record;
+      }
+      try {
+        return await putInParts(sha256, body, partSize, upload);
+      } catch (error) {
+        // Another upload of the same parts may have joined and removed them
+        // just now. One more pass sends what is missing, or finds it done.
+        if (!(error instanceof ShowbyError && error.code === "missing_blob")) throw error;
+        return await putInParts(sha256, body, partSize, upload);
+      }
     },
 
     fileUrl: (askId, index) => `${base}${PATHS.file(askId, index)}`,
@@ -103,6 +158,24 @@ export function createClient(options: ClientOptions): ShowbyClient {
       if (!response.ok) throw errorFrom(response, await response.json().catch(() => undefined));
     },
   } as ShowbyClient;
+}
+
+function sizeOf(body: Sized): number {
+  return body instanceof Blob ? body.size : body.byteLength;
+}
+
+async function slice(body: Sized, start: number, end: number): Promise<Uint8Array<ArrayBuffer>> {
+  if (body instanceof Blob) return new Uint8Array(await body.slice(start, end).arrayBuffer());
+  const bytes = body instanceof ArrayBuffer ? new Uint8Array(body) : body;
+  // A copy, so the part is a plain buffer that fetch and digest both accept.
+  return bytes.slice(start, end) as Uint8Array<ArrayBuffer>;
+}
+
+async function hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  let out = "";
+  for (const byte of digest) out += byte.toString(16).padStart(2, "0");
+  return out;
 }
 
 /** Rebuild the server's ShowbyError from its answer. */

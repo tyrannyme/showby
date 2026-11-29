@@ -15,12 +15,22 @@
     "fmt:check": "oxfmt --check",
     "test": "bun test",
     "dev": "bun run --filter showby dev",
-    "build": "bun run --filter @showby/web build && bun run --filter showby build"
+    "build": "bun run --filter @showby/web build",
+    "build:binary": "bun run build && bun run --filter showby build",
+    "deploy": "wrangler deploy"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "wrangler": "4.169.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SHOWBY_PERSON_TOKEN": {
+        "description": "The secret that acts as you. Showby refuses everything until it is set to a random value of at least 24 characters. Generate one with `openssl rand -base64 32` and keep it: the `showby` command line and the page sign in with it."
+      }
+    }
   }
 }

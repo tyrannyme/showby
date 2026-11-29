@@ -38,6 +38,7 @@ These follow from the product requirements. Change one only by changing the requ
 - An ask's id is an integer that only grows. Nothing is deleted; states change (H1).
 - Every change appends an event to the feed. The feed is the history of an ask (H2) and what outside programs follow (X4).
 - A take's bytes are stored by SHA-256 when uploaded, before the ask exists, so the record never depends on the original files (H4).
+- A take too large for one request goes up in parts, each stored under its own SHA-256 with `PUT /api/blobs/<sha256>?part` and not registered, then `POST /api/blobs/<sha256>/join` streams them together, checks the whole against its name and registers it. The server keeps no upload state, so an upload resumes by sending only the missing parts.
 
 ### Asking
 

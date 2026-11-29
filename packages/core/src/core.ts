@@ -746,6 +746,14 @@ export function createCore(deps: CoreDeps): Core {
         row.id,
         row.id,
       );
+      const after = askRow(row.id);
+      if (after.price !== row.price) {
+        emit("ask.repriced", now, {
+          askId: row.id,
+          lane: row.lane,
+          data: { from: row.price, to: after.price },
+        });
+      }
       return askById(row.id, now);
     },
 

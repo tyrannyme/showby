@@ -4,7 +4,7 @@ import { basename, join, resolve } from "node:path";
 import type { AskInput, Choice, FileInput, ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { resolveLane } from "../config.ts";
-import { EXIT, Exit, json, line, type Context } from "../context.ts";
+import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
 import { askState } from "../print.ts";
 import { connect } from "../session.ts";
 import { addWake, lockHolder } from "../waker/store.ts";
@@ -28,11 +28,17 @@ export interface UploadedFile {
   uploaded: boolean;
 }
 
+/** Files at least this big say how their upload is going. */
+const SHOW_PROGRESS_BYTES = 64 * 1024 ** 2;
+
+const mb = (bytes: number) => (bytes / 1024 ** 2).toFixed(0);
+
 /** Hashes each file and uploads only those the server does not hold. */
 export async function uploadFiles(
   client: ShowbyClient,
   paths: string[],
   labels: (string | undefined)[] = [],
+  progress?: Out,
 ): Promise<UploadedFile[]> {
   const out: UploadedFile[] = [];
   for (const [i, path] of paths.entries()) {
@@ -40,7 +46,13 @@ export async function uploadFiles(
     const file = Bun.file(path);
     let uploaded = false;
     if (!(await client.hasBlob(sha))) {
-      await client.putBlob(sha, file);
+      const name = basename(path);
+      const onProgress =
+        progress && file.size >= SHOW_PROGRESS_BYTES
+          ? ({ sent, total }: { sent: number; total: number }) =>
+              line(progress, `uploading ${name}: ${mb(sent)} of ${mb(total)} MB`)
+          : undefined;
+      await client.putBlob(sha, file, onProgress ? { onProgress } : undefined);
       uploaded = true;
     }
     const input: FileInput = { name: basename(path), blob: sha };
@@ -103,7 +115,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
 
   const lane = resolveLane(ctx, values.lane);
   const { client, server, stateDir } = await connect(ctx);
-  const files = await uploadFiles(client, paths, fileLabels);
+  const files = await uploadFiles(client, paths, fileLabels, ctx.stderr);
   const input: AskInput = { lane, question, files: files.map((file) => file.input) };
   if (values.note) input.note = values.note;
   if (values.thing) input.thing = values.thing;

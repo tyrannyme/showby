@@ -67,3 +67,7 @@ Keep the greys untinted. The page is a viewing room, and a tinted surround chang
 | -------- | ---------------------------------------------------------------- | -------------- |
 | `radius` | The corner radius; smaller and larger radii are derived from it. | `0.25rem`      |
 | `space`  | The spacing unit every gap and padding is a multiple of.         | `0.25rem`      |
+
+## Names for plugins
+
+Plugins colour themselves with a few general names, which the page sets from the tokens above: `muted` is `raised`, `muted-foreground` is `dim`, `border` is `line`, `primary` and `ring` are `accent`, and `font-mono` is `type-mono`. A theme sets the tokens, never these names.

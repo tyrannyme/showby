@@ -8,6 +8,9 @@ This runs Showby in your own Cloudflare account. Your machines then need only th
 - **One Durable Object, `Queue`, with SQLite storage.** There is a single instance, and it holds the whole record: asks, answers, the feed, tokens, settings, themes and plugins. It also holds the live WebSockets the page listens on. They hibernate, so an idle page costs nothing.
 - **An R2 bucket called `showby`.** It holds the bytes of takes and plugins, stored by SHA-256.
 - **The page's files,** uploaded as the Worker's static assets from `packages/web/dist`.
+
+The Wrangler config is `wrangler.jsonc` at the repository root, not in this folder, because the Deploy to Cloudflare button and Workers Builds build from the root (see [below](#the-deploy-to-cloudflare-button)). This folder holds the Worker's source, its tests and its generated types.
+
 - **One secret, `SHOWBY_PERSON_TOKEN`.** Until it is set to a real secret, the copy refuses everything, the page included (W6).
 
 Plugins are files in R2, served from `/plugins/<id>/`, the same as on your own machine (X5).
@@ -18,8 +21,9 @@ You need a Cloudflare account (the free plan works), [Bun](https://bun.sh) and N
 
 ```sh
 bun install
-apps/cloudflare/node_modules/.bin/wrangler login
-bun run --filter @showby/cloudflare deploy    # builds the page, then deploys
+node_modules/.bin/wrangler login
+bun run build     # builds the page into packages/web/dist
+bun run deploy    # wrangler deploy
 ```
 
 Wrangler creates the R2 bucket and the Durable Object on the first deploy. It prints your address, such as `https://showby.<your-subdomain>.workers.dev`. To use your own domain instead, see [custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
@@ -30,12 +34,12 @@ The person token acts as you. It is a random secret of at least 24 characters. S
 
 ```sh
 openssl rand -base64 32     # keep this somewhere safe
-cd apps/cloudflare && node_modules/.bin/wrangler secret put SHOWBY_PERSON_TOKEN
+node_modules/.bin/wrangler secret put SHOWBY_PERSON_TOKEN
 ```
 
 A new secret takes effect at once, with no redeploy. To change it, run `secret put` again; the old token then stops working. Make tokens for agents with `showby token new`, so that agents never hold the person token (W5).
 
-For `wrangler dev`, copy `.dev.vars.example` to `.dev.vars` and put a real secret in it.
+For `wrangler dev`, copy `.dev.vars.example` at the repository root to `.dev.vars` beside it and put a real secret in it.
 
 ## Point the command line at it
 
@@ -61,7 +65,7 @@ On the Workers Free plan, as the documentation says today:
 
 Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), [R2 pricing](https://developers.cloudflare.com/r2/pricing/), [static assets billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/).
 
-One person's queue fits well inside this. Watch one thing: **duration.** The object is billed for every second it has a request open. That includes `inbox` and `events` calls that `wait` up to 55 seconds. A waker that long-polls all day keeps the object awake around the clock. That comes to about 11,000 of the 13,000 free GB-s. A hibernating WebSocket at `/api/live` costs nothing while idle. So on Cloudflare the waker should listen there and call `inbox` when the sequence number moves.
+One person's queue fits well inside this. Watch one thing: **duration.** The object is billed for wall-clock time while it has a request open, at 128 MB, so a client that long-polls `inbox` or `events` around the clock keeps it awake all day: 86,400 s × 0.125 GB = 10,800 GB-s, about 83% of the 13,000 free GB-s a day. Requests open at the same time share that time rather than adding to it, so a second long-poller costs little more, but anything else that keeps the object awake comes out of the remaining 17%. An idle WebSocket at `/api/live` uses the hibernation API and costs no duration, so a waker on Cloudflare should listen there and call `inbox` when the sequence number moves ([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), [lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)).
 
 The page's files go through the Durable Object, not straight from the assets service. That is how an unconfigured copy refuses them too. It costs one object request per file, and a page load is a handful of files.
 
@@ -83,37 +87,50 @@ Inside the Worker, an upload is streamed into R2 and never held whole in memory.
 
 ## The Deploy to Cloudflare button
 
-These answers come from Cloudflare's documentation as of November 2026.
+The button points at the repository root:
 
-**(a) A Worker in a monorepo subdirectory.** The button takes `https://deploy.workers.cloudflare.com/?url=<repository URL>`, and the URL may point at a subdirectory (`.../tree/main/apps/cloudflare`). But Cloudflare "treats this subdirectory as the root of the new repository". It also says "your application must be fully isolated within that subdirectory, including any dependencies", and "does not fully support monorepos" ([deploy buttons](https://developers.cloudflare.com/workers/platform/deploy-buttons/)). This Worker depends on `packages/core`, `packages/protocol` and `packages/server` through `workspace:*`, and its assets come from `packages/web/dist`. **So a button pointed at `apps/cloudflare` fails.** The documentation never mentions Bun workspaces. The installer is chosen by the lockfile ("The lockfile in your repository still determines which package manager installs your dependencies"). Bun 1.4.4 is the default version, and `packageManager` or `BUN_VERSION` can pin another ([build image](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/)).
+```
+https://deploy.workers.cloudflare.com/?url=https://github.com/tyrannyme/showby
+```
 
-What would have to change for the button to work, keeping the monorepo: point it at the repository root, `https://deploy.workers.cloudflare.com/?url=https://github.com/<owner>/showby`, and give the root what the button looks for there:
+It cannot point at `apps/cloudflare`. Cloudflare "treats this subdirectory as the root of the new repository", and the app "must be fully isolated within that subdirectory, including any dependencies" ([deploy buttons](https://developers.cloudflare.com/workers/platform/deploy-buttons/)). This Worker depends on `packages/core`, `packages/protocol` and `packages/server` through `workspace:*`, and its page comes from `packages/web`. So everything the button and Workers Builds read lives at the root:
 
-1. Move `wrangler.jsonc` to the root, with `"main": "apps/cloudflare/src/index.ts"` and `"assets.directory": "packages/web/dist"`. Keep one copy, not two, so they cannot drift.
-2. In the root `package.json`, add `wrangler` as a dev dependency, a `deploy` script (`wrangler deploy`) and the `cloudflare.bindings` block from `apps/cloudflare/package.json`. Also make the root `build` script build only the page. Today it also builds the CLI binary, which a Worker deploy does not need.
-3. Move `.dev.vars.example` to the root.
-4. Optionally set `"packageManager": "bun@<version>"` in the root `package.json` to pin Bun.
+| At the root                              | What reads it, and why                                                                                                                                                                                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wrangler.jsonc`                         | The button reads it to provision the R2 bucket and the Durable Object; `wrangler deploy` reads it. `main` points at `apps/cloudflare/src/index.ts`, `assets.directory` at `packages/web/dist`.                                                                                        |
+| `package.json` `build` script            | Pre-filled as the build command. It builds only the page. "If no `build` script is specified, Cloudflare will leave this field blank."                                                                                                                                                |
+| `package.json` `deploy` script           | Pre-filled as the deploy command: `wrangler deploy`. Without it the button uses `npx wrangler deploy`.                                                                                                                                                                                |
+| `package.json` `cloudflare.bindings`     | The description shown beside `SHOWBY_PERSON_TOKEN` on the form.                                                                                                                                                                                                                       |
+| `package.json` `wrangler` dev dependency | "Workers Builds will use the Wrangler version set in your `package.json`" ([builds configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)).                                                                                                            |
+| `.dev.vars.example`                      | The button asks for each secret listed there. It lists only `SHOWBY_PERSON_TOKEN`, with a placeholder the server refuses, so a person who skips it gets a copy that refuses everything (W6).                                                                                          |
+| `bun.lock`                               | "The lockfile in your repository still determines which package manager installs your dependencies" ([build image](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/)). Bun 1.4.4 is the default; `packageManager` in `package.json` or `BUN_VERSION` pins another. |
 
-The other choice is a separate repository that a release job fills with a bundled Worker and the built page. Its own `package.json` would then have no workspace dependencies.
+The binary build is `bun run build:binary`, which builds the page and then the `showby` binaries.
 
-**(b) The R2 bucket and the Durable Object.** The button reads the Wrangler config, provisions what it names, and binds it to the Worker "without additional setup". R2 and Durable Objects are both on the supported list. The person may rename resources on the form, and the repository should carry default names ([deploy buttons](https://developers.cloudflare.com/workers/platform/deploy-buttons/)). The Durable Object comes from the `migrations` entry (`new_sqlite_classes`), the same way as with `wrangler deploy`. When deploying from the dashboard or Git, resource ids are not written back to the repository ([automatic provisioning](https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning)). So `bucket_name: "showby"` stays as the default.
+What the documentation confirms, as of November 2026:
 
-**(c) Secrets and descriptions.** Secrets are read from `.dev.vars.example` (or `.env.example`) in dotenv format, and the form asks for each one. `cloudflare.bindings.<NAME>.description` in `package.json` is shown on the form beside that binding, to say why it is needed or how to set it. It accepts inline Markdown ([deploy buttons](https://developers.cloudflare.com/workers/platform/deploy-buttons/)). Here, `.dev.vars.example` lists only `SHOWBY_PERSON_TOKEN`, with a placeholder the server refuses. The description says to generate it with `openssl rand -base64 32`. A person who skips it gets a copy that refuses everything.
+- The button reads the Wrangler config and provisions R2 buckets and Durable Objects, which are both supported; the person may rename them on the form. It detects `build` and `deploy` scripts in `package.json` and pre-fills the commands, which the person can edit. Secrets come from `.dev.vars.example` or `.env.example` ([deploy buttons](https://developers.cloudflare.com/workers/platform/deploy-buttons/)).
+- Resource ids are not written back to the repository when deploying from the dashboard or Git, so `bucket_name: "showby"` stays the default ([automatic provisioning](https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning)).
+- Dependencies are installed automatically before the build, unless `SKIP_DEPENDENCY_INSTALL` is set ([build image](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/)). The root directory "defines where the build command will be run" ([builds configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)); the button leaves it at the top of the repository.
 
-**(d) Request body limits.** See [Uploading large takes](#uploading-large-takes): 100 MB on Free and Pro, 200 MB on Business, up to 5 GB on Enterprise. They are set by the zone's plan ([Workers limits](https://developers.cloudflare.com/workers/platform/limits/#request-limits)). Large takes should go up in parts.
+What it does not say, and so is untested until the button can be pressed:
 
-**(e) Other ways the button fails:**
+- The exact install command. It names no command for Bun and does not mention workspaces or `--frozen-lockfile`. We expect `bun install` at the root, which installs every workspace. A fresh copy of the repository with no `node_modules` passes `bun install --frozen-lockfile`, `bun run build` and `wrangler deploy --dry-run`.
+- Which lockfile names it recognises. It does not mention `bun.lock` by name.
 
-- The repository must be public, on github.com or gitlab.com. Self-hosted instances are not supported.
-- Only Workers are supported, not Pages ([deploy buttons](https://developers.cloudflare.com/workers/platform/deploy-buttons/)).
-- Without a `deploy` script, the button runs `npx wrangler deploy`, and without a `build` script it builds nothing. Wrangler refuses to deploy when the assets directory is missing, so the `build` script must produce `packages/web/dist`.
-- The build machine uses the Wrangler version in `package.json` ([builds configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)), so `wrangler` must be a dependency of the package the button deploys.
+Other ways the button fails:
+
+- "Repositories must be public in order for others to successfully use your Deploy to Cloudflare button." Only github.com and gitlab.com, and only Workers, not Pages ([deploy buttons](https://developers.cloudflare.com/workers/platform/deploy-buttons/)).
+- Wrangler refuses to deploy when the assets directory is missing, so the build command must stay `bun run build`.
+- Request bodies are limited by the zone's plan; see [Uploading large takes](#uploading-large-takes).
 
 ## Development
 
 ```sh
 bun run --filter @showby/cloudflare check    # tsc, with the Workers types
 bun test apps/cloudflare                     # the SQLite and R2 adapters
-bun run --filter @showby/cloudflare types    # after changing wrangler.jsonc
-bun run --filter @showby/cloudflare dev      # wrangler dev, needs .dev.vars and a built page
+bun run --filter @showby/cloudflare types    # after changing the root wrangler.jsonc
+bun run --filter @showby/cloudflare dev      # wrangler dev, needs the root .dev.vars and a built page
 ```
+
+`types` reads the secret names from `.dev.vars.example`, not your `.dev.vars`, so the generated file is the same on every machine.

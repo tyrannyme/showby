@@ -15,6 +15,8 @@ const STYLE = `
 .sby-md article > :first-child { margin-top: 0; }
 .sby-md p, .sby-md ul, .sby-md ol, .sby-md blockquote, .sby-md pre, .sby-md table { margin: 0 0 1em; }
 .sby-md ul, .sby-md ol { padding-left: 1.5em; }
+.sby-md ul { list-style: disc; }
+.sby-md ol { list-style: decimal; }
 .sby-md li > p { margin: 0; }
 .sby-md a { color: var(--primary); text-underline-offset: 2px; }
 .sby-md code, .sby-md pre { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.9em; }

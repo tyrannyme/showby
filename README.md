@@ -1,0 +1,265 @@
+<!-- banner: .github/banner.png -->
+
+# Showby
+
+One queue where AI agents show you what they made and ask one question about it.
+
+<p align="center">
+  <a href="https://github.com/tyrannyme/showby/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/tyrannyme/showby/ci.svg?variant=outline&amp;size=sm&amp;font=geist&amp;mode=dark"><img alt="CI status" src="https://shieldcn.dev/github/tyrannyme/showby/ci.svg?variant=outline&amp;size=sm&amp;font=geist&amp;mode=light"></picture></a>
+  <a href="#five-minute-start"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/runs%20on-Linux%20%7C%20macOS%20%7C%20Windows-3B82F6.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;mode=dark"><img alt="Runs on Linux, macOS and Windows" src="https://shieldcn.dev/badge/runs%20on-Linux%20%7C%20macOS%20%7C%20Windows-3B82F6.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;mode=light"></picture></a>
+  <a href="apps/cloudflare/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/or-Cloudflare%20Workers-F6821F.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;mode=dark"><img alt="Or on Cloudflare Workers" src="https://shieldcn.dev/badge/or-Cloudflare%20Workers-F6821F.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;mode=light"></picture></a>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/license-MIT-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;mode=dark"><img alt="MIT license" src="https://shieldcn.dev/badge/license-MIT-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;mode=light"></picture></a>
+</p>
+
+Agents make pictures, clips, sounds and pages faster than one person can look at them, and only a person can say whether they look or sound right. Today each agent asks in its own chat window, so you hunt for the ones that are waiting, get flooded when several finish at once, and relay answers by hand. Showby puts every ask in one place and sends each answer back to the agent that asked.
+
+- **One queue for every agent.** Claude Code, Codex, a shell script or you at a terminal all ask the same way: `showby ask "<question>" <files…>`. Each asker is a lane.
+- **A pace the queue protects.** Every ask has a price in seconds of attention: a picture 5 s, a clip its length plus 5 s, a page 60 s. You see at most 600 s of it at once, and each lane has one ask in front and up to three waiting. The rest waits its turn.
+- **Answers go back to the agent that asked.** A choice, "none of these", a line of text, or "not now". The agent reads it with `showby answers`, waits for it, or is woken if it had stopped.
+- **A record of everything.** Every ask, every take's bytes and every answer is kept. Nothing is deleted and ids are never reused.
+
+## Five-minute start
+
+**1. Install.** On Linux or macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tyrannyme/showby/main/scripts/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/tyrannyme/showby/main/scripts/install.ps1 | iex
+```
+
+Both download the binary for your machine from the latest release, check its SHA-256, and put it in `~/.local/bin` (or `%LOCALAPPDATA%\Programs\showby`). No admin rights are needed.
+
+**2. Start it.**
+
+```console
+$ showby serve
+Showby is running at http://127.0.0.1:4747
+```
+
+Open http://127.0.0.1:4747. You can skip this step: with nothing running, the first `showby` command starts the server in the background.
+
+```console
+$ showby ask "Which cover reads better at small size?" cover-a.png cover-b.png --thing cover --options
+Showby was not running, so it was started in the background; its log is ~/.local/share/showby/serve.log
+ask 1 is open, in front of the person now
+  lane: my-game/main
+  choices: A, B
+```
+
+**3. Tell your agent.** Paste one paragraph into its instructions. Pick the recipe for your tool:
+
+| Recipe                                    | Paste into  |
+| ----------------------------------------- | ----------- |
+| [Claude Code](recipes/claude-code.md)     | `CLAUDE.md` |
+| [Codex](recipes/codex.md)                 | `AGENTS.md` |
+| [A person or a script](recipes/script.md) | nothing     |
+
+From then on, when the agent has something you must judge by eye or ear, it runs `showby ask` like the one above. The lane comes from the folder it runs in: `<repository>/<branch>` inside a git checkout.
+
+**4. Answer it.** The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now.
+
+**5. The agent reads the answer.**
+
+```console
+$ showby answers
+ask 1: chose "B"
+  note: B, the orange holds up at thumbnail size
+  question: Which cover reads better at small size?
+  thing: cover
+  lane: my-game/main
+  at: 2026-11-29T00:21:11.332Z
+$ showby answers
+no answers yet
+```
+
+`showby answers` prints each answer once and then marks it read.
+
+## Asking and answering
+
+### Several options side by side
+
+`--options` makes each file a choice, labelled A, B, C or by `--label`. `--choice` adds a choice that is not a file, such as "neither". On the page the options sit side by side and play in step; `\` flips between side by side and one at a time in place.
+
+```console
+$ showby ask "Which cover?" cover-a.png cover-b.png --options --label Blue --label Orange --choice "Neither, try warmer" --thing cover
+ask 2 is open, waiting behind its lane's first ask
+  lane: my-game/main
+  choices: Blue, Orange, Neither, try warmer
+```
+
+`--note` says what the take is for. A clip's length is read from the file, so a 4-second clip costs 9 s.
+
+### Name the thing
+
+`--thing` names what the ask is about. Ask again about the same thing and the new ask replaces the unanswered one, so a redo never stacks up in front of you. The old ask stays in the record as superseded.
+
+```console
+$ showby ask "Does the intro feel too fast now?" intro.webm --thing intro
+ask 3 is open, waiting behind its lane's first ask
+  lane: my-game/main
+  replaces ask 1
+```
+
+Without a thing you get a warning, and a full lane is refused with exit code 2:
+
+```console
+$ showby ask "Is the logo centred?" cover-a.png
+warning: This ask names no thing. Name one with --thing NAME, so that asking again about it replaces this ask instead of adding another.
+ask 4 is open, waiting behind its lane's first ask
+  lane: my-game/main
+...
+$ showby ask "Is the shadow too hard?" cover-b.png
+Lane "my-game/main" already has 4 unanswered asks (2, 3, 4, 5), its limit of 4.
+Name what the ask is about with --thing NAME: asking again about the same thing replaces the earlier ask instead of adding one. Or withdraw an ask that matters less: showby withdraw ID
+```
+
+`showby status` lists the lane's unanswered asks, `showby show <id>` one ask and its history, and `showby withdraw <id>` takes one back.
+
+### Getting the answer
+
+`showby answers` prints every answer not yet read and marks them read; `--peek` leaves them unread. `showby wait` blocks until one comes:
+
+```console
+$ showby wait --ask 3 --timeout 600
+ask 3: answered in words: "Better. Hold the title one beat longer."
+  question: Does the intro feel too fast now?
+  thing: intro
+  lane: my-game/main
+  at: 2026-11-29T00:21:53.553Z
+$ showby wait --timeout 2
+No answer for lane my-game/main within 2 seconds. Run the same command to keep waiting.
+```
+
+`showby ask … --wait` asks and then waits in one go. Add `--json` to any command to read the result from a program. Exit codes: 0 done, 1 error, 2 refused, 3 timed out.
+
+### Waking an agent that stopped
+
+An agent with nothing left to do can stop, and add `--wake` to its last ask. When the answer arrives, the waker runs that command on the agent's machine, in the folder where it asked. The command is never sent to the server.
+
+```console
+$ showby ask "Ship this cut?" cut.webm --thing cut --wake './after-review.sh'
+ask 8 is open, waiting behind its lane's first ask
+  lane: my-game/main
+  wake: runs when the answer arrives (~/.local/share/showby/wakes/<server>-8.json)
+```
+
+The command gets `SHOWBY_ASK`, `SHOWBY_LANE`, `SHOWBY_URL` and `SHOWBY_LETTER` (the answer as JSON). Wakes are files on disk, so they survive a restart. `showby serve` runs the waker; with a remote Showby, `showby ask --wake` starts one in the background. Each [recipe](recipes/) gives the exact wake command that resumes that tool's session, and says how it avoids waking a session that is still open.
+
+### A second look
+
+Lanes listed under held lanes in Settings (such as `intern/*`) are held for a reviewer, an orchestrator agent or a lead, before you see them. The reviewer releases each one, rewording the question if needed, or returns it with a reason, which reaches the lane like an answer:
+
+```console
+$ showby held
+    9  held  intern/sprites  Walk cycle OK?
+   10  held  intern/sprites  Idle pose OK?
+$ showby release 9 --question "Does the walk cycle loop cleanly?"
+released: ask 9 is open, in front of the person now
+$ showby return 10 --reason "The pose is cropped at the feet. Re-export at full height."
+returned ask 10 to lane intern/sprites
+```
+
+The page has the same view, with `R` to release, `E` to reword and `X` to return.
+
+## Running it somewhere else
+
+### On another machine, over a private network
+
+Run Showby on one machine and ask and answer from others, over Tailscale or any private network. Remote mode needs a token on every request. The person token is yours: a random secret of at least 24 characters, given in the environment each time the server starts. Pass `--host` with the address to listen on; without it, Showby still listens only on this machine.
+
+```console
+$ export SHOWBY_PERSON_TOKEN="$(openssl rand -base64 32)"
+$ showby serve --remote --host 100.101.102.103
+Showby is running at http://100.101.102.103:4747
+```
+
+Without `--remote`, Showby refuses to listen anywhere but loopback. With a token that is too short, it refuses everything.
+
+Open the address in a browser and sign in with the person token. On a machine where you run commands as yourself, save the login:
+
+```console
+$ showby login http://100.101.102.103:4747 --token "$SHOWBY_PERSON_TOKEN"
+saved the login for http://100.101.102.103:4747 in ~/.local/share/showby/login.json
+it answers: local host, scopes ask, review, answer, watch, admin
+```
+
+Give each agent its own token, never the person token. `--lane` limits which lanes it may ask in:
+
+```console
+$ showby token new my-game-agent --scope ask --lane 'my-game/*'
+sby_lvqY…
+Token 1 "my-game-agent" made. The secret above is shown once; store it now.
+```
+
+On the agent's machine, set `SHOWBY_URL` and `SHOWBY_TOKEN`, or run `showby login <url> --token <agent token>`. An `ask` token can ask, read and wait for answers, and withdraw; it cannot answer, and `showby status` also needs the `watch` scope. `showby token list` and `showby token revoke <id>` manage tokens.
+
+### In your own Cloudflare account
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/tyrannyme/showby)
+
+The button copies this repository to your GitHub account and deploys it to your Cloudflare account. It creates a Worker called `showby`, one Durable Object that holds the whole record in SQLite, and an R2 bucket called `showby` for the bytes of takes and plugins. The free plan is enough for one person's queue.
+
+It asks for one secret, `SHOWBY_PERSON_TOKEN`. Generate it with `openssl rand -base64 32`. Until it is set to a real secret, the copy refuses everything, the page included. Then point the command line at it:
+
+```sh
+showby login https://showby.<your-subdomain>.workers.dev --token <person token>
+showby token new my-agent --scope ask      # give this one to an agent
+```
+
+Your machines then need only the `showby` command line. Wakes still run on the agent's machine. [apps/cloudflare/README.md](apps/cloudflare/README.md) covers deploying by hand, costs and upload limits.
+
+## Making it yours
+
+**Themes.** Showby ships `room` (dark, the default) and `paper` (light). A theme is a set of colours, type and spacing; it never changes the layout. Add one in Settings or from a file, as JSON or as CSS custom properties, and leave out whatever you want to keep:
+
+```console
+$ showby theme add slate.json
+added theme slate (dark); use it with: showby theme use slate
+$ showby theme use slate
+using slate for the dark scheme
+```
+
+The tokens are listed in [packages/web/THEMES.md](packages/web/THEMES.md).
+
+**Plugins.** A plugin is a folder with a manifest and a plain ES module that the page loads. No plugin code runs on the server, so plugins work the same everywhere. The first-party ones are in [plugins/](plugins):
+
+| Plugin         | What it does                                                  |
+| -------------- | ------------------------------------------------------------- |
+| `markdown`     | Shows `.md` files as formatted text, priced at 30 s.          |
+| `rating`       | Answer any ask with a score from 1 to 5, by key or by click.  |
+| `loop`         | Play one stretch of a clip or sound over and over.            |
+| `lane-history` | Under the ask, the same lane's recent asks and their answers. |
+
+A plugin is installed turned off. Turn it on once you have read it, because its module runs in the page with your access. From a clone of this repository:
+
+```console
+$ showby plugin add plugins/rating
+installed plugin rating 1.0.0 with 1 files
+$ showby plugin enable rating
+rating is enabled
+```
+
+If a plugin fails, the ask falls back to the plain view and the queue carries on. Anything that would run on a server, such as a notification to your phone, is an outside program that follows the feed with a token instead; [plugins/examples/notify](plugins/examples/notify) is one. Writing plugins: [docs/plugins.md](docs/plugins.md).
+
+## How it works
+
+- Every operation is defined once in `packages/protocol` and served at `POST /api/<operation>`; the command line, the page and plugins all use it.
+- `packages/core` holds the rules, each operation one SQLite transaction, so twenty simultaneous asks stay within every limit.
+- The same server runs on your machine (Bun, SQLite and files on disk, inside the `showby` binary) and on Cloudflare (a Durable Object and R2).
+- Answers become letters for the lane, delivered until the agent marks them read, so none is lost.
+- The waker runs on the agent's machine, follows its lane's letters and runs stored wake commands.
+
+More in [docs/architecture.md](docs/architecture.md).
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for what fits, the setup and the checks. A recipe for another agent tool, checked against a real session, is especially welcome; [recipes/README.md](recipes/README.md) lists the ones wanted. Report suspected vulnerabilities as [SECURITY.md](SECURITY.md) describes, not in a public issue.
+
+## Licence
+
+[MIT](LICENSE).

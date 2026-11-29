@@ -52,7 +52,8 @@ describe("helpers", () => {
 
   test("the platform shell", () => {
     expect(shellArgv("echo hi", "linux")).toEqual(["sh", "-c", "echo hi"]);
-    expect(shellArgv("echo hi", "win32", {})).toEqual(["cmd.exe", "/d", "/s", "/c", "echo hi"]);
+    expect(shellArgv("echo hi", "win32", {})).toEqual(["cmd.exe", "/d", "/s", "/c", '"echo hi"']);
+    expect(shellArgv('"C:\\a b\\x.exe" go', "win32", {}).at(-1)).toBe('""C:\\a b\\x.exe" go"');
   });
 
   test("re-running itself: script under bun, or a compiled binary", () => {

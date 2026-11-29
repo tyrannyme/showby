@@ -9,7 +9,7 @@ import { AskHeader, Stage, useKeys, useStage } from "@/components/stage";
 import { client } from "@/lib/client";
 import { describe, keys } from "@/lib/data";
 import { clock, relative } from "@/lib/format";
-import { actionFor, choiceKey } from "@/lib/keys";
+import { actionFor, choiceKey, choiceName } from "@/lib/keys";
 
 const STATES = AskState.options;
 
@@ -30,12 +30,12 @@ function StateMark({ state }: { state: Ask["state"] }) {
   );
 }
 
-export function verdictText(ask: Pick<Ask, "choices">, verdict: Verdict): string {
+export function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): string {
   const answer = verdict.answer;
   const line = "text" in answer && answer.text ? ` “${answer.text}”` : "";
   switch (answer.kind) {
     case "choice":
-      return `${choiceKey(answer.choice)}: ${ask.choices[answer.choice]?.label ?? "?"}${line}`;
+      return `${choiceKey(answer.choice)}: ${choiceName(ask, answer.choice) || "?"}${line}`;
     case "none":
       return `None of these${line}`;
     case "text":
@@ -241,10 +241,10 @@ function AskRecord({ detail }: { detail: AskDetail }) {
         {ask.choices.length > 0 && (
           <Section title="Choices">
             <ol className="flex flex-col gap-1">
-              {ask.choices.map((choice, i) => (
+              {ask.choices.map((_, i) => (
                 <li key={i} className="flex gap-2">
                   <span className="font-mono text-dim">{choiceKey(i)}</span>
-                  {choice.label}
+                  {choiceName(ask, i)}
                 </li>
               ))}
             </ol>

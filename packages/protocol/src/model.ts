@@ -197,6 +197,7 @@ export const EVENT_TYPES = [
   "ask.unsnoozed",
   "ask.withdrawn",
   "ask.superseded",
+  "ask.repriced",
   "verdict.changed",
   "settings.changed",
   "theme.changed",

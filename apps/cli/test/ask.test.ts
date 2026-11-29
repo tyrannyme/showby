@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AskInput, ShowbyError } from "@showby/protocol";
 import { sha256File } from "../src/commands/ask.ts";
-import { listWaiting } from "../src/waker/store.ts";
+import { listWaiting, takeLock } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
 
 function files(names: Record<string, string>): string {
@@ -123,6 +123,28 @@ describe("ask", () => {
     const wakes = listWaiting(h.ctx.env.SHOWBY_HOME as string);
     expect(wakes.map((w) => w.wake.command)).toEqual([command]);
     expect(wakes[0]?.wake).toMatchObject({ askId: 7, lane: "test/lane", cwd });
+  });
+
+  test("B3: ask --wake on a remote Showby starts a background waker when none is running", async () => {
+    const cwd = files({ "a.png": "a" });
+    const h = harness(askClient(), {
+      cwd,
+      env: { SHOWBY_URL: "http://showby.example.test:4747", SHOWBY_TOKEN: "t" },
+    });
+    const started: string[][] = [];
+    h.ctx.background = (args) => void started.push(args);
+    expect(await h.run(["ask", "Q", "a.png", "--wake", "true"])).toBe(0);
+    expect(started).toEqual([["waker"]]);
+    expect(h.err()).toContain("Started a waker in the background");
+    expect(listWaiting(h.ctx.env.SHOWBY_HOME as string)[0]?.wake.server).toBe(
+      "http://showby.example.test:4747",
+    );
+
+    // With a waker already holding the lock, no second one starts.
+    const release = takeLock(h.ctx.env.SHOWBY_HOME as string);
+    expect(await h.run(["ask", "Q", "a.png", "--wake", "true"])).toBe(0);
+    expect(started).toHaveLength(1);
+    release?.();
   });
 
   test("--json prints the result as JSON on stdout and warnings on stderr", async () => {

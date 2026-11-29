@@ -1,14 +1,17 @@
+// The Cloudflare host. It lives at the repository root because the Deploy to
+// Cloudflare button and Workers Builds build from here: the Worker's source is
+// in apps/cloudflare and the page is built into packages/web/dist.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "showby",
-  "main": "src/index.ts",
+  "main": "apps/cloudflare/src/index.ts",
   "compatibility_date": "2026-11-24",
   "workers_dev": true,
   "observability": { "enabled": true },
   // The page. Every request reaches the Worker first, which hands it to the
   // queue, so an unconfigured copy refuses the page too (W6).
   "assets": {
-    "directory": "../../packages/web/dist",
+    "directory": "packages/web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": true,
@@ -20,5 +23,5 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Queue"] }],
   // The bytes of takes and plugins, keyed by SHA-256.
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "showby" }],
-  // SHOWBY_PERSON_TOKEN is a secret: see README.md ("Set the token").
+  // SHOWBY_PERSON_TOKEN is a secret: see apps/cloudflare/README.md ("Set the token").
 }

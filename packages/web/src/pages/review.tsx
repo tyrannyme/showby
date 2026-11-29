@@ -9,7 +9,7 @@ import { AskHeader, Stage, useKeys, useStage } from "@/components/stage";
 import { client } from "@/lib/client";
 import { describe, keys, queryClient } from "@/lib/data";
 import { clock, relative } from "@/lib/format";
-import { actionFor, KEYS } from "@/lib/keys";
+import { actionFor, choiceName, KEYS } from "@/lib/keys";
 import { moveFocus } from "@/lib/queue-view";
 
 export function ReviewPage() {
@@ -181,10 +181,10 @@ function HeldAsk({
       {ask.choices.length > 0 && (
         <p className="text-xs text-dim">
           Choices:{" "}
-          {ask.choices.map((choice, i) => (
+          {ask.choices.map((_, i) => (
             <span key={i} className="mr-3 text-foreground">
               <span className="font-mono text-dim">{String.fromCharCode(65 + i)}</span>{" "}
-              {choice.label}
+              {choiceName(ask, i)}
             </span>
           ))}
         </p>

@@ -1,10 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Letter } from "@showby/protocol";
-import { runWaker } from "../src/waker/run.ts";
-import { addWake, listFinished, listWaiting, takeLock, type Wake } from "../src/waker/store.ts";
-import { fakeClient, makeLetter, tempDir } from "./helpers.ts";
+import { type Letter, ShowbyError } from "@showby/protocol";
+import { liveUrl, runWaker, type LiveSocket } from "../src/waker/run.ts";
+import {
+  addWake,
+  listFinished,
+  listWaiting,
+  takeLock,
+  wakeKey,
+  type Wake,
+} from "../src/waker/store.ts";
+import { fakeClient, makeAsk, makeLetter, tempDir } from "./helpers.ts";
 
 const SERVER = "http://127.0.0.1:4747";
 
@@ -18,6 +25,21 @@ function wake(overrides: Partial<Wake> = {}): Wake {
     createdAt: new Date().toISOString(),
     ...overrides,
   };
+}
+
+/** A live feed that never opens, as from a server without one. */
+function noLive(): LiveSocket {
+  const target = new EventTarget();
+  setTimeout(() => target.dispatchEvent(new Event("close")), 5);
+  return {
+    addEventListener: (type: string, listener: () => void) =>
+      target.addEventListener(type, listener),
+    close() {},
+  } as LiveSocket;
+}
+
+async function until(done: () => boolean, ms = 2000): Promise<void> {
+  for (const end = Date.now() + ms; !done() && Date.now() < end;) await Bun.sleep(10);
 }
 
 function inboxWith(letters: Letter[]) {
@@ -145,7 +167,7 @@ describe("waker", () => {
     expect(existsSync(join(stateDir, "waker.lock"))).toBe(false);
   });
 
-  test("runs until stopped and wakes when the letter arrives", async () => {
+  test("B1: without a live feed it long-polls the inbox and wakes when the letter arrives", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     let answered = false;
@@ -160,6 +182,7 @@ describe("waker", () => {
     const done = runWaker({
       stateDir,
       clientFor: () => client,
+      openLive: noLive,
       signal: controller.signal,
       scanMs: 20,
       exec: async (w) => (runs.push(w.askId), 0),
@@ -167,9 +190,188 @@ describe("waker", () => {
     await Bun.sleep(60);
     expect(runs).toEqual([]);
     answered = true;
-    for (let i = 0; i < 50 && runs.length === 0; i++) await Bun.sleep(20);
+    await until(() => runs.length > 0);
     controller.abort();
     await done;
     expect(runs).toEqual([7]);
+    const waits = client.calls.filter(
+      (c) => c.method === "inbox" && "wait" in (c.args[0] as object),
+    );
+    expect(waits.length).toBeGreaterThan(0);
+  });
+
+  test("B1: with a live feed it reads the inbox only when told something changed", async () => {
+    const stateDir = tempDir();
+    const token = "live-token-31";
+    let answered = false;
+    const server = Bun.serve<undefined>({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(request, self) {
+        if (request.headers.get("authorization") !== `Bearer ${token}`) {
+          return new Response("no", { status: 401 });
+        }
+        return self.upgrade(request) ? undefined : new Response("no", { status: 400 });
+      },
+      websocket: {
+        open: (ws) => {
+          ws.subscribe("live");
+          ws.send(JSON.stringify({ seq: 1 }));
+        },
+        message() {},
+      },
+    });
+    const url = `http://127.0.0.1:${server.port}`;
+    expect(liveUrl(url)).toBe(`ws://127.0.0.1:${server.port}/api/live`);
+    const client = fakeClient({
+      inbox: () => ({ letters: answered ? [makeLetter()] : [] }),
+      getAsk: () => ({ ask: makeAsk(), files: [], events: [] }),
+    });
+    const controller = new AbortController();
+    const runs: number[] = [];
+    const done = runWaker({
+      stateDir,
+      clientFor: () => client,
+      tokenFor: () => token,
+      signal: controller.signal,
+      scanMs: 20,
+      exec: async (w) => (runs.push(w.askId), 0),
+    });
+    addWake(stateDir, wake({ server: url }));
+    await until(() => server.subscriberCount("live") > 0);
+    await Bun.sleep(200);
+    const inboxCalls = () => client.calls.filter((c) => c.method === "inbox");
+    const settled = inboxCalls().length;
+    expect(settled).toBeGreaterThan(0);
+    // Quiet server: no more requests while nothing changes.
+    await Bun.sleep(300);
+    expect(inboxCalls().length).toBe(settled);
+    expect(runs).toEqual([]);
+    answered = true;
+    server.publish("live", JSON.stringify({ seq: 2 }));
+    await until(() => runs.length > 0);
+    controller.abort();
+    await done;
+    server.stop(true);
+    expect(runs).toEqual([7]);
+    expect(inboxCalls().every((c) => !("wait" in (c.args[0] as object)))).toBe(true);
+  });
+
+  test("B3: a wake whose ask was withdrawn is moved to dropped, not deleted", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake());
+    const client = fakeClient({
+      inbox: () => ({ letters: [] }),
+      getAsk: () => ({ ask: makeAsk({ state: "withdrawn" }), files: [], events: [] }),
+    });
+    const runs: number[] = [];
+    await runWaker({
+      stateDir,
+      clientFor: () => client,
+      once: true,
+      exec: async (w) => (runs.push(w.askId), 0),
+    });
+    expect(listWaiting(stateDir)).toHaveLength(0);
+    const dropped = listFinished(stateDir, "dropped");
+    expect(dropped.map((d) => d.wake.askId)).toEqual([7]);
+    expect(dropped[0]?.wake.droppedReason).toContain("withdrawn");
+    expect(runs).toEqual([]);
+  });
+
+  test("B3: a wake whose ask was superseded follows the ask that replaced it", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake());
+    const asks: Record<number, ReturnType<typeof makeAsk>> = {
+      7: makeAsk({ id: 7, state: "superseded", replacedBy: 9 }),
+      9: makeAsk({ id: 9, state: "superseded", replacedBy: 12 }),
+      12: makeAsk({ id: 12 }),
+    };
+    let letters: Letter[] = [];
+    const client = fakeClient({
+      inbox: () => ({ letters }),
+      getAsk: (input: { id: number }) => ({ ask: asks[input.id], files: [], events: [] }),
+    });
+    const runs: number[] = [];
+    const options = {
+      stateDir,
+      clientFor: () => client,
+      once: true,
+      exec: async (w: Wake) => (runs.push(w.askId), 0),
+    };
+    await runWaker(options);
+    const waiting = listWaiting(stateDir);
+    expect(waiting.map((w) => [w.key, w.wake.askId, w.wake.followed])).toEqual([
+      [wakeKey(SERVER, 12), 12, [7]],
+    ]);
+    letters = [makeLetter({ askId: 12 })];
+    await runWaker(options);
+    expect(runs).toEqual([12]);
+  });
+
+  test("B3: a superseded ask's wake is dropped when the new ask has a wake of its own", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake());
+    addWake(stateDir, wake({ askId: 9, command: "the newer one" }));
+    const client = fakeClient({
+      inbox: () => ({ letters: [] }),
+      getAsk: (input: { id: number }) => ({
+        ask:
+          input.id === 7
+            ? makeAsk({ id: 7, state: "superseded", replacedBy: 9 })
+            : makeAsk({ id: 9 }),
+        files: [],
+        events: [],
+      }),
+    });
+    await runWaker({ stateDir, clientFor: () => client, once: true, exec: async () => 0 });
+    expect(listWaiting(stateDir).map((w) => w.wake.command)).toEqual(["the newer one"]);
+    expect(listFinished(stateDir, "dropped").map((d) => d.wake.askId)).toEqual([7]);
+  });
+
+  test("B3: an answered ask's wake is dropped once its answer was read, and runs while it is unread", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake());
+    let letters: Letter[] = [makeLetter()];
+    const client = fakeClient({
+      inbox: () => ({ letters }),
+      getAsk: () => ({ ask: makeAsk({ state: "answered" }), files: [], events: [] }),
+    });
+    const runs: number[] = [];
+    const options = {
+      stateDir,
+      clientFor: () => client,
+      once: true,
+      exec: async (w: Wake) => (runs.push(w.askId), 0),
+    };
+    await runWaker(options);
+    expect(runs).toEqual([7]);
+
+    // Read by `showby wait` before the waker saw it: nothing to wake for.
+    addWake(stateDir, wake({ askId: 7 }));
+    letters = [];
+    await runWaker(options);
+    expect(runs).toEqual([7]);
+    expect(listWaiting(stateDir)).toHaveLength(0);
+    expect(listFinished(stateDir, "dropped")[0]?.wake.droppedReason).toContain("already read");
+  });
+
+  test("a token without the watch scope skips the ask check quietly", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake());
+    let said = "";
+    const client = fakeClient({
+      inbox: () => ({ letters: [] }),
+      getAsk: () => {
+        throw new ShowbyError("forbidden", "This token may not do that.");
+      },
+    });
+    await runWaker({
+      stateDir,
+      clientFor: () => client,
+      once: true,
+      log: { write: (text) => void (said += text) },
+    });
+    expect(listWaiting(stateDir)).toHaveLength(1);
+    expect(said).toBe("");
   });
 });

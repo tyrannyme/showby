@@ -10,8 +10,8 @@ import { AskHeader, Stage, useKeys, useStage } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { client, onEvent } from "@/lib/client";
 import { describe, keys, queryClient } from "@/lib/data";
-import { clock } from "@/lib/format";
-import { actionFor, choiceKey, KEYS } from "@/lib/keys";
+import { clock, relative } from "@/lib/format";
+import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import { moveFocus, shapeQueue, shouldReportDuration, type QueueScreen } from "@/lib/queue-view";
 
 type Notice = { tone: "plain" | "warn"; text: string };
@@ -19,14 +19,17 @@ type Notice = { tone: "plain" | "warn"; text: string };
 function verdictWords(ask: Ask, verdict: VerdictInput): string {
   const line = "text" in verdict && verdict.text ? `, “${verdict.text}”` : "";
   switch (verdict.kind) {
-    case "choice":
-      return `${choiceKey(verdict.choice)}, ${ask.choices[verdict.choice]?.label ?? "a choice"}${line}`;
+    case "choice": {
+      const letter = choiceKey(verdict.choice);
+      const name = choiceName(ask, verdict.choice);
+      return `${name && name !== letter ? `${letter}, ${name}` : letter}${line}`;
+    }
     case "none":
       return `none of these${line}`;
     case "text":
       return `“${verdict.text}”`;
     case "custom":
-      return `a plugin's answer${line}`;
+      return `${verdict.control}${line}`;
     case "not_now":
       return "not now";
   }
@@ -38,6 +41,7 @@ export function QueuePage() {
   const [lastIndex, setLastIndex] = useState(0);
   const [outside, setOutside] = useState<Ask | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [showSnoozed, setShowSnoozed] = useState(false);
   const drafts = useRef(new Map<number, string>());
 
   const screen: QueueScreen | null = queue.data
@@ -46,39 +50,51 @@ export function QueuePage() {
   const current = screen?.current ?? null;
 
   // R7: the ask on screen was replaced. Say so and show its replacement.
+  const handled = useRef(new Set<number>());
   const replaced = async (oldId: number, replacedBy?: number) => {
+    if (handled.current.has(oldId)) return;
+    handled.current.add(oldId);
     let next = replacedBy;
     if (next === undefined) next = (await client.getAsk({ id: oldId })).ask.replacedBy;
     if (next === undefined) return;
-    const detail = await client.getAsk({ id: next });
-    setOutside(detail.ask);
-    setFocusId(detail.ask.id);
+    // Carry the half-typed answer and the focus over before any refetch can
+    // put the new ask on screen without them.
     const draft = drafts.current.get(oldId);
-    if (draft) drafts.current.set(detail.ask.id, draft);
+    if (draft && !drafts.current.has(next)) drafts.current.set(next, draft);
+    setFocusId(next);
     setNotice({
       tone: "warn",
       text: `Ask #${oldId} was replaced by #${next} while it was on screen. This is the new one.`,
     });
+    const detail = await client.getAsk({ id: next });
+    setOutside(detail.ask);
     void queryClient.invalidateQueries({ queryKey: keys.queue });
   };
 
-  const currentId = current?.id;
+  // The feed says so twice: the new ask names what it replaced, and the old
+  // one is marked superseded. Whichever is read first wins.
+  const shown = useRef<number | undefined>(undefined);
+  shown.current = current?.id;
   const replacedRef = useRef(replaced);
   replacedRef.current = replaced;
   useEffect(
     () =>
       onEvent((event) => {
-        if (
-          event.type !== "ask.superseded" ||
-          event.askId === undefined ||
-          event.askId !== currentId
-        )
-          return;
-        const data = event.data as { replacedBy?: unknown } | undefined;
-        const by = typeof data?.replacedBy === "number" ? data.replacedBy : undefined;
-        void replacedRef.current(event.askId, by).catch(() => {});
+        const id = shown.current;
+        if (id === undefined || event.askId === undefined) return;
+        const data = event.data as { replacedBy?: unknown; replaced?: unknown } | undefined;
+        if (event.type === "ask.superseded" && event.askId === id) {
+          const by = typeof data?.replacedBy === "number" ? data.replacedBy : undefined;
+          void replacedRef.current(id, by).catch(() => {});
+        } else if (
+          event.type === "ask.created" &&
+          Array.isArray(data?.replaced) &&
+          data.replaced.includes(id)
+        ) {
+          void replacedRef.current(id, event.askId).catch(() => {});
+        }
       }),
-    [currentId],
+    [],
   );
 
   const answer = async (ask: Ask, verdict: VerdictInput) => {
@@ -171,8 +187,27 @@ export function QueuePage() {
         </div>
         <PluginPanels slot="queue.side" />
       </div>
+      {showSnoozed && screen!.counts.snoozed > 0 && (
+        <Snoozed
+          onBack={async (ask) => {
+            try {
+              await client.unsnooze({ id: ask.id });
+              setNotice({ tone: "plain", text: `Brought #${ask.id} back.` });
+              setOutside(null);
+              setFocusId(ask.id);
+            } catch (error) {
+              const { message, hint } = describe(error);
+              setNotice({ tone: "warn", text: hint ? `${message} ${hint}` : message });
+            } finally {
+              await queryClient.invalidateQueries({ queryKey: keys.queue });
+            }
+          }}
+        />
+      )}
       <Strip
         screen={screen!}
+        showSnoozed={showSnoozed}
+        onSnoozed={() => setShowSnoozed((open) => !open)}
         onPick={(id, index) => {
           setOutside(null);
           setFocusId(id);
@@ -190,7 +225,7 @@ function Empty({ screen }: { screen: QueueScreen }) {
       <p className="text-lg">Nothing waits for you.</p>
       <p className="text-dim">
         {counts.snoozed > 0
-          ? `${counts.snoozed} put back with “not now” will return on their own.`
+          ? `${counts.snoozed} put back with “not now” will return on their own. Open “snoozed” below to bring one back now.`
           : "New asks appear here as agents send them."}
       </p>
     </div>
@@ -275,7 +310,12 @@ function AskScreen({
           if (!file || reported.current.has(index) || !shouldReportDuration(file.duration, seconds))
             return;
           reported.current.add(index);
-          void client.setDuration({ id: ask.id, index, duration: seconds }).catch(() => {});
+          // Refetch here too: a server that writes no `ask.repriced` event
+          // would otherwise leave the old price on screen.
+          void client
+            .setDuration({ id: ask.id, index, duration: seconds })
+            .then(() => queryClient.invalidateQueries({ queryKey: keys.queue }))
+            .catch(() => {});
         }}
         controls={<PluginControls ask={ask} playback={stage.transport} onAnswer={submit} />}
       />
@@ -300,11 +340,53 @@ function AskScreen({
   );
 }
 
+/** The asks put back with "not now", each with a way to bring it back now. */
+function Snoozed({ onBack }: { onBack: (ask: Ask) => Promise<void> }) {
+  const asks = useQuery({
+    queryKey: [...keys.asks, "snoozed"],
+    queryFn: async () => {
+      const open = (await client.listAsks({ state: "open", limit: 200 })).asks;
+      const now = new Date().toISOString();
+      return open.filter((ask) => ask.snoozedUntil !== undefined && ask.snoozedUntil > now);
+    },
+  });
+  const [busy, setBusy] = useState<number | null>(null);
+  return (
+    <ul className="flex max-h-48 flex-col overflow-y-auto border-t border-line bg-surface px-4 py-1 text-xs md:px-6">
+      {asks.isPending && <li className="py-1.5 text-dim">Reading the asks put back…</li>}
+      {asks.isError && <li className="py-1.5 text-dim">{describe(asks.error).message}</li>}
+      {asks.data?.map((ask) => (
+        <li key={ask.id} className="flex min-h-9 items-center gap-3">
+          <span className="font-mono text-foreground tabular">#{ask.id}</span>
+          <span className="min-w-0 flex-1 truncate">{ask.question}</span>
+          <span className="hidden font-mono text-dim sm:inline">{ask.lane}</span>
+          <span className="shrink-0 text-dim">back {relative(ask.snoozedUntil!)}</span>
+          <button
+            type="button"
+            disabled={busy !== null}
+            className="h-8 shrink-0 rounded-sm border border-line bg-raised px-2 hover:border-dim disabled:opacity-50"
+            onClick={async () => {
+              setBusy(ask.id);
+              await onBack(ask).finally(() => setBusy(null));
+            }}
+          >
+            Bring back now
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Strip({
   screen,
+  showSnoozed,
+  onSnoozed,
   onPick,
 }: {
   screen: QueueScreen;
+  showSnoozed: boolean;
+  onSnoozed: () => void;
   onPick: (id: number, index: number) => void;
 }) {
   const { strip, counts, index } = screen;
@@ -339,7 +421,20 @@ function Strip({
           <dd>{counts.waiting > 0 ? `· ${counts.waitingTime}` : ""}</dd>
         </div>
         <div className="flex gap-1.5">
-          <dt>snoozed</dt>
+          <dt>
+            {counts.snoozed > 0 ? (
+              <button
+                type="button"
+                aria-expanded={showSnoozed}
+                onClick={onSnoozed}
+                className="underline decoration-line underline-offset-2 hover:text-foreground"
+              >
+                snoozed
+              </button>
+            ) : (
+              "snoozed"
+            )}
+          </dt>
           <dd className="font-mono text-foreground tabular">{counts.snoozed}</dd>
         </div>
         <div className="flex gap-1.5">

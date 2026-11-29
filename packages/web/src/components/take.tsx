@@ -20,12 +20,15 @@ export function useTransport(askId: number | undefined): Transport {
   return transport;
 }
 
-/** Re-render on every change of the transport. */
+/**
+ * Re-render on every change of the transport. The snapshot is its version, not
+ * its time: the time moves on its own while playing, and a snapshot that
+ * changes between two reads makes React re-render forever.
+ */
 export function useTransportState(transport: Transport) {
   return useSyncExternalStore(
     (listener) => transport.subscribe(listener),
-    () =>
-      `${transport.playing}|${transport.time}|${transport.duration}|${transport.rate}|${transport.loop}`,
+    () => transport.version,
   );
 }
 
@@ -42,10 +45,12 @@ export interface TakeProps {
   className?: string;
 }
 
+/** A file's name on screen; a label that only repeats its choice letter gives way to the name. */
 function fileTitle(ask: Ask, index: number) {
   const file = ask.files[index]!;
   const choice = ask.choices.findIndex((c) => c.file === index);
-  return file.label ?? (choice >= 0 ? ask.choices[choice]!.label : file.name);
+  const title = file.label ?? (choice >= 0 ? ask.choices[choice]!.label : file.name);
+  return choice >= 0 && title === String.fromCharCode(65 + choice) ? file.name : title;
 }
 
 function FileHead({
@@ -69,6 +74,7 @@ function FileHead({
 }) {
   const file = ask.files[index]!;
   const choice = ask.choices.findIndex((c) => c.file === index);
+  const title = fileTitle(ask, index);
   return (
     <div className="flex h-8 min-w-0 items-center gap-2 px-1 text-xs">
       <button type="button" onClick={onFocus} className="flex min-w-0 items-center gap-2">
@@ -76,10 +82,8 @@ function FileHead({
         {choice >= 0 && (
           <span className="font-mono text-dim">{String.fromCharCode(65 + choice)}</span>
         )}
-        <span className={cn("truncate", focused ? "text-foreground" : "text-dim")}>
-          {fileTitle(ask, index)}
-        </span>
-        {file.label && !compact && (
+        <span className={cn("truncate", focused ? "text-foreground" : "text-dim")}>{title}</span>
+        {title !== file.name && !compact && (
           <span className="hidden truncate text-dim sm:inline">{file.name}</span>
         )}
       </button>

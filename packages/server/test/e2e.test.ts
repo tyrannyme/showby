@@ -60,3 +60,38 @@ test("B1 B2: an agent asks with a file, the person answers, the agent reads and 
   expect(await agent.ack({ ids: [letters[0]!.id] })).toEqual({ acked: 1 });
   expect((await agent.inbox({ lane: "repo/main" })).letters).toEqual([]);
 });
+
+test("H4: a take uploaded in parts can be asked about and read across a part boundary", async () => {
+  const core = createCore({ sql: memorySql(), now: () => new Date() });
+  core.migrate();
+  const { blobs } = memoryBlobs();
+  const app = createApp({ core, blobs, host: "local", version: "test", open: true });
+  const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
+
+  const bytes = new Uint8Array(10_000);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 13) & 0xff;
+  const sha = await sha256Hex(bytes);
+  const progress: number[] = [];
+  const record = await client.putBlob(sha, new Blob([bytes]), {
+    partSize: 4096,
+    onProgress: ({ sent }) => progress.push(sent),
+  });
+  expect(record).toMatchObject({ sha256: sha, size: 10_000 });
+  expect(progress).toEqual([4096, 8192, 10_000]);
+  expect(await client.hasBlob(sha)).toBe(true);
+
+  const { ask } = await client.ask({
+    lane: "repo/main",
+    question: "Does the long take hold up?",
+    thing: "long",
+    files: [{ name: "long.bin", blob: sha }],
+  });
+  const file = await app.fetch(
+    new Request(ORIGIN + new URL(client.fileUrl(ask.id, 0)).pathname, {
+      headers: { Range: "bytes=4000-4199" },
+    }),
+  );
+  expect(file.status).toBe(206);
+  expect(file.headers.get("content-range")).toBe("bytes 4000-4199/10000");
+  expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes.slice(4000, 4200));
+});

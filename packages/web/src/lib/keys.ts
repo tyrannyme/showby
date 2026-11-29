@@ -72,6 +72,20 @@ export function choiceKey(index: number): string {
   return LETTERS[index] ?? "";
 }
 
+/**
+ * What to call a choice next to its key. `--options` labels each file with its
+ * own letter, so a label that only repeats the key gives way to the file's name.
+ */
+export function choiceName(
+  ask: { choices: readonly { label: string; file?: number }[]; files: readonly { name: string }[] },
+  index: number,
+): string {
+  const choice = ask.choices[index];
+  if (!choice) return "";
+  if (choice.label !== choiceKey(index) || choice.file === undefined) return choice.label;
+  return ask.files[choice.file]?.name ?? choice.label;
+}
+
 function letterIndex(press: KeyPress): number {
   const fromCode = press.code?.match(/^Key([A-Z])$/)?.[1];
   const letter = fromCode ?? (press.key.length === 1 ? press.key.toUpperCase() : "");

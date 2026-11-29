@@ -2,7 +2,7 @@
 // and the routes.
 import { ShowbyError, type Me } from "@showby/protocol";
 import { cn } from "cn";
-import { useState } from "react";
+import { Component, useState } from "react";
 import { Link, Redirect, Route, Switch, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,10 +27,8 @@ export function App() {
       return (
         <Plain title="This Showby is closed">
           <p>{error.message}</p>
-          {error.hint && <p className="text-dim">{error.hint}</p>}
           <p className="text-dim">
-            A copy refuses everything until its person token is set. Set SHOWBY_PERSON_TOKEN where
-            it runs, then reload.
+            {error.hint ?? "Set SHOWBY_PERSON_TOKEN where it runs, restart it, then reload."}
           </p>
         </Plain>
       );
@@ -51,6 +49,7 @@ export function App() {
 
 function Signed({ me }: { me: Me }) {
   useLive();
+  const [path] = useLocation();
   const pages = usePluginPages();
   const answer = can(me.scopes, "answer");
   const review = can(me.scopes, "review");
@@ -61,27 +60,31 @@ function Signed({ me }: { me: Me }) {
     <div className="flex min-h-full flex-col md:h-full">
       <TopBar me={me} pages={pages} />
       <main className="flex min-h-0 flex-1 flex-col md:overflow-auto">
-        <Switch>
-          {answer && <Route path="/" component={QueuePage} />}
-          {review && <Route path="/review" component={ReviewPage} />}
-          {watch && <Route path="/record" component={RecordPage} />}
-          {watch && (
-            <Route path="/record/:id">{(params) => <RecordAskPage id={Number(params.id)} />}</Route>
-          )}
-          {watch && <Route path="/settings" component={SettingsPage} />}
-          <Route path="/p/:id">
-            {(params) => <PluginPanels slot="page" panelId={params.id} />}
-          </Route>
-          <Route>
-            {home ? (
-              <Redirect to={home} replace />
-            ) : (
-              <Plain title="Nothing to show">
-                <p className="text-dim">This token may not answer, review or read the record.</p>
-              </Plain>
+        <Crash key={path}>
+          <Switch>
+            {answer && <Route path="/" component={QueuePage} />}
+            {review && <Route path="/review" component={ReviewPage} />}
+            {watch && <Route path="/record" component={RecordPage} />}
+            {watch && (
+              <Route path="/record/:id">
+                {(params) => <RecordAskPage id={Number(params.id)} />}
+              </Route>
             )}
-          </Route>
-        </Switch>
+            {watch && <Route path="/settings" component={SettingsPage} />}
+            <Route path="/p/:id">
+              {(params) => <PluginPanels slot="page" panelId={params.id} />}
+            </Route>
+            <Route>
+              {home ? (
+                <Redirect to={home} replace />
+              ) : (
+                <Plain title="Nothing to show">
+                  <p className="text-dim">This token may not answer, review or read the record.</p>
+                </Plain>
+              )}
+            </Route>
+          </Switch>
+        </Crash>
       </main>
     </div>
   );
@@ -123,8 +126,9 @@ function TopBar({ me, pages }: { me: Me; pages: { id: string; name: string }[] }
             className="hover:text-foreground"
             onClick={async () => {
               await client.signOut().catch(() => {});
-              queryClient.clear();
-              await queryClient.invalidateQueries({ queryKey: keys.me });
+              // Start over: the cache, the live socket and loaded plugins all
+              // belonged to the token that just left.
+              window.location.assign("/");
             }}
           >
             Sign out
@@ -133,6 +137,27 @@ function TopBar({ me, pages }: { me: Me; pages: { id: string; name: string }[] }
       </span>
     </nav>
   );
+}
+
+/** A bug on one screen says so instead of blanking the whole page. */
+class Crash extends Component<{ children: React.ReactNode }, { error: unknown }> {
+  override state: { error: unknown } = { error: null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error };
+  }
+
+  override render() {
+    if (this.state.error === null) return this.props.children;
+    return (
+      <Plain title="This screen stopped working">
+        <p className="text-dim">{describe(this.state.error).message}</p>
+        <Button variant="outline" className="h-9 self-start" onClick={() => location.reload()}>
+          Reload
+        </Button>
+      </Plain>
+    );
+  }
 }
 
 function Plain({ title, children }: { title: string; children: React.ReactNode }) {

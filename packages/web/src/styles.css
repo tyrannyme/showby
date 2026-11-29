@@ -60,6 +60,19 @@
   --space: 0.25rem;
 }
 
+/*
+ * The names plugins are promised (packages/plugin/README.md), as aliases of the
+ * theme tokens, so a plugin follows every theme without knowing its names.
+ */
+:root {
+  --muted: var(--raised);
+  --muted-foreground: var(--dim);
+  --border: var(--line);
+  --primary: var(--accent);
+  --ring: var(--accent);
+  --font-mono: var(--type-mono);
+}
+
 /* room: the default dark theme. Untinted greys, as in a grading suite. */
 :root,
 :root[data-scheme="dark"] {

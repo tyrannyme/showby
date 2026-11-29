@@ -4,6 +4,7 @@
 //   wakes/running/<pid>~<key>.json   claimed by a waker, by atomic rename
 //   wakes/done/<key>.json            its command ran and exited 0
 //   wakes/failed/<key>.json          its command kept failing
+//   wakes/dropped/<key>.json         its ask was withdrawn, or another wake follows it
 //
 // Nothing is deleted. A claim left by a waker that died goes back to waiting.
 import { createHash } from "node:crypto";
@@ -36,6 +37,10 @@ export interface Wake {
   letter?: Letter;
   lastExitCode?: number;
   finishedAt?: string;
+  /** Earlier asks this wake followed before they were superseded, oldest first. */
+  followed?: number[];
+  /** Why it was moved to dropped. */
+  droppedReason?: string;
 }
 
 export function wakesDir(stateDir: string): string {
@@ -78,7 +83,7 @@ export function listWaiting(stateDir: string): Stored[] {
   return readFolder(wakesDir(stateDir));
 }
 
-export function listFinished(stateDir: string, folder: "done" | "failed"): Stored[] {
+export function listFinished(stateDir: string, folder: "done" | "failed" | "dropped"): Stored[] {
   return readFolder(join(wakesDir(stateDir), folder));
 }
 
@@ -122,11 +127,20 @@ export function claim(stateDir: string, key: string): Claim | undefined {
   return { key, path, wake };
 }
 
-/** Moves a claimed wake to done, failed, or back to waiting, with its updated record. */
-export function settle(stateDir: string, held: Claim, to: "done" | "failed" | "waiting"): void {
+/**
+ * Moves a claimed wake to done, failed, dropped, or back to waiting, with its
+ * updated record. `key` re-keys it, for a wake that now follows another ask.
+ */
+export function settle(
+  stateDir: string,
+  held: Claim,
+  to: "done" | "failed" | "dropped" | "waiting",
+  key = held.key,
+): void {
   const dir = wakesDir(stateDir);
-  const target =
-    to === "waiting" ? join(dir, `${held.key}.json`) : join(dir, to, `${held.key}.json`);
+  let target = to === "waiting" ? join(dir, `${key}.json`) : join(dir, to, `${key}.json`);
+  // A finished record is never overwritten, even by a later wake for the same ask.
+  if (to !== "waiting" && existsSync(target)) target = join(dir, to, `${key}~${Date.now()}.json`);
   if (to !== "waiting") mkdirSync(join(dir, to), { recursive: true });
   writeAtomic(held.path, held.wake);
   renameSync(held.path, target);

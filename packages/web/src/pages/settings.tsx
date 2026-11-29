@@ -17,7 +17,10 @@ import {
   parseThemeText,
   themeId,
   themeProperties,
+  type Scheme,
 } from "@/lib/themes";
+import { setPreviewTheme } from "@/lib/use-theme";
+import { usePluginStatus } from "@/plugins";
 
 function Section({
   title,
@@ -353,32 +356,52 @@ function Swatches({ theme }: { theme: Theme }) {
   );
 }
 
+/** The theme a pasted text describes, or null when it has no tokens the page uses. */
+function pastedTheme(text: string, name: string, scheme: "auto" | Scheme): Theme | null {
+  const parsed = parseThemeText(text);
+  const themeName = name.trim() || parsed.name || "My theme";
+  const tokens = Object.fromEntries(
+    Object.entries(themeProperties(parsed.tokens)).map(([key, value]) => [key.slice(2), value]),
+  );
+  if (Object.keys(tokens).length === 0) return null;
+  return {
+    id: parsed.id ?? themeId(themeName),
+    name: themeName,
+    scheme: scheme === "auto" ? (parsed.scheme ?? guessScheme(tokens)) : scheme,
+    tokens,
+  };
+}
+
 function AddTheme() {
   const [name, setName] = useState("");
   const [text, setText] = useState("");
-  const [scheme, setScheme] = useState<"auto" | "light" | "dark">("auto");
+  const [scheme, setScheme] = useState<"auto" | Scheme>("auto");
+  const [previewing, setPreviewing] = useState(false);
+  let draft: Theme | null = null;
+  try {
+    draft = text.trim() ? pastedTheme(text, name, scheme) : null;
+  } catch {
+    // Half-pasted JSON; nothing to preview yet.
+  }
+  const draftKey = draft ? JSON.stringify(draft) : "";
+  useEffect(() => {
+    setPreviewTheme(previewing && draftKey ? (JSON.parse(draftKey) as Theme) : null);
+  }, [previewing, draftKey]);
+  useEffect(() => () => setPreviewTheme(null), []);
   const add = useMutation({
     mutationFn: async () => {
-      const parsed = parseThemeText(text);
-      const themeName = name.trim() || parsed.name || "My theme";
-      const tokens = Object.fromEntries(
-        Object.entries(themeProperties(parsed.tokens)).map(([key, value]) => [key.slice(2), value]),
-      );
-      if (Object.keys(tokens).length === 0) {
+      const theme = pastedTheme(text, name, scheme);
+      if (!theme) {
         throw new Error(
           "No theme tokens found. Paste JSON or CSS custom properties such as --background: #111;",
         );
       }
-      return client.putTheme({
-        id: parsed.id ?? themeId(themeName),
-        name: themeName,
-        scheme: scheme === "auto" ? (parsed.scheme ?? guessScheme(tokens)) : scheme,
-        tokens,
-      });
+      return client.putTheme(theme);
     },
     onSuccess: () => {
       setName("");
       setText("");
+      setPreviewing(false);
       void queryClient.invalidateQueries({ queryKey: keys.themes });
     },
   });
@@ -443,6 +466,14 @@ function AddTheme() {
         >
           Add theme
         </Button>
+        <label className="flex items-center gap-2 text-sm text-dim">
+          <Checkbox
+            checked={previewing}
+            disabled={!draft}
+            onCheckedChange={(checked) => setPreviewing(checked)}
+          />
+          Preview on this page
+        </label>
         <Problem error={add.error} />
       </div>
     </form>
@@ -591,6 +622,7 @@ function PluginsSection({ admin }: { admin: boolean }) {
     mutationFn: (id: string) => client.deletePlugin({ id }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.plugins }),
   });
+  const statuses = usePluginStatus();
   const [confirm, setConfirm] = useState<string | null>(null);
   useEffect(() => {
     if (!confirm) return;
@@ -636,6 +668,16 @@ function PluginsSection({ admin }: { admin: boolean }) {
                   .filter(Boolean)
                   .join(" · ")}
               </span>
+              {enabled &&
+                statuses.map(
+                  (status) =>
+                    status.id === manifest.id &&
+                    status.state === "failed" && (
+                      <span key={status.id} className="text-xs text-danger" role="status">
+                        Failed on this page, so its asks show the plain view: {status.error}
+                      </span>
+                    ),
+                )}
             </div>
             {admin && (
               <button

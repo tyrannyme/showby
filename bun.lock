@@ -9,6 +9,7 @@
         "oxfmt": "0.80.0",
         "oxlint": "1.95.0",
         "typescript": "7.0.2",
+        "wrangler": "4.169.0",
       },
     },
     "apps/cli": {
@@ -30,9 +31,6 @@
         "@showby/core": "workspace:*",
         "@showby/protocol": "workspace:*",
         "@showby/server": "workspace:*",
-      },
-      "devDependencies": {
-        "wrangler": "4.169.0",
       },
     },
     "packages/core": {

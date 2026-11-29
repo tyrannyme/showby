@@ -5,3 +5,4 @@ out/
 .dev.vars
 *.tsbuildinfo
 .DS_Store
+wrangler.dev.jsonc

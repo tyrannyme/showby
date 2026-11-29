@@ -7,7 +7,9 @@ import { connect, describeError, isShowbyError } from "../session.ts";
 import { runWaker } from "../waker/run.ts";
 import pkg from "../../package.json" with { type: "json" };
 
-export const VERSION: string = pkg.version;
+/** scripts/build.ts defines this from package.json; from source it is read from the file. */
+declare const SHOWBY_VERSION: string | undefined;
+export const VERSION: string = typeof SHOWBY_VERSION === "string" ? SHOWBY_VERSION : pkg.version;
 
 function waitForAbort(signal?: AbortSignal): Promise<void> {
   return new Promise((done) => {
@@ -44,14 +46,12 @@ export async function serve(argv: string[], ctx: Context): Promise<number> {
   line(ctx.stdout, `Showby is running at ${host.url}`);
 
   const makeClient = ctx.makeClient;
+  const tokenOf = (server: string) => (server === own ? personToken : tokenFor(ctx, server));
   const wakes = makeClient
     ? runWaker({
         stateDir: dir,
-        clientFor: (server) =>
-          makeClient({
-            baseUrl: server,
-            token: server === own ? personToken : tokenFor(ctx, server),
-          }),
+        clientFor: (server) => makeClient({ baseUrl: server, token: tokenOf(server) }),
+        tokenFor: tokenOf,
         signal: ctx.signal,
         log: ctx.stderr,
         env: ctx.env,
@@ -72,6 +72,7 @@ export async function waker(argv: string[], ctx: Context): Promise<number> {
   const result = await runWaker({
     stateDir: dir,
     clientFor: (server) => makeClient({ baseUrl: server, token: tokenFor(ctx, server) }),
+    tokenFor: (server) => tokenFor(ctx, server),
     once: values.once ?? false,
     signal: ctx.signal,
     log: ctx.stderr,

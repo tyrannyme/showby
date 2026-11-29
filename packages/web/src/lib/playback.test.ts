@@ -138,3 +138,17 @@ describe("Transport", () => {
     expect(heard).toBe(2);
   });
 });
+
+describe("the transport's version", () => {
+  test("R2: stays put while playing and grows on each change, so React can read it", () => {
+    const { transport, advance } = setup();
+    transport.join(fakeMember(4));
+    transport.play();
+    const playing = transport.version;
+    advance(500);
+    // The time moves on its own; the version must not, or the page re-renders forever.
+    expect(transport.version).toBe(playing);
+    transport.tick();
+    expect(transport.version).toBeGreaterThan(playing);
+  });
+});

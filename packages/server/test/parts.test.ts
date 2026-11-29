@@ -1,0 +1,221 @@
+// Large takes go up in parts, each an ordinary blob, then are joined.
+import { describe, expect, test } from "bun:test";
+import type { Blobs } from "@showby/core";
+import { createClient } from "@showby/protocol";
+import { appFetch, memoryBlobs, ORIGIN, setup, sha256Hex } from "./fake.ts";
+
+const PNG_HEAD = [
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
+  0, 0, 0, 1, 8, 6, 0, 0, 0,
+];
+
+/** A PNG header and then `size` bytes in all, so the probe has something to find. */
+function take(size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i++) bytes[i] = (i * 7 + 3) & 0xff;
+  bytes.set(PNG_HEAD);
+  return bytes;
+}
+
+/** A fetch through the app that records each request as "METHOD path". */
+function recording(app: ReturnType<typeof setup>["app"]) {
+  const seen: string[] = [];
+  const through = appFetch(app);
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    seen.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`);
+    return through(input, init);
+  }) as typeof globalThis.fetch;
+  return { seen, fetch };
+}
+
+function join(app: ReturnType<typeof setup>["app"], sha: string, parts: unknown) {
+  return app.fetch(
+    new Request(`${ORIGIN}/api/blobs/${sha}/join`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parts }),
+    }),
+  );
+}
+
+function putPart(app: ReturnType<typeof setup>["app"], sha: string, bytes: Uint8Array) {
+  return app.fetch(new Request(`${ORIGIN}/api/blobs/${sha}?part`, { method: "PUT", body: bytes }));
+}
+
+async function errorOf(response: Response) {
+  const body = (await response.json()) as { error: { code: string; message: string } };
+  return body.error;
+}
+
+describe("uploading in parts", () => {
+  test("a file joined from parts is byte-identical and gets the record a single PUT gets", async () => {
+    const bytes = take(1000);
+    const sha = await sha256Hex(bytes);
+
+    const single = setup();
+    const whole = await createClient({ baseUrl: ORIGIN, fetch: appFetch(single.app) }).putBlob(
+      sha,
+      bytes,
+    );
+
+    const parted = setup();
+    const { seen, fetch } = recording(parted.app);
+    const record = await createClient({ baseUrl: ORIGIN, fetch }).putBlob(sha, new Blob([bytes]), {
+      partSize: 300,
+    });
+
+    expect(record).toEqual(whole);
+    expect(record).toMatchObject({ sha256: sha, size: 1000, mime: "image/png" });
+    expect(parted.stored.get(sha)).toEqual(bytes);
+    expect(seen.filter((line) => line.startsWith("PUT"))).toHaveLength(4);
+    expect(seen.at(-1)).toBe(`POST /api/blobs/${sha}/join`);
+    // Parts are stored but not registered: only the take is in the record.
+    expect([...parted.state.blobs.keys()]).toEqual([sha]);
+    expect(parted.stored.size).toBe(5);
+  });
+
+  test("an interrupted upload resumes without sending finished parts again", async () => {
+    const bytes = take(1000);
+    const sha = await sha256Hex(bytes);
+    const { app, state } = setup();
+    const { seen, fetch } = recording(app);
+    let puts = 0;
+    const flaky = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "PUT" && ++puts === 3) throw new Error("the line dropped");
+      return fetch(input, init);
+    }) as typeof globalThis.fetch;
+
+    const client = createClient({ baseUrl: ORIGIN, fetch: flaky });
+    await expect(client.putBlob(sha, bytes, { partSize: 300 })).rejects.toMatchObject({
+      code: "unreachable",
+    });
+    expect(state.blobs.has(sha)).toBe(false);
+
+    seen.length = 0;
+    expect((await client.putBlob(sha, bytes, { partSize: 300 })).size).toBe(1000);
+    // Parts one and two were already there; only three and four go up.
+    expect(seen.filter((line) => line.startsWith("PUT"))).toHaveLength(2);
+    expect(seen.filter((line) => line.startsWith("HEAD"))).toHaveLength(4);
+  });
+
+  test("a join whose bytes do not match the final name leaves nothing", async () => {
+    const { app, state, stored } = setup();
+    const a = take(100);
+    const shaA = await sha256Hex(a);
+    await putPart(app, shaA, a);
+    const wrong = await sha256Hex(new TextEncoder().encode("something else"));
+
+    const response = await join(app, wrong, [shaA, shaA]);
+    expect(response.status).toBe(400);
+    expect((await errorOf(response)).code).toBe("invalid");
+    expect(stored.has(wrong)).toBe(false);
+    expect(state.blobs.size).toBe(0);
+  });
+
+  test("a join naming a part never uploaded is refused", async () => {
+    const { app, stored } = setup();
+    const a = take(100);
+    const shaA = await sha256Hex(a);
+    await putPart(app, shaA, a);
+    const final = await sha256Hex(new Uint8Array([...a, ...a]));
+
+    const response = await join(app, final, [shaA, "c".repeat(64)]);
+    expect(response.status).toBe(409);
+    const body = await errorOf(response);
+    expect(body.code).toBe("missing_blob");
+    expect(body.message).toContain("c".repeat(64));
+    expect(stored.has(final)).toBe(false);
+  });
+
+  test("a part that vanishes during the join is refused and leaves nothing", async () => {
+    const { blobs: memory, stored } = memoryBlobs();
+    const blobs: Blobs = {
+      ...memory,
+      get: async (sha, range) => (sha === gone ? null : memory.get(sha, range)),
+    };
+    const { app, state } = setup({ blobs });
+    const a = take(100);
+    const b = take(50);
+    const shaA = await sha256Hex(a);
+    const gone = await sha256Hex(b);
+    await putPart(app, shaA, a);
+    await putPart(app, gone, b);
+    const final = await sha256Hex(new Uint8Array([...a, ...b]));
+
+    const response = await join(app, final, [shaA, gone]);
+    expect(response.status).toBe(409);
+    expect((await errorOf(response)).code).toBe("missing_blob");
+    expect(stored.has(final)).toBe(false);
+    expect(state.blobs.size).toBe(0);
+  });
+
+  test("a join for a blob already registered answers at once", async () => {
+    const { app, state } = setup();
+    const sha = "d".repeat(64);
+    state.blobs.set(sha, { sha256: sha, size: 5, mime: "video/mp4" });
+    const response = await join(app, sha, ["e".repeat(64)]);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sha256: sha, size: 5, mime: "video/mp4" });
+  });
+
+  test("a join needs a list of SHA-256 names and the ask or admin scope", async () => {
+    const { app } = setup();
+    expect((await join(app, "d".repeat(64), [])).status).toBe(400);
+    expect((await join(app, "d".repeat(64), ["nope"])).status).toBe(400);
+    expect((await join(app, "NOTAHASH", ["e".repeat(64)])).status).toBe(400);
+    const remote = setup({ open: false, personToken: "person-secret-0123456789abcdef" });
+    expect((await join(remote.app, "d".repeat(64), ["e".repeat(64)])).status).toBe(401);
+  });
+
+  test("HEAD with ?part looks in storage, and a stored part is not sent again", async () => {
+    const { app, state } = setup();
+    const a = take(100);
+    const sha = await sha256Hex(a);
+    const head = (path: string) => app.fetch(new Request(ORIGIN + path, { method: "HEAD" }));
+    expect((await head(`/api/blobs/${sha}?part`)).status).toBe(404);
+    expect(await (await putPart(app, sha, a)).json()).toEqual({ sha256: sha, size: 100 });
+    expect((await head(`/api/blobs/${sha}?part`)).status).toBe(200);
+    expect((await head(`/api/blobs/${sha}`)).status).toBe(404);
+    expect(state.blobs.size).toBe(0);
+    const again = await putPart(app, sha, new Uint8Array([1, 2, 3]));
+    expect(await again.json()).toEqual({ sha256: sha, size: 100 });
+  });
+
+  test("a part with the wrong bytes is refused like any blob", async () => {
+    const { app, stored } = setup();
+    const sha = await sha256Hex(take(100));
+    const response = await putPart(app, sha, take(99));
+    expect(response.status).toBe(400);
+    expect(stored.size).toBe(0);
+  });
+
+  test("when storage can delete, parts are removed after the join, but registered blobs stay", async () => {
+    const { blobs: memory, stored } = memoryBlobs();
+    const deleted: string[] = [];
+    const blobs: Blobs = {
+      ...memory,
+      async delete(sha) {
+        deleted.push(sha);
+        stored.delete(sha);
+      },
+    };
+    const { app, state } = setup({ blobs });
+    const a = take(100);
+    const b = take(60);
+    const shaA = await sha256Hex(a);
+    const shaB = await sha256Hex(b);
+    await putPart(app, shaA, a);
+    await putPart(app, shaB, b);
+    // B is also a take someone uploaded on its own.
+    state.blobs.set(shaB, { sha256: shaB, size: 60 });
+    const whole = new Uint8Array([...a, ...b, ...a]);
+    const final = await sha256Hex(whole);
+
+    const response = await join(app, final, [shaA, shaB, shaA]);
+    expect(response.status).toBe(200);
+    expect(deleted).toEqual([shaA]);
+    expect(stored.get(final)).toEqual(whole);
+    expect(stored.has(shaB)).toBe(true);
+  });
+});

@@ -2,7 +2,7 @@
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { forwardRef } from "react";
-import { choiceKey, KEYS } from "@/lib/keys";
+import { choiceKey, choiceName, KEYS } from "@/lib/keys";
 import { Key } from "./key";
 
 export interface AnswerBarProps {
@@ -70,7 +70,7 @@ export const AnswerBar = forwardRef<HTMLInputElement, AnswerBarProps>(
                 onClick={() => props.onChoice(index)}
                 disabled={busy}
               >
-                {choice.label}
+                {choiceName(ask, index)}
                 {choice.file !== undefined && ask.files.length > 1 && (
                   <span className="ml-2 font-mono text-xs text-dim">file {choice.file + 1}</span>
                 )}

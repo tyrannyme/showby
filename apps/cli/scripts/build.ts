@@ -79,7 +79,7 @@ async function writeEmbedded(): Promise<number> {
   return files.length;
 }
 
-async function compile(target: Target): Promise<string> {
+async function compile(target: Target, version: string): Promise<string> {
   const name = `showby-${target}${target.startsWith("windows") ? ".exe" : ""}`;
   const proc = Bun.spawn(
     [
@@ -88,6 +88,7 @@ async function compile(target: Target): Promise<string> {
       join(cli, "src", "main.ts"),
       "--compile",
       "--minify",
+      `--define=SHOWBY_VERSION=${JSON.stringify(version)}`,
       `--target=bun-${target}`,
       `--outfile=${join(outDir, name)}`,
     ],
@@ -117,7 +118,7 @@ mkdirSync(outDir, { recursive: true });
 const embedded = await writeEmbedded();
 console.log(`showby ${version}: ${embedded} page files embedded`);
 for (const target of targets) {
-  const name = await compile(target);
+  const name = await compile(target, version);
   const size = statSync(join(outDir, name)).size;
   console.log(`  out/${name}  ${(size / 1024 ** 2).toFixed(1)} MB`);
 }

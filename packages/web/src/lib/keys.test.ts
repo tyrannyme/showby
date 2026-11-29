@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { actionFor, choiceKey, type KeyContext } from "./keys.ts";
+import { actionFor, choiceKey, choiceName, type KeyContext } from "./keys.ts";
 
 const queue: KeyContext = { choices: 3, files: 2, inText: false, mode: "queue" };
 const typing: KeyContext = { ...queue, inText: true };
@@ -63,5 +63,17 @@ describe("the keyboard map", () => {
     expect(actionFor({ key: "x" }, review)).toEqual({ type: "return" });
     expect(actionFor({ key: "a" }, review)).toBeNull();
     expect(actionFor({ key: "0" }, review)).toBeNull();
+  });
+});
+
+describe("choice names", () => {
+  test("R1: a label that only repeats its letter gives way to the file's name", () => {
+    const ask = {
+      choices: [{ label: "A", file: 0 }, { label: "Soft", file: 1 }, { label: "C" }],
+      files: [{ name: "a.webm" }, { name: "b.webm" }],
+    };
+    expect(choiceName(ask, 0)).toBe("a.webm");
+    expect(choiceName(ask, 1)).toBe("Soft");
+    expect(choiceName(ask, 2)).toBe("C");
   });
 });

@@ -16,6 +16,8 @@ import type { App, AppDeps } from "./contract.ts";
 
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_WAIT_SECONDS = 55;
+/** Far past any take: 10,000 of the client's 32 MiB parts is over 300 GiB. */
+const MAX_PARTS = 10_000;
 const COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const WAITING_OPERATIONS = new Set<OperationName>(["inbox", "events"]);
@@ -159,24 +161,109 @@ export function createApp(deps: AppDeps): App {
   });
 
   // Hono routes HEAD as GET; a real GET of a blob is not offered.
+  // `?part` marks a piece of a larger upload: it is stored and checked against
+  // its name like any blob, but not probed or registered, because nobody asks
+  // about a part. HEAD with `?part` looks in storage instead of the record.
   app.on(["GET", "PUT"], "/api/blobs/:sha256", async (c) => {
     if (c.req.method === "GET")
       throw new ShowbyError("not_found", "Blobs are read through /api/files.");
     requireActor(c.req.raw, ["ask", "admin"]);
-    const sha256 = c.req.param("sha256");
-    if (!SHA256.test(sha256)) {
-      throw new ShowbyError("invalid", "A blob is named by its SHA-256 in lower-case hex.");
+    const sha256 = blobName(c.req.param("sha256"));
+    const body = c.req.raw.body ?? new Blob([]).stream();
+    if (c.req.query("part") !== undefined) {
+      const stored = await blobs.head(sha256);
+      if (c.req.method === "HEAD") return new Response(null, { status: stored ? 200 : 404 });
+      if (stored) {
+        await body.cancel();
+        return Response.json({ sha256, size: stored.size } satisfies BlobRecord);
+      }
+      return Response.json(await storeBlob(sha256, body, { register: false }));
     }
     const existing = core.getBlob(sha256);
     if (c.req.method === "HEAD") return new Response(null, { status: existing ? 200 : 404 });
     if (existing) {
-      await c.req.raw.body?.cancel();
+      await body.cancel();
       return Response.json(existing);
     }
-    return Response.json(await storeBlob(sha256, c.req.raw));
+    return Response.json(
+      await storeBlob(sha256, body, { register: true, declared: declaredType(c.req.raw) }),
+    );
   });
 
-  async function storeBlob(sha256: string, request: Request): Promise<BlobRecord> {
+  // Join parts uploaded with `?part` into one blob, in order. Nothing is kept
+  // between calls, so an interrupted upload resumes by uploading the parts
+  // that are missing and joining again.
+  app.post("/api/blobs/:sha256/join", async (c) => {
+    requireActor(c.req.raw, ["ask", "admin"]);
+    const sha256 = blobName(c.req.param("sha256"));
+    const parts = readParts(await readJson(c.req.raw));
+    const existing = core.getBlob(sha256);
+    if (existing) return Response.json(existing);
+    for (const part of parts) {
+      if (!(await blobs.head(part))) throw missingPart(part);
+    }
+    const joined = joinParts(parts);
+    let record: BlobRecord;
+    try {
+      record = await storeBlob(sha256, joined.body, { register: true });
+    } catch (error) {
+      // A part that vanished while being read is the real reason.
+      throw joined.failure() ?? error;
+    }
+    if (blobs.delete) {
+      for (const part of new Set(parts)) {
+        // A part that is also a registered blob, or is the result, stays.
+        if (part === sha256 || core.getBlob(part)) continue;
+        await blobs.delete(part).catch((error: unknown) => {
+          console.error(`Could not delete part ${part} after joining:`, error);
+        });
+      }
+    }
+    return Response.json(record);
+  });
+
+  /** The parts' bytes one after another, read only as fast as they are consumed. */
+  function joinParts(parts: string[]) {
+    let index = 0;
+    let reader: {
+      read(): Promise<{ done: boolean; value?: Uint8Array }>;
+      cancel(reason?: unknown): Promise<void>;
+    } | null = null;
+    let failure: ShowbyError | undefined;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          for (;;) {
+            if (!reader) {
+              if (index === parts.length) return controller.close();
+              const part = parts[index++]!;
+              const stored = await blobs.get(part);
+              if (!stored) {
+                failure = missingPart(part);
+                throw failure;
+              }
+              reader = stored.body.getReader();
+            }
+            const { done, value } = await reader.read();
+            if (done) reader = null;
+            else if (value) return controller.enqueue(value);
+          }
+        },
+        async cancel(reason) {
+          await reader?.cancel(reason);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { body, failure: () => failure };
+  }
+
+  /** Store a stream under its SHA-256; refuse it if the bytes do not match. */
+  async function storeBlob(
+    sha256: string,
+    body: ReadableStream<Uint8Array>,
+    options: { register: boolean; declared?: string },
+  ): Promise<BlobRecord> {
     const hasher = (deps.sha256 ?? createSha256)();
     let size = 0;
     let mismatch = false;
@@ -194,7 +281,6 @@ export function createApp(deps: AppDeps): App {
         }
       },
     });
-    const body = request.body ?? new Blob([]).stream();
     try {
       await blobs.put(sha256, body.pipeThrough(hashing));
     } catch (error) {
@@ -210,6 +296,8 @@ export function createApp(deps: AppDeps): App {
       throw error;
     }
 
+    const record: BlobRecord = { sha256, size };
+    if (!options.register) return record;
     let found: { mime?: string; duration?: number } = {};
     try {
       found = await probe({
@@ -219,8 +307,7 @@ export function createApp(deps: AppDeps): App {
     } catch {
       // An unreadable file is still stored; it just has no sniffed type or length.
     }
-    const record: BlobRecord = { sha256, size };
-    const mime = found.mime ?? declaredType(request);
+    const mime = found.mime ?? options.declared;
     if (mime) record.mime = mime;
     if (found.duration !== undefined) record.duration = found.duration;
     core.registerBlob(record);
@@ -443,6 +530,36 @@ function isCrossOrigin(request: Request): boolean {
   } catch {
     return true;
   }
+}
+
+function blobName(sha256: string): string {
+  if (!SHA256.test(sha256)) {
+    throw new ShowbyError("invalid", "A blob is named by its SHA-256 in lower-case hex.");
+  }
+  return sha256;
+}
+
+/** `{ parts: [sha256, …] }`, in the order their bytes are joined. */
+function readParts(body: unknown): string[] {
+  const parts = isRecord(body) ? body.parts : undefined;
+  if (
+    !Array.isArray(parts) ||
+    parts.length === 0 ||
+    parts.length > MAX_PARTS ||
+    !parts.every((part) => typeof part === "string" && SHA256.test(part))
+  ) {
+    throw new ShowbyError(
+      "invalid",
+      `Send { "parts": [...] } with 1 to ${MAX_PARTS} SHA-256 names in lower-case hex.`,
+    );
+  }
+  return parts as string[];
+}
+
+function missingPart(sha256: string): ShowbyError {
+  return new ShowbyError("missing_blob", `Part ${sha256} was never uploaded.`, {
+    hint: "Upload the missing part (PUT /api/blobs/<sha256>?part), then join again.",
+  });
 }
 
 function declaredType(request: Request): string | undefined {
