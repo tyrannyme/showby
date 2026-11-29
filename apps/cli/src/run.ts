@@ -10,6 +10,7 @@ import { login, open, serve, VERSION, waker } from "./commands/local.ts";
 import { focus, pause, projects, resume } from "./commands/projects.ts";
 import { devices, signin } from "./commands/devices.ts";
 import { tryCommand } from "./commands/try.ts";
+import { ICON_ADVICE, projectCommand } from "./commands/icon.ts";
 
 interface Command {
   usage: string;
@@ -89,6 +90,18 @@ const COMMANDS: Record<string, Command> = {
     about: "list the projects with their asks, and which is paused or has the focus",
     details: "A project starts with its first ask; there is nothing to set up.",
     run: projects,
+  },
+  project: {
+    usage:
+      "showby project icon <file> [--project P] [--person] [--json]\nshowby project icon --clear [--project P] [--json]",
+    about: "give a project the icon the person sees wherever it is named, or remove it",
+    details: [
+      ...ICON_ADVICE,
+      "--project P   the project, found as showby ask finds it otherwise",
+      '--person      set it as the person\'s choice, which agents may not replace; needs "answer"',
+      '--clear       remove the icon; the person does this, so it needs the "answer" scope',
+    ].join("\n"),
+    run: projectCommand,
   },
   pause: {
     usage: "showby pause <project>",

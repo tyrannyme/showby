@@ -7,6 +7,7 @@ import { resolveWhere, stateDir } from "../config.ts";
 import { EXIT, json, line, type Context } from "../context.ts";
 import { finishWait } from "./letters.ts";
 import { optionLabels, submitAsk } from "./ask.ts";
+import { maybeHintIcon } from "./icon.ts";
 
 export const TRY_THING = "showby-try";
 export const TRY_QUESTION = "Which kind of work should your agents show you here first?";
@@ -131,6 +132,7 @@ export async function tryCommand(argv: string[], ctx: Context): Promise<number> 
     );
     if (!values.wait) line(ctx.stdout, "or read it later with: showby answers");
   }
+  maybeHintIcon(ctx, page, summary);
   if (values.wait) {
     return finishWait(ctx, client, {
       project: created.project,

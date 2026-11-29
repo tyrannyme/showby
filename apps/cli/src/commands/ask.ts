@@ -8,6 +8,7 @@ import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
 import { askState, count } from "../print.ts";
 import { connect } from "../session.ts";
 import { addWake, lockHolder } from "../waker/store.ts";
+import { maybeHintIcon } from "./icon.ts";
 import { finishWait } from "./letters.ts";
 
 /** SHA-256 of a file, read as a stream so large clips never sit in memory. */
@@ -183,7 +184,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     : [];
   for (const label of values.choice ?? []) choices.push({ label });
 
-  const { created, client, summary } = await submitAsk(ctx, {
+  const { created, client, server, summary } = await submitAsk(ctx, {
     where: resolveWhere(ctx, values),
     question,
     paths,
@@ -195,6 +196,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     wake: values.wake,
     json: values.json ?? false,
   });
+  maybeHintIcon(ctx, server.url, summary);
   if (values.wait) {
     return finishWait(ctx, client, {
       project: created.project,

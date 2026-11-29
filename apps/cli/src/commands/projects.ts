@@ -4,6 +4,7 @@ import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { count } from "../print.ts";
 import { connect, isShowbyError } from "../session.ts";
+import { iconCommand } from "./icon.ts";
 
 /** Pausing and focusing need the answer scope; say so plainly. */
 async function asPerson<T>(command: string, work: () => Promise<T>): Promise<T> {
@@ -33,7 +34,14 @@ function describe(p: ProjectSummary): string {
   const marks = [p.focused ? "focused" : "", p.paused ? "paused" : ""].filter(Boolean);
   const state = marks.length > 0 ? ` (${marks.join(", ")})` : "";
   const held = p.held > 0 ? `, ${p.held} held` : "";
-  return `${p.name}${state}: ${count(p.open, "open ask")}, ${p.inWindow} in the window${held}`;
+  return `${p.name}${state}: ${count(p.open, "open ask")}, ${p.inWindow} in the window${held}, ${iconMark(p)}`;
+}
+
+/** Whether a project has an icon (J9), and whose choice it is. */
+function iconMark(p: ProjectSummary): string {
+  if (p.icon)
+    return p.icon.setBy === "person" ? "icon chosen by the person" : "icon set by an agent";
+  return p.iconRemovedAt ? "icon removed by the person" : "no icon";
 }
 
 export async function projects(argv: string[], ctx: Context): Promise<number> {
@@ -49,6 +57,8 @@ export async function projects(argv: string[], ctx: Context): Promise<number> {
     return EXIT.done;
   }
   for (const p of listed) line(ctx.stdout, describe(p));
+  const bare = listed.find((p) => !p.icon && !p.iconRemovedAt);
+  if (bare) line(ctx.stdout, `an agent can add a missing icon with: ${iconCommand(bare.name)}`);
   return EXIT.done;
 }
 

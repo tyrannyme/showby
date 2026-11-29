@@ -26,7 +26,12 @@ describe("projects on the command line", () => {
     const client = fakeClient({
       listProjects: () => ({
         projects: [
-          summary({ name: "game", focused: true, held: 1 }),
+          summary({
+            name: "game",
+            focused: true,
+            held: 1,
+            icon: { url: "/api/projects/game/icon?v=1", setBy: "agent", at: "2026-11-02" },
+          }),
           summary({ name: "tool", paused: true, open: 1, inWindow: 0 }),
         ],
       }),
@@ -34,7 +39,7 @@ describe("projects on the command line", () => {
     const h = harness(client);
     expect(await h.run(["projects"])).toBe(0);
     expect(h.out()).toBe(
-      "game (focused): 2 open asks, 1 in the window, 1 held\ntool (paused): 1 open ask, 0 in the window\n",
+      "game (focused): 2 open asks, 1 in the window, 1 held, icon set by an agent\ntool (paused): 1 open ask, 0 in the window, no icon\nan agent can add a missing icon with: showby project icon <file> --project tool\n",
     );
     const empty = harness(fakeClient({ listProjects: () => ({ projects: [] }) }));
     expect(await empty.run(["projects"])).toBe(0);
