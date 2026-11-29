@@ -159,8 +159,17 @@ export function DeskRow({
 
 // ---------------------------------------------------------------- the keys sheet
 
-/** "? all keys" at the foot of the column, and the sheet it opens. */
-export function KeysFoot({ context }: { context: SheetContext }) {
+/**
+ * "? all keys" at the foot of the column, and the sheet it opens. `instead`
+ * takes the line's place, at the same height, while it is given.
+ */
+export function KeysFoot({
+  context,
+  instead,
+}: {
+  context: SheetContext;
+  instead?: React.ReactNode;
+}) {
   const open = useDeckState().keys;
   // Opened or closed with "?" or Esc: at once. With a click: out of its corner.
   const instant = useChangedBy(open) === "keyboard";
@@ -179,20 +188,26 @@ export function KeysFoot({ context }: { context: SheetContext }) {
   });
   // A page that goes leaves the sheet closed.
   useEffect(() => () => setDeck({ keys: false }), []);
+  const line =
+    "mx-auto mt-0.5 flex h-6 shrink-0 items-center px-1 text-xs text-dim pointer-coarse:hidden";
   return (
     <>
-      <button
-        type="button"
-        data-keys-toggle=""
-        aria-expanded={open}
-        onClick={toggle}
-        className="mx-auto mt-0.5 flex h-6 shrink-0 items-center gap-1.5 px-1 text-xs text-dim hover:text-foreground pointer-coarse:hidden"
-      >
-        <Key className={cn(open && "border-foreground bg-foreground text-background")}>
-          {KEYS.keys}
-        </Key>
-        all keys
-      </button>
+      {instead ? (
+        <div className={cn(line, "whitespace-nowrap")}>{instead}</div>
+      ) : (
+        <button
+          type="button"
+          data-keys-toggle=""
+          aria-expanded={open}
+          onClick={toggle}
+          className={cn(line, "gap-1.5 hover:text-foreground")}
+        >
+          <Key className={cn(open && "border-foreground bg-foreground text-background")}>
+            {KEYS.keys}
+          </Key>
+          all keys
+        </button>
+      )}
       {sheet.mounted && (
         <KeysSheet
           context={context}

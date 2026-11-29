@@ -732,27 +732,6 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
             </button>
           )}
         </label>
-        {typing && (
-          <p
-            className={cn(
-              "-mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-dim pointer-coarse:hidden",
-              tapped && "tap-in",
-            )}
-          >
-            <span className="flex items-center gap-1.5">
-              <Key>{KEYS.submit}</Key> send
-            </span>
-            {choices && (
-              <span className="flex items-center gap-1.5">
-                <Key>Alt</Key>
-                <Key>{choiceKey(0)}</Key> with a choice
-              </span>
-            )}
-            <span className="flex items-center gap-1.5">
-              <Key>{KEYS.blur}</Key> leave
-            </span>
-          </p>
-        )}
         <DeskRow
           k={KEYS.notNow}
           onClick={props.onNotNow}
@@ -763,8 +742,27 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
         >
           Not now
         </DeskRow>
+        {/* While writing, the keys for the line take the foot's place, so nothing above moves. */}
         <KeysFoot
           context={{ mode: "queue", choices: ask.choices.length, files: ask.files.length }}
+          instead={
+            typing ? (
+              <span className={cn("flex items-center gap-x-3", tapped && "tap-in")}>
+                <span className="flex items-center gap-1.5">
+                  <Key>{KEYS.submit}</Key> send
+                </span>
+                {choices && (
+                  <span className="flex items-center gap-1.5">
+                    <Key>Alt</Key>
+                    <Key>{choiceKey(0)}</Key> with a choice
+                  </span>
+                )}
+                <span className="flex items-center gap-1.5">
+                  <Key>{KEYS.blur}</Key> leave
+                </span>
+              </span>
+            ) : undefined
+          }
         />
       </div>
     );
