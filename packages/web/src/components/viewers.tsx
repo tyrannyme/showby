@@ -4,6 +4,7 @@ import type { Playback } from "@showby/plugin";
 import type { Ask, TakeFile } from "@showby/protocol";
 import { useEffect, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
+import { useSize } from "@/lib/use-layout";
 import { peaks as measurePeaks, type Peak } from "@/lib/waveform";
 
 export interface ViewerProps {
@@ -16,6 +17,14 @@ export interface ViewerProps {
   actualSize?: boolean;
   /** The real length of a clip or sound, once known. */
   onDuration?: (seconds: number) => void;
+  /** The natural size of a clip or picture, once known, so the stage can hug it. */
+  onShape?: (width: number, height: number) => void;
+  /** Pages: draw the page this many CSS pixels wide and scale it to fit. */
+  pageWidth?: number;
+}
+
+function reportShape(width: number, height: number, onShape?: ViewerProps["onShape"]) {
+  if (onShape && width > 0 && height > 0) onShape(width, height);
 }
 
 /** A media element as a member of the transport. */
@@ -79,7 +88,7 @@ function Unplayable({ file, url }: { file: TakeFile; url: string }) {
   );
 }
 
-export function ClipViewer({ file, url, playback, focused, onDuration }: ViewerProps) {
+export function ClipViewer({ file, url, playback, focused, onDuration, onShape }: ViewerProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   useJoin(ref, playback, onDuration);
@@ -92,13 +101,16 @@ export function ClipViewer({ file, url, playback, focused, onDuration }: ViewerP
       playsInline
       preload="auto"
       onError={() => setFailed(true)}
+      onLoadedMetadata={(event) =>
+        reportShape(event.currentTarget.videoWidth, event.currentTarget.videoHeight, onShape)
+      }
       onClick={() => (playback.playing ? playback.pause() : playback.play())}
       className="size-full object-contain"
     />
   );
 }
 
-export function PictureViewer({ file, url, actualSize }: ViewerProps) {
+export function PictureViewer({ file, url, actualSize, onShape }: ViewerProps) {
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   if (!actualSize) {
@@ -108,6 +120,9 @@ export function PictureViewer({ file, url, actualSize }: ViewerProps) {
         alt={file.label ?? file.name}
         className="size-full object-contain"
         draggable={false}
+        onLoad={(event) =>
+          reportShape(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight, onShape)
+        }
       />
     );
   }
@@ -141,20 +156,6 @@ export function PictureViewer({ file, url, actualSize }: ViewerProps) {
       />
     </div>
   );
-}
-
-function useSize(ref: React.RefObject<HTMLElement | null>) {
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return size;
 }
 
 function readVar(name: string) {
@@ -279,10 +280,13 @@ export function SoundViewer({ file, url, playback, focused, onDuration }: Viewer
  * how the person uses it on purpose; when the pointer leaves it, focus comes
  * back so every answer works by keyboard again (R4).
  */
-export function PageViewer({ file, url }: ViewerProps) {
+export function PageViewer({ file, url, pageWidth }: ViewerProps) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [inside, setInside] = useState(false);
+  const room = useSize(box);
+  // Drawn at the width the page was made for, then scaled down to the stage.
+  const scale = pageWidth && room.width > 0 ? Math.min(1, room.width / pageWidth) : 1;
 
   useEffect(() => {
     // The window blurs when focus moves into the frame.
@@ -311,13 +315,30 @@ export function PageViewer({ file, url }: ViewerProps) {
 
   return (
     <div ref={box} tabIndex={-1} className="flex size-full flex-col outline-none">
-      <iframe
-        ref={frame}
-        src={url}
-        title={file.label ?? file.name}
-        sandbox="allow-scripts"
-        className="min-h-0 w-full flex-1 border-0 bg-white"
-      />
+      {pageWidth ? (
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          <iframe
+            ref={frame}
+            src={url}
+            title={file.label ?? file.name}
+            sandbox="allow-scripts"
+            className="absolute top-0 left-0 origin-top-left border-0 bg-white"
+            style={{
+              width: pageWidth,
+              height: room.height > 0 ? room.height / scale : "100%",
+              transform: `scale(${scale})`,
+            }}
+          />
+        </div>
+      ) : (
+        <iframe
+          ref={frame}
+          src={url}
+          title={file.label ?? file.name}
+          sandbox="allow-scripts"
+          className="min-h-0 w-full flex-1 border-0 bg-white"
+        />
+      )}
       {inside && (
         <p role="status" className="shrink-0 bg-surface px-2 py-1 text-xs text-dim">
           Keys go to this page now. Move the pointer off it to answer by keyboard.

@@ -56,10 +56,12 @@ Keep the greys untinted. The page is a viewing room, and a tinted surround chang
 
 ### Type
 
-| Token       | What it sets                                     | Built-in value                      |
-| ----------- | ------------------------------------------------ | ----------------------------------- |
-| `type-ui`   | The font family of the page.                     | `"Inter", ui-sans-serif, system-ui` |
-| `type-mono` | The font family of ids, prices, times and lanes. | `ui-monospace, Menlo, monospace`    |
+| Token       | What it sets                                     | Built-in value                            |
+| ----------- | ------------------------------------------------ | ----------------------------------------- |
+| `type-ui`   | The font family of the page.                     | `"Inter Variable", ui-sans-serif`         |
+| `type-mono` | The font family of ids, prices, times and lanes. | `"JetBrains Mono Variable", ui-monospace` |
+
+The page ships Inter and JetBrains Mono with itself (from the `@fontsource-variable` packages, under the SIL Open Font License), so it never fetches a font from elsewhere and the installed app has them offline. A theme that names another family should name one the device has, with a fallback.
 
 ### Shape and spacing
 

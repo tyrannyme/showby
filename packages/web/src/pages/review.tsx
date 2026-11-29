@@ -3,16 +3,31 @@
 import type { Ask } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
+import { Check, CornerUpLeft, Pencil } from "lucide-react";
 import { useRef, useState } from "react";
+import {
+  Along,
+  DeckNotice,
+  DeckStage,
+  DeckTop,
+  Meta,
+  Panel,
+  PlainTop,
+  Question,
+  Thumb,
+  TopCount,
+} from "@/components/deck";
 import { Key } from "@/components/key";
-import { AskHeader, Stage, useKeys, useStage } from "@/components/stage";
+import { AskHeader, Stage, useKeys, useStage, type StageState } from "@/components/stage";
+import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { describe, keys, queryClient } from "@/lib/data";
 import { clock, relative } from "@/lib/format";
-import { actionFor, choiceName, KEYS } from "@/lib/keys";
+import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import { moveFocus } from "@/lib/queue-view";
 
 export function ReviewPage() {
+  const deck = useDeck();
   const held = useQuery({ queryKey: keys.held, queryFn: async () => (await client.held()).asks });
   const [focusId, setFocusId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -33,6 +48,39 @@ export function ReviewPage() {
 
   if (held.isPending) return <p className="p-6 text-dim">Loading held asks…</p>;
   if (held.isError) return <p className="p-6">{describe(held.error).message}</p>;
+
+  if (deck) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {notice && (
+          <DeckNotice tone="plain" onDismiss={() => setNotice(null)}>
+            {notice}
+          </DeckNotice>
+        )}
+        {current ? (
+          <HeldAsk
+            key={current.id}
+            ask={current}
+            onDone={done}
+            onMove={(by) => setFocusId(moveFocus(asks, index, by))}
+            along={{ index, count: asks.length }}
+          />
+        ) : (
+          <>
+            <DeckTop>
+              <TopCount n={0} words="held" />
+            </DeckTop>
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-stage px-8 text-center">
+              <p className="text-xl font-medium">Nothing is held.</p>
+              <p className="text-[15px] leading-[1.45] text-dim">
+                Asks from held lanes wait here for a second look.
+              </p>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col md:flex-row">
@@ -101,10 +149,13 @@ function HeldAsk({
   ask,
   onDone,
   onMove,
+  along,
 }: {
   ask: Ask;
   onDone: (text: string) => Promise<void>;
   onMove: (by: number) => void;
+  /** Given on the deck: where this ask stands among the held ones. */
+  along?: { index: number; count: number };
 }) {
   const stage = useStage(ask);
   const [mode, setMode] = useState<Mode>("idle");
@@ -112,7 +163,10 @@ function HeldAsk({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  // On a phone the keyboard opens only for a focus inside the tap, and the
+  // field does not exist yet: this one takes the focus until it does.
+  const bridge = useRef<HTMLInputElement>(null);
 
   const run = async (work: () => Promise<unknown>, text: string) => {
     if (busy) return;
@@ -174,6 +228,33 @@ function HeldAsk({
         return onMove(action.by);
     }
   });
+
+  if (along) {
+    return (
+      <>
+        <input ref={bridge} aria-hidden tabIndex={-1} className="sr-only" />
+        <DeckHeld
+          ask={ask}
+          stage={stage}
+          along={along}
+          onMove={onMove}
+          mode={mode}
+          busy={busy}
+          error={error}
+          field={field}
+          value={mode === "return" ? reason : question}
+          onValue={(value) => (mode === "return" ? setReason : setQuestion)(value)}
+          onRelease={release}
+          onGiveBack={giveBack}
+          onOpen={(next) => {
+            bridge.current?.focus();
+            open(next);
+          }}
+          onClose={() => setMode("idle")}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-3 pb-3 md:px-6">
@@ -268,5 +349,175 @@ function ActionButton({
       </Key>
       {children}
     </button>
+  );
+}
+
+// ---------------------------------------------------------------- the deck (phones)
+
+function DeckHeld({
+  ask,
+  stage,
+  along,
+  onMove,
+  mode,
+  busy,
+  error,
+  field,
+  value,
+  onValue,
+  onRelease,
+  onGiveBack,
+  onOpen,
+  onClose,
+}: {
+  ask: Ask;
+  stage: StageState;
+  along: { index: number; count: number };
+  onMove: (by: number) => void;
+  mode: Mode;
+  busy: boolean;
+  error: string | null;
+  field: React.RefObject<(HTMLInputElement & HTMLTextAreaElement) | null>;
+  value: string;
+  onValue: (value: string) => void;
+  onRelease: () => void;
+  onGiveBack: () => void;
+  onOpen: (mode: Mode) => void;
+  onClose: () => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const room = useSize(root);
+  const panel = useRef<HTMLDivElement>(null);
+  const panelSize = useSize(panel);
+
+  if (mode !== "idle") {
+    const giving = mode === "return";
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <PlainTop
+          title={giving ? `Return to ${ask.lane}` : "Reword, then release"}
+          onClose={onClose}
+          right={`#${ask.id}`}
+        />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="flex items-center gap-3 px-4 py-3.5">
+            <Thumb ask={ask} index={0} className="h-[63px] w-28" />
+            <div className="min-w-0">
+              <Meta ask={ask} />
+              {giving ? (
+                <div className="mt-[3px] text-[15px] leading-snug">{ask.question}</div>
+              ) : (
+                <div className="mt-1 text-[13px] text-dim">Was: {ask.question}</div>
+              )}
+            </div>
+          </div>
+          {giving && (
+            <p className="px-4 text-[13px] leading-[1.45] text-dim">
+              The reason goes back to the lane as a letter, the way an answer does. The person never
+              sees this ask.
+            </p>
+          )}
+        </div>
+        <Panel>
+          {error && <p className="text-sm text-danger">{error}</p>}
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (giving) onGiveBack();
+              else onRelease();
+            }}
+          >
+            <textarea
+              ref={field}
+              value={value}
+              onChange={(event) => onValue(event.target.value)}
+              maxLength={2000}
+              disabled={busy}
+              enterKeyHint={giving ? "send" : "done"}
+              aria-label={giving ? "Reason" : "Question"}
+              placeholder={giving ? "What is wrong, and what to do about it" : ""}
+              className="min-h-[76px] resize-none rounded-lg border border-key bg-raised px-3.5 py-3 text-base leading-[1.4] outline-none placeholder:text-dim"
+            />
+            <button
+              type="submit"
+              disabled={busy || (giving && !value.trim())}
+              className={cn(
+                "flex min-h-12 items-center justify-center gap-2 rounded-lg border text-[15px] font-semibold disabled:opacity-50",
+                giving
+                  ? "border-danger/70 bg-transparent text-danger"
+                  : "border-key bg-key text-key-foreground",
+              )}
+            >
+              {giving ? (
+                <CornerUpLeft className="size-[17px]" />
+              ) : (
+                <Check className="size-[17px]" />
+              )}
+              {giving ? "Return with this reason" : "Release with this question"}
+            </button>
+          </form>
+        </Panel>
+      </div>
+    );
+  }
+
+  const stageRoom = Math.max(0, room.height - 48 - panelSize.height - 104);
+  return (
+    <div ref={root} className="flex min-h-0 flex-1 flex-col">
+      <DeckTop>
+        <Along title="Second look" index={along.index} count={along.count} onMove={onMove} />
+        <TopCount n={along.count} words="held" />
+      </DeckTop>
+      <DeckStage stage={stage} limit={{ width: room.width, height: stageRoom }} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <Question ask={ask} className="pb-2" />
+        {ask.choices.length > 0 && (
+          <p className="px-4 pb-3 text-[13px] text-dim">
+            Choices:{" "}
+            {ask.choices.map((_, i) => (
+              <span key={i}>
+                {i > 0 && " · "}
+                <span className="font-mono text-key">{choiceKey(i)}</span> {choiceName(ask, i)}
+              </span>
+            ))}
+          </p>
+        )}
+      </div>
+      <div ref={panel} className="shrink-0">
+        <Panel>
+          {error && <p className="text-sm text-danger">{error}</p>}
+          <button
+            type="button"
+            onClick={onRelease}
+            disabled={busy}
+            className="flex min-h-[52px] items-center justify-center gap-2 rounded-lg border border-key bg-key text-base font-semibold text-key-foreground disabled:opacity-50"
+          >
+            <Check className="size-[18px]" />
+            Release to the queue
+          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => onOpen("reword")}
+              disabled={busy}
+              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-lg border border-line bg-raised text-[15px] disabled:opacity-50"
+            >
+              <Pencil className="size-[17px]" />
+              Reword
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpen("return")}
+              disabled={busy}
+              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-lg border border-danger/70 text-[15px] text-danger disabled:opacity-50"
+            >
+              <CornerUpLeft className="size-[17px]" />
+              Return
+            </button>
+          </div>
+        </Panel>
+      </div>
+    </div>
   );
 }

@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+/* The type the design names, shipped with the page: no request leaves for a font. */
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
 
 /*
  * Every colour, the type, the radius and the spacing unit come from the theme
@@ -54,8 +57,10 @@
 
 /* Shared by both built-in themes. */
 :root {
-  --type-ui: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --type-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --type-ui:
+    "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --type-mono:
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --radius: 0.25rem;
   --space: 0.25rem;
 }
@@ -118,6 +123,8 @@
   body {
     @apply bg-background font-sans text-foreground antialiased;
     font-size: 14px;
+    /* Inter's single-storey a and open digits; other faces ignore them. */
+    font-feature-settings: "cv11", "ss01";
   }
   :focus-visible {
     outline: 2px solid var(--accent);
@@ -127,4 +134,24 @@
 
 @utility tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The deck (phones): sized to the visual viewport, so what sits at its bottom
+ * stays above the on-screen keyboard, and clear of the notch and the home
+ * indicator. The indicator's padding goes while the keyboard covers it.
+ */
+:root {
+  --deck-bottom: env(safe-area-inset-bottom, 0px);
+}
+:root[data-keyboard] {
+  --deck-bottom: 0px;
+}
+
+/* Key caps mean nothing to a thumb, plugins' included. */
+@media (pointer: coarse) {
+  [data-plugin-controls] kbd,
+  [data-plugin-panel] kbd {
+    display: none;
+  }
 }

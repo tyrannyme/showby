@@ -3,13 +3,21 @@
 // Anyone who answers or reviews may set up this device without watching.
 import { Scope, type Settings, type Theme, type Token } from "@showby/protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "wouter";
+import { PlainTop } from "@/components/deck";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ThisDevice } from "@/components/this-device";
+import { installState } from "@/lib/device";
+import { sendTest, turnOff, turnOn, usePushDevices, usePushState } from "@/lib/push";
+import { install, isIosDevice, isStandalone, useInstallPrompt } from "@/lib/pwa";
+import { useDeck } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, describe, keys, queryClient, useMe, useSettings, useThemes } from "@/lib/data";
 import { relative } from "@/lib/format";
@@ -21,6 +29,7 @@ import {
   themeProperties,
   type Scheme,
 } from "@/lib/themes";
+import { activeTheme } from "@/lib/themes";
 import { setPreviewTheme } from "@/lib/use-theme";
 import { usePluginStatus } from "@/plugins";
 
@@ -54,11 +63,42 @@ function Problem({ error }: { error: unknown }) {
   );
 }
 
-export function SettingsPage() {
+/** The parts of Settings the deck opens as pages of their own. */
+const PARTS = {
+  device: "This device",
+  pace: "Pace and held lanes",
+  themes: "Themes",
+  tokens: "Tokens",
+  plugins: "Plugins",
+} as const;
+type Part = keyof typeof PARTS;
+
+export function SettingsPage({ part }: { part?: string }) {
   const me = useMe();
+  const deck = useDeck();
   const admin = can(me.data?.scopes, "admin");
   const watch = can(me.data?.scopes, "watch");
   const notified = can(me.data?.scopes, "answer") || can(me.data?.scopes, "review");
+  if (deck) {
+    if (part && part in PARTS) {
+      const which = part as Part;
+      return (
+        <>
+          <PlainTop title={PARTS[which]} back="/settings" />
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(1.5rem+var(--deck-bottom))] pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_input]:min-h-11 pointer-coarse:[&_select]:min-h-11">
+            <div className="flex flex-col gap-8">
+              {which === "device" && notified && <ThisDevice admin={admin} />}
+              {which === "pace" && watch && <PaceSection admin={admin} />}
+              {which === "themes" && watch && <ThemesSection admin={admin} />}
+              {which === "tokens" && admin && <TokensSection />}
+              {which === "plugins" && watch && <PluginsSection admin={admin} />}
+            </div>
+          </div>
+        </>
+      );
+    }
+    return <DeckSettings admin={admin} watch={watch} notified={notified} open={!!me.data?.open} />;
+  }
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-6 md:px-6">
       {notified && <ThisDevice admin={admin} />}
@@ -710,5 +750,263 @@ function PluginsSection({ admin }: { admin: boolean }) {
         </code>
       </p>
     </Section>
+  );
+}
+
+// ---------------------------------------------------------------- the deck (phones)
+
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h2 className="px-4 pt-4 pb-1 text-xs font-semibold tracking-[0.08em] text-dim uppercase">
+        {title}
+      </h2>
+      <div className="border-y border-line bg-surface [&>*:last-child]:border-b-0">{children}</div>
+    </section>
+  );
+}
+
+/** One row of the deck's settings: a name, a hint, and a value, a switch or a way in. */
+function Row({
+  name,
+  hint,
+  value,
+  href,
+  control,
+  onClick,
+  danger,
+}: {
+  name: string;
+  hint?: string;
+  value?: React.ReactNode;
+  href?: string;
+  control?: React.ReactNode;
+  onClick?: () => void;
+  danger?: boolean;
+}) {
+  const body = (
+    <>
+      <span className={cn("min-w-0 flex-1 text-base leading-tight", danger && "text-danger")}>
+        {name}
+        {hint && (
+          <>
+            <br />
+            <span className="text-[13px] text-dim">{hint}</span>
+          </>
+        )}
+      </span>
+      {value !== undefined && <span className="shrink-0 font-mono text-[15px]">{value}</span>}
+      {control}
+      {href && <ChevronRight className="size-[18px] shrink-0 text-dim" />}
+    </>
+  );
+  const row = cn(
+    "flex w-full items-center gap-3 border-b border-line px-4 text-left",
+    hint ? "min-h-[60px] py-2" : "min-h-[52px]",
+  );
+  if (href)
+    return (
+      <Link href={href} className={row}>
+        {body}
+      </Link>
+    );
+  if (onClick)
+    return (
+      <button type="button" onClick={onClick} className={row}>
+        {body}
+      </button>
+    );
+  // A row holding a switch is a label, so the whole row toggles it.
+  return <label className={row}>{body}</label>;
+}
+
+/** Short words for where notifications stand, when they cannot simply be switched. */
+const STATE_HINT: Record<string, string> = {
+  insecure: "Need a secure (HTTPS) address",
+  "install-first": "Install Showby first",
+  unsupported: "Not in this browser",
+  blocked: "Blocked in this browser",
+};
+
+/** Settings on a phone: grouped rows, this device first (N1); each part opens its own page. */
+function DeckSettings({
+  admin,
+  watch,
+  notified,
+  open,
+}: {
+  admin: boolean;
+  watch: boolean;
+  notified: boolean;
+  open: boolean;
+}) {
+  const me = useMe();
+  const answers = can(me.data?.scopes, "answer");
+  const settings = useSettings(watch);
+  const themes = useThemes(watch);
+  const plugins = useQuery({
+    queryKey: keys.plugins,
+    queryFn: async () => (await client.listPlugins()).plugins,
+    enabled: watch,
+  });
+  const tokens = useQuery({
+    queryKey: keys.tokens,
+    queryFn: async () => (await client.listTokens()).tokens,
+    enabled: admin,
+  });
+  const push = usePushState();
+  const devices = usePushDevices(notified);
+  const prompt = useInstallPrompt();
+  const installing = installState({
+    standalone: isStandalone(),
+    prompt: !!prompt,
+    ios: isIosDevice(),
+  });
+  const on = useMutation({ mutationFn: turnOn });
+  const off = useMutation({ mutationFn: turnOff });
+  const test = useMutation({ mutationFn: sendTest });
+  const problem = on.error ?? off.error ?? test.error;
+  const s = settings.data;
+  const all = [
+    ...BUILTIN_THEMES.filter((builtin) => !themes.data?.some((theme) => theme.id === builtin.id)),
+    ...(themes.data ?? []),
+  ];
+  const nameOf = (id: string) => all.find((theme) => theme.id === id)?.name ?? id;
+  const dark =
+    typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+
+  return (
+    <>
+      <PlainTop title="Settings" />
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+var(--deck-bottom))]">
+        {notified && (
+          <Group title="This device">
+            {push.data === "on" || push.data === "off" ? (
+              <Row
+                name="Notifications"
+                hint={answers ? "When asks arrive in front of you" : "When asks are held for you"}
+                control={
+                  <Switch
+                    size="lg"
+                    checked={push.data === "on"}
+                    disabled={on.isPending || off.isPending}
+                    onCheckedChange={(checked) => (checked ? on.mutate() : off.mutate())}
+                  />
+                }
+              />
+            ) : (
+              <Row
+                name="Notifications"
+                hint={push.data ? STATE_HINT[push.data] : "Checking this device…"}
+                href="/settings/device"
+              />
+            )}
+            {push.data === "on" && (
+              <Row
+                name="Send a test"
+                onClick={() => test.mutate()}
+                control={
+                  <span className="text-[15px]">
+                    {test.isPending ? "Sending…" : test.data === true ? "Sent" : "Send"}
+                  </span>
+                }
+              />
+            )}
+            {installing === "prompt" && (
+              <Row
+                name="Install Showby"
+                hint="Opens like an app, and works offline"
+                onClick={() => void install()}
+                control={<span className="text-[15px]">Install</span>}
+              />
+            )}
+            <Row
+              name="Devices"
+              hint="Every device with notifications"
+              value={devices.data?.length ?? "–"}
+              href="/settings/device"
+            />
+          </Group>
+        )}
+        {problem ? (
+          <p className="px-4 pt-2 text-sm text-danger">
+            {describe(problem).message} {describe(problem).hint}
+          </p>
+        ) : null}
+        {test.data === false && (
+          <p className="px-4 pt-2 text-sm text-danger">
+            The push service refused it. Turn notifications off and on again.
+          </p>
+        )}
+        {watch && s && (
+          <>
+            <Group title="Pace">
+              <Row
+                name="Window"
+                hint="Price in front of you at once"
+                value={`${s.windowSeconds} s`}
+                href="/settings/pace"
+              />
+              <Row
+                name="Not now"
+                hint="How long an ask is put back for"
+                value={`${s.notNowMinutes} min`}
+                href="/settings/pace"
+              />
+              <Row
+                name="Per lane"
+                hint="In front, and waiting behind"
+                value={`${s.laneFront} + ${s.laneWaiting}`}
+                href="/settings/pace"
+              />
+            </Group>
+            <Group title="Look">
+              <Row
+                name="Theme"
+                hint={
+                  s.theme.follow === "system"
+                    ? `Follows the system: ${nameOf(s.theme.dark)}, ${nameOf(s.theme.light)}`
+                    : s.theme.follow === "dark"
+                      ? "Always dark"
+                      : "Always light"
+                }
+                value={
+                  <span className="font-sans">
+                    {activeTheme(s.theme, themes.data ?? [], dark).name}
+                  </span>
+                }
+                href="/settings/themes"
+              />
+              <Row
+                name="Plugins"
+                value={`${plugins.data?.filter((plugin) => plugin.enabled).length ?? 0} on`}
+                href="/settings/plugins"
+              />
+            </Group>
+          </>
+        )}
+        <Group title="Showby">
+          {watch && s && <Row name="Held lanes" value={s.heldLanes.length} href="/settings/pace" />}
+          {admin && (
+            <Row name="Tokens" value={tokens.data?.length ?? "–"} href="/settings/tokens" />
+          )}
+          {!open && (
+            <Row
+              name="Sign out"
+              onClick={async () => {
+                await client.signOut().catch(() => {});
+                window.location.assign("/");
+              }}
+            />
+          )}
+          {open && <Row name="On this machine" hint="No sign-in needed here" />}
+        </Group>
+        {watch && !admin && (
+          <p className="px-4 pt-3 text-[13px] text-dim">
+            You can read these settings. Changing them needs an admin token.
+          </p>
+        )}
+      </div>
+    </>
   );
 }

@@ -1,15 +1,17 @@
 // Installing the app and turning on notifications for this device (M2, N1):
 // the "This device" part of Settings, and a one-time line on the queue.
 import { type Settings } from "@showby/protocol";
-import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
+import { Bell } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { client } from "@/lib/client";
-import { describe, keys, queryClient, useSettings } from "@/lib/data";
+import { can, describe, keys, queryClient, useMe, useSettings } from "@/lib/data";
 import { installState, unblockHint, type InstallState, type PushState } from "@/lib/device";
-import { relative } from "@/lib/format";
+import { relative, rough } from "@/lib/format";
 import {
   label,
   pushKeys,
@@ -252,31 +254,72 @@ function seenFirstRun(): boolean {
   }
 }
 
-/**
- * A one-time line above the queue offering notifications, or installing
- * first where that is needed. It sits in the flow, never over the take, and
- * goes for good once dismissed or used.
- */
-export function FirstRun() {
-  const [seen, setSeen] = useState(seenFirstRun);
+// Shared, so the queue and the first-run screen agree once it is done.
+let seenNow = seenFirstRun();
+const seenListeners = new Set<() => void>();
+function setSeen(value: boolean) {
+  seenNow = value;
+  for (const listener of seenListeners) listener();
+}
+function useSeen(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      seenListeners.add(listener);
+      return () => seenListeners.delete(listener);
+    },
+    () => seenNow,
+  );
+}
+
+/** The first run is over for good on this device. */
+function finishFirstRun() {
+  try {
+    localStorage.setItem(FIRST_RUN_KEY, "done");
+  } catch {
+    // It comes back next time; no harm.
+  }
+  setSeen(true);
+}
+
+/** What the first run offers on this device, once: notifications, or installing first. */
+function useFirstRun() {
+  const seen = useSeen();
   const installing = useInstall();
   const state = usePushState();
-  const on = useMutation({ mutationFn: turnOn, onSuccess: () => done() });
-  const done = () => {
-    try {
-      localStorage.setItem(FIRST_RUN_KEY, "done");
-    } catch {
-      // It comes back next time; no harm.
-    }
-    setSeen(true);
-  };
+  const on = useMutation({ mutationFn: turnOn, onSuccess: () => finishFirstRun() });
   useEffect(() => {
     if (state.data === "on") setSeen(true);
   }, [state.data]);
+  let offer: "notify" | "install-steps" | "install" | null = null;
+  if (!seen && state.data) {
+    if (state.data === "off") offer = "notify";
+    else if (state.data === "install-first" && installing === "ios-steps") offer = "install-steps";
+    else if (installing === "prompt") offer = "install";
+  }
+  return { offer, on, done: finishFirstRun };
+}
 
-  if (seen || !state.data) return null;
+/**
+ * True while the deck should show the first-run screen instead of the queue:
+ * on a touch screen only, so a narrow desk window keeps the one-line offer.
+ */
+export function useFirstRunScreen(): boolean {
+  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  return useFirstRun().offer === "notify" && touch;
+}
+
+/**
+ * A one-time line above the queue offering notifications, or installing
+ * first where that is needed. It sits in the flow, never over the take, and
+ * goes for good once dismissed or used. On the deck, notifications get a
+ * screen of their own instead (FirstRunScreen).
+ */
+export function FirstRun({ deck }: { deck?: boolean }) {
+  const { offer, on, done } = useFirstRun();
+  const screen = useFirstRunScreen();
+  if (!offer || (deck && screen)) return null;
   let body: React.ReactNode = null;
-  if (state.data === "off") {
+  if (offer === "notify") {
     body = (
       <>
         <span>Get one notification when asks arrive, instead of checking.</span>
@@ -291,13 +334,13 @@ export function FirstRun() {
         {on.error ? <span className="text-danger">{describe(on.error).message}</span> : null}
       </>
     );
-  } else if (state.data === "install-first" && installing === "ios-steps") {
+  } else if (offer === "install-steps") {
     body = (
       <span>
         To be notified when asks arrive, install Showby: tap Share, then Add to Home Screen.
       </span>
     );
-  } else if (installing === "prompt") {
+  } else {
     body = (
       <>
         <span>Install Showby to open it like an app.</span>
@@ -311,16 +354,93 @@ export function FirstRun() {
       </>
     );
   }
-  if (!body) return null;
   return (
     <p
       role="status"
-      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-1.5 text-xs text-dim md:px-6"
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line text-dim",
+        deck ? "min-h-11 bg-surface py-1 pr-1 pl-4 text-[13px]" : "px-4 py-1.5 text-xs md:px-6",
+      )}
     >
       {body}
-      <button type="button" className="ml-auto hover:text-foreground" onClick={done}>
+      <button
+        type="button"
+        className={cn("ml-auto hover:text-foreground", deck && "min-h-11 px-2.5")}
+        onClick={done}
+      >
         Dismiss
       </button>
     </p>
+  );
+}
+
+/**
+ * The deck's first run, once after sign-in: why notifications help and what
+ * one says (N1, N2). The browser's own prompt follows the tap, as it must.
+ */
+export function FirstRunScreen() {
+  const { on, done } = useFirstRun();
+  const me = useMe();
+  const answer = can(me.data?.scopes, "answer");
+  const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
+  const front = queue.data?.window ?? [];
+  // The words a real notification carries (the server's notifier).
+  const count = Math.max(front.length, 1);
+  const title = answer
+    ? count === 1
+      ? "An ask is waiting"
+      : `${count} asks are waiting`
+    : "An ask is held for a second look";
+  const body = front[0]
+    ? `${front[0].question} (${rough(queue.data!.windowPrice)})`
+    : "The first question, and roughly how long the asks take.";
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6">
+      <div className="flex flex-1 flex-col justify-center gap-3.5 py-6">
+        <div className="flex size-16 items-center justify-center rounded-[14px] bg-raised">
+          <Bell className="size-[30px]" />
+        </div>
+        <h1 className="text-2xl font-semibold tracking-[-0.01em]">Know when asks wait</h1>
+        <p className="text-[15px] leading-normal text-dim">
+          This device gets one notification when asks arrive in front of you, not one for each ask,
+          and none while you have the queue open. Tap it to open the first ask.
+        </p>
+        <div className="flex items-start gap-3 rounded-lg border border-line bg-surface px-3.5 py-3">
+          <img
+            src="/icons/icon-192.png"
+            alt=""
+            width={34}
+            height={34}
+            className="size-[34px] shrink-0 rounded-[8px] outline-1 outline-line"
+          />
+          <div className="min-w-0 text-sm leading-[1.4]">
+            <b className="font-semibold">{title}</b>
+            <br />
+            <span className="text-dim">{body}</span>
+          </div>
+        </div>
+        <p className="text-[13px] text-dim">
+          Turn them off any time in Settings, for this device only.
+        </p>
+        {on.error ? (
+          <p className="text-sm text-danger">
+            {describe(on.error).message} {describe(on.error).hint}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-2 pb-[calc(0.75rem+var(--deck-bottom))]">
+        <Button
+          className="h-[52px] gap-2 bg-key text-base text-key-foreground hover:bg-key/90"
+          disabled={on.isPending}
+          onClick={() => on.mutate()}
+        >
+          <Bell className="size-[18px]" />
+          {on.isPending ? "Turning on…" : "Turn on notifications"}
+        </Button>
+        <Button variant="ghost" className="h-12 text-[15px] text-dim" onClick={done}>
+          Not now
+        </Button>
+      </div>
+    </div>
   );
 }

@@ -3,14 +3,16 @@
 import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
-import { Component, useEffect, useState } from "react";
+import { ClipboardPaste, RotateCw, WifiOff } from "lucide-react";
+import { Component, useEffect, useRef, useState } from "react";
 import { Link, Redirect, Route, Switch, useLocation } from "wouter";
+import { MenuSheet, Panel, PlainTop } from "@/components/deck";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { PluginPanels, usePluginPages } from "@/plugins";
 import { client, mock } from "@/lib/client";
 import { can, describe, keys, queryClient, useLive, useMe } from "@/lib/data";
 import { setBadge, useUpdateReady } from "@/lib/pwa";
+import { useDeck, useVisualViewport } from "@/lib/use-layout";
 import { useTheme } from "@/lib/use-theme";
 import { QueuePage } from "@/pages/queue";
 import { RecordAskPage, RecordPage } from "@/pages/record";
@@ -40,12 +42,43 @@ export function App() {
   return <Signed me={me.data} />;
 }
 
+/** When the page last reached Showby, and how many asks were in front then. */
+const LAST_REACHED = "showby.lastReached";
+
+function rememberReached(front: number) {
+  try {
+    localStorage.setItem(LAST_REACHED, JSON.stringify({ at: Date.now(), front }));
+  } catch {
+    // Not remembered; the offline screen says less.
+  }
+}
+
+function lastReached(): string | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAST_REACHED) ?? "null") as {
+      at?: unknown;
+      front?: unknown;
+    } | null;
+    if (typeof saved?.at !== "number" || typeof saved.front !== "number") return null;
+    const time = new Date(saved.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const front = saved.front === 1 ? "1 was in front" : `${saved.front} were in front`;
+    return `Last reached ${time} · ${front}`;
+  } catch {
+    return null;
+  }
+}
+
+/** How often an unreachable page tries again by itself. */
+const RETRY_MS = 30_000;
+
 /**
  * Offline, or the server is down. The installed app opens to this from its
- * kept copy of the page (M3), and tries again when the connection returns.
+ * kept copy of the page (M3), and tries again every 30 s and when the
+ * connection returns.
  */
 function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
   const [online, setOnline] = useState(navigator.onLine);
+  const deck = useDeck();
   useEffect(() => {
     const back = () => {
       setOnline(true);
@@ -54,12 +87,48 @@ function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
     const gone = () => setOnline(false);
     addEventListener("online", back);
     addEventListener("offline", gone);
+    const timer = setInterval(retry, RETRY_MS);
     return () => {
       removeEventListener("online", back);
       removeEventListener("offline", gone);
+      clearInterval(timer);
     };
   }, [retry]);
   const { message, hint } = describe(error);
+  if (deck) {
+    const last = lastReached();
+    return (
+      <DeckScreen>
+        <div className="flex h-12 shrink-0 items-center px-1">
+          <span className="ml-auto pr-3.5 font-mono text-xs text-dim">
+            {online ? "unreachable" : "offline"}
+          </span>
+        </div>
+        <div className="flex flex-1 flex-col justify-center gap-3 bg-stage px-7">
+          <WifiOff className="size-8 text-dim" />
+          <p className="text-xl font-medium">Showby cannot be reached.</p>
+          <p className="text-[15px] leading-normal text-dim">
+            {online
+              ? `${message}${hint ? ` ${hint}` : ""}`
+              : "This device has no connection to the Showby it signed in to."}{" "}
+            Nothing is lost: the asks wait in the queue until this device is back. It tries again on
+            its own every 30 s.
+          </p>
+          {last && <p className="font-mono text-xs text-dim">{last}</p>}
+        </div>
+        <Panel>
+          <Button
+            variant="outline"
+            className="h-[52px] gap-2 rounded-lg bg-raised text-base"
+            onClick={retry}
+          >
+            <RotateCw className="size-[18px]" />
+            Try again now
+          </Button>
+        </Panel>
+      </DeckScreen>
+    );
+  }
   return (
     <Plain title="Cannot reach Showby">
       {online ? (
@@ -76,6 +145,16 @@ function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
         Try again
       </Button>
     </Plain>
+  );
+}
+
+/** A deck screen outside the signed-in frame: sign-in and offline. */
+function DeckScreen({ children }: { children: React.ReactNode }) {
+  useVisualViewport(true);
+  return (
+    <div className="fixed inset-x-0 top-[var(--vv-top,0px)] flex h-[var(--vv-height,100dvh)] flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+      {children}
+    </div>
   );
 }
 
@@ -100,6 +179,10 @@ function useAppBadge(answer: boolean, review: boolean) {
   useEffect(() => {
     if (count !== null) setBadge(count);
   }, [count]);
+  const front = queue.data?.window.length;
+  useEffect(() => {
+    if (front !== undefined) rememberReached(front);
+  }, [front, queue.dataUpdatedAt]);
 }
 
 function Signed({ me }: { me: Me }) {
@@ -111,6 +194,61 @@ function Signed({ me }: { me: Me }) {
   const watch = can(me.scopes, "watch");
   const home = answer ? "/" : review ? "/review" : watch ? "/record" : null;
   useAppBadge(answer, review);
+  const deck = useDeck();
+  useVisualViewport(deck);
+
+  const routes = (
+    <Crash key={path}>
+      <Switch>
+        {answer && <Route path="/" component={QueuePage} />}
+        {review && <Route path="/review" component={ReviewPage} />}
+        {watch && <Route path="/record" component={RecordPage} />}
+        {watch && (
+          <Route path="/record/:id">{(params) => <RecordAskPage id={Number(params.id)} />}</Route>
+        )}
+        {(watch || answer || review) && (
+          <Route path="/settings">
+            <SettingsPage />
+          </Route>
+        )}
+        {(watch || answer || review) && (
+          <Route path="/settings/:part">{(params) => <SettingsPage part={params.part} />}</Route>
+        )}
+        <Route path="/p/:id">
+          {(params) =>
+            deck ? (
+              <DeckPage title={pages.find((page) => page.id === params.id)?.name ?? "Plugin"}>
+                <PluginPanels slot="page" panelId={params.id} />
+              </DeckPage>
+            ) : (
+              <PluginPanels slot="page" panelId={params.id} />
+            )
+          }
+        </Route>
+        <Route>
+          {home ? (
+            <Redirect to={home} replace />
+          ) : (
+            <Plain title="Nothing to show">
+              <p className="text-dim">This token may not answer, review or read the record.</p>
+            </Plain>
+          )}
+        </Route>
+      </Switch>
+    </Crash>
+  );
+
+  if (deck) {
+    // The deck fills what is visible (the visual viewport, above any keyboard)
+    // and keeps clear of the notch; the bottom of each screen pads itself for
+    // the home indicator, so its surface runs to the edge.
+    return (
+      <div className="fixed inset-x-0 top-[var(--vv-top,0px)] flex h-[var(--vv-height,100dvh)] flex-col overflow-hidden overscroll-none bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+        <main className="flex min-h-0 flex-1 flex-col">{routes}</main>
+        <MenuSheet me={me} pages={pages} />
+      </div>
+    );
+  }
 
   return (
     // The installed app draws under the notch and the home indicator
@@ -118,33 +256,19 @@ function Signed({ me }: { me: Me }) {
     <div className="flex min-h-full flex-col pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] md:h-full">
       <TopBar me={me} pages={pages} />
       <main className="flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)] md:overflow-auto">
-        <Crash key={path}>
-          <Switch>
-            {answer && <Route path="/" component={QueuePage} />}
-            {review && <Route path="/review" component={ReviewPage} />}
-            {watch && <Route path="/record" component={RecordPage} />}
-            {watch && (
-              <Route path="/record/:id">
-                {(params) => <RecordAskPage id={Number(params.id)} />}
-              </Route>
-            )}
-            {(watch || answer || review) && <Route path="/settings" component={SettingsPage} />}
-            <Route path="/p/:id">
-              {(params) => <PluginPanels slot="page" panelId={params.id} />}
-            </Route>
-            <Route>
-              {home ? (
-                <Redirect to={home} replace />
-              ) : (
-                <Plain title="Nothing to show">
-                  <p className="text-dim">This token may not answer, review or read the record.</p>
-                </Plain>
-              )}
-            </Route>
-          </Switch>
-        </Crash>
+        {routes}
       </main>
     </div>
+  );
+}
+
+/** A deck page with a plain top bar and a body that scrolls. */
+export function DeckPage({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <>
+      <PlainTop title={title} />
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">{children}</div>
+    </>
   );
 }
 
@@ -246,46 +370,118 @@ function SignIn() {
   const [token, setToken] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const deck = useDeck();
+  const field = useRef<HTMLInputElement>(null);
+  const canPaste = typeof navigator.clipboard?.readText === "function";
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!token.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const me = await client.signIn(token.trim());
+      queryClient.setQueryData(keys.me, me);
+    } catch (problem) {
+      setError(problem);
+    } finally {
+      setBusy(false);
+    }
+  };
+  // A token is long: it is pasted, not typed.
+  const paste = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (text) setToken(text);
+    } catch {
+      // Refused: the field still takes a long press and paste.
+    }
+    field.current?.focus();
+  };
+  const words = (
+    <>
+      This Showby runs away from your own machine, so it needs a token. Paste yours: the person
+      token, or one made with <code className="font-mono text-foreground">showby token new</code>.
+    </>
+  );
+  const problem = error !== null && (
+    <p className="text-sm text-danger">
+      {describe(error).message} {describe(error).hint}
+    </p>
+  );
+  const input = (className: string) => (
+    <input
+      ref={field}
+      type="password"
+      autoFocus={!deck}
+      autoComplete="current-password"
+      value={token}
+      onChange={(event) => setToken(event.target.value)}
+      placeholder="sby_…"
+      aria-label="Token"
+      className={className}
+    />
+  );
+  const pasteButton = canPaste && (
+    <button
+      type="button"
+      onClick={paste}
+      className="flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm text-foreground"
+    >
+      <ClipboardPaste className="size-4" />
+      Paste
+    </button>
+  );
+
+  if (deck) {
+    return (
+      <DeckScreen>
+        <form className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6" onSubmit={submit}>
+          <div className="flex flex-1 flex-col justify-center gap-3.5 py-6">
+            <img
+              src="/icons/icon-192.png"
+              alt=""
+              width={64}
+              height={64}
+              className="size-16 rounded-[14px] outline-1 outline-line"
+            />
+            <h1 className="text-2xl font-semibold tracking-[-0.01em]">Sign in to Showby</h1>
+            <p className="text-[15px] leading-normal text-dim">{words}</p>
+            <div className="flex min-h-[52px] items-center gap-2 rounded-lg border border-line bg-raised pr-1.5 pl-3.5 focus-within:border-key">
+              {input(
+                "h-11 min-w-0 flex-1 bg-transparent font-mono text-base outline-none placeholder:text-dim",
+              )}
+              {pasteButton}
+            </div>
+            {problem}
+          </div>
+          <div className="pb-[calc(0.75rem+var(--deck-bottom))]">
+            <Button
+              type="submit"
+              className="h-[52px] w-full rounded-lg bg-key text-base text-key-foreground hover:bg-key/90"
+              disabled={busy || !token.trim()}
+            >
+              {busy ? "Signing in…" : "Sign in"}
+            </Button>
+          </div>
+        </form>
+      </DeckScreen>
+    );
+  }
+
   return (
     <Plain title="Sign in to Showby">
-      <p className="text-dim">
-        This Showby runs away from your own machine, so it needs a token. Paste yours: the person
-        token, or one made with <code className="font-mono text-foreground">showby token new</code>.
-      </p>
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (!token.trim()) return;
-          setBusy(true);
-          setError(null);
-          try {
-            const me = await client.signIn(token.trim());
-            queryClient.setQueryData(keys.me, me);
-          } catch (problem) {
-            setError(problem);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Input
-          type="password"
-          autoFocus
-          autoComplete="current-password"
-          value={token}
-          onChange={(event) => setToken(event.target.value)}
-          placeholder="sby_…"
-          className="h-11 font-mono"
-        />
+      <p className="text-dim">{words}</p>
+      <form className="flex flex-col gap-2" onSubmit={submit}>
+        <div className="flex items-center gap-1 rounded-lg border border-input pr-1 focus-within:border-ring">
+          {input(
+            "h-11 min-w-0 flex-1 bg-transparent px-2.5 font-mono text-sm outline-none placeholder:text-dim",
+          )}
+          {pasteButton}
+        </div>
         <Button type="submit" className="h-11" disabled={busy || !token.trim()}>
           {busy ? "Signing in…" : "Sign in"}
         </Button>
-        {error !== null && (
-          <p className="text-sm text-danger">
-            {describe(error).message} {describe(error).hint}
-          </p>
-        )}
+        {problem}
       </form>
     </Plain>
   );

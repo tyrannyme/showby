@@ -112,7 +112,7 @@ export const AnswerBar = forwardRef<HTMLInputElement, AnswerBarProps>(
               className="h-10 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-dim"
             />
             {typing && (
-              <span className="hidden shrink-0 items-center gap-1.5 text-xs text-dim lg:flex">
+              <span className="hidden shrink-0 items-center gap-1.5 text-xs text-dim lg:flex pointer-coarse:hidden">
                 <Key>{KEYS.submit}</Key> send
                 {ask.choices.length > 0 && (
                   <>

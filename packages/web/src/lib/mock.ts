@@ -63,7 +63,7 @@ const SPECS: Spec[] = [
     thing: "pause-menu-fade",
     choices: ["Yes", "Too slow"],
     files: [{ media: "clip-c", name: "pause-fade.webm", kind: "clip" }],
-    state: "answered",
+    state: "open",
     minutesAgo: 220,
   },
   {
@@ -293,8 +293,6 @@ export function createMockClient(now = Date.now()) {
     history.set(ask.id, [{ seq: ++seq, at: ask.createdAt, type: "ask.created" }]);
   }
   link(136, 142);
-  const pause = asks.get(131)!;
-  answerAsk(pause, { kind: "choice", choice: 0, text: "Feels calm." }, false);
   asks.get(139)!.returnReason = "The icon is blurred at 16 px; export it at 1x.";
   link(139, 152);
 

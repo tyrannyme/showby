@@ -7,6 +7,7 @@ import { clock, relative } from "@/lib/format";
 import type { KeyAction } from "@/lib/keys";
 import { stepRate, type Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
+import { currentLayout } from "@/lib/use-layout";
 import { Take, TransportBar, useTransport } from "./take";
 
 const LAYOUTS = "showby.layouts";
@@ -25,10 +26,6 @@ function rememberLayout(shape: string, layout: Layout) {
   } catch {
     // Not remembered; the choice still holds for now.
   }
-}
-
-function narrow() {
-  return typeof matchMedia === "function" && matchMedia("(max-width: 767px)").matches;
 }
 
 export interface StageState {
@@ -52,7 +49,8 @@ export function useStage(ask: Ask): StageState {
     const remembered = readLayouts();
     // A phone has no room to put options side by side: they stack, and the
     // answers fall far below. Flip in place unless the person chose otherwise.
-    if (remembered[askShape(ask)] === undefined && ask.files.length > 1 && narrow()) return "flip";
+    const deck = currentLayout() !== "desk";
+    if (remembered[askShape(ask)] === undefined && ask.files.length > 1 && deck) return "flip";
     return layoutFor(ask, remembered);
   });
   const [focus, setFocus] = useState(0);

@@ -46,7 +46,7 @@ export interface TakeProps {
 }
 
 /** A file's name on screen; a label that only repeats its choice letter gives way to the name. */
-function fileTitle(ask: Ask, index: number) {
+export function fileTitle(ask: Ask, index: number) {
   const file = ask.files[index]!;
   const choice = ask.choices.findIndex((c) => c.file === index);
   const title = file.label ?? (choice >= 0 ? ask.choices[choice]!.label : file.name);
@@ -106,33 +106,65 @@ function FileHead({
   );
 }
 
+/** One file of a take: a plugin's viewer for its kind when one is on, else the built-in one. */
+export function FileView({
+  ask,
+  index,
+  transport,
+  focused,
+  actualSize,
+  onDuration,
+  onShape,
+  pageWidth,
+}: {
+  ask: Ask;
+  index: number;
+  transport: Transport;
+  focused: boolean;
+  actualSize: boolean;
+  onDuration?: (index: number, seconds: number) => void;
+  onShape?: (index: number, width: number, height: number) => void;
+  pageWidth?: number;
+}) {
+  const file = ask.files[index]!;
+  const url = client.fileUrl(ask.id, index);
+  return (
+    <PluginViewer
+      ask={ask}
+      file={file}
+      url={url}
+      playback={transport}
+      focused={focused}
+      fallback={
+        <BuiltinViewer
+          ask={ask}
+          file={file}
+          url={url}
+          playback={transport}
+          focused={focused}
+          actualSize={actualSize}
+          onDuration={onDuration ? (seconds) => onDuration(index, seconds) : undefined}
+          onShape={onShape ? (width, height) => onShape(index, width, height) : undefined}
+          pageWidth={pageWidth}
+        />
+      }
+    />
+  );
+}
+
 export function Take(props: TakeProps) {
   const { ask, transport, layout, focus, onFocus, actualSize, onActualSize, onDuration } = props;
   const several = ask.files.length > 1;
-  const viewer = (index: number) => {
-    const file = ask.files[index]!;
-    const url = client.fileUrl(ask.id, index);
-    const focused = index === focus;
-    const viewerProps = {
-      ask,
-      file,
-      url,
-      playback: transport,
-      focused,
-      actualSize: actualSize.has(index),
-      onDuration: onDuration ? (seconds: number) => onDuration(index, seconds) : undefined,
-    };
-    return (
-      <PluginViewer
-        ask={ask}
-        file={file}
-        url={url}
-        playback={transport}
-        focused={focused}
-        fallback={<BuiltinViewer {...viewerProps} />}
-      />
-    );
-  };
+  const viewer = (index: number) => (
+    <FileView
+      ask={ask}
+      index={index}
+      transport={transport}
+      focused={index === focus}
+      actualSize={actualSize.has(index)}
+      onDuration={onDuration}
+    />
+  );
 
   if (layout === "flip" && several) {
     return (
@@ -273,7 +305,7 @@ export function TransportBar({
               style={{ left: `${(time / duration) * 100}%` }}
             />
           </div>
-          <span className="hidden items-center gap-1.5 text-dim sm:flex">
+          <span className="hidden items-center gap-1.5 text-dim sm:flex pointer-coarse:hidden">
             <Key>{KEYS.seekBack}</Key>
             <Key>{KEYS.seekForward}</Key>
             seek
