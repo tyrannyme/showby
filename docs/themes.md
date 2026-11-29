@@ -55,14 +55,73 @@ Translate the feeling of a brief, not its trademarks. Most briefs come down to f
 1. **The greys.** Background, surface, raised, stage and line. Keep them close together and untinted or barely tinted: the page is a viewing room, and a tinted surround changes how a take looks. `stage` sits behind the media; keep it the most neutral of all.
 2. **The text.** `foreground` and `dim`. Both must read on the background (4.5:1 or more).
 3. **One accent.** The page keeps one accent for what the person does next: the choice keys, focus and the playhead. The accent token is the place for a brand colour, and nowhere else: never put it in the greys or the text. `accent-foreground` is the text on it.
-4. **The type.** Name the fonts you want, then fall back to the fonts the page ships, Inter and JetBrains Mono, so the page looks right everywhere. A platform's own fonts appear only on that platform: `-apple-system` is San Francisco on a Mac or an iPhone and is skipped elsewhere.
+4. **The type.** Name the fonts you want, then end the list with the fonts the page ships, `"Inter Variable", sans-serif` and `"JetBrains Mono Variable", monospace`, so the page looks right everywhere. A platform's own fonts appear only on that platform: `-apple-system` is San Francisco on a Mac or an iPhone and is skipped elsewhere.
 5. **The shape.** A larger `radius` reads softer and more consumer; a smaller one reads more like a tool. Change `space` only a little, if at all: everything is measured in it.
 
 ## A worked example: "Apple inspired"
 
 An Apple-like look is restrained greys, near-black text, system fonts, one blue accent and softer corners. These two themes come from a fresh agent given only "Make an Apple inspired theme for my Showby and switch to it." They make no claim of any affiliation.
 
-EXAMPLES
+The light one: Apple-like off-white page, near-black text, white buttons, a blue accent deep enough for white text on it, and red and green darkened until they read on the page.
+
+```json
+{
+  "id": "aluminum-light",
+  "name": "Aluminum Light",
+  "scheme": "light",
+  "tokens": {
+    "background": "#f5f5f7",
+    "foreground": "#1d1d1f",
+    "surface": "#fafafa",
+    "raised": "#ffffff",
+    "stage": "#e5e5ea",
+    "line": "#d2d2d7",
+    "dim": "#606069",
+    "accent": "#0066cc",
+    "accent-foreground": "#ffffff",
+    "danger": "#ba2823",
+    "ok": "#267536",
+    "type-ui": "-apple-system, BlinkMacSystemFont, \"Inter Variable\", sans-serif",
+    "type-mono": "\"SF Mono\", Menlo, \"JetBrains Mono Variable\", monospace",
+    "radius": "0.75rem",
+    "space": "0.25rem"
+  }
+}
+```
+
+The dark one: charcoal rather than pure black, so the stage behind a take stays the darkest thing; a lighter blue accent with dark text on it, since white on the brighter blue fails the contrast check.
+
+```json
+{
+  "id": "aluminum-dark",
+  "name": "Aluminum Dark",
+  "scheme": "dark",
+  "tokens": {
+    "background": "#161618",
+    "foreground": "#f5f5f7",
+    "surface": "#202022",
+    "raised": "#2c2c2e",
+    "stage": "#0d0d0e",
+    "line": "#414146",
+    "dim": "#a1a1a6",
+    "accent": "#409cff",
+    "accent-foreground": "#101114",
+    "danger": "#ff6961",
+    "ok": "#60d680",
+    "type-ui": "-apple-system, BlinkMacSystemFont, \"Inter Variable\", sans-serif",
+    "type-mono": "\"SF Mono\", Menlo, \"JetBrains Mono Variable\", monospace",
+    "radius": "0.75rem",
+    "space": "0.25rem"
+  }
+}
+```
+
+Both keep `space` as it is, name the platform's fonts first and end with the fonts the page ships (`"Inter Variable"` and `"JetBrains Mono Variable"`), so off a Mac or an iPhone the page still looks as intended. Both pass the contrast check with no warnings. Add and use them with:
+
+```sh
+showby theme add aluminum-light.json && showby theme use aluminum-light
+showby theme add aluminum-dark.json && showby theme use aluminum-dark
+```
 
 ## A light and a dark version
 

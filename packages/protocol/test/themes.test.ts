@@ -174,4 +174,14 @@ describe("the docs", () => {
       expect(found.slice(at, at + table.length)).toEqual(table);
     });
   }
+
+  test("T1: the worked examples in docs/themes.md are themes that add cleanly", () => {
+    const text = readFileSync(join(import.meta.dir, "..", "..", "..", "docs", "themes.md"), "utf8");
+    const examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!));
+    expect(examples.map((each) => each.scheme).toSorted()).toEqual(["dark", "light"]);
+    for (const example of examples) {
+      expect(themeProblems(example.tokens)).toEqual([]);
+      expect(contrastWarnings(example.scheme, example.tokens)).toEqual([]);
+    }
+  });
 });

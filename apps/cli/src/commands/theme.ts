@@ -29,8 +29,16 @@ export const THEME_HELP = [
   "",
   "A theme is for one scheme. For a light and a dark look, make two themes with two ids and use both.",
   "Keep one accent: the accent token is the only place for a brand colour, and accent-foreground is",
-  "the text on it. add refuses names that are not tokens, and warns when text would be hard to read.",
-  "Then show the person: showby theme preview <id> writes a page to ask about (Keep, Adjust, Go back).",
+  "the text on it. Keep the greys close to neutral, and leave space as it is unless asked.",
+  'End a font list with the fonts the page ships, so it looks right on every device: "Inter Variable",',
+  'sans-serif for type-ui and "JetBrains Mono Variable", monospace for type-mono. A platform font',
+  "such as -apple-system shows only on that platform.",
+  "add refuses names that are not tokens, and warns when text would be hard to read: fix the warnings.",
+  "",
+  "Then show the person, since neither of you may be looking at the page:",
+  "  showby theme preview calm-light      writes calm-light-preview.html",
+  '  showby ask "Keep the Calm light theme?" calm-light-preview.html --thing theme \\',
+  '    --choice Keep --choice Adjust --choice "Go back"',
   "Go back with: showby theme use room (dark) or showby theme use paper (light).",
   "The full guide: https://showby.tyranny.me/themes.md",
 ].join("\n");
@@ -292,7 +300,7 @@ export async function theme(argv: string[], ctx: Context): Promise<number> {
     );
     line(
       ctx.stdout,
-      "Font families: a CSS font list ending in a generic family, such as sans-serif.",
+      'Font families: a CSS font list. End it with the shipped font and a generic family, such as "Inter Variable", sans-serif.',
     );
     return EXIT.done;
   }
