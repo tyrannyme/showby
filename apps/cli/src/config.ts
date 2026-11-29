@@ -1,8 +1,9 @@
-// Where state lives, which server and token to use, and which lane asks go to.
+// Where state lives, which server and token to use, and which project and lane asks go to.
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import type { Context } from "./context.ts";
+import { DEFAULT_PROJECT, ProjectName } from "@showby/protocol";
+import { EXIT, Exit, type Context } from "./context.ts";
 
 /** The local server: protocol's DEFAULT_PORT on loopback. */
 export const DEFAULT_SERVER = "http://127.0.0.1:4747";
@@ -83,44 +84,114 @@ export function tokenFor(ctx: Pick<Context, "env" | "platform">, url: string): s
   return undefined;
 }
 
-/** --lane, then SHOWBY_LANE, then <repository folder>/<branch>, then the folder's name. */
+/** Where an ask goes: a project and a lane within it. */
+export interface Where {
+  project: string;
+  lane: string;
+}
+
+/** "<project>/<lane>", as every command prints the pair. */
+export function where(w: Where): string {
+  return `${w.project}/${w.lane}`;
+}
+
+/**
+ * --project, then SHOWBY_PROJECT, then the main repository's folder name inside
+ * a git checkout (for a linked worktree, the repository it belongs to), then
+ * the current folder's name.
+ */
+export function resolveProject(ctx: Pick<Context, "env" | "cwd">, flag?: string): string {
+  const chosen = flag?.trim() || ctx.env.SHOWBY_PROJECT?.trim();
+  if (chosen) return checkProject(chosen, flag?.trim() ? "--project" : "SHOWBY_PROJECT");
+  const found = findGit(ctx.cwd)?.project ?? basename(resolve(ctx.cwd));
+  // A folder name is used as it is, less anything a project name cannot hold.
+  const cleaned = found.replace(/[/*]/g, "-").trim().slice(0, 100);
+  return cleaned || DEFAULT_PROJECT;
+}
+
+/** --lane, then SHOWBY_LANE, then the branch inside a git checkout, then "main". */
 export function resolveLane(ctx: Pick<Context, "env" | "cwd">, flag?: string): string {
   if (flag?.trim()) return flag.trim();
   if (ctx.env.SHOWBY_LANE?.trim()) return ctx.env.SHOWBY_LANE.trim();
-  const git = gitLane(ctx.cwd);
-  if (git) return git;
-  return basename(resolve(ctx.cwd)) || "default";
+  return findGit(ctx.cwd)?.branch ?? "main";
 }
 
-function gitLane(cwd: string): string | undefined {
+/** The project and the lane, each from its own flag, variable or the checkout. */
+export function resolveWhere(
+  ctx: Pick<Context, "env" | "cwd">,
+  flags: { project?: string; lane?: string } = {},
+): Where {
+  return { project: resolveProject(ctx, flags.project), lane: resolveLane(ctx, flags.lane) };
+}
+
+function checkProject(name: string, from: string): string {
+  if (ProjectName.safeParse(name).success) return name.trim();
+  throw new Exit(
+    EXIT.error,
+    `${from} is "${name}", which is not a project name. A project name has 1 to 100 characters and no "/" or "*"; try "${name.replace(/[/*]/g, "-").slice(0, 100)}".`,
+  );
+}
+
+interface GitCheckout {
+  /** The folder name of the main repository. */
+  project: string;
+  branch?: string;
+}
+
+/** Finds the checkout holding `cwd`, reading git's files as `git rev-parse` would. */
+function findGit(cwd: string): GitCheckout | undefined {
   let dir = resolve(cwd);
   for (;;) {
     const dotGit = join(dir, ".git");
-    if (existsSync(dotGit)) {
-      const branch = gitBranch(dotGit);
-      return branch ? `${basename(dir)}/${branch}` : undefined;
-    }
+    if (existsSync(dotGit)) return readCheckout(dir, dotGit);
     const parent = dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;
   }
 }
 
-function gitBranch(dotGit: string): string | undefined {
+/** The checkout at `dir`, or undefined when its ".git" is not one (it has no HEAD). */
+function readCheckout(dir: string, dotGit: string): GitCheckout | undefined {
+  let gitDir = dotGit;
+  let project = basename(dir);
   try {
-    let gitDir = dotGit;
     if (statSync(dotGit).isFile()) {
-      // A worktree or submodule: ".git" is a file naming the real folder.
+      // A linked worktree or a submodule: ".git" is a file naming the real folder.
       const match = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
       if (!match?.[1]) return undefined;
       const target = match[1].trim();
       gitDir = isAbsolute(target) ? target : resolve(dirname(dotGit), target);
+      // A linked worktree's folder names the repository it belongs to in
+      // "commondir", which is what `git rev-parse --git-common-dir` prints. A
+      // submodule has none and is a repository of its own.
+      const common = readOptional(join(gitDir, "commondir"));
+      if (common) project = repositoryName(resolve(gitDir, common));
     }
-    const head = readFileSync(join(gitDir, "HEAD"), "utf8").trim();
-    const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
-    if (ref?.[1]) return ref[1];
-    return /^[0-9a-f]{7,}$/.test(head) ? head.slice(0, 7) : undefined;
   } catch {
     return undefined;
   }
+  const head = readOptional(join(gitDir, "HEAD"));
+  return head === undefined ? undefined : { project, branch: branchOf(head) };
+}
+
+/** The folder of a repository from its git folder: "game/.git" is "game", "game.git" too. */
+function repositoryName(commonDir: string): string {
+  const name = basename(commonDir);
+  if (name === ".git") return basename(dirname(commonDir));
+  return name.endsWith(".git") ? name.slice(0, -".git".length) : name;
+}
+
+function readOptional(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8").trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The branch HEAD names, or the short commit when it names none. */
+function branchOf(head: string): string | undefined {
+  const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
+  if (ref?.[1]) return ref[1];
+  return /^[0-9a-f]{7,}$/.test(head) ? head.slice(0, 7) : undefined;
 }

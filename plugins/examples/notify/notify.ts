@@ -25,11 +25,13 @@ interface FeedEvent {
   seq: number;
   type: string;
   askId?: number;
+  project?: string;
   lane?: string;
 }
 
 interface AskSummary {
   id: number;
+  project: string;
   lane: string;
   question: string;
   state: string;
@@ -39,7 +41,7 @@ interface AskSummary {
 /** The message for an ask that has just entered the queue. */
 export function message(ask: AskSummary, released: boolean): string {
   const how = released ? "was released into the queue" : "asks";
-  return `Showby #${ask.id} · ${ask.lane} ${how}: "${ask.question}" (${Math.round(ask.price)} s)`;
+  return `Showby #${ask.id} · ${ask.project}/${ask.lane} ${how}: "${ask.question}" (${Math.round(ask.price)} s)`;
 }
 
 export async function follow(options: NotifyOptions): Promise<void> {

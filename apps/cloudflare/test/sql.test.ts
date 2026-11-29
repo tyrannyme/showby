@@ -1,16 +1,18 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import type { SqlValue } from "@showby/core";
+import { createCore, migrate, PERSON, type SqlValue } from "@showby/core";
 import { createSql, type SqlStorageLike } from "../src/sql.ts";
 
 /** A stand-in for a Durable Object's `ctx.storage`, over bun:sqlite. */
 function fakeStorage() {
   const db = new Database(":memory:");
   let inTransaction = false;
-  const storage: SqlStorageLike & { transactions: number } = {
+  const storage: SqlStorageLike & { transactions: number; queries: string[] } = {
     transactions: 0,
+    queries: [],
     sql: {
       exec(query: string, ...bindings: SqlValue[]) {
+        storage.queries.push(query);
         const rows = db.query(query).all(...bindings);
         return { toArray: () => rows };
       },
@@ -90,5 +92,22 @@ describe("the Durable Object Sql adapter", () => {
     // And the adapter is usable again afterwards.
     sql.transaction(() => sql.run("INSERT INTO t VALUES (3)"));
     expect(sql.all("SELECT n FROM t")).toEqual([{ n: 3 }]);
+  });
+
+  test("J1: the migration to projects runs through the adapter, one statement at a time, with no PRAGMA", () => {
+    const storage = fakeStorage();
+    const sql = createSql(storage);
+    migrate(sql, 2);
+    sql.run(
+      "INSERT INTO asks (lane, question, choices, state, price, created_at, queued_at) VALUES ('glass/remote', 'q', '[]', 'open', 5, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+    );
+    storage.queries.length = 0;
+    const core = createCore({ sql, now: () => new Date("2026-11-28T00:00:00.000Z") });
+    core.migrate();
+    expect(storage.queries.some((q) => /^\s*PRAGMA/i.test(q))).toBe(false);
+    expect(storage.queries.some((q) => /;\s*\S/.test(q))).toBe(false);
+    expect(core.listAsks(PERSON, undefined).asks.map((a) => [a.project, a.lane])).toEqual([
+      ["glass", "remote"],
+    ]);
   });
 });

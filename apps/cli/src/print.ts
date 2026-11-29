@@ -24,6 +24,8 @@ function placeWords(ask: Ask): string {
       return "waiting behind its lane's first ask";
     case "snoozed":
       return `put back until ${ask.snoozedUntil ?? "later"}`;
+    case "paused":
+      return `waiting while project ${ask.project} is paused or another project has the focus`;
     default:
       return String(ask.place);
   }
@@ -61,13 +63,17 @@ export function formatLetter(letter: Letter): string {
   }
   lines.push(`  question: ${letter.question}`);
   if (letter.thing) lines.push(`  thing: ${letter.thing}`);
-  lines.push(`  lane: ${letter.lane}`);
+  lines.push(`  lane: ${letter.project}/${letter.lane}`);
   lines.push(`  at: ${letter.at}`);
   return lines.join("\n");
 }
 
 export function formatAsk(ask: Ask): string {
-  const lines = [`${askState(ask)}`, `  lane: ${ask.lane}`, `  question: ${ask.question}`];
+  const lines = [
+    `${askState(ask)}`,
+    `  lane: ${ask.project}/${ask.lane}`,
+    `  question: ${ask.question}`,
+  ];
   if (ask.thing) lines.push(`  thing: ${ask.thing}`);
   if (ask.note) lines.push(`  note: ${ask.note}`);
   if (ask.choices.length > 0) {
@@ -93,5 +99,5 @@ export function formatAsk(ask: Ask): string {
 /** One row per ask for lists. */
 export function askRow(ask: Ask): string {
   const place = ask.place ? ` ${ask.place}` : "";
-  return `${String(ask.id).padStart(5)}  ${ask.state}${place}  ${ask.lane}  ${ask.question}`;
+  return `${String(ask.id).padStart(5)}  ${ask.state}${place}  ${ask.project}/${ask.lane}  ${ask.question}`;
 }

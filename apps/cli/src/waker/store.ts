@@ -20,10 +20,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { Letter } from "@showby/protocol";
+import { DEFAULT_PROJECT, type Letter } from "@showby/protocol";
 
 export interface Wake {
   server: string;
+  project: string;
+  /** The lane within the project. */
   lane: string;
   askId: number;
   command: string;
@@ -60,10 +62,31 @@ function writeAtomic(path: string, value: unknown): void {
 
 function readWake(path: string): Wake | undefined {
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as Wake;
+    const wake = JSON.parse(readFileSync(path, "utf8")) as Wake;
+    return typeof wake.project === "string" ? wake : { ...wake, ...splitLane(wake.lane) };
   } catch {
     return undefined;
   }
+}
+
+/**
+ * A wake written before projects names only a lane such as "game/main". It is
+ * split at its first slash as the server's data was; with no slash, the lane
+ * belongs to the default project.
+ */
+export function splitLane(lane: string): { project: string; lane: string } {
+  const slash = lane.indexOf("/");
+  const project = slash > 0 ? lane.slice(0, slash) : "";
+  if (
+    slash > 0 &&
+    slash < lane.length - 1 &&
+    project.length <= 100 &&
+    !project.includes("*") &&
+    project.trim() === project
+  ) {
+    return { project, lane: lane.slice(slash + 1) };
+  }
+  return { project: DEFAULT_PROJECT, lane };
 }
 
 export function addWake(stateDir: string, wake: Wake): string {

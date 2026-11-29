@@ -1,5 +1,6 @@
 // Beside the ask, the same lane's recent asks and how each one ended, so the
-// person can see what this agent asked before and what they told it.
+// person can see what this agent asked before and what they told it. A lane is
+// a lane within its project, so both are matched.
 
 const SHOW = 8;
 
@@ -45,6 +46,15 @@ export function outcome(ask) {
   }
 }
 
+/**
+ * True when an event is about the same lane, within the same project, as the ask.
+ * @param {{ project?: string, lane?: string }} event
+ * @param {{ project: string, lane: string }} ask
+ */
+export function sameLane(event, ask) {
+  return event.project === ask.project && event.lane === ask.lane;
+}
+
 /** @type {import("@showby/plugin").PluginModule} */
 export default {
   panels: {
@@ -57,7 +67,7 @@ export default {
       const style = document.createElement("style");
       style.textContent = STYLE;
       const title = document.createElement("h2");
-      title.textContent = `Earlier in ${ask.lane}`;
+      title.textContent = `Earlier in ${ask.project}/${ask.lane}`;
       const list = document.createElement("ol");
       root.append(style, title, list);
       element.append(root);
@@ -68,7 +78,11 @@ export default {
 
       async function load() {
         try {
-          const { asks } = await client.listAsks({ lane: ask?.lane, limit: SHOW + 1 });
+          const { asks } = await client.listAsks({
+            project: ask?.project,
+            lane: ask?.lane,
+            limit: SHOW + 1,
+          });
           if (!alive) return;
           const earlier = asks.filter((a) => a.id !== ask?.id).slice(0, SHOW);
           if (earlier.length === 0) {
@@ -120,7 +134,7 @@ export default {
 
       void load();
       const stop = context.onEvent((event) => {
-        if (event.lane !== ask.lane) return;
+        if (!sameLane(event, ask)) return;
         clearTimeout(timer);
         timer = setTimeout(() => void load(), 250);
       });

@@ -8,15 +8,29 @@ afterEach(() => {
 
 test("X4: notify follows the feed with a watch token and posts when an ask enters the queue", async () => {
   const feed = [
-    { seq: 1, at: "", type: "ask.created", askId: 1, lane: "old" },
-    { seq: 2, at: "", type: "ask.created", askId: 2, lane: "site/main" },
-    { seq: 3, at: "", type: "ask.created", askId: 3, lane: "held/one" },
-    { seq: 4, at: "", type: "ask.answered", askId: 2, lane: "site/main" },
-    { seq: 5, at: "", type: "ask.released", askId: 3, lane: "held/one" },
+    { seq: 1, at: "", type: "ask.created", askId: 1, project: "default", lane: "old" },
+    { seq: 2, at: "", type: "ask.created", askId: 2, project: "site", lane: "main" },
+    { seq: 3, at: "", type: "ask.created", askId: 3, project: "held", lane: "one" },
+    { seq: 4, at: "", type: "ask.answered", askId: 2, project: "site", lane: "main" },
+    { seq: 5, at: "", type: "ask.released", askId: 3, project: "held", lane: "one" },
   ];
   const asks: Record<number, object> = {
-    2: { id: 2, lane: "site/main", question: "Does the header fit?", state: "open", price: 5 },
-    3: { id: 3, lane: "held/one", question: "Is the logo right?", state: "open", price: 12.4 },
+    2: {
+      id: 2,
+      project: "site",
+      lane: "main",
+      question: "Does the header fit?",
+      state: "open",
+      price: 5,
+    },
+    3: {
+      id: 3,
+      project: "held",
+      lane: "one",
+      question: "Is the logo right?",
+      state: "open",
+      price: 12.4,
+    },
   };
   // Ask 3 is held when its creation is looked up, and open by its release.
   let lookups3 = 0;

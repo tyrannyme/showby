@@ -247,8 +247,8 @@ describe("the record and tokens by project", () => {
     const r = rig();
     const a = r.ask({ project: "game", lane: "main" }).ask;
     const b = r.ask({ project: "tool", lane: "main" }).ask;
-    const byProject = (project: string, lane?: string) =>
-      r.core.listAsks(PERSON, { project, lane }).asks.map((x) => x.id);
+    const byProject = (name: string, lane?: string) =>
+      r.core.listAsks(PERSON, { project: name, lane }).asks.map((x) => x.id);
     expect(byProject("game")).toEqual([a.id]);
     expect(byProject("tool", "main")).toEqual([b.id]);
     expect(byProject("none")).toEqual([]);
@@ -311,61 +311,59 @@ describe("the record and tokens by project", () => {
   });
 });
 
-describe("the migration to projects", () => {
-  /** A database at schema 2, the last before projects, with rows in it. */
-  function oldDatabase() {
-    const sql = memorySql();
-    migrate(sql, 2);
-    const ask = (id: number, lane: string, state: string, at: string) =>
-      sql.run(
-        `INSERT INTO asks (id, lane, question, choices, state, price, created_at, queued_at)
-         VALUES (?, ?, 'q', '[]', ?, 5, ?, ?)`,
-        id,
-        lane,
-        state,
-        at,
-        at,
-      );
-    ask(1, "showby/main", "open", "2026-11-01T00:00:00.000Z");
-    ask(2, "glass/remote", "answered", "2026-11-02T00:00:00.000Z");
-    ask(3, "loose", "open", "2026-11-03T00:00:00.000Z");
-    ask(4, "showby/feature/x", "open", "2026-11-04T00:00:00.000Z");
-    ask(5, "/odd", "open", "2026-11-05T00:00:00.000Z");
+/** A database at schema 2, the last before projects, with rows in it. */
+function oldDatabase() {
+  const sql = memorySql();
+  migrate(sql, 2);
+  const ask = (id: number, lane: string, state: string, at: string) =>
     sql.run(
-      "INSERT INTO ask_files (ask_id, idx, name, blob, size, mime, kind, price) VALUES (1, 0, 'a.png', ?, 1, 'image/png', 'picture', 5)",
-      sha256Hex("a"),
+      `INSERT INTO asks (id, lane, question, choices, state, price, created_at, queued_at)
+       VALUES (?, ?, 'q', '[]', ?, 5, ?, ?)`,
+      id,
+      lane,
+      state,
+      at,
+      at,
     );
+  ask(1, "showby/main", "open", "2026-11-01T00:00:00.000Z");
+  ask(2, "glass/remote", "answered", "2026-11-02T00:00:00.000Z");
+  ask(3, "loose", "open", "2026-11-03T00:00:00.000Z");
+  ask(4, "showby/feature/x", "open", "2026-11-04T00:00:00.000Z");
+  ask(5, "/odd", "open", "2026-11-05T00:00:00.000Z");
+  sql.run(
+    "INSERT INTO ask_files (ask_id, idx, name, blob, size, mime, kind, price) VALUES (1, 0, 'a.png', ?, 1, 'image/png', 'picture', 5)",
+    sha256Hex("a"),
+  );
+  sql.run(
+    "INSERT INTO letters (lane, ask_id, kind, at) VALUES ('glass/remote', 2, 'verdict', '2026-11-02T00:00:00.000Z')",
+  );
+  sql.run(
+    "INSERT INTO events (at, type, ask_id, lane) VALUES ('2026-11-01T00:00:00.000Z', 'ask.created', 1, 'showby/main')",
+  );
+  sql.run(
+    "INSERT INTO events (at, type, ask_id, lane) VALUES ('2026-11-03T00:00:00.000Z', 'ask.created', 3, 'loose')",
+  );
+  sql.run("INSERT INTO events (at, type) VALUES ('2026-11-03T00:00:00.000Z', 'settings.changed')");
+  const token = (name: string, lane: string | null) =>
     sql.run(
-      "INSERT INTO letters (lane, ask_id, kind, at) VALUES ('glass/remote', 2, 'verdict', '2026-11-02T00:00:00.000Z')",
+      "INSERT INTO tokens (name, scopes, lane, secret_hash, created_at) VALUES (?, '[\"ask\"]', ?, ?, '2026-11-01T00:00:00.000Z')",
+      name,
+      lane,
+      sha256Hex(name),
     );
-    sql.run(
-      "INSERT INTO events (at, type, ask_id, lane) VALUES ('2026-11-01T00:00:00.000Z', 'ask.created', 1, 'showby/main')",
-    );
-    sql.run(
-      "INSERT INTO events (at, type, ask_id, lane) VALUES ('2026-11-03T00:00:00.000Z', 'ask.created', 3, 'loose')",
-    );
-    sql.run(
-      "INSERT INTO events (at, type) VALUES ('2026-11-03T00:00:00.000Z', 'settings.changed')",
-    );
-    const token = (name: string, lane: string | null) =>
-      sql.run(
-        "INSERT INTO tokens (name, scopes, lane, secret_hash, created_at) VALUES (?, '[\"ask\"]', ?, ?, '2026-11-01T00:00:00.000Z')",
-        name,
-        lane,
-        sha256Hex(name),
-      );
-    token("whole", "showby/*");
-    token("part", "glass/re*");
-    token("bare", "loose");
-    token("star", "*");
-    token("free", null);
-    sql.run(
-      "INSERT INTO settings (id, value) VALUES (1, ?)",
-      JSON.stringify({ heldLanes: ["intern/*", "loose", "*"], windowSeconds: 900 }),
-    );
-    return sql;
-  }
+  token("whole", "showby/*");
+  token("part", "glass/re*");
+  token("bare", "loose");
+  token("star", "*");
+  token("free", null);
+  sql.run(
+    "INSERT INTO settings (id, value) VALUES (1, ?)",
+    JSON.stringify({ heldLanes: ["intern/*", "loose", "*"], windowSeconds: 900 }),
+  );
+  return sql;
+}
 
+describe("the migration to projects", () => {
   test("J1: existing lanes split at their first slash into project and lane", () => {
     const sql = oldDatabase();
     const core = createCore({ sql, now: () => new Date("2026-11-28T00:00:00.000Z") });

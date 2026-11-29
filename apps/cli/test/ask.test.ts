@@ -48,7 +48,12 @@ describe("ask", () => {
     expect(order.indexOf("ask")).toBeGreaterThan(order.lastIndexOf("putBlob"));
     const input = client.calls.find((c) => c.method === "ask")?.args[0] as AskInput;
     expect(input.files.map((f) => f.blob)).toEqual([sha("aaa"), sha("bbb")]);
-    expect(input).toMatchObject({ lane: "test/lane", thing: "logo", question: "Which?" });
+    expect(input).toMatchObject({
+      project: "test",
+      lane: "lane",
+      thing: "logo",
+      question: "Which?",
+    });
     expect(h.out()).toContain("ask 7 is open");
   });
 
@@ -122,7 +127,7 @@ describe("ask", () => {
     expect(JSON.stringify(client.calls)).not.toContain("secret-marker-8231");
     const wakes = listWaiting(h.ctx.env.SHOWBY_HOME as string);
     expect(wakes.map((w) => w.wake.command)).toEqual([command]);
-    expect(wakes[0]?.wake).toMatchObject({ askId: 7, lane: "test/lane", cwd });
+    expect(wakes[0]?.wake).toMatchObject({ askId: 7, project: "test", lane: "lane", cwd });
   });
 
   test("B3: ask --wake on a remote Showby starts a background waker when none is running", async () => {

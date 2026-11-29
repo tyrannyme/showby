@@ -1,38 +1,93 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { DEFAULT_SERVER, resolveLane, resolveServer, saveLogin, stateDir } from "../src/config.ts";
+import { basename, dirname, join } from "node:path";
+import {
+  DEFAULT_SERVER,
+  resolveProject,
+  resolveServer,
+  resolveWhere,
+  saveLogin,
+  stateDir,
+} from "../src/config.ts";
 import { tempDir } from "./helpers.ts";
 
-describe("lane", () => {
-  test("--lane wins over SHOWBY_LANE", () => {
-    expect(resolveLane({ env: { SHOWBY_LANE: "env" }, cwd: tempDir() }, "flag")).toBe("flag");
-    expect(resolveLane({ env: { SHOWBY_LANE: "env" }, cwd: tempDir() })).toBe("env");
+function git(cwd: string, ...args: string[]): string {
+  const done = Bun.spawnSync(["git", ...args], { cwd, stderr: "pipe" });
+  if (done.exitCode !== 0) throw new Error(done.stderr.toString());
+  return done.stdout.toString().trim();
+}
+
+describe("project and lane", () => {
+  test("J1: --project wins over SHOWBY_PROJECT, and --lane over SHOWBY_LANE", () => {
+    const env = { SHOWBY_PROJECT: "envp", SHOWBY_LANE: "envl" };
+    expect(resolveWhere({ env, cwd: tempDir() }, { project: "flagp", lane: "flagl" })).toEqual({
+      project: "flagp",
+      lane: "flagl",
+    });
+    expect(resolveWhere({ env, cwd: tempDir() })).toEqual({ project: "envp", lane: "envl" });
   });
 
-  test("inside a git checkout it is <repository folder>/<branch>", () => {
+  test("J1: a project name with a slash or star is refused with what to use instead", () => {
+    expect(() => resolveProject({ env: {}, cwd: tempDir() }, "a/b")).toThrow(/try "a-b"/);
+    expect(() => resolveProject({ env: { SHOWBY_PROJECT: "x*" }, cwd: tempDir() })).toThrow(
+      /SHOWBY_PROJECT/,
+    );
+  });
+
+  test("J1: inside a git checkout the project is the repository's folder and the lane its branch", () => {
     const root = join(tempDir(), "myrepo");
     mkdirSync(join(root, ".git"), { recursive: true });
     mkdirSync(join(root, "src", "deep"), { recursive: true });
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/feature/x\n");
-    expect(resolveLane({ env: {}, cwd: join(root, "src", "deep") })).toBe("myrepo/feature/x");
+    expect(resolveWhere({ env: {}, cwd: join(root, "src", "deep") })).toEqual({
+      project: "myrepo",
+      lane: "feature/x",
+    });
   });
 
-  test("a worktree's .git file is followed", () => {
+  test("J1: a linked worktree's project is the repository it belongs to, not its own folder", () => {
     const base = tempDir();
-    const gitDir = join(base, "real-git", "worktrees", "wt");
+    const gitDir = join(base, "game", ".git", "worktrees", "wt");
     mkdirSync(gitDir, { recursive: true });
     writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/topic\n");
-    const wt = join(base, "wt");
-    mkdirSync(wt);
+    writeFileSync(join(gitDir, "commondir"), "../..\n");
+    const wt = join(base, "elsewhere", "wt");
+    mkdirSync(wt, { recursive: true });
     writeFileSync(join(wt, ".git"), `gitdir: ${gitDir}\n`);
-    expect(resolveLane({ env: {}, cwd: wt })).toBe("wt/topic");
+    expect(resolveWhere({ env: {}, cwd: wt })).toEqual({ project: "game", lane: "topic" });
   });
 
-  test("outside git it is the folder's name", () => {
+  test.skipIf(!Bun.which("git"))(
+    "J1: in a worktree made by git, the project matches git rev-parse --git-common-dir",
+    () => {
+      const base = tempDir();
+      const repo = join(base, "game");
+      mkdirSync(repo);
+      git(repo, "init", "-q", "-b", "main");
+      git(repo, "worktree", "add", "-q", "--orphan", "-b", "art/sky", join(base, "wt-sky"));
+      const wt = join(base, "wt-sky");
+      const common = git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir");
+      expect(basename(dirname(common))).toBe("game");
+      expect(resolveWhere({ env: {}, cwd: wt })).toEqual({ project: "game", lane: "art/sky" });
+      expect(resolveWhere({ env: {}, cwd: repo })).toEqual({ project: "game", lane: "main" });
+    },
+  );
+
+  test("J1: a submodule is a project of its own", () => {
+    const base = tempDir();
+    const gitDir = join(base, "super", ".git", "modules", "lib");
+    mkdirSync(gitDir, { recursive: true });
+    writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/main\n");
+    const lib = join(base, "super", "lib");
+    mkdirSync(lib, { recursive: true });
+    writeFileSync(join(lib, ".git"), `gitdir: ${gitDir}\n`);
+    expect(resolveWhere({ env: {}, cwd: lib })).toEqual({ project: "lib", lane: "main" });
+  });
+
+  test("J1: outside git the project is the folder's name and the lane is main", () => {
     const dir = join(tempDir(), "plainfolder");
     mkdirSync(dir);
-    expect(resolveLane({ env: {}, cwd: dir })).toBe("plainfolder");
+    expect(resolveWhere({ env: {}, cwd: dir })).toEqual({ project: "plainfolder", lane: "main" });
   });
 });
 

@@ -30,6 +30,7 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
   if (verb === "new") {
     const { values, positionals } = parse("token", rest, {
       scope: { type: "string", multiple: true },
+      project: { type: "string" },
       lane: { type: "string" },
       json: { type: "boolean" },
     });
@@ -38,7 +39,7 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
     if (!name || scopes.length === 0) {
       throw new Exit(
         EXIT.error,
-        'showby token new needs a name and at least one --scope, such as: showby token new agent --scope ask --scope watch --lane "repo/*"',
+        "showby token new needs a name and at least one --scope, such as: showby token new agent --scope ask --project game",
       );
     }
     for (const scope of scopes) {
@@ -47,7 +48,12 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
       }
     }
     const { client } = await connect(ctx);
-    const made = await client.createToken({ name, scopes: scopes as Scope[], lane: values.lane });
+    const made = await client.createToken({
+      name,
+      scopes: scopes as Scope[],
+      project: values.project,
+      lane: values.lane,
+    });
     if (values.json) json(ctx.stdout, made);
     else {
       line(ctx.stdout, made.secret);
@@ -70,8 +76,12 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
       );
     } else {
       for (const t of tokens) {
+        const project = t.project ? `  project ${t.project}` : "";
         const lane = t.lane ? `  lane ${t.lane}` : "";
-        line(ctx.stdout, `${String(t.id).padStart(4)}  ${t.name}  ${t.scopes.join(",")}${lane}`);
+        line(
+          ctx.stdout,
+          `${String(t.id).padStart(4)}  ${t.name}  ${t.scopes.join(",")}${project}${lane}`,
+        );
       }
     }
     return EXIT.done;

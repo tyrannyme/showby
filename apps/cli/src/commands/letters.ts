@@ -1,7 +1,7 @@
 // answers and wait: print each undelivered letter, then ack it (B2).
 import type { Letter, ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
-import { resolveLane } from "../config.ts";
+import { resolveWhere, where, type Where } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { count, formatLetter, letterSummary } from "../print.ts";
 import { connect } from "../session.ts";
@@ -24,13 +24,14 @@ export async function ackPrinted(client: ShowbyClient, letters: Letter[]): Promi
 
 export async function answers(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("answers", argv, {
+    project: { type: "string" },
     lane: { type: "string" },
     peek: { type: "boolean" },
     json: { type: "boolean" },
   });
-  const lane = resolveLane(ctx, values.lane);
+  const at = resolveWhere(ctx, values);
   const { client } = await connect(ctx);
-  const { letters } = await client.inbox({ lane });
+  const { letters } = await client.inbox(at);
   printLetters(ctx, letters, values.json ?? false);
   if (!values.peek) await ackPrinted(client, letters);
   return EXIT.done;
@@ -52,14 +53,19 @@ export function parseTimeout(value: string | undefined): number | undefined {
 export async function waitForLetters(
   ctx: Context,
   client: ShowbyClient,
-  options: { lane: string; ask?: number; timeout?: number },
+  options: Where & { ask?: number; timeout?: number },
 ): Promise<Letter[]> {
   const deadline = options.timeout === undefined ? Infinity : Date.now() + options.timeout * 1000;
   for (;;) {
     const remaining = (deadline - Date.now()) / 1000;
     const hold = Math.max(0, Math.min(55, remaining));
     const started = Date.now();
-    const { letters } = await client.inbox({ lane: options.lane, ask: options.ask, wait: hold });
+    const { letters } = await client.inbox({
+      project: options.project,
+      lane: options.lane,
+      ask: options.ask,
+      wait: hold,
+    });
     if (letters.length > 0) return letters;
     if (Date.now() >= deadline || ctx.signal?.aborted) return [];
     // A server that answers at once instead of holding must not make this spin.
@@ -70,6 +76,7 @@ export async function waitForLetters(
 export async function wait(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("wait", argv, {
     ask: { type: "string" },
+    project: { type: "string" },
     lane: { type: "string" },
     timeout: { type: "string" },
     json: { type: "boolean" },
@@ -80,23 +87,29 @@ export async function wait(argv: string[], ctx: Context): Promise<number> {
   }
   const timeout = parseTimeout(values.timeout);
   const { client } = await connect(ctx);
-  let lane = values.lane ?? ctx.env.SHOWBY_LANE;
-  if (!lane && askId !== undefined) {
-    // The ask knows its own lane; fall back to the usual lane if we may not look.
-    lane = await client.getAsk({ id: askId }).then(
-      (detail) => detail.ask.lane,
+  const named = Boolean(
+    values.project?.trim() ||
+    values.lane?.trim() ||
+    ctx.env.SHOWBY_PROJECT?.trim() ||
+    ctx.env.SHOWBY_LANE?.trim(),
+  );
+  let at: Where | undefined;
+  if (!named && askId !== undefined) {
+    // The ask knows its own project and lane; fall back to the usual ones if we may not look.
+    at = await client.getAsk({ id: askId }).then(
+      (detail) => ({ project: detail.ask.project, lane: detail.ask.lane }),
       () => undefined,
     );
   }
-  lane ??= resolveLane(ctx);
-  return finishWait(ctx, client, { lane, ask: askId, timeout, json: values.json ?? false });
+  at ??= resolveWhere(ctx, values);
+  return finishWait(ctx, client, { ...at, ask: askId, timeout, json: values.json ?? false });
 }
 
 /** Waits, then prints and acks like `answers`, or reports the timeout with exit 3. */
 export async function finishWait(
   ctx: Context,
   client: ShowbyClient,
-  options: { lane: string; ask?: number; timeout?: number; json: boolean; extra?: object },
+  options: Where & { ask?: number; timeout?: number; json: boolean; extra?: object },
 ): Promise<number> {
   const letters = await waitForLetters(ctx, client, options);
   if (options.json) {
@@ -105,7 +118,7 @@ export async function finishWait(
     line(ctx.stdout, letters.map(formatLetter).join("\n\n"));
   }
   if (letters.length === 0) {
-    const what = options.ask === undefined ? `lane ${options.lane}` : `ask ${options.ask}`;
+    const what = options.ask === undefined ? `lane ${where(options)}` : `ask ${options.ask}`;
     line(
       ctx.stderr,
       `No answer for ${what} ${options.timeout === undefined ? "yet" : `within ${count(options.timeout, "second")}`}. Run the same command to keep waiting.`,

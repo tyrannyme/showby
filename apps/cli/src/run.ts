@@ -7,6 +7,7 @@ import { held, release, returnAsk, show, status, withdraw } from "./commands/ask
 import { plugin, theme, token } from "./commands/admin.ts";
 import { hold, notify, settings, unhold } from "./commands/settings.ts";
 import { login, open, serve, VERSION, waker } from "./commands/local.ts";
+import { focus, pause, projects, resume } from "./commands/projects.ts";
 
 interface Command {
   usage: string;
@@ -32,9 +33,11 @@ const COMMANDS: Record<string, Command> = {
   },
   ask: {
     usage:
-      'showby ask "<question>" <file>... [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]\n           [--wake COMMAND] [--wait] [--json]',
+      'showby ask "<question>" <file>... [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]\n           [--wake COMMAND] [--wait] [--json]',
     about: "show the person files and ask one question about them",
     details: [
+      "--project P      the project; see the end of showby --help for where it comes from otherwise",
+      "--lane L         the lane within the project",
       "--thing T        names what this is about; asking again with the same thing replaces the earlier ask",
       "--after ID       replace that exact earlier ask",
       "--options        make each file a choice, labelled A, B, C… or by --label in order",
@@ -48,13 +51,13 @@ const COMMANDS: Record<string, Command> = {
     run: ask,
   },
   answers: {
-    usage: "showby answers [--lane L] [--peek] [--json]",
+    usage: "showby answers [--project P] [--lane L] [--peek] [--json]",
     about: "print the answers not yet read, then mark them read",
     details: "--peek prints them without marking them read, so they come back next time.",
     run: answers,
   },
   wait: {
-    usage: "showby wait [--ask ID] [--lane L] [--timeout SECONDS] [--json]",
+    usage: "showby wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]",
     about: "wait for an answer, then print it and mark it read",
     details:
       "Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.",
@@ -62,12 +65,42 @@ const COMMANDS: Record<string, Command> = {
   },
   withdraw: { usage: "showby withdraw <id>", about: "take an unanswered ask back", run: withdraw },
   status: {
-    usage: "showby status [--lane L] [--json]",
+    usage: "showby status [--project P] [--lane L] [--json]",
     about: "list the lane's unanswered asks and where they stand",
     details: 'With a token, this needs the "watch" scope as well as "ask".',
     run: status,
   },
   show: { usage: "showby show <id> [--json]", about: "show one ask and its history", run: show },
+  projects: {
+    usage: "showby projects [--json]",
+    about: "list the projects with their asks, and which is paused or has the focus",
+    details: "A project starts with its first ask; there is nothing to set up.",
+    run: projects,
+  },
+  pause: {
+    usage: "showby pause <project>",
+    about: "keep a project's asks out of the window until it is resumed",
+    details: [
+      "Its agents can still ask, and answers already given still reach them.",
+      'Pausing the project that has the focus lifts the focus. Needs the "answer" scope.',
+    ].join("\n"),
+    run: pause,
+  },
+  resume: {
+    usage: "showby resume <project>",
+    about: "let a paused project's asks back into the window",
+    details: "They rejoin the line where their age puts them.",
+    run: resume,
+  },
+  focus: {
+    usage: "showby focus <project>\nshowby focus --off",
+    about: "let only one project's asks into the window, or lift the focus",
+    details: [
+      "Focusing a paused project resumes it. Asks from the other projects wait, and answers",
+      'already given still reach them. Needs the "answer" scope.',
+    ].join("\n"),
+    run: focus,
+  },
   held: {
     usage: "showby held [--json]",
     about: "list the held lane patterns and the asks waiting for a second look",
@@ -84,14 +117,16 @@ const COMMANDS: Record<string, Command> = {
     run: returnAsk,
   },
   hold: {
-    usage: "showby hold <lane pattern>",
+    usage: "showby hold <project>/<lane pattern>",
     about: "hold new asks from matching lanes for a second look",
-    details:
-      'A pattern is a lane name where * matches anything, such as "intern/*". Quote it so the shell leaves the * alone.',
+    details: [
+      'A pattern is matched against <project>/<lane>, and * matches anything: "intern/*" holds every lane',
+      'of the project intern, and "game/art*" some lanes of game. Quote it so the shell leaves the * alone.',
+    ].join("\n"),
     run: hold,
   },
   unhold: {
-    usage: "showby unhold <lane pattern>",
+    usage: "showby unhold <project>/<lane pattern>",
     about: "stop holding a lane pattern; asks already held stay held",
     run: unhold,
   },
@@ -129,13 +164,14 @@ const COMMANDS: Record<string, Command> = {
   },
   token: {
     usage:
-      "showby token new <name> --scope S... [--lane PATTERN] [--json]\nshowby token list [--json]\nshowby token revoke <id>",
+      "showby token new <name> --scope S... [--project PATTERN] [--lane PATTERN] [--json]\nshowby token list [--json]\nshowby token revoke <id>",
     about: "make, list and revoke tokens",
     details: [
       "Scopes: ask (ask, read and wait for answers, withdraw), review (held asks), answer (the queue),",
-      "watch (read every lane's asks and the settings; needed by status and to clear stale wakes),",
-      "admin (settings, tokens, plugins, themes). An agent usually gets --scope ask --scope watch.",
-      "--lane limits asking to lanes matching PATTERN (* matches anything).",
+      "watch (read every project's asks and the settings; needed by status and to clear stale wakes),",
+      "admin (settings, tokens, plugins, themes). An agent usually gets --scope ask --project NAME.",
+      "--project limits asking, answers and withdrawing to projects matching PATTERN (* matches anything).",
+      "--lane limits them to lanes, within the project, matching PATTERN.",
     ].join("\n"),
     run: token,
   },
@@ -175,7 +211,9 @@ function programHelp(): string {
     "",
     "The server comes from SHOWBY_URL, then the saved login, then http://127.0.0.1:4747.",
     "The token comes from SHOWBY_TOKEN, then the saved login.",
-    "The lane comes from --lane, then SHOWBY_LANE, then <repository folder>/<branch>, then the folder's name.",
+    "The project comes from --project, then SHOWBY_PROJECT, then the repository's folder inside a git",
+    "checkout (for a linked worktree, the repository it belongs to), then the current folder's name.",
+    "The lane comes from --lane, then SHOWBY_LANE, then the branch inside a git checkout, then main.",
     "State lives in SHOWBY_HOME, or the platform's data directory.",
     "Exit codes: 0 done, 1 error, 2 refused, 3 timed out.",
   ].join("\n");

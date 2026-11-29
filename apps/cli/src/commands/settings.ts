@@ -22,7 +22,7 @@ function pattern(command: string, positionals: string[]): string {
   if (!value) {
     throw new Exit(
       EXIT.error,
-      `showby ${command} needs a lane pattern, such as: showby ${command} "intern/*"`,
+      `showby ${command} needs a pattern of <project>/<lane>, such as: showby ${command} "intern/*" for every lane of the project intern`,
     );
   }
   return value;
@@ -31,6 +31,12 @@ function pattern(command: string, positionals: string[]): string {
 export async function hold(argv: string[], ctx: Context): Promise<number> {
   const { positionals } = parse("hold", argv, {});
   const lanes = pattern("hold", positionals);
+  if (!lanes.includes("/") && !/^\*+$/.test(lanes)) {
+    throw new Exit(
+      EXIT.error,
+      `"${lanes}" has no "/", so it would match no lane: patterns are matched against <project>/<lane>. To hold every lane of a project, run: showby hold "${lanes}/*"`,
+    );
+  }
   const { client } = await connect(ctx);
   const current = await asAdmin("hold", () => client.getSettings());
   if (current.heldLanes.includes(lanes)) {

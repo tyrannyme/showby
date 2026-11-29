@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Letter, ShowbyError } from "@showby/protocol";
 import { liveUrl, runWaker, type LiveSocket } from "../src/waker/run.ts";
@@ -7,6 +7,7 @@ import {
   addWake,
   listFinished,
   listWaiting,
+  splitLane,
   takeLock,
   wakeKey,
   type Wake,
@@ -18,7 +19,8 @@ const SERVER = "http://127.0.0.1:4747";
 function wake(overrides: Partial<Wake> = {}): Wake {
   return {
     server: SERVER,
-    lane: "test/lane",
+    project: "test",
+    lane: "lane",
     askId: 7,
     command: "wake-the-agent --marker-5521",
     cwd: tempDir(),
@@ -143,19 +145,70 @@ describe("waker", () => {
     expect(readFileSync(join(cwd, "woken.txt"), "utf8").trim()).toBe("woken");
   });
 
-  test("the command sees the ask, lane, server and letter", async () => {
+  test("the command sees the ask, project, lane, server and letter", async () => {
     const stateDir = tempDir();
     const cwd = tempDir();
     const script = join(cwd, "env.ts");
     await Bun.write(
       script,
-      `await Bun.write("env.json", JSON.stringify({ ask: process.env.SHOWBY_ASK, lane: process.env.SHOWBY_LANE, url: process.env.SHOWBY_URL, letter: JSON.parse(process.env.SHOWBY_LETTER ?? "null") }));`,
+      `await Bun.write("env.json", JSON.stringify({ ask: process.env.SHOWBY_ASK, project: process.env.SHOWBY_PROJECT, lane: process.env.SHOWBY_LANE, url: process.env.SHOWBY_URL, letter: JSON.parse(process.env.SHOWBY_LETTER ?? "null") }));`,
     );
     addWake(stateDir, wake({ cwd, command: `"${process.execPath}" env.ts` }));
     await runWaker({ stateDir, clientFor: () => inboxWith([makeLetter()]), once: true });
     const seen = JSON.parse(readFileSync(join(cwd, "env.json"), "utf8"));
-    expect(seen).toMatchObject({ ask: "7", lane: "test/lane", url: SERVER });
+    expect(seen).toMatchObject({ ask: "7", project: "test", lane: "lane", url: SERVER });
     expect(seen.letter.choiceLabel).toBe("B");
+  });
+
+  test("J1: the waker reads the inbox of each lane within its project", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake({ askId: 7, project: "game", lane: "main" }));
+    addWake(stateDir, wake({ askId: 8, project: "tool", lane: "main" }));
+    const letters = [
+      makeLetter({ askId: 7, project: "game", lane: "main" }),
+      makeLetter({ id: 2, askId: 8, project: "tool", lane: "main" }),
+    ];
+    const client = fakeClient({
+      inbox: (input: { project: string; lane: string }) => ({
+        letters: letters.filter((l) => l.project === input.project && l.lane === input.lane),
+      }),
+    });
+    const runs: string[] = [];
+    const exec = async (w: Wake) => (runs.push(`${w.project}/${w.lane}/${w.askId}`), 0);
+    await runWaker({ stateDir, clientFor: () => client, once: true, exec });
+    expect(runs.toSorted()).toEqual(["game/main/7", "tool/main/8"]);
+    const asked = client.calls.filter((c) => c.method === "inbox").map((c) => c.args[0]);
+    expect(asked).toContainEqual({ project: "game", lane: "main" });
+    expect(asked).toContainEqual({ project: "tool", lane: "main" });
+  });
+
+  test("J1: a wake written before projects is read by splitting its lane", async () => {
+    const stateDir = tempDir();
+    const path = addWake(stateDir, wake({ askId: 7 }));
+    const old = JSON.parse(readFileSync(path, "utf8"));
+    delete old.project;
+    old.lane = "game/feature/x";
+    writeFileSync(path, JSON.stringify(old));
+    expect(listWaiting(stateDir)[0]?.wake).toMatchObject({ project: "game", lane: "feature/x" });
+
+    const client = fakeClient({
+      inbox: (input: { project: string; lane: string }) => ({
+        letters:
+          input.project === "game" && input.lane === "feature/x"
+            ? [makeLetter({ project: "game", lane: "feature/x" })]
+            : [],
+      }),
+    });
+    const runs: Wake[] = [];
+    await runWaker({
+      stateDir,
+      clientFor: () => client,
+      once: true,
+      exec: async (w) => (runs.push(w), 0),
+    });
+    expect(runs.map((w) => [w.project, w.lane])).toEqual([["game", "feature/x"]]);
+    expect(splitLane("loose")).toEqual({ project: "default", lane: "loose" });
+    expect(splitLane("/odd")).toEqual({ project: "default", lane: "/odd" });
   });
 
   test("the waker lock is exclusive and released", () => {

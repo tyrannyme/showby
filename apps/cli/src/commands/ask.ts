@@ -3,7 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { AskInput, Choice, FileInput, ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
-import { resolveLane } from "../config.ts";
+import { resolveWhere, where } from "../config.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
 import { askState, count } from "../print.ts";
 import { connect } from "../session.ts";
@@ -77,6 +77,7 @@ export function checkFiles(cwd: string, names: string[]): string[] {
 
 export async function ask(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("ask", argv, {
+    project: { type: "string" },
     lane: { type: "string" },
     thing: { type: "string" },
     after: { type: "string" },
@@ -113,10 +114,10 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     : [];
   for (const label of values.choice ?? []) choices.push({ label });
 
-  const lane = resolveLane(ctx, values.lane);
+  const { project, lane } = resolveWhere(ctx, values);
   const { client, server, stateDir } = await connect(ctx);
   const files = await uploadFiles(client, paths, fileLabels, ctx.stderr);
-  const input: AskInput = { lane, question, files: files.map((file) => file.input) };
+  const input: AskInput = { project, lane, question, files: files.map((file) => file.input) };
   if (values.note) input.note = values.note;
   if (values.thing) input.thing = values.thing;
   if (after !== undefined) input.after = after;
@@ -131,6 +132,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
   if (values.wake) {
     wakePath = addWake(stateDir, {
       server: server.url,
+      project: created.project,
       lane: created.lane,
       askId: created.id,
       command: values.wake,
@@ -151,7 +153,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
   };
   if (!values.json) {
     line(ctx.stdout, askState(created));
-    line(ctx.stdout, `  lane: ${created.lane}`);
+    line(ctx.stdout, `  lane: ${where(created)}`);
     if (created.choices.length > 0) {
       line(ctx.stdout, `  choices: ${created.choices.map((choice) => choice.label).join(", ")}`);
     }
@@ -160,6 +162,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
   }
   if (values.wait) {
     return finishWait(ctx, client, {
+      project: created.project,
       lane: created.lane,
       ask: created.id,
       json: values.json ?? false,

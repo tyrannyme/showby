@@ -187,7 +187,7 @@ class Waker {
       delete wake.nextAt;
       settle(this.o.stateDir, held, "done");
       this.result.ran++;
-      this.say(`woke ask ${wake.askId} in lane ${wake.lane}`);
+      this.say(`woke ask ${wake.askId} in lane ${wake.project}/${wake.lane}`);
       return;
     }
     wake.attempts = (wake.attempts ?? 0) + 1;
@@ -353,7 +353,7 @@ class Link {
     this.connect();
   }
 
-  /** Holds an inbox request open per lane until `until`, handling letters as they come. */
+  /** Holds an inbox request open per lane until `until`, handling letters as they come. A lane is a lane within its project. */
   private async poll(until: number): Promise<void> {
     this.polling = true;
     try {
@@ -363,16 +363,18 @@ class Link {
         const started = Date.now();
         let failed = false;
         await Promise.all(
-          lanes.map(async (lane) => {
+          lanes.map(async (at) => {
             try {
               const { letters } = await this.client.inbox({
-                lane,
+                ...at,
                 wait: this.w.o.waitSeconds ?? 25,
               });
               await this.deliver(letters);
             } catch (error) {
               failed = true;
-              this.w.say(`could not reach ${this.server} for lane ${lane}: ${message(error)}`);
+              this.w.say(
+                `could not reach ${this.server} for lane ${at.project}/${at.lane}: ${message(error)}`,
+              );
             }
           }),
         );
@@ -385,12 +387,15 @@ class Link {
     }
   }
 
-  private lanes(): string[] {
-    const lanes = this.w
-      .waitingFor(this.server)
-      .filter((stored) => !stored.wake.letter)
-      .map((stored) => stored.wake.lane);
-    return [...new Set(lanes)];
+  /** Each (project, lane) with a wake still waiting for its letter. */
+  private lanes(): { project: string; lane: string }[] {
+    const lanes = new Map<string, { project: string; lane: string }>();
+    for (const stored of this.w.waitingFor(this.server)) {
+      if (stored.wake.letter) continue;
+      const { project, lane } = stored.wake;
+      lanes.set(JSON.stringify([project, lane]), { project, lane });
+    }
+    return [...lanes.values()];
   }
 
   /** Asks for a check; checks that pile up while one runs become one more. */
@@ -413,13 +418,15 @@ class Link {
       let ok = true;
       do {
         this.again = false;
-        for (const lane of this.lanes()) {
+        for (const at of this.lanes()) {
           try {
-            const { letters } = await this.client.inbox({ lane });
+            const { letters } = await this.client.inbox(at);
             await this.deliver(letters);
           } catch (error) {
             ok = false;
-            this.w.say(`could not reach ${this.server} for lane ${lane}: ${message(error)}`);
+            this.w.say(
+              `could not reach ${this.server} for lane ${at.project}/${at.lane}: ${message(error)}`,
+            );
           }
         }
       } while (this.again && !this.done);
@@ -466,20 +473,26 @@ class Link {
         continue;
       }
       if (ask.id !== stored.wake.askId) {
-        const moved = this.move(key, ask.id, ask.lane);
+        const moved = this.move(key, ask);
         if (!moved) continue;
         key = moved;
       }
       if (ask.state === "answered" || ask.state === "returned") {
         // The letter is written with the answer, so none unread means it was read.
-        const { letters } = await this.client.inbox({ lane: ask.lane, ask: ask.id });
+        const { letters } = await this.client.inbox({
+          project: ask.project,
+          lane: ask.lane,
+          ask: ask.id,
+        });
         if (letters.length === 0) this.drop(key, `the answer to ask ${ask.id} was already read`);
       }
     }
   }
 
   /** The ask, or the last ask in its chain of replacements. */
-  private async follow(id: number): Promise<{ id: number; state: string; lane: string }> {
+  private async follow(
+    id: number,
+  ): Promise<{ id: number; state: string; project: string; lane: string }> {
     let { ask } = await this.client.getAsk({ id });
     for (let hops = 0; ask.state === "superseded" && ask.replacedBy !== undefined; hops++) {
       if (hops >= 100) break;
@@ -498,7 +511,8 @@ class Link {
   }
 
   /** Re-keys a wake to the ask that replaced its own. Returns the new key, if it still waits. */
-  private move(key: string, askId: number, lane: string): string | undefined {
+  private move(key: string, to: { id: number; project: string; lane: string }): string | undefined {
+    const askId = to.id;
     const stateDir = this.w.o.stateDir;
     const next = wakeKey(this.server, askId);
     const held = claim(stateDir, key);
@@ -513,7 +527,8 @@ class Link {
     }
     held.wake.followed = [...(held.wake.followed ?? []), from];
     held.wake.askId = askId;
-    held.wake.lane = lane;
+    held.wake.project = to.project;
+    held.wake.lane = to.lane;
     settle(stateDir, held, "waiting", next);
     this.w.say(`ask ${from} was replaced by ask ${askId}; its wake now waits for ask ${askId}`);
     return next;
@@ -567,6 +582,7 @@ export function shellExec(
       env: {
         ...baseEnv,
         SHOWBY_ASK: String(wake.askId),
+        SHOWBY_PROJECT: wake.project,
         SHOWBY_LANE: wake.lane,
         SHOWBY_URL: wake.server,
         SHOWBY_LETTER: JSON.stringify(letter),

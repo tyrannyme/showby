@@ -236,7 +236,7 @@ interface LanePlace {
 }
 
 /** The project and lane of a row, for an event. */
-function at(row: LanePlace): LanePlace {
+function whereOf(row: LanePlace): LanePlace {
   return { project: row.project, lane: row.lane };
 }
 
@@ -607,7 +607,7 @@ export function createCore(deps: CoreDeps): Core {
         row.snoozed_until,
         row.id,
       );
-      emit("ask.unsnoozed", now, { askId: row.id, ...at(row), data: { by: "time" } });
+      emit("ask.unsnoozed", now, { askId: row.id, ...whereOf(row), data: { by: "time" } });
     }
   }
 
@@ -801,7 +801,7 @@ export function createCore(deps: CoreDeps): Core {
       }
       emit("ask.created", now, {
         askId: id,
-        ...at(input),
+        ...whereOf(input),
         data: {
           question: input.question,
           thing: input.thing,
@@ -811,9 +811,9 @@ export function createCore(deps: CoreDeps): Core {
       });
       for (const old of replaced) {
         sql.run("UPDATE asks SET state = 'superseded', replaced_by = ? WHERE id = ?", id, old.id);
-        emit("ask.superseded", now, { askId: old.id, ...at(old), data: { replacedBy: id } });
+        emit("ask.superseded", now, { askId: old.id, ...whereOf(old), data: { replacedBy: id } });
       }
-      if (held) emit("ask.held", now, { askId: id, ...at(input) });
+      if (held) emit("ask.held", now, { askId: id, ...whereOf(input) });
       return { ask: askById(id, now), replaced: replaced.map((r) => r.id), warnings };
     },
 
@@ -831,7 +831,7 @@ export function createCore(deps: CoreDeps): Core {
         );
       }
       sql.run("UPDATE asks SET state = 'withdrawn' WHERE id = ?", row.id);
-      emit("ask.withdrawn", now, { askId: row.id, ...at(row) });
+      emit("ask.withdrawn", now, { askId: row.id, ...whereOf(row) });
       return askById(row.id, now);
     },
 
@@ -900,7 +900,7 @@ export function createCore(deps: CoreDeps): Core {
       if (verdict.kind === "not_now") {
         const until = addMinutes(now, verdict.minutes ?? loadSettings().notNowMinutes);
         sql.run("UPDATE asks SET snoozed_until = ? WHERE id = ?", until, row.id);
-        emit("ask.snoozed", now, { askId: row.id, ...at(row), data: { until } });
+        emit("ask.snoozed", now, { askId: row.id, ...whereOf(row), data: { until } });
         return askById(row.id, now);
       }
       const choiceLabel = checkVerdict(row, verdict);
@@ -918,7 +918,7 @@ export function createCore(deps: CoreDeps): Core {
       addLetter(row, now, { kind: "verdict", verdictId, choiceLabel });
       emit("ask.answered", now, {
         askId: row.id,
-        ...at(row),
+        ...whereOf(row),
         data: { verdict, choiceLabel },
       });
       return askById(row.id, now);
@@ -931,7 +931,7 @@ export function createCore(deps: CoreDeps): Core {
         throw new ShowbyError("conflict", `Ask ${row.id} is not snoozed.`);
       }
       sql.run("UPDATE asks SET snoozed_until = NULL, queued_at = ? WHERE id = ?", now, row.id);
-      emit("ask.unsnoozed", now, { askId: row.id, ...at(row), data: { by: "person" } });
+      emit("ask.unsnoozed", now, { askId: row.id, ...whereOf(row), data: { by: "person" } });
       return askById(row.id, now);
     },
 
@@ -967,7 +967,7 @@ export function createCore(deps: CoreDeps): Core {
       if (after.price !== row.price) {
         emit("ask.repriced", now, {
           askId: row.id,
-          ...at(row),
+          ...whereOf(row),
           data: { from: row.price, to: after.price },
         });
       }
@@ -1002,7 +1002,7 @@ export function createCore(deps: CoreDeps): Core {
       );
       emit("ask.released", now, {
         askId: row.id,
-        ...at(row),
+        ...whereOf(row),
         data: question === row.question ? {} : { question, was: row.question },
       });
       return askById(row.id, now);
@@ -1025,7 +1025,7 @@ export function createCore(deps: CoreDeps): Core {
         row.id,
       );
       addLetter(row, now, { kind: "return", reason: input.reason });
-      emit("ask.returned", now, { askId: row.id, ...at(row), data: { reason: input.reason } });
+      emit("ask.returned", now, { askId: row.id, ...whereOf(row), data: { reason: input.reason } });
       return askById(row.id, now);
     },
 

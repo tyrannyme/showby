@@ -13,7 +13,9 @@ function settingsClient(start: Partial<Settings> = {}) {
       settings = { ...settings, ...change, price: { ...settings.price, ...change.price } };
       return settings;
     },
-    held: () => ({ asks: [makeAsk({ id: 9, state: "held", place: undefined, lane: "intern/a" })] }),
+    held: () => ({
+      asks: [makeAsk({ id: 9, state: "held", place: undefined, project: "intern", lane: "a" })],
+    }),
   });
   return { client, settings: () => settings };
 }
@@ -187,7 +189,7 @@ describe("wording", () => {
     const client = fakeClient({ withdraw: () => makeAsk({ id: 4, state: "withdrawn" }) });
     const h = harness(client);
     expect(await h.run(["withdraw", "4"])).toBe(0);
-    expect(h.out()).toBe("withdrew ask 4\n");
+    expect(h.out()).toBe("withdrew ask 4 from lane test/lane\n");
   });
 
   test("login says what answered in words", async () => {

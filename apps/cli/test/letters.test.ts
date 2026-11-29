@@ -53,7 +53,7 @@ describe("answers", () => {
     const h = harness(client);
     expect(await h.run(["answers", "--lane", "other"])).toBe(0);
     expect(h.out()).toBe("no answers yet\n");
-    expect(client.calls[0]?.args[0]).toEqual({ lane: "other" });
+    expect(client.calls[0]?.args[0]).toEqual({ project: "test", lane: "other" });
   });
 
   test("verdicts in words: none, text, custom", async () => {

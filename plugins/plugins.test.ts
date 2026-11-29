@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { moduleProblems, toPluginModule } from "../packages/plugin/src/index.ts";
 import { PluginManifest } from "../packages/protocol/src/model.ts";
-import { outcome } from "./lane-history/index.js";
+import { outcome, sameLane } from "./lane-history/index.js";
 import { loopSeek, clock } from "./loop/index.js";
 import { inline, parse, safeHref } from "./markdown/parse.js";
 
@@ -150,6 +150,7 @@ describe("loop and lane history", () => {
   test("X3: lane history says how each ask ended", () => {
     const base = {
       id: 1,
+      project: "p",
       lane: "l",
       question: "q",
       choices: [{ label: "Left" }, { label: "Right" }],
@@ -173,5 +174,12 @@ describe("loop and lane history", () => {
       "Returned: Too dark",
     );
     expect(outcome({ ...base, state: "open" })).toBe("");
+  });
+
+  test("J1: lane history follows the lane within its own project only", () => {
+    const ask = { project: "game", lane: "main" };
+    expect(sameLane({ project: "game", lane: "main" }, ask)).toBe(true);
+    expect(sameLane({ project: "tool", lane: "main" }, ask)).toBe(false);
+    expect(sameLane({ lane: "main" }, ask)).toBe(false);
   });
 });

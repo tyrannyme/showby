@@ -54,7 +54,7 @@ export function harness(
   let err = "";
   const home = tempDir();
   const ctx: Context = {
-    env: { SHOWBY_HOME: home, SHOWBY_LANE: "test/lane", ...options.env },
+    env: { SHOWBY_HOME: home, SHOWBY_PROJECT: "test", SHOWBY_LANE: "lane", ...options.env },
     cwd: options.cwd ?? home,
     stdout: {
       write: (text) => {
@@ -71,7 +71,8 @@ export function harness(
 export function makeAsk(overrides: Partial<Ask> = {}): Ask {
   return {
     id: 7,
-    lane: "test/lane",
+    project: "test",
+    lane: "lane",
     question: "Which one?",
     choices: [],
     files: [],
@@ -87,7 +88,8 @@ export function makeAsk(overrides: Partial<Ask> = {}): Ask {
 export function makeLetter(overrides: Partial<Letter> = {}): Letter {
   return {
     id: 1,
-    lane: "test/lane",
+    project: "test",
+    lane: "lane",
     askId: 7,
     question: "Which one?",
     kind: "verdict",
