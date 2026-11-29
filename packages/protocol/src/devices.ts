@@ -38,7 +38,9 @@ export const Session = z.object({
   id: z.number().int(),
   label: z.string(),
   scopes: z.array(Scope),
-  /** Restricts "ask" to lanes matching this pattern, when the grant had one. */
+  /** Restricts it to projects matching this pattern, when the grant had one. */
+  project: z.string().optional(),
+  /** Restricts it to lanes, within the project, matching this pattern. */
   lane: z.string().optional(),
   via: SessionVia,
   createdAt: z.string(),
@@ -53,6 +55,9 @@ export const Passkey = z.object({
   label: z.string(),
   /** What a sign-in with it may do: the scopes of the session that added it. */
   scopes: z.array(Scope),
+  /** The project and lane limits of the session that added it, if any. */
+  project: z.string().optional(),
+  lane: z.string().optional(),
   createdAt: z.string(),
   lastUsedAt: z.string().optional(),
 });

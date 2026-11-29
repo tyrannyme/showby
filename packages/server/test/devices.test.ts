@@ -12,7 +12,7 @@ import {
 import { MAX_JSON_BYTES, createApp } from "../src/app.ts";
 import type { AppDeps } from "../src/contract.ts";
 import { type Algorithm, softAuthenticator } from "./authenticator.ts";
-import { appFetch, memoryBlobs, PERSON_TOKEN } from "./fake.ts";
+import { appFetch, memoryBlobs, PERSON_TOKEN, sha256Hex } from "./fake.ts";
 import { memorySql } from "./sqlite.ts";
 
 const PAGE = "https://showby.example";
@@ -688,6 +688,124 @@ describe("passkeys (D2)", () => {
     expect(r.count("passkey_challenges")).toBeLessThanOrEqual(100);
     const options = await fresh.client.passkeyOptions();
     await fresh.client.passkeySignIn(await key.sign(options, PAGE));
+  });
+});
+
+describe("project limits carry over (D1, D2, D5)", () => {
+  const PNG = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
+    0, 0, 0, 1, 8, 6, 0, 0, 0,
+  ]);
+
+  /** An open ask and an answered one (with its letter) in project "other". */
+  async function otherProject(r: ReturnType<typeof rig>) {
+    const sha = await sha256Hex(PNG);
+    await r.person.putBlob(sha, PNG);
+    const files = [{ name: "dot.png", blob: sha }];
+    const answered = await r.person.ask({ project: "other", lane: "main", question: "A?", files });
+    await r.person.answer({ id: answered.ask.id, verdict: { kind: "text", text: "Yes" } });
+    const open = await r.person.ask({ project: "other", lane: "side", question: "B?", files });
+    const { letters } = await r.person.inbox({ project: "other", lane: "main" });
+    return { sha, open: open.ask.id, answered: answered.ask.id, letter: letters[0]!.id };
+  }
+
+  test("D5: a session from a project-limited token is limited the same way, and cannot reach another project", async () => {
+    const r = rig();
+    const other = await otherProject(r);
+    const { secret } = await r.person.createToken({
+      name: "game agent",
+      scopes: ["ask"],
+      project: "game",
+      lane: "main",
+    });
+    const page = r.browser();
+    const me = await page.client.signIn(secret);
+    expect(me).toMatchObject({ scopes: ["ask"], project: "game", lane: "main" });
+    expect((await page.client.me()).project).toBe("game");
+    expect((await r.person.listSessions()).sessions[0]).toMatchObject({
+      project: "game",
+      lane: "main",
+    });
+    // Another project's letters, asks and files are out of reach by every route.
+    expect((await refused(page.client.inbox({ project: "other", lane: "main" }))).code).toBe(
+      "forbidden",
+    );
+    expect(await page.client.ack({ ids: [other.letter] })).toEqual({ acked: 0 });
+    expect((await refused(page.client.withdraw({ id: other.open }))).code).toBe("not_found");
+    expect((await refused(page.client.getAsk({ id: other.answered }))).code).toBe("forbidden");
+    expect((await refused(page.client.listAsks())).code).toBe("forbidden");
+    expect((await refused(page.client.events())).code).toBe("forbidden");
+    const file = await page.send(`${PAGE}/api/files/${other.answered}/0`);
+    expect(file.status).toBe(403);
+    expect(
+      (
+        await refused(
+          page.client.ask({
+            project: "other",
+            lane: "main",
+            question: "?",
+            files: [{ name: "x.png", blob: other.sha }],
+          }),
+        )
+      ).code,
+    ).toBe("forbidden");
+    // Inside its project it works.
+    const mine = await page.client.ask({
+      project: "game",
+      lane: "main",
+      question: "Mine?",
+      files: [{ name: "x.png", blob: other.sha }],
+    });
+    expect(mine.ask.project).toBe("game");
+    // The person still sees the letter it could not ack.
+    expect((await r.person.inbox({ project: "other", lane: "main" })).letters).toHaveLength(1);
+  });
+
+  test("D1: a pairing passes the project limit on, from a session or a bearer token", async () => {
+    const r = rig();
+    const { secret } = await r.person.createToken({
+      name: "game reviewer",
+      scopes: ["ask", "answer"],
+      project: "game*",
+    });
+    const terminal = createClient({ baseUrl: PAGE, token: secret, fetch: appFetch(r.app) });
+    const fromToken = await terminal.startPairing({ scopes: ["ask", "answer"] });
+    const first = r.browser();
+    expect(await first.client.pair({ secret: secretOf(fromToken.url) })).toMatchObject({
+      project: "game*",
+    });
+    const fromSession = await first.client.startPairing({ scopes: ["ask"] });
+    const second = r.browser();
+    const me = await second.client.pair({ code: fromSession.code });
+    expect(me).toMatchObject({ scopes: ["ask"], project: "game*" });
+    expect((await refused(second.client.inbox({ project: "other", lane: "main" }))).code).toBe(
+      "forbidden",
+    );
+    const { events } = await r.person.events();
+    expect(events.filter((event) => event.type === "device.paired")).toHaveLength(2);
+  });
+
+  test("D2: a passkey added by a project-limited session grants no more", async () => {
+    const r = rig();
+    await otherProject(r);
+    const { secret } = await r.person.createToken({
+      name: "game person",
+      scopes: ["ask", "review"],
+      project: "game",
+    });
+    const page = r.browser();
+    await page.client.signIn(secret);
+    const { key, passkey } = await register(page, -7);
+    expect(passkey).toMatchObject({ scopes: ["ask", "review"], project: "game" });
+    expect((await r.person.listPasskeys()).passkeys[0]!.project).toBe("game");
+    const fresh = r.browser();
+    const me = await fresh.client.passkeySignIn(
+      await key.sign(await fresh.client.passkeyOptions(), PAGE),
+    );
+    expect(me).toMatchObject({ scopes: ["ask", "review"], project: "game" });
+    expect((await refused(fresh.client.inbox({ project: "other", lane: "main" }))).code).toBe(
+      "forbidden",
+    );
   });
 });
 

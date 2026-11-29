@@ -30,6 +30,7 @@ export const DEVICE_TABLES: string[] = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     label TEXT NOT NULL,
     scopes TEXT NOT NULL,
+    project TEXT,
     lane TEXT,
     secret_hash TEXT NOT NULL UNIQUE,
     via TEXT NOT NULL,
@@ -46,6 +47,7 @@ export const DEVICE_TABLES: string[] = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     caller TEXT NOT NULL,
     scopes TEXT NOT NULL,
+    project TEXT,
     lane TEXT,
     label TEXT,
     secret_hash TEXT NOT NULL UNIQUE,
@@ -65,6 +67,7 @@ export const DEVICE_TABLES: string[] = [
     transports TEXT NOT NULL,
     label TEXT NOT NULL,
     scopes TEXT NOT NULL,
+    project TEXT,
     lane TEXT,
     sign_count INTEGER NOT NULL,
     token_id INTEGER,
@@ -102,6 +105,7 @@ interface SessionRow {
   id: number;
   label: string;
   scopes: string;
+  project: string | null;
   lane: string | null;
   via: SessionVia;
   token_id: number | null;
@@ -115,6 +119,7 @@ interface SessionRow {
 interface PairingRow {
   id: number;
   scopes: string;
+  project: string | null;
   lane: string | null;
   label: string | null;
   token_id: number | null;
@@ -131,6 +136,7 @@ interface PasskeyRow {
   transports: string;
   label: string;
   scopes: string;
+  project: string | null;
   lane: string | null;
   sign_count: number;
   token_id: number | null;
@@ -152,6 +158,8 @@ interface Source {
 /** What a new session may do, and where its authority came from. */
 export interface Grant extends Partial<Source> {
   scopes: readonly Scope[];
+  /** The project pattern the grant was limited to, if any. */
+  project?: string | null;
   lane?: string | null;
   via: SessionVia;
   label: string;
@@ -265,6 +273,7 @@ function toSession(row: SessionRow, current?: number): Session {
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
   };
+  if (row.project !== null) session.project = row.project;
   if (row.lane !== null) session.lane = row.lane;
   if (row.id === current) session.current = true;
   return session;
@@ -277,6 +286,8 @@ function toPasskey(row: PasskeyRow): Passkey {
     scopes: JSON.parse(row.scopes) as Scope[],
     createdAt: row.created_at,
   };
+  if (row.project !== null) passkey.project = row.project;
+  if (row.lane !== null) passkey.lane = row.lane;
   if (row.last_used_at !== null) passkey.lastUsedAt = row.last_used_at;
   return passkey;
 }
@@ -335,10 +346,11 @@ export function createDevices(deps: DeviceDeps): {
       const secret = SESSION_PREFIX + base64url(random(32));
       const scopes = [...new Set(grant.scopes)];
       const id = sql.all<{ id: number }>(
-        `INSERT INTO sessions (label, scopes, lane, secret_hash, via, token_id, passkey_id, from_person, created_at, last_used_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO sessions (label, scopes, project, lane, secret_hash, via, token_id, passkey_id, from_person, created_at, last_used_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         cleanLabel(grant.label),
         JSON.stringify(scopes),
+        grant.project ?? null,
         grant.lane ?? null,
         sha256Hex(secret),
         grant.via,
@@ -349,6 +361,7 @@ export function createDevices(deps: DeviceDeps): {
         now,
       )[0]!.id;
       const actor: Actor = { scopes, sessionId: id };
+      if (grant.project) actor.project = grant.project;
       if (grant.lane) actor.lane = grant.lane;
       return { secret, actor };
     });
@@ -479,10 +492,11 @@ export function createDevices(deps: DeviceDeps): {
       const { code, hash } = makeCode();
       const expiresAt = later(now, PAIRING_MS);
       sql.run(
-        `INSERT INTO pairings (caller, scopes, lane, label, secret_hash, code_hash, token_id, passkey_id, from_person, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pairings (caller, scopes, project, lane, label, secret_hash, code_hash, token_id, passkey_id, from_person, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         caller,
         JSON.stringify(scopes),
+        actor.project ?? null,
         actor.lane ?? null,
         input?.label ?? null,
         sha256Hex(secret),
@@ -524,6 +538,7 @@ export function createDevices(deps: DeviceDeps): {
           sql.run("UPDATE sessions SET last_used_at = ? WHERE id = ?", now, row.id);
         }
         const actor: Actor = { scopes: JSON.parse(row.scopes) as Scope[], sessionId: row.id };
+        if (row.project !== null) actor.project = row.project;
         if (row.lane !== null) actor.lane = row.lane;
         return actor;
       });
@@ -568,6 +583,7 @@ export function createDevices(deps: DeviceDeps): {
         const name = cleanLabel(label ?? row.label ?? fallback);
         const made = createSession({
           scopes,
+          project: row.project,
           lane: row.lane,
           via: "pairing",
           label: name,
@@ -671,14 +687,15 @@ export function createDevices(deps: DeviceDeps): {
         }
         const from = sourceOf(actor, now);
         const id = sql.all<{ id: number }>(
-          `INSERT INTO passkeys (credential_id, public_key, algorithm, transports, label, scopes, lane, sign_count, token_id, from_person, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+          `INSERT INTO passkeys (credential_id, public_key, algorithm, transports, label, scopes, project, lane, sign_count, token_id, from_person, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
           passkey.credentialId,
           passkey.publicKey,
           passkey.algorithm,
           JSON.stringify(passkey.transports),
           cleanLabel(passkey.label),
           JSON.stringify([...new Set(actor.scopes)]),
+          actor.project ?? null,
           actor.lane ?? null,
           passkey.signCount,
           from.tokenId,
@@ -704,6 +721,7 @@ export function createDevices(deps: DeviceDeps): {
         );
         return createSession({
           scopes: JSON.parse(row.scopes) as Scope[],
+          project: row.project,
           lane: row.lane,
           via: "passkey",
           label,

@@ -575,6 +575,7 @@ export function createApp(deps: AppDeps): App {
 function grantOf(actor: Actor, label: string): Grant {
   return {
     scopes: actor.scopes,
+    project: actor.project ?? null,
     lane: actor.lane ?? null,
     via: "token",
     label,

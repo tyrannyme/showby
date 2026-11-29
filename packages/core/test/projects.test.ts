@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Actor } from "@showby/protocol";
-import { createCore, migrate, PERSON, sha256Hex } from "../src/index.ts";
+import { createCore, migrate, PERSON, SCHEMA_VERSION, sha256Hex } from "../src/index.ts";
 import { memorySql, refusal, rig, type Rig } from "./helpers.ts";
 
 function windowIds(r: Rig): number[] {
@@ -418,6 +418,6 @@ describe("the migration to projects", () => {
     core.migrate();
     migrate(sql);
     expect(sql.all("SELECT id, project, lane FROM asks ORDER BY id")).toEqual(before);
-    expect(sql.all("SELECT version FROM schema_version")).toEqual([{ version: 3 }]);
+    expect(sql.all("SELECT version FROM schema_version")).toEqual([{ version: SCHEMA_VERSION }]);
   });
 });

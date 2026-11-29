@@ -28,6 +28,13 @@ export function drawQr(text: string): string {
   return lines.join("\n");
 }
 
+/** "  project game  lane main/*", or nothing when the device may go anywhere. */
+function limits(device: { project?: string; lane?: string }): string {
+  const project = device.project ? `  project ${device.project}` : "";
+  const lane = device.lane ? `  lane ${device.lane}` : "";
+  return project + lane;
+}
+
 export async function signin(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("signin", argv, {
     label: { type: "string" },
@@ -68,6 +75,8 @@ export async function signin(argv: string[], ctx: Context): Promise<number> {
     ctx.stdout,
     `They work once, for the next ${minutes} minutes. The device will be able to: ${granted.join(", ")}.`,
   );
+  const limit = limits(me).trim();
+  if (limit) line(ctx.stdout, `Like this login, it is limited to ${limit.replace(/  /g, ", ")}.`);
   line(ctx.stderr, "Making a new link or code replaces this one.");
   return EXIT.done;
 }
@@ -117,7 +126,7 @@ export async function devices(argv: string[], ctx: Context): Promise<number> {
   } else {
     line(ctx.stdout, "Signed-in devices:");
     for (const s of sessions) {
-      const lane = s.lane ? `  lane ${s.lane}` : "";
+      const lane = limits(s);
       line(
         ctx.stdout,
         `${String(s.id).padStart(4)}  ${s.label}  ${s.scopes.join(",")}${lane}  by ${s.via}, last used ${s.lastUsedAt}`,
@@ -130,7 +139,7 @@ export async function devices(argv: string[], ctx: Context): Promise<number> {
       const used = p.lastUsedAt ? `last used ${p.lastUsedAt}` : "never used";
       line(
         ctx.stdout,
-        `${String(p.id).padStart(4)}  ${p.label}  ${p.scopes.join(",")}  added ${p.createdAt}, ${used}`,
+        `${String(p.id).padStart(4)}  ${p.label}  ${p.scopes.join(",")}${limits(p)}  added ${p.createdAt}, ${used}`,
       );
     }
   }

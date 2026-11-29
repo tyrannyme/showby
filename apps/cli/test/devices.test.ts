@@ -110,6 +110,17 @@ describe("showby devices", () => {
     expect(h.out()).toContain("   1  Laptop  answer  added 2026-11-28T09:00:00.000Z, never used");
   });
 
+  test("D4: a device's project and lane limits are shown where it has them", async () => {
+    const client = fakeClient({
+      listSessions: () => ({ sessions: [{ ...sessions[0], project: "game", lane: "main" }] }),
+      listPasskeys: () => ({ passkeys: [{ ...passkeys[0], project: "game" }] }),
+    });
+    const h = harness(client);
+    expect(await h.run(["devices"])).toBe(0);
+    expect(h.out()).toContain("Chrome on Android  answer  project game  lane main  by pairing");
+    expect(h.out()).toContain("Laptop  answer  project game  added");
+  });
+
   test("D4: revoke signs a device out by its id", async () => {
     const client = fakeClient({ revokeSession: () => ({ revoked: true }) });
     const h = harness(client);
