@@ -129,7 +129,7 @@ describe("asking", () => {
     expect(r.ask({ thing: "d", after: 999 }).warnings[0]).toContain("no ask 999");
     const cross = r.ask({ thing: "e", after: other.id });
     expect(cross.replaced).toEqual([]);
-    expect(cross.warnings[0]).toContain("lane-b");
+    expect(cross.warnings[0]).toContain("another lane");
   });
 
   test("A5: a lane withdraws its unanswered ask; an answered one cannot be withdrawn", () => {

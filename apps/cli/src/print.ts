@@ -1,8 +1,15 @@
 // Human text for asks and letters. Machine output is the protocol's JSON as-is.
 import type { Ask, Letter, VerdictInput } from "@showby/protocol";
 
+/** "1 file", "2 files". */
+export function count(n: number, noun: string, plural = `${noun}s`): string {
+  return `${n} ${n === 1 ? noun : plural}`;
+}
+
 /** One line saying where an ask stands, e.g. "ask 12 is open, in the window". */
 export function askState(ask: Ask): string {
+  if (ask.state === "held")
+    return `ask ${ask.id} is held for a second look before the person sees it`;
   const place = ask.place ? `, ${placeWords(ask)}` : "";
   return `ask ${ask.id} is ${ask.state}${place}`;
 }

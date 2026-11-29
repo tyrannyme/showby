@@ -62,6 +62,9 @@ export type AskState = z.infer<typeof AskState>;
 export const Place = z.enum(["window", "queued", "behind", "snoozed"]);
 export type Place = z.infer<typeof Place>;
 
+/** The longest "not now": a year. */
+export const NOT_NOW_MAX_MINUTES = 365 * 24 * 60;
+
 export const VerdictInput = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("choice"),
@@ -73,8 +76,8 @@ export const VerdictInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("text"), text: Line }),
   z.object({
     kind: z.literal("not_now"),
-    /** How long to put the ask back for. Defaults to the setting. */
-    minutes: z.number().positive().optional(),
+    /** How long to put the ask back for, at most a year. Defaults to the setting. */
+    minutes: z.number().positive().max(NOT_NOW_MAX_MINUTES).optional(),
   }),
   z.object({
     kind: z.literal("custom"),
@@ -237,7 +240,7 @@ export const Settings = z.object({
   /** Lanes held for a second look. `*` matches any run of characters. */
   heldLanes: z.array(z.string()),
   /** How long "not now" puts an ask back. */
-  notNowMinutes: z.number().positive(),
+  notNowMinutes: z.number().positive().max(NOT_NOW_MAX_MINUTES),
   theme: z.object({
     follow: z.enum(["system", "light", "dark"]),
     light: z.string(),

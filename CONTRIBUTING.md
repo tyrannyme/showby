@@ -30,8 +30,12 @@ You need [Bun](https://bun.sh) 1.4.1 or later. Nothing else.
 git clone https://github.com/tyrannyme/showby.git
 cd showby
 bun install
-bun run dev        # runs showby serve from source
+bun run dev            # runs showby serve from source
+bun run build          # builds the page only, into packages/web/dist
+bun run build:binary   # builds the page, then the showby binaries
 ```
+
+From source, the command line is `bun run apps/cli/src/main.ts <command>`.
 
 ## The checks
 

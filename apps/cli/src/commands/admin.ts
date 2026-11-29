@@ -1,10 +1,11 @@
-// Settings-level commands: tokens, plugins, themes.
+// Admin commands: tokens, plugins, themes.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, relative, resolve, sep } from "node:path";
 import { PluginManifest, Scope, Theme } from "@showby/protocol";
 import { id, parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect } from "../session.ts";
+import { count } from "../print.ts";
 import { uploadFiles } from "./ask.ts";
 
 function sub(command: string, argv: string[], verbs: string[]): [string, string[]] {
@@ -37,7 +38,7 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
     if (!name || scopes.length === 0) {
       throw new Exit(
         EXIT.error,
-        'showby token new needs a name and at least one --scope, such as: showby token new agent --scope ask --lane "repo/*"',
+        'showby token new needs a name and at least one --scope, such as: showby token new agent --scope ask --scope watch --lane "repo/*"',
       );
     }
     for (const scope of scopes) {
@@ -62,8 +63,12 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
     const { client } = await connect(ctx);
     const { tokens } = await client.listTokens();
     if (values.json) json(ctx.stdout, { tokens });
-    else if (tokens.length === 0) line(ctx.stdout, "no tokens");
-    else {
+    else if (tokens.length === 0) {
+      line(
+        ctx.stdout,
+        "no tokens yet; make one with: showby token new NAME --scope ask --scope watch",
+      );
+    } else {
       for (const t of tokens) {
         const lane = t.lane ? `  lane ${t.lane}` : "";
         line(ctx.stdout, `${String(t.id).padStart(4)}  ${t.name}  ${t.scopes.join(",")}${lane}`);
@@ -93,7 +98,10 @@ function walk(root: string, dir = root): string[] {
 
 export async function plugin(argv: string[], ctx: Context): Promise<number> {
   const [verb, rest] = sub("plugin", argv, ["add", "list", "enable", "disable", "remove"]);
-  const { values, positionals } = parse("plugin", rest, { json: { type: "boolean" } });
+  const { values, positionals } = parse("plugin", rest, {
+    enable: { type: "boolean" },
+    json: { type: "boolean" },
+  });
   if (verb === "add") {
     if (!positionals[0])
       throw new Exit(EXIT.error, "showby plugin add needs a folder holding showby.json.");
@@ -118,13 +126,20 @@ export async function plugin(argv: string[], ctx: Context): Promise<number> {
       blob: file.input.blob,
       mime: file.input.mime,
     }));
-    const installed = await client.putPlugin({ manifest, files });
+    let installed = await client.putPlugin({ manifest, files });
+    if (values.enable && !installed.enabled) {
+      installed = await client.setPluginEnabled({ id: manifest.id, enabled: true });
+    }
     if (values.json) json(ctx.stdout, installed);
-    else
+    else {
+      const what = `plugin ${manifest.id} ${manifest.version} (${count(files.length, "file")})`;
       line(
         ctx.stdout,
-        `installed plugin ${manifest.id} ${manifest.version} with ${files.length} files`,
+        installed.enabled
+          ? `installed ${what}; it is on`
+          : `installed ${what}; it is off until you turn it on, once you have read it: showby plugin enable ${manifest.id}`,
       );
+    }
     return EXIT.done;
   }
   const { client } = await connect(ctx);
@@ -134,7 +149,7 @@ export async function plugin(argv: string[], ctx: Context): Promise<number> {
     else if (plugins.length === 0) line(ctx.stdout, "no plugins installed");
     else {
       for (const p of plugins) {
-        const state = p.enabled ? "enabled" : "disabled";
+        const state = p.enabled ? "on" : "off";
         line(ctx.stdout, `${p.manifest.id}  ${p.manifest.version}  ${state}  ${p.manifest.name}`);
       }
     }
@@ -152,7 +167,7 @@ export async function plugin(argv: string[], ctx: Context): Promise<number> {
     return EXIT.done;
   }
   const done = await client.setPluginEnabled({ id: pluginId, enabled: verb === "enable" });
-  line(ctx.stdout, `${done.manifest.id} is ${done.enabled ? "enabled" : "disabled"}`);
+  line(ctx.stdout, `plugin ${done.manifest.id} is ${done.enabled ? "on" : "off"}`);
   return EXIT.done;
 }
 

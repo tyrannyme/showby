@@ -38,7 +38,7 @@ These follow from the product requirements. Change one only by changing the requ
 - An ask's id is an integer that only grows. Nothing is deleted; states change (H1).
 - Every change appends an event to the feed. The feed is the history of an ask (H2) and what outside programs follow (X4).
 - A take's bytes are stored by SHA-256 when uploaded, before the ask exists, so the record never depends on the original files (H4).
-- A take too large for one request goes up in parts, each stored under its own SHA-256 with `PUT /api/blobs/<sha256>?part` and not registered, then `POST /api/blobs/<sha256>/join` streams them together, checks the whole against its name and registers it. The server keeps no upload state, so an upload resumes by sending only the missing parts.
+- A file over 32 MiB goes up in parts of 32 MiB, so no request comes near Cloudflare's body limit. Each part is stored under its own SHA-256 with `PUT /api/blobs/<sha256>?part` and not registered, then `POST /api/blobs/<sha256>/join` streams them together, checks the whole against its name and registers it. The server keeps no upload state, so an upload resumes by sending only the missing parts.
 
 ### Asking
 
@@ -63,16 +63,17 @@ These follow from the product requirements. Change one only by changing the requ
 
 ### Wakes
 
-- A wake command never leaves the agent's machine (B5). `showby ask --wake` stores the command in the local state directory, keyed by server and ask id.
-- The waker follows the lane's inbox. When a letter arrives for an ask with a stored wake, it runs the command, then marks the wake done locally. It does not ack the letter; the woken agent does that when it reads its answers.
-- Wakes are files on disk, so they survive restarts. A waker that starts checks every stored wake against the server (B3).
-- `showby serve` runs a waker in the same process. With a remote Showby, `showby ask --wake` starts one in the background if none is running.
+- A wake command never leaves the agent's machine (B5). `showby ask --wake` stores it as a file in `wakes/` in the local state directory, keyed by server and ask id. A waker claims a wake by renaming it into `wakes/running/`, so two wakers never run the same one, and afterwards moves it to `wakes/done/`, `wakes/failed/` or `wakes/dropped/`. Nothing is deleted.
+- For each server with waiting wakes, the waker holds one WebSocket to `/api/live`. It reads the inbox of every lane with a waiting wake when the socket opens, when a message with a sequence number arrives, when a new wake file appears, and every five minutes. Between those it sends no requests, so a hosted Showby can sleep. Only if the socket cannot be opened at all, but the server answers, does it long-poll the inbox for five minutes and then try the socket again. A server that does not answer is tried again after a backoff of up to a minute.
+- When a letter arrives for an ask with a waiting wake, the waker runs the command in the folder where the agent asked, with `SHOWBY_ASK`, `SHOWBY_LANE`, `SHOWBY_URL` and `SHOWBY_LETTER` set: `sh -c` on Linux and macOS, and on Windows `cmd /d /s /c` with the whole command wrapped in one pair of quotes, which `cmd` removes. Exit 0 moves the wake to `done`. Any other exit is retried with backoff (5 s, 10 s, 20 s, 40 s), using the letter it kept, and after 5 runs in all the wake moves to `failed`. The waker never acks the letter; the woken agent does that when it reads its answers.
+- Wakes are files, so they survive restarts. A waker that starts, and every five minutes after, looks up the ask of each waiting wake (B3). A withdrawn ask's wake moves to `dropped`. A superseded ask's wake follows `replacedBy` to the newest ask and waits for that one, since the agent asked again about the same thing; if that ask has a wake of its own, the old one is dropped instead. An answered or returned ask whose letter was already read, as by `showby wait`, has its wake dropped. This check needs the `watch` scope; with a token that lacks it, the waker skips it, and only wakes whose letter arrives ever leave `wakes/`.
+- `showby serve` runs a waker in the same process. With a remote Showby, `showby ask --wake` starts one in the background if none is running; `showby waker` runs one by hand, and `showby waker --once` checks every wake once and exits.
 
 ### Who may do what
 
 - Scopes are `ask`, `review`, `answer`, `watch` and `admin`. Each operation needs one, named in `OPERATIONS`.
 - **Open mode** is the person's own machine: the server listens on loopback, every request is the person, and requests whose `Host` is not a loopback name are refused. That stops a proxy or a rebinding page from borrowing the trust.
-- **Remote mode** needs a token on every request (W5). The person's token comes from the environment (`SHOWBY_PERSON_TOKEN`); other tokens are made with `createToken` and stored hashed. With no usable person token the server answers everything with `closed` (W6).
+- **Remote mode** needs a token on every request (W5). It does not change where the server listens: that is `--host`, loopback unless given. To serve other machines, listen on a private address such as the machine's Tailscale address, or keep loopback and put `tailscale serve` in front. The person's token comes from the environment (`SHOWBY_PERSON_TOKEN`); other tokens are made with `createToken` and stored hashed. With no usable person token the server answers everything with `closed` (W6).
 - A browser exchanges a token for an HttpOnly cookie at `/api/session`, so `<video src>` works.
 
 ### Plugins and themes
@@ -95,18 +96,27 @@ showby wait [--ask ID] [--lane L] [--timeout SECONDS] [--json]
 showby withdraw <id>
 showby status [--lane L] [--json]
 showby show <id> [--json]
-showby held [--json]
+showby held [--json]                            the held lane patterns and the held asks
 showby release <id> [--question TEXT]
 showby return <id> --reason TEXT
+showby hold <lane pattern>                      hold new asks from matching lanes
+showby unhold <lane pattern>
+showby settings [--json]                        print every setting
+showby settings set <key> <value>               windowSeconds, laneFront, laneWaiting,
+                                                notNowMinutes, price.clipExtra, price.soundExtra,
+                                                price.picture, price.page, price.unknown
 showby waker [--once]
 showby login <url> [--token T]                  remember a remote Showby
 showby token new <name> --scope S... [--lane PATTERN] | list | revoke <id>
-showby plugin add <dir> | list | enable <id> | disable <id> | remove <id>
+showby plugin add <dir> [--enable] | list | enable <id> | disable <id> | remove <id>
 showby theme add <file> | list | use <id>
 showby open                                     open the page in a browser
 ```
 
 - `--options` makes each file a choice, labelled A, B, C or by `--label`.
+- `showby serve --remote` without `--host` still listens only on 127.0.0.1, and says so on stderr.
+- `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold` and `settings set` need `admin`.
+- `plugin add` installs a plugin turned off and prints the command that turns it on; `--enable` does both (X6).
 - The server comes from `SHOWBY_URL`, then the saved login, then `http://127.0.0.1:4747`. The token comes from `SHOWBY_TOKEN`, then the saved login.
 - The lane comes from `--lane`, then `SHOWBY_LANE`, then `<repository folder>/<branch>` inside a git checkout, then the current folder's name.
 - With the default local server and nothing listening, a command starts `showby serve` in the background first, so asking works with nothing running (U1).

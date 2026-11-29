@@ -27,6 +27,9 @@ function fakeBucket(minPart: number) {
     async put(key, value) {
       objects.set(key, value.slice());
     },
+    async delete(key) {
+      objects.delete(key);
+    },
     async createMultipartUpload(key): Promise<R2MultipartUploadLike> {
       const id = crypto.randomUUID();
       open.add(id);
@@ -112,6 +115,15 @@ describe("the R2 Blobs adapter", () => {
       expect(await blobs.head(SHA)).toBeNull();
       expect(bucket.open.size).toBe(0);
     }
+  });
+
+  test("a blob can be deleted, and deleting a missing one is fine", async () => {
+    const bucket = fakeBucket(16);
+    const blobs = createBlobs(bucket, 16);
+    await blobs.put(SHA, streamOf([bytes(5)]));
+    await blobs.delete!(SHA);
+    expect(await blobs.head(SHA)).toBeNull();
+    await blobs.delete!(SHA);
   });
 
   test("a missing blob reads as null", async () => {

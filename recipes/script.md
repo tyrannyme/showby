@@ -39,6 +39,14 @@ Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out. Add 
 showby ask "Approve the mix?" mix.wav --thing mix --wake "./after-review.sh"
 ```
 
+On Windows the waker runs the command with `cmd /d /s /c`, wrapping it whole in one pair of quotes that `cmd` removes, so write it as you would at a `cmd` prompt, such as `--wake "after-review.cmd"`.
+
+If you ask again about the same `--thing`, the new ask replaces the old one and the wake moves to the new ask. A wake whose ask is withdrawn, or whose answer was already read with `showby answers` or `showby wait`, is moved to `wakes/dropped` (on a remote Showby, that check needs the `watch` scope).
+
 Running the wake does not mark the answer read. Have the command run `showby answers` when it acts on the answer, or the answer is shown again next time. A command that exits with anything but 0 is tried up to 5 times in all over about a minute, then recorded under `wakes/failed` in Showby's data folder.
 
 Wakes are kept on this machine and survive a restart. `showby serve` runs the waker; with a remote Showby, `showby ask --wake` starts one in the background, and `showby waker` runs one by hand.
+
+## 3. From another machine
+
+With a remote Showby, ask the person for a token made with `showby token new <name> --scope ask --scope watch`, then set `SHOWBY_URL` and `SHOWBY_TOKEN`, or run `showby login <url> --token <token>`. `ask` covers asking, answers and withdrawing; `watch` adds `showby status` and lets the waker clear wakes for withdrawn or replaced asks, and can read every lane's asks. To keep lanes apart, the person gives `--scope ask` only.

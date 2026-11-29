@@ -1,5 +1,5 @@
 // The core's Blobs on disk: <root>/<first two hex>/<sha256>.
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Blobs } from "@showby/core";
 
@@ -30,7 +30,7 @@ export function diskBlobs(root: string): Blobs {
     async put(sha256, body) {
       const path = pathOf(sha256);
       const dir = join(root, sha256.slice(0, 2));
-      await mkdir(dir, { recursive: true });
+      await mkdir(dir, { recursive: true, mode: 0o700 });
       // The temp file sits beside the final one, so the rename stays on one
       // disk and is atomic.
       const temp = join(dir, `.${sha256}.${crypto.randomUUID()}.part`);
@@ -45,6 +45,8 @@ export function diskBlobs(root: string): Blobs {
         }
         open = false;
         await sink.end();
+        // A take is the person's own; nobody else on the machine reads it.
+        if (process.platform !== "win32") await chmod(temp, 0o600);
         try {
           await rename(temp, path);
         } catch (error) {
@@ -65,6 +67,10 @@ export function diskBlobs(root: string): Blobs {
         await rm(temp, { force: true });
         throw error;
       }
+    },
+
+    async delete(sha256) {
+      await rm(pathOf(sha256), { force: true });
     },
 
     async get(sha256, range) {

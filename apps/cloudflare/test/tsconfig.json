@@ -1,5 +1,5 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": { "types": ["bun"] },
-  "include": [".", "../src/sql.ts", "../src/blobs.ts"]
+  "include": [".", "../src/sql.ts", "../src/blobs.ts", "../src/origin.ts"]
 }

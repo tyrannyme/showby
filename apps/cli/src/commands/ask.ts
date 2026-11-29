@@ -5,7 +5,7 @@ import type { AskInput, Choice, FileInput, ShowbyClient } from "@showby/protocol
 import { parse } from "../args.ts";
 import { resolveLane } from "../config.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
-import { askState } from "../print.ts";
+import { askState, count } from "../print.ts";
 import { connect } from "../session.ts";
 import { addWake, lockHolder } from "../waker/store.ts";
 import { finishWait } from "./letters.ts";
@@ -18,8 +18,8 @@ export async function sha256File(path: string): Promise<string> {
 }
 
 /** A, B, … Z, then the --label values in their place where given. */
-export function optionLabels(count: number, labels: string[] = []): string[] {
-  return Array.from({ length: count }, (_, i) => labels[i] ?? String.fromCharCode(65 + i));
+export function optionLabels(n: number, labels: string[] = []): string[] {
+  return Array.from({ length: n }, (_, i) => labels[i] ?? String.fromCharCode(65 + i));
 }
 
 export interface UploadedFile {
@@ -104,7 +104,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
   if (labels.length > paths.length) {
     throw new Exit(
       EXIT.error,
-      `There are ${labels.length} --label values for ${paths.length} files; give one per file at most.`,
+      `There are ${count(labels.length, "--label value")} for ${count(paths.length, "file")}; give one per file at most.`,
     );
   }
   const fileLabels = values.options ? optionLabels(paths.length, labels) : labels;

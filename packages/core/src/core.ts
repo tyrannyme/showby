@@ -2,6 +2,7 @@
 // runs in one transaction against the Sql port. Refusals are ShowbyErrors.
 import {
   DEFAULT_SETTINGS,
+  NOT_NOW_MAX_MINUTES,
   OPERATIONS,
   Settings as SettingsSchema,
   ShowbyError,
@@ -126,8 +127,12 @@ function opt<T>(value: T | null): T | undefined {
   return value === null ? undefined : value;
 }
 
+/** `iso` plus a "not now", held between a minute and a year whatever is asked. */
 function addMinutes(iso: string, minutes: number): string {
-  return new Date(Date.parse(iso) + minutes * 60_000).toISOString();
+  const bounded = Number.isFinite(minutes)
+    ? Math.min(Math.max(minutes, 1), NOT_NOW_MAX_MINUTES)
+    : NOT_NOW_MAX_MINUTES;
+  return new Date(Date.parse(iso) + bounded * 60_000).toISOString();
 }
 
 function ids(list: number[]): string {
@@ -143,6 +148,11 @@ function requireScope(actor: Actor, scope: Scope | null, name: string) {
       hint: `Use a token with the "${scope}" scope, or make one with: showby token new NAME --scope ${scope}`,
     },
   );
+}
+
+/** Whether a lane-restricted token can see `lane`. */
+function canSeeLane(actor: Actor, lane: string): boolean {
+  return actor.lane === undefined || matchesPattern(actor.lane, lane);
 }
 
 function requireLane(actor: Actor, lane: string) {
@@ -226,6 +236,12 @@ function refuseUnlessOpen(row: AskRow, doing: string) {
   throw new ShowbyError("conflict", `Ask ${row.id} cannot be ${doing}: ${why}.`);
 }
 
+function noSuchAsk(id: number): ShowbyError {
+  return new ShowbyError("not_found", `There is no ask ${id}.`, {
+    hint: "Check the id with: showby status",
+  });
+}
+
 function validatePluginPath(path: string) {
   const parts = path.split("/");
   if (
@@ -296,11 +312,7 @@ export function createCore(deps: CoreDeps): Core {
 
   function askRow(id: number): AskRow {
     const row = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", id));
-    if (!row) {
-      throw new ShowbyError("not_found", `There is no ask ${id}.`, {
-        hint: "Check the id with: showby status",
-      });
-    }
+    if (!row) throw noSuchAsk(id);
     return row;
   }
 
@@ -522,12 +534,14 @@ export function createCore(deps: CoreDeps): Core {
         (r) => (input.thing !== undefined && r.thing === input.thing) || r.id === input.after,
       );
       if (input.after !== undefined && !replaced.some((r) => r.id === input.after)) {
-        const named = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", input.after));
+        const found = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", input.after));
+        // An ask outside the token's lanes is as good as missing.
+        const named = found && canSeeLane(actor, found.lane) ? found : undefined;
         warnings.push(
           !named
             ? `There is no ask ${input.after}, so --after replaced nothing.`
             : named.lane !== input.lane
-              ? `Ask ${input.after} is in lane "${named.lane}", not "${input.lane}", so --after replaced nothing.`
+              ? `Ask ${input.after} is in another lane, not "${input.lane}", so --after replaced nothing.`
               : `Ask ${input.after} is ${named.state}, so --after replaced nothing.`,
         );
       }
@@ -612,7 +626,8 @@ export function createCore(deps: CoreDeps): Core {
 
     withdraw(actor, input, now) {
       const row = askRow(input.id);
-      requireLane(actor, row.lane);
+      // An ask outside the token's lanes is answered as if it did not exist.
+      if (!canSeeLane(actor, row.lane)) throw noSuchAsk(input.id);
       if (row.state !== "open" && row.state !== "held") {
         throw new ShowbyError(
           "conflict",
@@ -647,9 +662,8 @@ export function createCore(deps: CoreDeps): Core {
             id,
           ),
         );
-        if (!row) continue;
-        requireLane(actor, row.lane);
-        if (row.acked_at !== null) continue;
+        // A letter outside the token's lanes is skipped as if it did not exist.
+        if (!row || !canSeeLane(actor, row.lane) || row.acked_at !== null) continue;
         sql.run("UPDATE letters SET acked_at = ? WHERE id = ?", now, id);
         acked++;
       }

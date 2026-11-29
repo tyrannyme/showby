@@ -76,12 +76,14 @@ Use the page's CSS custom properties (`--foreground`, `--background`, `--muted`,
 ## 4. Install it
 
 ```sh
-showby plugin add ./stars      # uploads the folder; installing again replaces it
+showby plugin add ./stars             # uploads the folder, turned off; installing again replaces it
+showby plugin enable stars            # turn it on
+showby plugin add ./stars --enable    # or both at once
 showby plugin list
-showby plugin disable stars    # or enable, or remove
+showby plugin disable stars           # or remove
 ```
 
-The person turns a plugin on; nothing turns on by itself. The page picks up the change at once.
+The person turns a plugin on; nothing turns on by itself, and `showby plugin add` says so and prints the command that does. The page picks up the change at once.
 
 ## Prices for new kinds
 

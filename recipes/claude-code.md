@@ -19,6 +19,7 @@ The agent runs `showby ask --wake` itself, so its shell expands `$CLAUDE_CODE_SE
 - **The session id.** Claude Code sets `CLAUDE_CODE_SESSION_ID` in every command it runs. Checked: inside `claude -p`, `printenv CLAUDE_CODE_SESSION_ID` printed the same id that `--output-format json` reported as `session_id`.
 - **The resume.** `claude --resume <id> -p "<prompt>"` adds a turn to that same session and exits. Checked: the resumed run kept the session id, remembered the earlier turn, and answered the new prompt. It also worked from another folder and from inside another Claude Code session's environment, which is where a waker started by `showby ask` runs.
 - **Permissions.** A resumed session does not keep the mode it had; it uses your settings and the flags in the command. Checked: a session started with `--permission-mode acceptEdits` and resumed without the flag had its file write denied. Put the mode in the wake. `bypassPermissions` works too, but the woken agent then acts with no checks at all.
+- **A redo.** If the agent asks again about the same `--thing` after it stopped, the new ask replaces the old one and the stored wake moves to the new ask, so it still wakes once, for the newest answer.
 
 ## 3. A session that is still open
 
@@ -30,8 +31,12 @@ What was not checked: an idle Claude Code terminal appearing in that list. `--he
 
 ## On Windows
 
-The waker runs wake commands with `cmd.exe`, which has no `grep`. Use `findstr` instead (not yet checked on Windows):
+The waker runs wake commands with `cmd.exe`, which has no `grep`, so use `findstr` instead. The waker wraps the whole command in one more pair of quotes and runs `cmd /d /s /c`, which removes exactly that pair, so the quotes inside reach `claude` as written. Not yet checked on Windows:
 
 ```
 --wake "claude agents --json | findstr /c:$CLAUDE_CODE_SESSION_ID >nul && exit 1 || claude --resume $CLAUDE_CODE_SESSION_ID -p \"Showby has an answer for you. Run showby answers and carry on.\" --permission-mode acceptEdits"
 ```
+
+## On another machine
+
+With a remote Showby, give the agent its own token, made by the person with `showby token new <name> --scope ask --scope watch`, and set `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment or run `showby login <url> --token <token>`. `watch` lets `showby status` work and lets the waker clear wakes for withdrawn or replaced asks; it can also read every lane's asks, so to keep lanes apart, make the token with `--scope ask` only.

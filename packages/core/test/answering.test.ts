@@ -71,6 +71,35 @@ describe("answering", () => {
     ).toBeUndefined();
   });
 
+  test("R3: not now is at most a year, and a huge one never brings the ask straight back", () => {
+    const r = rig();
+    const a = r.ask({}).ask;
+    for (const minutes of [1e12, Number.MAX_VALUE, 365 * 24 * 60 + 1]) {
+      const error = refusal(() =>
+        r.core.answer(PERSON, { id: a.id, verdict: { kind: "not_now", minutes } }),
+      );
+      expect(error.code).toBe("invalid");
+    }
+    const year = 365 * 24 * 60 * 60_000;
+    const longest = r.core.answer(PERSON, {
+      id: a.id,
+      verdict: { kind: "not_now", minutes: 365 * 24 * 60 },
+    });
+    expect(Date.parse(longest.snoozedUntil!) - Date.parse(r.now())).toBe(year);
+
+    // A setting stored before the bound existed is held to a year too.
+    r.sql.run(
+      "INSERT INTO settings (id, value) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET value = excluded.value",
+      JSON.stringify({ notNowMinutes: 1e300 }),
+    );
+    const b = r.ask({ thing: "b" }).ask;
+    const snoozed = r.core.answer(PERSON, { id: b.id, verdict: { kind: "not_now" } });
+    expect(snoozed.place).toBe("snoozed");
+    expect(Date.parse(snoozed.snoozedUntil!) - Date.parse(r.now())).toBe(year);
+    r.advance(60);
+    expect(r.core.queue(PERSON, undefined).window.map((ask) => ask.id)).not.toContain(b.id);
+  });
+
   test("R3: a choice must exist", () => {
     const r = rig();
     const ask = withChoices(r);

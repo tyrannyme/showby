@@ -20,6 +20,7 @@ export interface R2BucketLike {
   ): Promise<{ body: ReadableStream<Uint8Array>; size: number } | null>;
   put(key: string, value: Uint8Array): Promise<unknown>;
   createMultipartUpload(key: string): Promise<R2MultipartUploadLike>;
+  delete(key: string): Promise<void>;
 }
 
 export interface R2MultipartUploadLike {
@@ -49,6 +50,11 @@ export function createBlobs(bucket: R2BucketLike, partSize = PART_SIZE): Blobs {
       );
       // `size` is the whole blob's size, so a ranged reply can state the total.
       return object ? { body: object.body, size: object.size } : null;
+    },
+
+    async delete(sha256) {
+      // R2 does not mind deleting a key that is not there.
+      await bucket.delete(key(sha256));
     },
 
     async put(sha256, body) {

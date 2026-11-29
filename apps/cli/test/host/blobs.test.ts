@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { diskBlobs } from "../../src/host/blobs.ts";
@@ -44,6 +44,27 @@ describe("Blobs adapter", () => {
     // Storing it again is harmless.
     expect(await blobs.put(id, streamOf(bytes))).toEqual({ size: 20 });
     expect(allFiles()).toEqual([id]);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "a stored blob and its folder are readable by the owner only",
+    async () => {
+      const blobs = setup();
+      const id = sha(bytes);
+      await blobs.put(id, streamOf(bytes));
+      expect(statSync(join(dir, id.slice(0, 2), id)).mode & 0o777).toBe(0o600);
+      expect(statSync(join(dir, id.slice(0, 2))).mode & 0o777).toBe(0o700);
+    },
+  );
+
+  test("deletes a blob, and deleting a missing one is fine", async () => {
+    const blobs = setup();
+    const id = sha(bytes);
+    await blobs.put(id, streamOf(bytes));
+    await blobs.delete!(id);
+    expect(await blobs.head(id)).toBeNull();
+    await blobs.delete!(id);
+    await expect(blobs.delete!("../x")).rejects.toThrow();
   });
 
   test("reads a range", async () => {

@@ -118,7 +118,7 @@ Lane "my-game/main" already has 4 unanswered asks (2, 3, 4, 5), its limit of 4.
 Name what the ask is about with --thing NAME: asking again about the same thing replaces the earlier ask instead of adding one. Or withdraw an ask that matters less: showby withdraw ID
 ```
 
-`showby status` lists the lane's unanswered asks, `showby show <id>` one ask and its history, and `showby withdraw <id>` takes one back.
+`showby status` lists the lane's unanswered asks, `showby show <id>` one ask and its history, and `showby withdraw <id>` takes one back. The pace numbers are settings: `showby settings` prints them, and `showby settings set windowSeconds 900` or `showby settings set laneWaiting 5` changes one.
 
 ### Getting the answer
 
@@ -148,14 +148,22 @@ ask 8 is open, waiting behind its lane's first ask
   wake: runs when the answer arrives (~/.local/share/showby/wakes/<server>-8.json)
 ```
 
-The command gets `SHOWBY_ASK`, `SHOWBY_LANE`, `SHOWBY_URL` and `SHOWBY_LETTER` (the answer as JSON). Wakes are files on disk, so they survive a restart. `showby serve` runs the waker; with a remote Showby, `showby ask --wake` starts one in the background. Each [recipe](recipes/) gives the exact wake command that resumes that tool's session, and says how it avoids waking a session that is still open.
+The command gets `SHOWBY_ASK`, `SHOWBY_LANE`, `SHOWBY_URL` and `SHOWBY_LETTER` (the answer as JSON). Wakes are files on disk, so they survive a restart. If the ask is replaced by a new ask about the same thing, its wake moves to the new one; if it is withdrawn, or its answer was already read, the wake is dropped. `showby serve` runs the waker; with a remote Showby, `showby ask --wake` starts one in the background. Each [recipe](recipes/) gives the exact wake command that resumes that tool's session, and says how it avoids waking a session that is still open.
 
 ### A second look
 
-Lanes listed under held lanes in Settings (such as `intern/*`) are held for a reviewer, an orchestrator agent or a lead, before you see them. The reviewer releases each one, rewording the question if needed, or returns it with a reason, which reaches the lane like an answer:
+Asks from held lanes wait for a reviewer, an orchestrator agent or a lead before you see them. Hold lanes by pattern, in Settings on the page or from the command line, and `showby unhold` stops it:
+
+```console
+$ showby hold 'intern/*'
+holding lanes matching "intern/*": their new asks wait for a second look in "showby held"
+```
+
+The reviewer releases each held ask, rewording the question if needed, or returns it with a reason, which reaches the lane like an answer:
 
 ```console
 $ showby held
+held lanes: intern/*
     9  held  intern/sprites  Walk cycle OK?
    10  held  intern/sprites  Idle pose OK?
 $ showby release 9 --question "Does the walk cycle loop cleanly?"
@@ -170,7 +178,9 @@ The page has the same view, with `R` to release, `E` to reword and `X` to return
 
 ### On another machine, over a private network
 
-Run Showby on one machine and ask and answer from others, over Tailscale or any private network. Remote mode needs a token on every request. The person token is yours: a random secret of at least 24 characters, given in the environment each time the server starts. Pass `--host` with the address to listen on; without it, Showby still listens only on this machine.
+Run Showby on one machine and ask and answer from others, over Tailscale or any private network. `--remote` makes every request carry a token. The person token is yours: a random secret of at least 24 characters, given in the environment each time the server starts. With a token that is too short, Showby refuses everything.
+
+`--remote` does not change where Showby listens. That is `--host`, and it stays 127.0.0.1 unless you give it, so `showby serve --remote` alone is still reachable only from this machine, and says so. Pick one of two ways to open it to your other machines. Listen on the machine's Tailscale address (`tailscale ip -4` prints it):
 
 ```console
 $ export SHOWBY_PERSON_TOKEN="$(openssl rand -base64 32)"
@@ -178,25 +188,32 @@ $ showby serve --remote --host 100.101.102.103
 Showby is running at http://100.101.102.103:4747
 ```
 
-Without `--remote`, Showby refuses to listen anywhere but loopback. With a token that is too short, it refuses everything.
+Or keep it on loopback and let `tailscale serve` forward to it, which also gives it HTTPS at the machine's tailnet name:
+
+```sh
+showby serve --remote
+tailscale serve --bg 4747     # then use https://<machine>.<tailnet>.ts.net
+```
+
+A LAN address works with `--host` too, but anyone on that network can then reach it. Without `--remote`, Showby refuses to listen anywhere but loopback.
 
 Open the address in a browser and sign in with the person token. On a machine where you run commands as yourself, save the login:
 
 ```console
 $ showby login http://100.101.102.103:4747 --token "$SHOWBY_PERSON_TOKEN"
 saved the login for http://100.101.102.103:4747 in ~/.local/share/showby/login.json
-it answers: local host, scopes ask, review, answer, watch, admin
+checked: Showby answers there, served by the showby command; this token has the scopes ask, review, answer, watch, admin
 ```
 
 Give each agent its own token, never the person token. `--lane` limits which lanes it may ask in:
 
 ```console
-$ showby token new my-game-agent --scope ask --lane 'my-game/*'
+$ showby token new my-game-agent --scope ask --scope watch --lane 'my-game/*'
 sby_lvqY…
 Token 1 "my-game-agent" made. The secret above is shown once; store it now.
 ```
 
-On the agent's machine, set `SHOWBY_URL` and `SHOWBY_TOKEN`, or run `showby login <url> --token <agent token>`. An `ask` token can ask, read and wait for answers, and withdraw; it cannot answer, and `showby status` also needs the `watch` scope. `showby token list` and `showby token revoke <id>` manage tokens.
+`ask` lets the agent ask, read and wait for its answers, and withdraw; it cannot answer. `watch` adds `showby status` and lets the waker clear wakes for asks that were withdrawn or replaced, but it can read every lane's asks, so to keep lanes apart, give `ask` only. On the agent's machine, set `SHOWBY_URL` and `SHOWBY_TOKEN`, or run `showby login <url> --token <agent token>`. `showby token list` and `showby token revoke <id>` manage tokens.
 
 ### In your own Cloudflare account
 
@@ -208,7 +225,7 @@ It asks for one secret, `SHOWBY_PERSON_TOKEN`. Generate it with `openssl rand -b
 
 ```sh
 showby login https://showby.<your-subdomain>.workers.dev --token <person token>
-showby token new my-agent --scope ask      # give this one to an agent
+showby token new my-agent --scope ask --scope watch   # give this one to an agent
 ```
 
 Your machines then need only the `showby` command line. Wakes still run on the agent's machine. [apps/cloudflare/README.md](apps/cloudflare/README.md) covers deploying by hand, costs and upload limits.
@@ -239,10 +256,12 @@ A plugin is installed turned off. Turn it on once you have read it, because its 
 
 ```console
 $ showby plugin add plugins/rating
-installed plugin rating 1.0.0 with 1 files
+installed plugin rating 1.0.0 (1 file); it is off until you turn it on, once you have read it: showby plugin enable rating
 $ showby plugin enable rating
-rating is enabled
+plugin rating is on
 ```
+
+`showby plugin add <dir> --enable` installs and turns it on in one go.
 
 If a plugin fails, the ask falls back to the plain view and the queue carries on. Anything that would run on a server, such as a notification to your phone, is an outside program that follows the feed with a token instead; [plugins/examples/notify](plugins/examples/notify) is one. Writing plugins: [docs/plugins.md](docs/plugins.md).
 

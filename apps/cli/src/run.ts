@@ -5,6 +5,7 @@ import { ask } from "./commands/ask.ts";
 import { answers, wait } from "./commands/letters.ts";
 import { held, release, returnAsk, show, status, withdraw } from "./commands/asks.ts";
 import { plugin, theme, token } from "./commands/admin.ts";
+import { hold, settings, unhold } from "./commands/settings.ts";
 import { login, open, serve, VERSION, waker } from "./commands/local.ts";
 
 interface Command {
@@ -19,8 +20,13 @@ const COMMANDS: Record<string, Command> = {
   serve: {
     usage: "showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]",
     about: "run Showby on this machine, with a waker in the same process",
-    details:
-      "--remote requires a token on every request; the person's token comes from SHOWBY_PERSON_TOKEN.\n--data defaults to the data folder in the state directory.",
+    details: [
+      "--remote requires a token on every request; the person's token comes from SHOWBY_PERSON_TOKEN.",
+      "--host is the address to listen on, 127.0.0.1 unless given. Without --remote it must be loopback.",
+      "With --remote, other machines reach it only if --host is this machine's Tailscale or LAN",
+      "address, or if tailscale serve forwards to it.",
+      "--data defaults to the data folder in the state directory.",
+    ].join("\n"),
     run: serve,
   },
   ask: {
@@ -42,13 +48,13 @@ const COMMANDS: Record<string, Command> = {
   },
   answers: {
     usage: "showby answers [--lane L] [--peek] [--json]",
-    about: "print undelivered answers, then mark them delivered",
-    details: "--peek prints them without marking them delivered, so they come back next time.",
+    about: "print the answers not yet read, then mark them read",
+    details: "--peek prints them without marking them read, so they come back next time.",
     run: answers,
   },
   wait: {
     usage: "showby wait [--ask ID] [--lane L] [--timeout SECONDS] [--json]",
-    about: "wait for an answer, then print it and mark it delivered",
+    about: "wait for an answer, then print it and mark it read",
     details:
       "Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.",
     run: wait,
@@ -57,10 +63,15 @@ const COMMANDS: Record<string, Command> = {
   status: {
     usage: "showby status [--lane L] [--json]",
     about: "list the lane's unanswered asks and where they stand",
+    details: 'With a token, this needs the "watch" scope as well as "ask".',
     run: status,
   },
   show: { usage: "showby show <id> [--json]", about: "show one ask and its history", run: show },
-  held: { usage: "showby held [--json]", about: "list asks held for a second look", run: held },
+  held: {
+    usage: "showby held [--json]",
+    about: "list the held lane patterns and the asks waiting for a second look",
+    run: held,
+  },
   release: {
     usage: "showby release <id> [--question TEXT]",
     about: "release a held ask into the queue, optionally rewording its question",
@@ -70,6 +81,28 @@ const COMMANDS: Record<string, Command> = {
     usage: "showby return <id> --reason TEXT",
     about: "send a held ask back to its lane with a reason",
     run: returnAsk,
+  },
+  hold: {
+    usage: "showby hold <lane pattern>",
+    about: "hold new asks from matching lanes for a second look",
+    details:
+      'A pattern is a lane name where * matches anything, such as "intern/*". Quote it so the shell leaves the * alone.',
+    run: hold,
+  },
+  unhold: {
+    usage: "showby unhold <lane pattern>",
+    about: "stop holding a lane pattern; asks already held stay held",
+    run: unhold,
+  },
+  settings: {
+    usage: "showby settings [--json]\nshowby settings set <key> <value>",
+    about: "print the settings, or change one of the pace numbers",
+    details: [
+      "Keys: windowSeconds, laneFront, laneWaiting, notNowMinutes, and the prices",
+      "price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown, in seconds.",
+      'Held lanes change with "showby hold" and "showby unhold"; themes with "showby theme use".',
+    ].join("\n"),
+    run: settings,
   },
   waker: {
     usage: "showby waker [--once]",
@@ -86,15 +119,20 @@ const COMMANDS: Record<string, Command> = {
     usage:
       "showby token new <name> --scope S... [--lane PATTERN] [--json]\nshowby token list [--json]\nshowby token revoke <id>",
     about: "make, list and revoke tokens",
-    details:
-      "Scopes: ask, review, answer, watch, admin. --lane limits asking to lanes matching PATTERN (* matches anything).",
+    details: [
+      "Scopes: ask (ask, read and wait for answers, withdraw), review (held asks), answer (the queue),",
+      "watch (read every lane's asks and the settings; needed by status and to clear stale wakes),",
+      "admin (settings, tokens, plugins, themes). An agent usually gets --scope ask --scope watch.",
+      "--lane limits asking to lanes matching PATTERN (* matches anything).",
+    ].join("\n"),
     run: token,
   },
   plugin: {
     usage:
-      "showby plugin add <dir>\nshowby plugin list [--json]\nshowby plugin enable <id>\nshowby plugin disable <id>\nshowby plugin remove <id>",
+      "showby plugin add <dir> [--enable]\nshowby plugin list [--json]\nshowby plugin enable <id>\nshowby plugin disable <id>\nshowby plugin remove <id>",
     about: "install and manage plugins",
-    details: "add reads <dir>/showby.json and uploads every other file in the folder.",
+    details:
+      "add reads <dir>/showby.json and uploads every other file in the folder. A plugin is installed\nturned off, because its module runs in the page with your access; --enable turns it on as well.",
     run: plugin,
   },
   theme: {
@@ -132,7 +170,12 @@ function programHelp(): string {
 }
 
 function commandHelp(name: string, command: Command): string {
-  const parts = [`${command.about}.`, "", `Usage: ${command.usage}`];
+  const about = command.about.charAt(0).toUpperCase() + command.about.slice(1);
+  const usage = command.usage
+    .split("\n")
+    .map((each) => `  ${each}`)
+    .join("\n");
+  const parts = [`${about}.`, "", "Usage:", usage];
   if (command.details) parts.push("", command.details);
   return parts.join("\n");
 }

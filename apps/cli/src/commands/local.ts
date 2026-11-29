@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { parse } from "../args.ts";
 import { normalizeUrl, resolveServer, saveLogin, stateDir, tokenFor } from "../config.ts";
 import { EXIT, Exit, line, type Context } from "../context.ts";
+import { count } from "../print.ts";
 import { connect, describeError, isShowbyError } from "../session.ts";
 import { runWaker } from "../waker/run.ts";
 import pkg from "../../package.json" with { type: "json" };
@@ -44,6 +45,12 @@ export async function serve(argv: string[], ctx: Context): Promise<number> {
   });
   const own = normalizeUrl(host.url);
   line(ctx.stdout, `Showby is running at ${host.url}`);
+  if (values.remote && values.host === undefined) {
+    line(
+      ctx.stderr,
+      "Remote mode, but only this machine can reach it. To serve other machines, add --host with this machine's Tailscale or LAN address, or put tailscale serve in front of it.",
+    );
+  }
 
   const makeClient = ctx.makeClient;
   const tokenOf = (server: string) => (server === own ? personToken : tokenFor(ctx, server));
@@ -79,7 +86,7 @@ export async function waker(argv: string[], ctx: Context): Promise<number> {
     env: ctx.env,
   });
   if (values.once) {
-    line(ctx.stdout, `ran ${result.ran} wakes; ${result.failed} gave up`);
+    line(ctx.stdout, `ran ${count(result.ran, "wake")}; gave up on ${result.failed}`);
   }
   return EXIT.done;
 }
@@ -99,7 +106,11 @@ export async function login(argv: string[], ctx: Context): Promise<number> {
   if (ctx.makeClient) {
     try {
       const me = await ctx.makeClient({ baseUrl: url, token: values.token }).me();
-      line(ctx.stdout, `it answers: ${me.host} host, scopes ${me.scopes.join(", ") || "none"}`);
+      const where = me.host === "cloudflare" ? "on Cloudflare" : "served by the showby command";
+      const may = me.open
+        ? "it is in open mode, so every request may do everything"
+        : `this token has the scopes ${me.scopes.join(", ") || "(none)"}`;
+      line(ctx.stdout, `checked: Showby answers there, ${where}; ${may}`);
     } catch (error) {
       const why = isShowbyError(error) ? describeError(error) : String(error);
       line(ctx.stderr, `warning: the login is saved, but checking it failed: ${why}`);

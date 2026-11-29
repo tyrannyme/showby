@@ -2,14 +2,31 @@
 import { id, parse } from "../args.ts";
 import { resolveLane } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
-import { askRow, askState, formatAsk } from "../print.ts";
-import { connect } from "../session.ts";
+import { askRow, askState, count, formatAsk } from "../print.ts";
+import { connect, isShowbyError } from "../session.ts";
 
 export async function status(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("status", argv, { lane: { type: "string" }, json: { type: "boolean" } });
   const lane = resolveLane(ctx, values.lane);
   const { client } = await connect(ctx);
-  const { asks } = await client.listAsks({ lane, limit: 200 });
+  const asks = await client.listAsks({ lane, limit: 200 }).then(
+    (result) => result.asks,
+    async (error: unknown) => {
+      // An ask-only token may read its answers but not list asks.
+      if (!isShowbyError(error) || error.code !== "forbidden" || !/watch/.test(error.message)) {
+        throw error;
+      }
+      const { letters } = await client.inbox({ lane });
+      const unread =
+        letters.length > 0
+          ? `\n${count(letters.length, "answer")} for lane ${lane} not read yet; showby answers prints ${letters.length === 1 ? "it" : "them"}.`
+          : "";
+      throw new Exit(
+        EXIT.refused,
+        `This token may ask and read answers, but showby status also needs the "watch" scope to list asks.${unread}\nTo use showby status, ask for a token made with --scope ask --scope watch.`,
+      );
+    },
+  );
   const waiting = asks
     .filter((ask) => ask.state === "open" || ask.state === "held")
     .toSorted((a, b) => a.id - b.id);
@@ -21,7 +38,7 @@ export async function status(argv: string[], ctx: Context): Promise<number> {
     line(ctx.stdout, `no unanswered asks in lane ${lane}`);
     return EXIT.done;
   }
-  line(ctx.stdout, `lane ${lane}: ${waiting.length} unanswered`);
+  line(ctx.stdout, `lane ${lane} has ${count(waiting.length, "unanswered ask")}:`);
   for (const ask of waiting) line(ctx.stdout, `  ${askState(ask)}: ${ask.question}`);
   return EXIT.done;
 }
@@ -47,7 +64,7 @@ export async function withdraw(argv: string[], ctx: Context): Promise<number> {
   const askId = id("withdraw", positionals[0]);
   const { client } = await connect(ctx);
   const ask = await client.withdraw({ id: askId });
-  line(ctx.stdout, `withdrew ask ${ask.id}; ${askState(ask)}`);
+  line(ctx.stdout, `withdrew ask ${ask.id}`);
   return EXIT.done;
 }
 
@@ -55,8 +72,24 @@ export async function held(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("held", argv, { json: { type: "boolean" } });
   const { client } = await connect(ctx);
   const { asks } = await client.held();
-  if (values.json) json(ctx.stdout, { asks });
-  else if (asks.length === 0) line(ctx.stdout, "nothing is held for a second look");
+  // The patterns need the watch scope; a review-only token still lists the asks.
+  const heldLanes = await client.getSettings().then(
+    (settings) => settings.heldLanes,
+    () => undefined,
+  );
+  if (values.json) {
+    json(ctx.stdout, { heldLanes, asks });
+    return EXIT.done;
+  }
+  if (heldLanes) {
+    line(
+      ctx.stdout,
+      heldLanes.length > 0
+        ? `held lanes: ${heldLanes.join(", ")}`
+        : 'no lanes are held; hold some with: showby hold "intern/*"',
+    );
+  }
+  if (asks.length === 0) line(ctx.stdout, "nothing is waiting for a second look");
   else for (const ask of asks) line(ctx.stdout, askRow(ask));
   return EXIT.done;
 }

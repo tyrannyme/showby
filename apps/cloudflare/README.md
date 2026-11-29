@@ -45,10 +45,10 @@ For `wrangler dev`, copy `.dev.vars.example` at the repository root to `.dev.var
 
 ```sh
 showby login https://showby.<your-subdomain>.workers.dev --token <person token>
-showby token new my-agent --scope ask      # give this one to an agent
+showby token new my-agent --scope ask --scope watch   # give this one to an agent
 ```
 
-On another machine, an agent needs only `showby login <url> --token <agent token>`, or `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment. Open the address in a browser and sign in with the person token to answer.
+`ask` lets the agent ask, read its answers and withdraw. `watch` adds `showby status` and lets its waker clear wakes for withdrawn or replaced asks, but it can read every lane's asks; to keep lanes apart, give `--scope ask` only. On another machine, an agent needs only `showby login <url> --token <agent token>`, or `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment. Open the address in a browser and sign in with the person token to answer.
 
 ## What it costs
 
@@ -83,7 +83,7 @@ The documentation does not name a limit for `workers.dev`; assume 100 MB. A minu
 
 Inside the Worker, an upload is streamed into R2 and never held whole in memory. Each 8 MiB part goes up as a multipart upload, which is completed only after the SHA-256 checks out and aborted otherwise. So the 128 MB memory limit does not cap the size of a take. Only the request body limit does.
 
-**Recommendation:** for takes over about 90 MB, upload in parts. Add one operation pair to the protocol: `PUT /api/blobs/<sha256>/parts/<n>` for each part, then a call that completes the upload. On Cloudflare the parts map straight onto an R2 multipart upload. R2 wants every part but the last to be the same size, at least 5 MiB, and allows up to 10,000 parts ([source](https://developers.cloudflare.com/r2/objects/multipart-objects/)). The local host would append the parts to a temporary file. The server would hash the parts in order as they arrive, keeping the hasher's state between requests. This is not built yet; today one `PUT` takes a whole blob.
+So the client never sends a large take in one request. A file over 32 MiB goes up in parts of 32 MiB, each stored under its own SHA-256 with `PUT /api/blobs/<sha256>?part`, and then `POST /api/blobs/<sha256>/join` streams the parts together into one blob, checks the whole against its SHA-256 and registers it. The server keeps no upload state between requests, so an interrupted upload resumes by sending only the parts it lacks. No request comes near the 100 MB limit, whatever the take's size.
 
 ## The Deploy to Cloudflare button
 

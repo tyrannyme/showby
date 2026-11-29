@@ -6,6 +6,7 @@ import { PATHS, ShowbyError } from "@showby/protocol";
 import { type App, createApp } from "@showby/server";
 import pkg from "../package.json" with { type: "json" };
 import { createBlobs } from "./blobs.ts";
+import { sameOrigin } from "./origin.ts";
 import { createSql } from "./sql.ts";
 
 export type ShowbyEnv = Env & { SHOWBY_PERSON_TOKEN?: string };
@@ -40,6 +41,13 @@ export class Queue extends DurableObject<ShowbyEnv> {
   }
 
   private live(request: Request): Response {
+    if (!sameOrigin(request)) {
+      const refused = new ShowbyError(
+        "forbidden",
+        "The live feed only opens from Showby's own page.",
+      );
+      return Response.json(refused.toBody(), { status: refused.status });
+    }
     if (!this.app.authenticate(request)) {
       // The app refuses in its own words, including the `closed` state.
       const refused = new ShowbyError("unauthorized", "Sign in with a token to follow changes.", {

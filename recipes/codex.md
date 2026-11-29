@@ -27,6 +27,7 @@ The agent runs `showby ask --wake` itself, so its shell expands `$CODEX_THREAD_I
 - **The session id.** Codex sets `CODEX_THREAD_ID` in every command it runs. Checked: inside `codex exec`, it matched the `thread_id` that `--json` reported.
 - **The resume.** `codex exec resume <id> "<prompt>"` adds a turn to that same session and exits. Checked: the resumed run reported the same `thread_id`, remembered the earlier turn, and answered the new prompt.
 - **Permissions.** A resumed session does not keep its sandbox; `codex exec` starts read-only. Checked: a session started with `-s workspace-write` came back read-only. `codex exec resume` has no `--sandbox` flag, so the wake sets it with `-c sandbox_mode=workspace-write`. Checked: with it, the resumed session could write files again. `codex exec` never stops to ask for approval, so anything outside the sandbox fails.
+- **A redo.** If the agent asks again about the same `--thing` after it stopped, the new ask replaces the old one and the stored wake moves to the new ask, so it still wakes once, for the newest answer.
 
 ## 4. A session that is still open
 
@@ -34,8 +35,12 @@ Codex refuses to resume a session another process holds: `thread … already has
 
 ## On Windows
 
-Codex runs commands in PowerShell there, so the variable and the inner quotes are written differently (not yet checked on Windows):
+Codex runs commands in PowerShell there, so the variable and the inner quotes are written differently. PowerShell fills in the id when the agent runs `showby ask`; the stored command then reaches `cmd /d /s /c` wrapped whole in one more pair of quotes, which `cmd` removes, so it runs as `codex exec resume … "Showby has an answer for you. …"`. Not yet checked on Windows:
 
 ```
 --wake "codex exec resume -c sandbox_mode=workspace-write $env:CODEX_THREAD_ID `"Showby has an answer for you. Run showby answers and carry on.`""
 ```
+
+## On another machine
+
+With a remote Showby, give the agent its own token, made by the person with `showby token new <name> --scope ask --scope watch`, and set `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment or run `showby login <url> --token <token>`. `watch` lets `showby status` work and lets the waker clear wakes for withdrawn or replaced asks; it can also read every lane's asks, so to keep lanes apart, make the token with `--scope ask` only.

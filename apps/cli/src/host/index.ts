@@ -1,6 +1,6 @@
 // The local host: Showby on a person's own machine, with bun:sqlite, the disk
 // and Bun.serve.
-import { mkdirSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { createCore, type Hasher } from "@showby/core";
 import { PATHS } from "@showby/protocol";
@@ -27,6 +27,12 @@ export interface LocalHost {
 }
 
 const LIVE_TOPIC = "live";
+/**
+ * Remote mode closes a connection that sends and receives nothing for this
+ * long, so one that never signs in cannot sit open. It is well past `wait`'s
+ * 55 seconds, and an upload or a download is never idle.
+ */
+export const REMOTE_IDLE_SECONDS = 120;
 
 function nativeSha256(): Hasher {
   const hasher = new Bun.CryptoHasher("sha256");
@@ -38,6 +44,24 @@ function nativeSha256(): Hasher {
 
 function refuse(status: number, code: string, message: string): Response {
   return Response.json({ error: { code, message } }, { status });
+}
+
+/** A plain answer with no detail, for requests that never reach the app. */
+function plain(status: number, message: string): Response {
+  return new Response(`${message}\n`, {
+    status,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" },
+  });
+}
+
+/** Owner-only, where the platform has such a thing. */
+function ownerOnly(path: string, mode: number) {
+  if (process.platform === "win32") return;
+  try {
+    chmodSync(path, mode);
+  } catch {
+    // Not there yet, or not ours to change; SQLite creates it below.
+  }
 }
 
 /** A browser may only open the live socket from the page's own origin. */
@@ -53,7 +77,7 @@ function sameOrigin(request: Request): boolean {
 
 export async function startLocalHost(options: LocalHostOptions): Promise<LocalHost> {
   checkBinding(options);
-  mkdirSync(options.dataDir, { recursive: true });
+  mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
   const lock = acquireLock(options.dataDir);
   const cleanup: (() => void)[] = [() => lock.release()];
   const undo = () => {
@@ -61,7 +85,12 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
   };
 
   try {
-    const sql = openSql(join(options.dataDir, "showby.db"));
+    const dbPath = join(options.dataDir, "showby.db");
+    // Made owner-only before SQLite opens it, which gives its -wal and -shm
+    // files the same mode. An older copy is tightened too.
+    closeSync(openSync(dbPath, "a", 0o600));
+    for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) ownerOnly(path, 0o600);
+    const sql = openSql(dbPath);
     cleanup.push(() => sql.close());
     const core = createCore({ sql, now: () => new Date() });
     core.migrate();
@@ -84,10 +113,22 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
         hostname: options.hostname,
         // Clips can be hundreds of megabytes.
         maxRequestBodySize: 64 * 1024 ** 3,
-        // `wait` holds a request open for up to 55 seconds.
-        idleTimeout: 0,
+        // `wait` holds a request open for up to 55 seconds. Open mode is this
+        // machine only, so it never times out.
+        idleTimeout: options.remote ? REMOTE_IDLE_SECONDS : 0,
+        // Never Bun's developer error page: it shows paths and source.
+        development: false,
+        error(error) {
+          console.error(error);
+          return plain(500, "Something went wrong inside Showby.");
+        },
         fetch(request, self) {
-          const url = new URL(request.url);
+          let url: URL;
+          try {
+            url = new URL(request.url);
+          } catch {
+            return plain(400, "The request's address or Host header is not valid.");
+          }
           if (url.pathname !== PATHS.live || request.method !== "GET") return app.fetch(request);
           if (!sameOrigin(request)) {
             return refuse(403, "forbidden", "The live feed only opens from Showby's own page.");

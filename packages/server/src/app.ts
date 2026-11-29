@@ -19,6 +19,8 @@ const MAX_WAIT_SECONDS = 55;
 /** Far past any take: 10,000 of the client's 32 MiB parts is over 300 GiB. */
 const MAX_PARTS = 10_000;
 const COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
+/** Every JSON body is small; only blob uploads are large, and they are streamed. */
+export const MAX_JSON_BYTES = 1024 * 1024;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const WAITING_OPERATIONS = new Set<OperationName>(["inbox", "events"]);
 
@@ -99,6 +101,14 @@ export function createApp(deps: AppDeps): App {
     return actor;
   }
 
+  /** Over https, directly or (in remote mode) behind a proxy that says so. */
+  function isHttps(request: Request): boolean {
+    if (urlOf(request)?.protocol === "https:") return true;
+    if (deps.open) return false;
+    const forwarded = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    return forwarded?.toLowerCase() === "https";
+  }
+
   function me(actor: Actor): Me {
     return {
       scopes: [...actor.scopes],
@@ -121,6 +131,7 @@ export function createApp(deps: AppDeps): App {
       });
     }
     if (closed) {
+      if (isDocumentRequest(request)) return closedPage();
       throw new ShowbyError(
         "closed",
         "This Showby refuses everything until its person token is set.",
@@ -149,13 +160,13 @@ export function createApp(deps: AppDeps): App {
         hint: "Check it was copied whole, and that it has not been revoked.",
       });
     }
-    const secure = new URL(c.req.url).protocol === "https:" ? "; Secure" : "";
+    const secure = isHttps(c.req.raw) ? "; Secure" : "";
     const cookie = `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_MAX_AGE}${secure}`;
     return Response.json(me(actor), { headers: { "Set-Cookie": cookie } });
   });
 
   app.delete("/api/session", (c) => {
-    const secure = new URL(c.req.url).protocol === "https:" ? "; Secure" : "";
+    const secure = isHttps(c.req.raw) ? "; Secure" : "";
     const cookie = `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`;
     return new Response(null, { status: 204, headers: { "Set-Cookie": cookie } });
   });
@@ -331,17 +342,23 @@ export function createApp(deps: AppDeps): App {
         ? core.fileBlob(askId, index)
         : null;
     if (!file) throw new ShowbyError("not_found", "There is no such file.");
+    // A take is someone else's bytes. Only inert types are served as
+    // themselves; every response is sandboxed, only HTML may run script (in
+    // its own opaque origin, as the page's iframe expects), and a take is
+    // never shown as a whole page at Showby's address.
+    const served = fileType(file.mime);
     const headers = new Headers({
-      "Content-Type": file.mime,
-      "Content-Disposition": inlineDisposition(file.name),
+      "Content-Type": served.type,
+      "Content-Disposition": disposition(
+        isDocumentRequest(c.req.raw) ? "attachment" : "inline",
+        file.name,
+      ),
+      "Content-Security-Policy": served.scripts ? "sandbox allow-scripts" : "sandbox",
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, max-age=31536000, immutable",
       "Accept-Ranges": "bytes",
+      Vary: "Sec-Fetch-Dest, Accept",
     });
-    if (isActiveContent(file.mime)) {
-      // Someone's HTML: it runs, but never as the Showby origin.
-      headers.set("Content-Security-Policy", "sandbox allow-scripts");
-    }
     const range = parseRange(c.req.header("range"), file.size);
     if (range === "unsatisfiable") {
       headers.set("Content-Range", `bytes */${file.size}`);
@@ -362,12 +379,24 @@ export function createApp(deps: AppDeps): App {
     const file = core.pluginBlob(c.req.param("id"), c.req.param("path"));
     if (!file) throw new ShowbyError("not_found", "There is no such plugin file.");
     const etag = `"${file.blob}"`;
+    // An admin installed these, and the page imports them as modules and
+    // styles, so they keep their types. The sandbox header does nothing to a
+    // module or a style, but stops any of them running as a document in the
+    // Showby origin, and a navigation to one is a download.
     const headers = new Headers({
-      "Content-Type": file.mime,
+      "Content-Type": parseType(file.mime)?.essence ?? "application/octet-stream",
+      "Content-Security-Policy": "sandbox",
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, no-cache",
+      Vary: "Sec-Fetch-Dest, Accept",
       ETag: etag,
     });
+    if (isDocumentRequest(c.req.raw)) {
+      headers.set(
+        "Content-Disposition",
+        disposition("attachment", c.req.param("path").split("/").at(-1)!),
+      );
+    }
     if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
     headers.set("Content-Length", String(file.size));
     if (c.req.method === "HEAD") return new Response(null, { headers });
@@ -451,14 +480,43 @@ function isZodError(
   );
 }
 
+/** The body as JSON, refused past MAX_JSON_BYTES without reading the rest. */
 async function readJson(request: Request): Promise<unknown> {
-  const text = await request.text();
+  const declared = request.headers.get("content-length");
+  if (declared !== null && !(Number(declared) <= MAX_JSON_BYTES)) throw bodyTooLarge();
+  if (!request.body) return undefined;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_JSON_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw bodyTooLarge();
+    }
+    chunks.push(value);
+  }
+  const whole = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    whole.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  const text = new TextDecoder().decode(whole);
   if (text.trim() === "") return undefined;
   try {
     return JSON.parse(text);
   } catch {
     throw new ShowbyError("invalid", "The body is not JSON.");
   }
+}
+
+function bodyTooLarge(): ShowbyError {
+  return new ShowbyError("invalid", `The body is larger than ${MAX_JSON_BYTES} bytes.`, {
+    hint: "Send the bytes of a file to PUT /api/blobs/<sha256>, and only their names in JSON.",
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -507,8 +565,16 @@ function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
+function urlOf(request: Request): URL | null {
+  try {
+    return new URL(request.url);
+  } catch {
+    return null;
+  }
+}
+
 function requestHost(request: Request): string {
-  return (request.headers.get("host") ?? new URL(request.url).host).toLowerCase();
+  return (request.headers.get("host") ?? urlOf(request)?.host ?? "").toLowerCase();
 }
 
 function isLoopbackHost(request: Request): boolean {
@@ -567,13 +633,97 @@ function declaredType(request: Request): string | undefined {
   return type && type !== "application/octet-stream" ? type : undefined;
 }
 
-function isActiveContent(mime: string): boolean {
-  return /html|xml|svg/i.test(mime);
+const TYPE_TOKEN = /^[a-z0-9!#$&^_.+-]+$/;
+
+/**
+ * A stored type, read strictly: one type, lower-cased, with only a charset
+ * kept from its parameters. Null for anything else, a list included.
+ */
+function parseType(stored: string): { essence: string; charset?: string } | null {
+  const value = stored.trim().toLowerCase();
+  if (value.includes(",")) return null;
+  const [essence = "", ...params] = value.split(";").map((part) => part.trim());
+  const [top = "", sub = "", ...rest] = essence.split("/");
+  if (rest.length > 0 || !TYPE_TOKEN.test(top) || !TYPE_TOKEN.test(sub)) return null;
+  let charset: string | undefined;
+  for (const param of params) {
+    const match = /^charset=("?)([a-z0-9_.:-]+)\1$/.exec(param);
+    if (match) charset = match[2];
+  }
+  return { essence, charset };
 }
 
-function inlineDisposition(name: string): string {
+/**
+ * How a take is served. Pictures (but not SVG, which is a document), clips,
+ * sounds and plain text go as themselves; HTML and SVG go as themselves only
+ * because every file response is sandboxed and never a top-level page;
+ * everything else is bytes to download.
+ */
+export function fileType(stored: string): { type: string; scripts: boolean } {
+  const parsed = parseType(stored);
+  if (!parsed) return { type: "application/octet-stream", scripts: false };
+  const { essence, charset } = parsed;
+  if (essence === "text/html") return { type: essence, scripts: true };
+  if (essence === "image/svg+xml") return { type: essence, scripts: false };
+  if (essence === "text/plain") {
+    return { type: charset ? `text/plain; charset=${charset}` : essence, scripts: false };
+  }
+  const [top, sub = ""] = essence.split("/");
+  const media = top === "image" || top === "video" || top === "audio";
+  if (media && !/xml|svg|html/.test(sub)) return { type: essence, scripts: false };
+  return { type: "application/octet-stream", scripts: false };
+}
+
+/**
+ * A browser opening the address as a page, rather than a page embedding or
+ * fetching it. Without Fetch Metadata, a request that asks for HTML.
+ */
+function isDocumentRequest(request: Request): boolean {
+  const dest = request.headers.get("sec-fetch-dest");
+  if (dest !== null) return dest.toLowerCase() === "document";
+  return (request.headers.get("accept") ?? "").toLowerCase().includes("text/html");
+}
+
+function disposition(kind: "inline" | "attachment", name: string): string {
   const plain = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  return `inline; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  return `${kind}; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+/** W6 for a person's browser: a page that says what to do, with nothing to load. */
+function closedPage(): Response {
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Showby is closed</title>
+<style>
+body { margin: 0; padding: 48px 16px; background: #181818; color: #e6e6e6; font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 36rem; margin: 0 auto; }
+code, pre { font-family: ui-monospace, monospace; }
+pre { background: #262626; padding: 12px 16px; border-radius: 6px; overflow-x: auto; }
+</style>
+</head>
+<body>
+<main>
+<h1>This Showby has no token set</h1>
+<p>It refuses everything until it has a person token, so nobody else can use it.</p>
+<p>Make a random secret:</p>
+<pre>openssl rand -base64 32</pre>
+<p>Set it as <code>SHOWBY_PERSON_TOKEN</code> where this Showby runs, then restart it. Sign in on this page with the same secret.</p>
+</main>
+</body>
+</html>
+`;
+  return new Response(html, {
+    status: 503,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+    },
+  });
 }
 
 /** A single `bytes=` range, null for none (or several), or unsatisfiable. */

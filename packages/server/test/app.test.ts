@@ -427,7 +427,7 @@ describe("files", () => {
     );
     expect(response.headers.get("cache-control")).toContain("immutable");
     expect(response.headers.get("cache-control")).toContain("private");
-    expect(response.headers.get("content-security-policy")).toBeNull();
+    expect(response.headers.get("content-security-policy")).toBe("sandbox");
   });
 
   test("Range requests get 206 and the right bytes", async () => {

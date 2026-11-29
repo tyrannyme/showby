@@ -3,7 +3,7 @@ import type { Letter, ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { resolveLane } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
-import { formatLetter, letterSummary } from "../print.ts";
+import { count, formatLetter, letterSummary } from "../print.ts";
 import { connect } from "../session.ts";
 
 export function lettersJson(letters: Letter[]) {
@@ -108,7 +108,7 @@ export async function finishWait(
     const what = options.ask === undefined ? `lane ${options.lane}` : `ask ${options.ask}`;
     line(
       ctx.stderr,
-      `No answer for ${what} within ${options.timeout ?? 0} seconds. Run the same command to keep waiting.`,
+      `No answer for ${what} ${options.timeout === undefined ? "yet" : `within ${count(options.timeout, "second")}`}. Run the same command to keep waiting.`,
     );
     return EXIT.timedOut;
   }
