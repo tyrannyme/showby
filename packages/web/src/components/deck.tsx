@@ -442,8 +442,12 @@ export function ChoiceRow({
       >
         {choiceKey(index)}
       </span>
+      {/* A choice is read before it is picked: a long one wraps, never cut short. */}
       <span
-        className={cn("min-w-0 flex-1 truncate", compact || desk ? "text-[15px]" : "text-base")}
+        className={cn(
+          "min-w-0 flex-1 py-2.5 leading-snug [overflow-wrap:anywhere]",
+          compact || desk ? "text-[15px]" : "text-base",
+        )}
       >
         {label}
       </span>

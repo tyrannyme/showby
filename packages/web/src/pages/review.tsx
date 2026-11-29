@@ -325,7 +325,7 @@ function HeldAsk({
               </ColumnTop>
               {desk}
               <div className="arrive min-h-0 flex-1 overflow-y-auto">
-                <ColumnQuestion ask={ask}>
+                <ColumnQuestion ask={ask} id>
                   {ask.choices.length > 0 && (
                     <p className="mt-3 text-[13px] text-dim">
                       Choices:{" "}

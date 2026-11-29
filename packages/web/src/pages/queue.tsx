@@ -607,7 +607,7 @@ function AskScreen({
               </ColumnTop>
               {top}
               <div className="arrive min-h-0 flex-1 overflow-y-auto">
-                <ColumnQuestion ask={ask} />
+                <ColumnQuestion ask={ask} id />
                 <div className="flex flex-col gap-3 px-5 pt-3 pb-3 empty:hidden">
                   <PluginPanels slot="ask.below" ask={ask} />
                   <PluginPanels slot="queue.side" />
