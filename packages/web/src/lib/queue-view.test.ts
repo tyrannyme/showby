@@ -6,6 +6,7 @@ import {
   layoutFor,
   moveFocus,
   noticeShows,
+  replacedWords,
   shapeQueue,
   shouldReportDuration,
 } from "./queue-view.ts";
@@ -142,5 +143,19 @@ describe("the line saying what just happened", () => {
   test("a line about no answer, as an error, shows at once", () => {
     expect(noticeShows({}, 131)).toBe(true);
     expect(noticeShows(null, 131)).toBe(false);
+  });
+});
+
+describe("a new version of the ask on screen", () => {
+  test("R7: an agent's new version is news in plain words, not a failure", () => {
+    const words = replacedWords(68, 72, false);
+    expect(words).toBe("The agent sent a new version of #68. This is it, #72.");
+    expect(words).not.toMatch(/error|fail|replaced/i);
+  });
+
+  test("R7: an answer refused because of a new version says it was not sent", () => {
+    expect(replacedWords(68, 72, true)).toBe(
+      "Your answer to #68 was not sent: its agent had just sent a new version. This is it, #72.",
+    );
   });
 });

@@ -19,6 +19,7 @@ import {
   Pause,
   Play,
   Repeat,
+  RefreshCw,
   RotateCcwClock,
   Settings,
   Smartphone,
@@ -256,6 +257,13 @@ export function FocusBar({ focus, paused }: { focus: string | null; paused: numb
   );
 }
 
+/**
+ * A slim line at the top saying what just happened, with what can be done about it.
+ * plain: done as asked (a tick). news: something changed that the person did not do,
+ * such as an agent sending a new version (a refresh mark, in full colour). warn: it failed.
+ */
+export type NoticeTone = "plain" | "news" | "warn";
+
 /** A slim line at the top saying what just happened, with what can be done about it. */
 export function DeckNotice({
   tone,
@@ -267,7 +275,7 @@ export function DeckNotice({
   steady,
   sameWords,
 }: {
-  tone: "plain" | "warn";
+  tone: NoticeTone;
   children: React.ReactNode;
   action?: string;
   onAction?: () => void;
@@ -285,11 +293,14 @@ export function DeckNotice({
       data-steady={steady ? "" : undefined}
       className={cn(
         "notice flex min-h-11 shrink-0 items-center gap-2.5 border-b bg-surface pr-1 pl-4 text-[13px]",
-        tone === "warn" ? "border-danger/45 text-foreground" : "border-line text-dim",
+        tone === "warn" ? "border-danger/45 text-foreground" : "border-line",
+        tone === "plain" ? "text-dim" : "text-foreground",
       )}
     >
       {tone === "warn" ? (
         <span className="size-1.5 shrink-0 rounded-full bg-danger" />
+      ) : tone === "news" ? (
+        <RefreshCw className="size-4 shrink-0 text-dim" />
       ) : (
         <CheckMark />
       )}

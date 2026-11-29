@@ -12,6 +12,7 @@ import {
   Cell,
   ChoiceRow,
   DeckNotice,
+  type NoticeTone,
   FocusBar,
   DeckStage,
   DeckTop,
@@ -51,6 +52,7 @@ import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import {
   moveFocus,
   noticeShows,
+  replacedWords,
   shapeQueue,
   shouldReportDuration,
   type QueueScreen,
@@ -79,7 +81,7 @@ const AHEAD_MS = 300;
 type Notice = {
   /** Grows with each line, so a later line changes only its words. */
   id: number;
-  tone: "plain" | "warn";
+  tone: NoticeTone;
   text: string;
   back?: number;
   /** The ask it is about, answered or put back: the line waits for the ask that follows. */
@@ -149,9 +151,11 @@ export function QueuePage() {
   }, [current?.id]);
   useEffect(() => () => setDeck({ onScreen: null }), []);
 
-  // R7: the ask on screen was replaced. Say so and show its replacement.
+  // R7: the ask on screen was replaced. Say so and show its replacement. An
+  // agent sending a new version is news, not a failure; only an answer that
+  // could not be sent needs saying so.
   const handled = useRef(new Set<number>());
-  const replaced = async (oldId: number, replacedBy?: number) => {
+  const replaced = async (oldId: number, replacedBy?: number, answering = false) => {
     if (handled.current.has(oldId)) return;
     handled.current.add(oldId);
     arrival.current = null;
@@ -163,10 +167,7 @@ export function QueuePage() {
     const draft = drafts.current.get(oldId);
     if (draft && !drafts.current.has(next)) drafts.current.set(next, draft);
     setFocusId(next);
-    say({
-      tone: "warn",
-      text: `Ask #${oldId} was replaced by #${next} while it was on screen. This is the new one.`,
-    });
+    say({ tone: "news", text: replacedWords(oldId, next, answering) });
     const detail = await client.getAsk({ id: next });
     setOutside(detail.ask);
     void queryClient.invalidateQueries({ queryKey: keys.queue });
@@ -226,7 +227,7 @@ export function QueuePage() {
       }
     } catch (error) {
       if (error instanceof ShowbyError && error.code === "superseded") {
-        await replaced(ask.id, error.replacedBy).catch(() => {});
+        await replaced(ask.id, error.replacedBy, true).catch(() => {});
         return;
       }
       const { message, hint } = describe(error);

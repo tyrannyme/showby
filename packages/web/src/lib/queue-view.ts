@@ -80,6 +80,13 @@ export function noticeShows(
   return notice.after === undefined || notice.after !== onScreen;
 }
 
+/** What the line says when the ask on screen gives way to a new version of it (R7). */
+export function replacedWords(oldId: number, newId: number, answering: boolean): string {
+  return answering
+    ? `Your answer to #${oldId} was not sent: its agent had just sent a new version. This is it, #${newId}.`
+    : `The agent sent a new version of #${oldId}. This is it, #${newId}.`;
+}
+
 /** The id to move to with the previous/next keys, wrapping round the window. */
 export function moveFocus(window: Ask[], index: number, by: number): number | null {
   if (window.length === 0) return null;
