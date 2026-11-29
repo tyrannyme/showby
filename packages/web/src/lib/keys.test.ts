@@ -19,6 +19,12 @@ describe("the keyboard map", () => {
     expect(actionFor({ key: "/" }, queue)).toEqual({ type: "text" });
   });
 
+  test("J4: the projects list has a key on every page, but not while typing", () => {
+    expect(actionFor({ key: "-" }, queue)).toEqual({ type: "projects" });
+    expect(actionFor({ key: "-" }, review)).toEqual({ type: "projects" });
+    expect(actionFor({ key: "-" }, typing)).toBeNull();
+  });
+
   test("R4: transport, file and layout keys", () => {
     expect(actionFor({ key: " " }, queue)).toEqual({ type: "playPause" });
     expect(actionFor({ key: "ArrowLeft" }, queue)).toEqual({ type: "seek", by: -1 });

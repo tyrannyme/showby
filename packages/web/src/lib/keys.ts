@@ -19,7 +19,8 @@ export type KeyAction =
   | { type: "move"; by: number }
   | { type: "release" }
   | { type: "reword" }
-  | { type: "return" };
+  | { type: "return" }
+  | { type: "projects" };
 
 export interface KeyPress {
   key: string;
@@ -61,6 +62,7 @@ export const KEYS = {
   faster: ">",
   previous: "[",
   next: "]",
+  projects: "-",
   release: "R",
   reword: "E",
   return: "X",
@@ -135,6 +137,8 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
       return { type: "move", by: 1 };
     case "/":
       return { type: "text" };
+    case "-":
+      return { type: "projects" };
   }
 
   if (/^[1-9]$/.test(press.key)) {

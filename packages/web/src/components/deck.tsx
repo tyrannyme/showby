@@ -30,14 +30,16 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { client, mock } from "@/lib/client";
-import { can, describe, keys, queryClient } from "@/lib/data";
+import { can, changeProjects, describe, keys, queryClient } from "@/lib/data";
 import { clock, playhead, relative, rough } from "@/lib/format";
 import { choiceKey } from "@/lib/keys";
 import { stageHeight } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
+import { focusLabel, lanePath } from "@/lib/projects";
 import { hasClock } from "@/lib/queue-view";
 import { Key } from "./key";
+import { FocusWords, ProjectList } from "./projects";
 import type { StageState } from "./stage";
 import { FileView, fileTitle, useTransportState } from "./take";
 
@@ -50,9 +52,11 @@ interface DeckState {
   onScreen: number | null;
   /** An ask the queue should show next, as one brought back from the menu. */
   focus: number | null;
+  /** The desk's projects list is open. */
+  projects: boolean;
 }
 
-let deckState: DeckState = { menu: false, onScreen: null, focus: null };
+let deckState: DeckState = { menu: false, onScreen: null, focus: null, projects: false };
 const deckListeners = new Set<() => void>();
 
 export function setDeck(next: Partial<DeckState>) {
@@ -199,6 +203,36 @@ export function PlainTop({
   );
 }
 
+/**
+ * While a focus is set, a slim line under the top bar says so, with the one
+ * tap that shows every project again (J5).
+ */
+export function FocusBar({ focus, paused }: { focus: string | null; paused: number }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!focus) return null;
+  return (
+    <div
+      role="status"
+      className="flex min-h-11 shrink-0 items-center gap-2.5 border-b border-line bg-surface pr-1 pl-4 text-[13px]"
+    >
+      <span className="min-w-0 flex-1 truncate py-1.5 text-dim">
+        {problem ?? <FocusWords focus={focus} paused={paused} />}
+      </span>
+      <button
+        type="button"
+        onClick={() =>
+          void changeProjects({ focus: null })
+            .then(() => setProblem(null))
+            .catch((error) => setProblem(describe(error).message))
+        }
+        className="min-h-11 shrink-0 px-2.5 text-sm text-foreground"
+      >
+        Show all projects
+      </button>
+    </div>
+  );
+}
+
 /** A slim line at the top saying what just happened, with what can be done about it. */
 export function DeckNotice({
   tone,
@@ -258,7 +292,7 @@ export function Meta({ ask, ago = true }: { ask: Ask; ago?: boolean }) {
   return (
     <div className="flex gap-2.5 overflow-hidden font-mono text-xs whitespace-nowrap text-dim">
       <span className="text-foreground tabular">#{ask.id}</span>
-      <span className="truncate">{ask.lane}</span>
+      <span className="truncate">{lanePath(ask)}</span>
       <span className="tabular">{clock(ask.price)}</span>
       {ago && <span className="font-sans">{relative(ask.queuedAt)}</span>}
       {ask.replaces !== undefined && <span>replaces #{ask.replaces}</span>}
@@ -957,7 +991,12 @@ export function MenuSheet({ me, pages }: { me: Me; pages: { id: string; name: st
           <span className="h-1 w-9 rounded-full bg-dim/60" />
         </div>
         {view && (
-          <div className="grid grid-cols-3 gap-2 border-b border-line px-5 pt-1 pb-3.5">
+          <div
+            className={cn(
+              "grid gap-2 border-b border-line px-5 pt-1 pb-3.5",
+              view.paused > 0 ? "grid-cols-4" : "grid-cols-3",
+            )}
+          >
             <Count n={view.window.length} label="in front" sub={clock(view.windowPrice)} />
             <Count
               n={view.waiting.count}
@@ -976,12 +1015,35 @@ export function MenuSheet({ me, pages }: { me: Me; pages: { id: string; name: st
             ) : (
               <Count n={view.snoozed} label="put back" sub={view.snoozed ? "later" : "none"} />
             )}
+            {view.paused > 0 && (
+              <Count
+                n={view.paused}
+                label="paused"
+                sub={view.focus ? "out of focus" : "until resumed"}
+              />
+            )}
           </div>
         )}
         {putBack && (
           <div className="border-b border-line">
             <PutBackList onDone={close} />
           </div>
+        )}
+        {watch && (
+          <section aria-label="Projects" className="border-b border-line pb-1">
+            <h2 className="flex items-baseline gap-2 px-5 pt-3 pb-2 text-xs font-semibold tracking-[0.08em] text-dim uppercase">
+              Projects
+              <span
+                className={cn(
+                  "ml-auto text-[13px] font-normal tracking-normal normal-case",
+                  view?.focus && "font-mono text-foreground",
+                )}
+              >
+                {focusLabel(view?.focus ?? null)}
+              </span>
+            </h2>
+            <ProjectList answer={answer} deck />
+          </section>
         )}
         <nav className="flex flex-col pt-1.5">
           {answer && (

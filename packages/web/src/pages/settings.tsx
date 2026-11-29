@@ -233,7 +233,7 @@ function PaceSection({ admin }: { admin: boolean }) {
       </Section>
       <Section
         title="Held lanes"
-        note="Asks from these lanes wait for a second look first. * matches any run of characters."
+        note="Asks from these lanes wait for a second look first. A pattern matches <project>/<lane>, and * matches any run of characters: game/* holds the whole game project, game/art* some of its lanes."
       >
         <ul className="flex flex-col gap-1">
           {value.heldLanes.length === 0 && <li className="text-dim">No lanes are held.</li>}
@@ -265,7 +265,8 @@ function PaceSection({ admin }: { admin: boolean }) {
             <Input
               value={lane}
               onChange={(event) => setLane(event.target.value)}
-              placeholder="art/*"
+              placeholder="game/*"
+              aria-label="Project and lane pattern"
               className="h-9 max-w-64 font-mono"
             />
             <Button type="submit" variant="outline" className="h-9">
@@ -538,14 +539,21 @@ function TokensSection() {
   });
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<Scope[]>(["ask"]);
+  const [project, setProject] = useState("");
   const [lane, setLane] = useState("");
   const [secret, setSecret] = useState<{ token: Token; secret: string } | null>(null);
   const create = useMutation({
     mutationFn: () =>
-      client.createToken({ name: name.trim(), scopes, lane: lane.trim() || undefined }),
+      client.createToken({
+        name: name.trim(),
+        scopes,
+        project: project.trim() || undefined,
+        lane: lane.trim() || undefined,
+      }),
     onSuccess: (made) => {
       setSecret(made);
       setName("");
+      setProject("");
       setLane("");
       void queryClient.invalidateQueries({ queryKey: keys.tokens });
     },
@@ -558,7 +566,7 @@ function TokensSection() {
   return (
     <Section
       title="Tokens"
-      note="Each agent, reviewer or device gets its own token. A token can be limited to lanes matching a pattern."
+      note="Each agent, reviewer or device gets its own token. A token can be limited to a project and to lanes within it."
     >
       <ul className="flex flex-col divide-y divide-line border-y border-line">
         {tokens.data?.length === 0 && <li className="py-2 text-dim">No tokens yet.</li>}
@@ -566,7 +574,7 @@ function TokensSection() {
           <li key={token.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
             <span>{token.name}</span>
             <span className="font-mono text-xs">{token.scopes.join(" ")}</span>
-            {token.lane && <span className="font-mono text-xs text-dim">lanes {token.lane}</span>}
+            <TokenLimits token={token} />
             <span className="text-xs text-dim">
               made {relative(token.createdAt)}
               {token.lastUsedAt ? `, used ${relative(token.lastUsedAt)}` : ", never used"}
@@ -621,12 +629,24 @@ function TokensSection() {
             className="h-9 max-w-64"
           />
           <Input
+            value={project}
+            onChange={(event) => setProject(event.target.value)}
+            placeholder="Project pattern"
+            aria-label="Project pattern"
+            className="h-9 max-w-56 font-mono"
+          />
+          <Input
             value={lane}
             onChange={(event) => setLane(event.target.value)}
-            placeholder="Lane pattern (optional)"
+            placeholder="Lane pattern"
+            aria-label="Lane pattern"
             className="h-9 max-w-56 font-mono"
           />
         </div>
+        <p className="text-xs text-dim">
+          Both patterns are optional, and * matches any run. A token limited to a project can only
+          ask and read answers there.
+        </p>
         <div className="flex flex-wrap gap-4">
           {SCOPES.map((scope) => (
             <label key={scope} className="flex items-center gap-2">
@@ -655,6 +675,20 @@ function TokensSection() {
         </div>
       </form>
     </Section>
+  );
+}
+
+/** Where a token may ask: its project and lane patterns, or everywhere. */
+function TokenLimits({ token }: { token: Token }) {
+  if (!token.project && !token.lane) {
+    return token.scopes.includes("ask") ? (
+      <span className="text-xs text-dim">any project</span>
+    ) : null;
+  }
+  return (
+    <span className="font-mono text-xs text-dim">
+      {token.project ?? "*"}/{token.lane ?? "*"}
+    </span>
   );
 }
 

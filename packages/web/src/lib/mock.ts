@@ -2,6 +2,7 @@
 // tests. The page uses it when the address has `?mock`. Its media lives in
 // /mock/ beside the page.
 import {
+  DEFAULT_PROJECT,
   DEFAULT_SETTINGS,
   ShowbyError,
   type Ask,
@@ -9,6 +10,7 @@ import {
   type AskState,
   type InstalledPlugin,
   type Input,
+  type ProjectSummary,
   type PushDevice,
   type Settings,
   type ShowbyClient,
@@ -31,6 +33,7 @@ const MEDIA: Record<string, { url: string; mime: string; duration?: number }> = 
 
 type Spec = {
   id: number;
+  project: string;
   lane: string;
   question: string;
   note?: string;
@@ -58,7 +61,8 @@ function priceOf(kind: string, duration?: number): number {
 const SPECS: Spec[] = [
   {
     id: 131,
-    lane: "game/ui-polish",
+    project: "game",
+    lane: "ui-polish",
     question: "Does the pause menu fade feel right?",
     thing: "pause-menu-fade",
     choices: ["Yes", "Too slow"],
@@ -68,7 +72,8 @@ const SPECS: Spec[] = [
   },
   {
     id: 136,
-    lane: "game/ui-polish",
+    project: "game",
+    lane: "ui-polish",
     question: "Which intro reads best on the title screen?",
     thing: "title-intro",
     choices: ["Bars", "Fractal", "Sweep"],
@@ -82,7 +87,8 @@ const SPECS: Spec[] = [
   },
   {
     id: 139,
-    lane: "art/icons",
+    project: "game",
+    lane: "icons",
     question: "Is the save icon readable at 16 px?",
     thing: "save-icon",
     files: [{ media: "picture", name: "save-16.jpg", kind: "picture" }],
@@ -91,7 +97,8 @@ const SPECS: Spec[] = [
   },
   {
     id: 142,
-    lane: "game/ui-polish",
+    project: "game",
+    lane: "ui-polish",
     question: "Which intro reads best on the title screen?",
     note: "Plays once when the game starts. It should feel calm, not busy.",
     thing: "title-intro",
@@ -107,7 +114,8 @@ const SPECS: Spec[] = [
   },
   {
     id: 145,
-    lane: "art/backgrounds",
+    project: "game",
+    lane: "backgrounds",
     question: "Is this forest backdrop ready to ship?",
     note: "Level 2, behind the parallax layers.",
     thing: "forest-backdrop",
@@ -118,7 +126,8 @@ const SPECS: Spec[] = [
   },
   {
     id: 147,
-    lane: "audio/sfx",
+    project: "game",
+    lane: "sfx",
     question: "Does this chime fit the menu confirm?",
     thing: "menu-confirm-chime",
     files: [{ media: "sound", name: "confirm-chime.ogg", kind: "sound" }],
@@ -127,7 +136,8 @@ const SPECS: Spec[] = [
   },
   {
     id: 150,
-    lane: "web/landing",
+    project: "site",
+    lane: "landing",
     question: "Does the hero look right on a desktop screen?",
     thing: "landing-hero",
     choices: ["Looks right", "Spacing is off", "Wrong colours"],
@@ -137,7 +147,8 @@ const SPECS: Spec[] = [
   },
   {
     id: 151,
-    lane: "game/levels",
+    project: "game",
+    lane: "levels",
     question: "Pick the lighting for level 3",
     note: "Both renders use the same camera path.",
     thing: "level-3-lighting",
@@ -152,7 +163,8 @@ const SPECS: Spec[] = [
   },
   {
     id: 152,
-    lane: "art/icons",
+    project: "game",
+    lane: "icons",
     question: "Is the new save icon readable at 16 px?",
     thing: "save-icon",
     files: [{ media: "picture", name: "save-16-v2.jpg", kind: "picture" }],
@@ -161,7 +173,8 @@ const SPECS: Spec[] = [
   },
   {
     id: 153,
-    lane: "tools/export",
+    project: "tools",
+    lane: "export",
     question: "Is this export log what you expected?",
     thing: "export-log",
     files: [{ media: "notes", name: "export.log", kind: "file" }],
@@ -188,6 +201,7 @@ function build(spec: Spec, now: number): Ask {
   });
   return {
     id: spec.id,
+    project: spec.project,
     lane: spec.lane,
     question: spec.question,
     note: spec.note,
@@ -215,7 +229,7 @@ export function createMockClient(now = Date.now()) {
   const listeners = new Set<(event: ShowbyEvent) => void>();
   let settings: Settings = structuredClone({
     ...DEFAULT_SETTINGS,
-    heldLanes: ["game/levels", "art/*"],
+    heldLanes: ["game/levels", "game/icons"],
   });
   let themes: Theme[] = [
     { id: "room", name: "Room", scheme: "dark", tokens: {}, builtin: true },
@@ -265,7 +279,8 @@ export function createMockClient(now = Date.now()) {
       id: 2,
       name: "ui agents",
       scopes: ["ask"],
-      lane: "game/*",
+      project: "game",
+      lane: "ui-*",
       createdAt: new Date(now - 86_400_000).toISOString(),
     },
   ];
@@ -283,6 +298,9 @@ export function createMockClient(now = Date.now()) {
       },
     ],
   ]);
+  // Three projects: the game, its web site, and its tools, paused.
+  const paused = new Set<string>(["tools"]);
+  let focus: string | null = null;
   let nextId = 160;
   let seq = 0;
 
@@ -301,12 +319,13 @@ export function createMockClient(now = Date.now()) {
     asks.get(next)!.replaces = old;
   }
 
-  function emit(type: ShowbyEvent["type"], ask?: Ask, data?: unknown) {
+  function emit(type: ShowbyEvent["type"], ask?: Ask, data?: unknown, about?: string) {
     const event: ShowbyEvent = {
       seq: ++seq,
       at: new Date().toISOString(),
       type,
       askId: ask?.id,
+      project: ask?.project ?? about,
       lane: ask?.lane,
       data,
     };
@@ -340,6 +359,36 @@ export function createMockClient(now = Date.now()) {
     return [...asks.values()].filter(filter).toSorted((a, b) => a.id - b.id);
   }
 
+  /** Held back by a pause or by another project's focus. */
+  function heldBack(ask: Ask) {
+    return paused.has(ask.project) || (focus !== null && ask.project !== focus);
+  }
+
+  function project(name: string) {
+    const mine = [...asks.values()].filter((ask) => ask.project === name);
+    if (mine.length === 0) throw new ShowbyError("not_found", `There is no project ${name}.`);
+    return mine;
+  }
+
+  async function summaries(): Promise<ProjectSummary[]> {
+    const view = await client.queue();
+    const names = [...new Set([...asks.values()].map((ask) => ask.project))].toSorted();
+    return names.map((name) => {
+      const mine = project(name);
+      const times = mine.map((ask) => ask.createdAt).toSorted();
+      return {
+        name,
+        paused: paused.has(name),
+        focused: focus === name,
+        open: mine.filter((ask) => ask.state === "open").length,
+        inWindow: view.window.filter((ask) => ask.project === name).length,
+        held: mine.filter((ask) => ask.state === "held").length,
+        createdAt: times[0]!,
+        lastAskAt: times.at(-1),
+      };
+    });
+  }
+
   const client: ShowbyClient = {
     async me() {
       return {
@@ -353,6 +402,7 @@ export function createMockClient(now = Date.now()) {
       const id = nextId++;
       const ask: Ask = {
         id,
+        project: input.project ?? DEFAULT_PROJECT,
         lane: input.lane,
         question: input.question,
         note: input.note,
@@ -387,20 +437,32 @@ export function createMockClient(now = Date.now()) {
       const awake = open.filter(
         (ask) => !ask.snoozedUntil || Date.parse(ask.snoozedUntil) < Date.now(),
       );
+      const back = awake.filter(heldBack);
       const window: Ask[] = [];
       let price = 0;
-      for (const ask of awake) {
+      for (const ask of awake.filter((each) => !heldBack(each))) {
         if (window.length > 0 && price + ask.price > settings.windowSeconds) break;
         window.push(ask);
         price += ask.price;
       }
-      const waiting = awake.length - window.length;
+      for (const ask of open) {
+        if (window.includes(ask)) ask.place = "window";
+        else if (back.includes(ask)) ask.place = "paused";
+        else if (ask.snoozedUntil && Date.parse(ask.snoozedUntil) >= Date.now())
+          ask.place = "snoozed";
+        else ask.place = "queued";
+      }
+      const waiting = awake.length - window.length - back.length;
+      // A few more stand behind the window, as on a busy day, unless a focus narrows it.
+      const behind = focus === null ? 4 : 0;
       return {
         window: copy(window),
         windowPrice: price,
-        waiting: { count: waiting + 4, price: 380 },
+        waiting: { count: waiting + behind, price: waiting * 60 + behind * 95 },
         snoozed: open.length - awake.length,
+        paused: back.length,
         held: sorted((ask) => ask.state === "held").length,
+        focus,
       };
     },
     async answer({ id, verdict }) {
@@ -460,7 +522,11 @@ export function createMockClient(now = Date.now()) {
     async getAsk({ id }): Promise<AskDetail> {
       const ask = get(id);
       const chain = sorted(
-        (other) => !!ask.thing && other.thing === ask.thing && other.lane === ask.lane,
+        (other) =>
+          !!ask.thing &&
+          other.thing === ask.thing &&
+          other.project === ask.project &&
+          other.lane === ask.lane,
       );
       return {
         ask: copy(ask),
@@ -473,6 +539,7 @@ export function createMockClient(now = Date.now()) {
       const limit = input.limit ?? 50;
       const all = sorted(
         (ask) =>
+          (!input.project || ask.project === input.project) &&
           (!input.lane || ask.lane === input.lane) &&
           (!input.state || ask.state === input.state) &&
           (!input.thing || ask.thing === input.thing) &&
@@ -488,6 +555,32 @@ export function createMockClient(now = Date.now()) {
       const after = input.after ?? 0;
       const found = events.filter((event) => event.seq > after).slice(0, input.limit ?? 500);
       return { events: copy(found), next: found.at(-1)?.seq ?? after };
+    },
+    async listProjects() {
+      return { projects: await summaries() };
+    },
+    async setProject({ name, paused: pause }) {
+      project(name);
+      if (paused.has(name) !== pause) {
+        if (pause) paused.add(name);
+        else paused.delete(name);
+        emit(pause ? "project.paused" : "project.resumed", undefined, undefined, name);
+        if (pause && focus === name) {
+          focus = null;
+          emit("focus.changed", undefined, { focus: null, was: name });
+        }
+      }
+      return (await summaries()).find((each) => each.name === name)!;
+    },
+    async setFocus({ project: name }) {
+      if (name !== null) project(name);
+      if (name !== null && paused.delete(name)) emit("project.resumed", undefined, undefined, name);
+      if (focus !== name) {
+        const was = focus;
+        focus = name;
+        emit("focus.changed", undefined, { focus: name, was }, name ?? undefined);
+      }
+      return { focus };
     },
     async getSettings() {
       return copy(settings);
@@ -546,6 +639,7 @@ export function createMockClient(now = Date.now()) {
         id: tokens.length + 1,
         name: input.name,
         scopes: input.scopes,
+        project: input.project || undefined,
         lane: input.lane || undefined,
         createdAt: new Date().toISOString(),
       };

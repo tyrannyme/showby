@@ -2,9 +2,12 @@
 // feed refetches what it touches. Local state (a half-typed answer) lives in
 // components, so a refetch never loses it.
 import { QueryClient, useQuery } from "@tanstack/react-query";
-import { DEFAULT_SETTINGS, ShowbyError, type Scope, type ShowbyEvent } from "@showby/protocol";
+import { DEFAULT_SETTINGS, ShowbyError, type Scope } from "@showby/protocol";
 import { useEffect } from "react";
 import { client, onEvent, onReturn } from "./client.ts";
+import { keys, staleFor } from "./stale.ts";
+
+export { keys, staleFor };
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -15,28 +18,6 @@ export const queryClient = new QueryClient({
     },
   },
 });
-
-export const keys = {
-  me: ["me"] as const,
-  queue: ["queue"] as const,
-  held: ["held"] as const,
-  ask: (id: number) => ["ask", id] as const,
-  asks: ["asks"] as const,
-  settings: ["settings"] as const,
-  themes: ["themes"] as const,
-  plugins: ["plugins"] as const,
-  tokens: ["tokens"] as const,
-};
-
-/** What a feed event makes stale. */
-export function staleFor(event: Pick<ShowbyEvent, "type" | "askId">): (readonly unknown[])[] {
-  if (event.type === "settings.changed") return [keys.settings, keys.queue, keys.held];
-  if (event.type === "theme.changed") return [keys.themes, keys.settings];
-  if (event.type === "plugin.changed") return [keys.plugins];
-  const touched: (readonly unknown[])[] = [keys.queue, keys.held, keys.asks];
-  if (event.askId !== undefined) touched.push(keys.ask(event.askId));
-  return touched;
-}
 
 /** Refetch on every event, and everything when the page comes back from being put away. */
 export function useLive() {
@@ -80,6 +61,29 @@ export function useThemes(enabled = true) {
     queryFn: async () => (await client.listThemes()).themes,
     enabled,
   });
+}
+
+/** Every project with its counts (J4, J5). Needs `watch`. */
+export function useProjects(enabled = true) {
+  return useQuery({
+    queryKey: keys.projects,
+    queryFn: async () => (await client.listProjects()).projects,
+    enabled,
+  });
+}
+
+/** Pause or resume a project, or set or lift the focus, and refetch what they decide. */
+export async function changeProjects(
+  change: { pause: string } | { resume: string } | { focus: string | null },
+) {
+  if ("pause" in change) await client.setProject({ name: change.pause, paused: true });
+  else if ("resume" in change) await client.setProject({ name: change.resume, paused: false });
+  else await client.setFocus({ project: change.focus });
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: keys.queue }),
+    queryClient.invalidateQueries({ queryKey: keys.projects }),
+  ]);
+  void queryClient.invalidateQueries({ queryKey: keys.asks });
 }
 
 /** Plain words for any error, with its hint when it has one. */

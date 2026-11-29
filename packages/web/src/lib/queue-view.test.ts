@@ -6,6 +6,7 @@ import { askShape, layoutFor, moveFocus, shapeQueue, shouldReportDuration } from
 function ask(id: number, kinds: string[] = ["clip"]): Ask {
   return {
     id,
+    project: "game",
     lane: "lane",
     question: `Question ${id}?`,
     choices: [],
@@ -32,7 +33,9 @@ function view(ids: number[]): QueueView {
     windowPrice: ids.length * 10,
     waiting: { count: 5, price: 420 },
     snoozed: 1,
+    paused: 3,
     held: 2,
+    focus: null,
   };
 }
 
@@ -49,6 +52,7 @@ describe("shaping the queue", () => {
       window: 1,
       waiting: 5,
       snoozed: 1,
+      paused: 3,
       held: 2,
       waitingTime: "about 7 min",
     });
@@ -70,6 +74,18 @@ describe("shaping the queue", () => {
     const screen = shapeQueue(view([3]), 9, 0, replacement);
     expect(screen.current?.id).toBe(9);
     expect(screen.index).toBe(-1);
+  });
+
+  test("J5: a replacing ask from outside the focus is not kept on screen", () => {
+    const replacement = { ...ask(9), project: "site" };
+    const focused = { ...view([3]), focus: "game" };
+    expect(shapeQueue(focused, 9, 0, replacement).current?.id).toBe(3);
+    expect(shapeQueue(focused, 9, 0, { ...replacement, project: "game" }).current?.id).toBe(9);
+  });
+
+  test("J4: a replacing ask that now waits paused is not kept on screen", () => {
+    const replacement = { ...ask(9), place: "paused" as const };
+    expect(shapeQueue(view([3]), 9, 0, replacement).current?.id).toBe(3);
   });
 
   test("moving along the strip wraps round", () => {

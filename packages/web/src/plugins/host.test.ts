@@ -21,7 +21,8 @@ function file(kind: string, index = 0): TakeFile {
 function ask(...kinds: string[]): Ask {
   return {
     id: 7,
-    lane: "repo/main",
+    project: "repo",
+    lane: "main",
     question: "Is this right?",
     choices: [],
     files: kinds.map((k, i) => file(k, i)),

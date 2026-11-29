@@ -7,6 +7,7 @@ import { ClipboardPaste, RotateCw, WifiOff } from "lucide-react";
 import { Component, useEffect, useRef, useState } from "react";
 import { Link, Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
+import { ProjectsControl } from "@/components/projects";
 import { Button } from "@/components/ui/button";
 import { PluginPanels, usePluginPages } from "@/plugins";
 import { client, mock } from "@/lib/client";
@@ -305,6 +306,7 @@ function TopBar({ me, pages }: { me: Me; pages: { id: string; name: string }[] }
         </Link>
       ))}
       <span className="ml-auto flex shrink-0 items-center gap-3 pl-3 text-xs text-dim">
+        {can(me.scopes, "watch") && <ProjectsControl me={me} />}
         {mock && <span>sample data</span>}
         {updated && (
           <button

@@ -168,7 +168,9 @@ The page is a viewing room. Its job is to let someone judge a picture, a clip or
 - **Neutral surround.** Greys with no tint, as in a grading suite, so the page never colours the judgement of a take. The default dark theme is `room`; the light one is `paper`.
 - **The take at full size.** Chrome is thin and sits at the edges. Nothing overlaps the media.
 - **One accent, for keys.** Colour marks what the keyboard does next: the choice keys, focus, the transport. It is not decoration.
-- **Keys shown as keys.** Every action shows its key, because every answer can be given by keyboard alone (R4).
-- **Numbers in a mono face.** Ids, prices and times line up.
+- **Keys shown as keys.** Every action shows its key, because every answer can be given by keyboard alone (R4). A touch device (`pointer: coarse`) shows no key caps: they mean nothing to a thumb.
+- **Numbers in a mono face.** Ids, prices and times line up, and so do names that identify, such as `<project>/<lane>`. Projects get no colour of their own; they are told apart by name.
 
 Avoid glows, gradient wordmarks, glass cards and pill chips.
+
+On a phone (a touch screen whose short side is under 600 px, or any window under 768 px wide) the page uses the deck layout instead of the desk (M1). The take runs full width at its own shape, and every answer is a row at least 52 px tall at the bottom, under the thumb. There is no top bar: a menu button opens a sheet from the bottom with the counts, the projects and the places. Notices and the focus sit in a slim line above the take.

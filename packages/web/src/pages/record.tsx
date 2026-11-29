@@ -10,9 +10,10 @@ import { DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
 import { AskHeader, Stage, useKeys, useStage, type StageState } from "@/components/stage";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
-import { describe, keys } from "@/lib/data";
+import { describe, keys, useProjects } from "@/lib/data";
 import { clock, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName } from "@/lib/keys";
+import { lanePath, searchFilter } from "@/lib/projects";
 
 const STATES = AskState.options;
 
@@ -50,20 +51,12 @@ export function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdic
   }
 }
 
-/**
- * One search field for a lane or a thing: lanes are paths such as
- * "game/ui-polish" and may use *, things are single names.
- */
-export function searchFilter(value: string): { lane?: string; thing?: string } {
-  if (!value) return { lane: undefined, thing: undefined };
-  return /[/*]/.test(value) ? { lane: value, thing: undefined } : { lane: undefined, thing: value };
-}
-
 export function RecordPage() {
   const deck = useDeck();
   const search = new URLSearchParams(useSearch());
   const [, navigate] = useLocation();
   const filters = {
+    project: search.get("project") || undefined,
     lane: search.get("lane") || undefined,
     state: (STATES as readonly string[]).includes(search.get("state") ?? "")
       ? (search.get("state") as Ask["state"])
@@ -89,9 +82,16 @@ export function RecordPage() {
   };
 
   const asks = list.data?.pages.flatMap((page) => page.asks) ?? [];
+  const projects = useProjects();
+  const names = (projects.data ?? []).map((project) => project.name).toSorted();
+  // A project named in the address but not (yet) listed still shows as chosen.
+  if (filters.project && !names.includes(filters.project)) names.push(filters.project);
 
   if (deck) {
-    const searched = filters.lane ?? filters.thing ?? "";
+    const searched =
+      filters.lane !== undefined
+        ? `${filters.project ?? ""}/${filters.lane}`
+        : (filters.thing ?? "");
     return (
       <>
         <PlainTop title="Record" />
@@ -100,7 +100,9 @@ export function RecordPage() {
           onSubmit={(event) => {
             event.preventDefault();
             const value = new FormData(event.currentTarget).get("q")?.toString().trim() ?? "";
-            apply(searchFilter(value));
+            const found = searchFilter(value);
+            // A search without a project keeps the project chosen beside it.
+            apply(found.project ? found : { ...found, project: filters.project });
           }}
         >
           <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-raised px-3">
@@ -112,9 +114,28 @@ export function RecordPage() {
               enterKeyHint="search"
               defaultValue={searched}
               placeholder="Lane or thing"
-              aria-label="Lane or thing"
+              aria-label="Project and lane, or thing"
               className="h-10 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-dim"
             />
+          </label>
+          <label className="relative flex min-h-11 max-w-32 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-3 text-sm">
+            <span className="truncate font-mono">{filters.project ?? "Project"}</span>
+            <ChevronDown className="size-[15px] shrink-0" />
+            <select
+              aria-label="Project"
+              value={filters.project ?? ""}
+              onChange={(event) =>
+                apply({ project: event.target.value || undefined, lane: undefined })
+              }
+              className="absolute inset-0 opacity-0"
+            >
+              <option value="">any project</option>
+              {names.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="relative flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-3.5 text-sm">
             State: {filters.state ?? "any"}
@@ -156,7 +177,9 @@ export function RecordPage() {
                     <span className="mt-0.5 block truncate text-[15px] leading-[1.3]">
                       {ask.question}
                     </span>
-                    <span className="block truncate font-mono text-xs text-dim">{ask.lane}</span>
+                    <span className="block truncate font-mono text-xs text-dim">
+                      {lanePath(ask)}
+                    </span>
                   </span>
                 </Link>
               </li>
@@ -186,6 +209,21 @@ export function RecordPage() {
           apply({ lane: lane.trim() || undefined, thing: thing.trim() || undefined });
         }}
       >
+        <label className="flex flex-col gap-1 text-dim">
+          Project
+          <select
+            value={filters.project ?? ""}
+            onChange={(event) => apply({ project: event.target.value || undefined })}
+            className="h-9 w-40 rounded-md border border-line bg-raised px-2 font-mono text-sm text-foreground"
+          >
+            <option value="">any</option>
+            {names.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="flex flex-col gap-1 text-dim">
           Lane
           <input
@@ -225,7 +263,7 @@ export function RecordPage() {
         >
           Filter
         </button>
-        {(filters.lane || filters.state || filters.thing) && (
+        {(filters.project || filters.lane || filters.state || filters.thing) && (
           <button
             type="button"
             className="h-9 px-2 text-sm text-dim hover:text-foreground"
@@ -246,7 +284,7 @@ export function RecordPage() {
           <tr className="border-b border-line">
             <th className="w-16 py-2 font-normal">Id</th>
             <th className="w-24 py-2 font-normal">State</th>
-            <th className="hidden w-44 py-2 font-normal md:table-cell">Lane</th>
+            <th className="hidden w-52 py-2 font-normal md:table-cell">Project/lane</th>
             <th className="py-2 font-normal">Question</th>
             <th className="hidden w-16 py-2 text-right font-normal sm:table-cell">Price</th>
             <th className="hidden w-28 py-2 text-right font-normal lg:table-cell">Asked</th>
@@ -264,7 +302,7 @@ export function RecordPage() {
                 <StateMark state={ask.state} />
               </td>
               <td className="hidden truncate py-2 font-mono text-xs text-dim md:table-cell">
-                {ask.lane}
+                {lanePath(ask)}
               </td>
               <td className="truncate py-2">
                 <Link href={`/record/${ask.id}`} className="hover:underline">
@@ -526,7 +564,7 @@ function DeckRecordAsk({ detail, stage }: { detail: AskDetail; stage: StageState
                 </span>
                 <span>
                   {entry.type === "ask.created"
-                    ? `Asked by ${ask.lane}`
+                    ? `Asked by ${lanePath(ask)}`
                     : entry.type.replace(/^ask\./, "")}
                 </span>
               </div>

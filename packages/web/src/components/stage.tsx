@@ -8,6 +8,7 @@ import type { KeyAction } from "@/lib/keys";
 import { stepRate, type Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
 import { currentLayout } from "@/lib/use-layout";
+import { lanePath } from "@/lib/projects";
 import { Take, TransportBar, useTransport } from "./take";
 
 const LAYOUTS = "showby.layouts";
@@ -123,7 +124,7 @@ export function AskHeader({ ask, className }: { ask: Ask; className?: string }) 
     <header className={cn("min-w-0", className)}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs text-dim">
         <span className="font-mono text-foreground tabular">#{ask.id}</span>
-        <span className="font-mono">{ask.lane}</span>
+        <span className="font-mono">{lanePath(ask)}</span>
         {ask.thing && <span>{ask.thing}</span>}
         <span className="font-mono tabular">{clock(ask.price)}</span>
         <span>{relative(ask.queuedAt)}</span>

@@ -9,10 +9,14 @@ export interface QueueScreen {
   /** Its position in the window, or -1 when it is shown from outside it. */
   index: number;
   strip: Ask[];
+  /** The project whose asks alone enter the window, or null. */
+  focus: string | null;
   counts: {
     window: number;
     waiting: number;
     snoozed: number;
+    /** Held back by a paused project or another project's focus. */
+    paused: number;
     held: number;
     /** A rough time for what waits behind the window. */
     waitingTime: string;
@@ -34,7 +38,12 @@ export function shapeQueue(
   const window = view.window;
   let index = focusId === null ? -1 : window.findIndex((ask) => ask.id === focusId);
   let current: Ask | null = index >= 0 ? window[index]! : null;
-  if (!current && outside && outside.id === focusId) {
+  // An ask from outside the window never shows one that pause or focus keeps back (J4, J5).
+  const allowed =
+    !!outside &&
+    outside.place !== "paused" &&
+    (view.focus === null || outside.project === view.focus);
+  if (!current && outside && allowed && outside.id === focusId) {
     current = outside;
     index = -1;
   } else if (!current && window.length > 0) {
@@ -45,10 +54,12 @@ export function shapeQueue(
     current,
     index,
     strip: window,
+    focus: view.focus,
     counts: {
       window: window.length,
       waiting: view.waiting.count,
       snoozed: view.snoozed,
+      paused: view.paused,
       held: view.held,
       waitingTime: rough(view.waiting.price),
     },

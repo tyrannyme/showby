@@ -25,6 +25,7 @@ import { describe, keys, queryClient } from "@/lib/data";
 import { clock, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import { moveFocus } from "@/lib/queue-view";
+import { lanePath } from "@/lib/projects";
 
 export function ReviewPage() {
   const deck = useDeck();
@@ -109,7 +110,7 @@ export function ReviewPage() {
           >
             <span className="flex gap-2 font-mono text-xs text-dim tabular">
               <span className="text-foreground">#{ask.id}</span>
-              <span className="truncate">{ask.lane}</span>
+              <span className="truncate">{lanePath(ask)}</span>
               <span className="ml-auto">{clock(ask.price)}</span>
             </span>
             <span className="truncate">{ask.question}</span>
@@ -193,7 +194,7 @@ function HeldAsk({
     if (!reason.trim()) return field.current?.focus();
     void run(
       () => client.return({ id: ask.id, reason: reason.trim() }),
-      `Returned #${ask.id} to ${ask.lane}.`,
+      `Returned #${ask.id} to ${lanePath(ask)}.`,
     );
   };
   const open = (next: Mode) => {
@@ -395,7 +396,7 @@ function DeckHeld({
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <PlainTop
-          title={giving ? `Return to ${ask.lane}` : "Reword, then release"}
+          title={giving ? `Return to ${lanePath(ask)}` : "Reword, then release"}
           onClose={onClose}
           right={`#${ask.id}`}
         />
