@@ -10,6 +10,10 @@ If you are an AI agent asked to set this up, read https://showby.tyranny.me/setu
 - [install.sh](https://showby.tyranny.me/install.sh): the installer for Linux and macOS (`curl -fsSL https://showby.tyranny.me/install.sh | sh`).
 - [install.ps1](https://showby.tyranny.me/install.ps1): the installer for Windows (`irm https://showby.tyranny.me/install.ps1 | iex`).
 
+## Restyle it
+
+- [Themes](https://showby.tyranny.me/themes.md): for an agent asked to give Showby a new look ("make an Apple inspired theme"): what a theme can change, the steps with `showby theme`, every token, checking contrast, and showing the person.
+
 ## Recipes
 
 - [Recipes](https://github.com/tyrannyme/showby/blob/main/recipes/README.md): one paragraph per agent tool for asking through Showby and being woken.

@@ -296,16 +296,22 @@ a test went to 1 device
 
 ## Making it yours
 
-**Themes.** Showby ships `room` (dark, the default) and `paper` (light). A theme is a set of colours, type and spacing; it never changes the layout. Add one in Settings or from a file, as JSON or as CSS custom properties, and leave out whatever you want to keep:
+**Themes.** Showby ships `room` (dark, the default) and `paper` (light). A theme sets the colours, the two font families, the corner radius and the spacing unit; it never changes the layout. The easiest way to get one is to ask your agent, in a sentence such as:
+
+> Make an Apple inspired theme for my Showby, in light and dark, and switch to it.
+
+The agent follows `showby theme --help` and [docs/themes.md](docs/themes.md). By hand, it is three steps; anything you leave out of the file comes from the built-in theme:
 
 ```console
+$ showby theme new slate --scheme dark
+Wrote slate.json: theme slate for the dark scheme, every token at room's value.
 $ showby theme add slate.json
-added theme slate (dark); use it with: showby theme use slate
+Added theme slate (dark).
 $ showby theme use slate
-using slate for the dark scheme
+Using slate for the dark scheme. The page changes at once wherever it is open, and shows it whenever the system is in dark mode.
 ```
 
-The tokens are listed in [packages/web/THEMES.md](packages/web/THEMES.md).
+`showby theme tokens` lists every token, `showby theme check <file>` warns about text that would be hard to read, and `showby theme use room` or `paper` goes back. You can also add a theme in Settings, as JSON or as CSS custom properties.
 
 **Plugins.** A plugin is a folder with a manifest and a plain ES module that the page loads. No plugin code runs on the server, so plugins work the same everywhere. The first-party ones are in [plugins/](plugins):
 

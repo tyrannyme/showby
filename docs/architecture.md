@@ -138,7 +138,7 @@ These follow from the product requirements. Change one only by changing the requ
 - A plugin's manifest declares its kinds and their prices as data, so the core can price a file without running the plugin.
 - The page loads a plugin's module and hands it a DOM element and a context (`packages/plugin`). If loading or mounting fails, the page shows the built-in view of the file and the queue carries on (X6).
 - Anything that would run on the server is an outside program instead: it follows `events` and calls operations with a token (X4).
-- A theme is a named set of CSS custom properties. It cannot change layout (T2).
+- A theme is a named set of CSS custom properties. It cannot change layout (T2). The tokens it may set are one list, `THEME_TOKENS` in `packages/protocol`, with each token's kind and built-in values; `putTheme` refuses a new theme naming any other token or a value of the wrong kind, and a test holds the list to the built-in themes in `packages/web/src/styles.css`. Themes stored before that check stay readable.
 
 ## The command line
 
@@ -180,13 +180,17 @@ showby signin [--label NAME] [--scope S]... [--admin] [--no-qr]
 showby devices [--json] | revoke <id> | remove-passkey <id>
 showby token new <name> --scope S... [--project PATTERN] [--lane PATTERN] | list | revoke <id>
 showby plugin add <dir> [--enable] | list | enable <id> | disable <id> | remove <id>
-showby theme add <file> | list | use <id>
+showby theme tokens [--json]                    every theme token, what it colours, its built-in values
+showby theme new <id> --scheme light|dark [--name N] [<file> | -]
+                                                a complete theme file at the built-in values
+showby theme check <file> | add <file> | use <id> | preview <id|file> | list | show <id> | remove <id>
 showby open                                     open the page in a browser
 ```
 
 - `--options` makes each file a choice, labelled A, B, C or by `--label`.
 - `showby serve --remote` without `--host` still listens only on 127.0.0.1, and says so on stderr.
 - `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold`, `settings set`, `notify on|off|gap` and `notify log` need `admin`.
+- `theme add` and `theme check` refuse what cannot work with exit 2 and warn about contrast below WCAG's 4.5:1 for text and 3:1 for marks; `theme add`, `use` and `remove` need `admin`. The guide for agents is [themes.md](themes.md), served as `/themes.md`.
 - `plugin add` installs a plugin turned off and prints the command that turns it on; `--enable` does both (X6).
 - The server comes from `SHOWBY_URL`, then the saved login, then `http://127.0.0.1:4747`. The token comes from `SHOWBY_TOKEN`, then the saved login.
 - The project comes from `--project`, then `SHOWBY_PROJECT`, then the main repository's folder name inside a git checkout, then the current folder's name. In a linked worktree that is the repository the worktree belongs to, found as `git rev-parse --git-common-dir` finds it (the worktree's `commondir` file), not the worktree's own folder. A submodule is a project of its own.

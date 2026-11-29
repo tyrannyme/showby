@@ -33,6 +33,8 @@ import {
   type Token,
   type Verdict,
   type VerdictInput,
+  themeProblems,
+  BUILTIN_THEMES as BUILTIN_THEME_LIST,
 } from "@showby/protocol";
 import type { Core, CoreDeps, CoreOperationName, PushTarget, Sql, SqlValue } from "./ports.ts";
 import { createDevices, parentOf } from "./devices.ts";
@@ -183,7 +185,7 @@ const UNANSWERED = "state IN ('held', 'open')";
 /** Where the server keeps its VAPID key pair, as JSON with a `publicKey`. */
 export const VAPID_KEY = "push.vapid";
 /** The page draws these itself; they cannot be stored or replaced. */
-const BUILTIN_THEMES = ["room", "paper"];
+const BUILTIN_THEMES: string[] = BUILTIN_THEME_LIST.map((theme) => theme.id);
 
 function one<T>(rows: T[]): T | undefined {
   return rows[0];
@@ -1245,13 +1247,20 @@ export function createCore(deps: CoreDeps): Core {
           },
         );
       }
-      for (const [name, value] of Object.entries(input.tokens)) {
-        if (!/^[a-z0-9][a-z0-9-]*$/.test(name) || /[;{}<>]/.test(value)) {
-          throw new ShowbyError(
-            "invalid",
-            `The theme token "${name}" is not allowed. Names are lower-case words joined by "-", and values hold no ";", "{", "}", "<" or ">".`,
-          );
-        }
+      const problems = themeProblems(input.tokens);
+      if (problems.length > 0) {
+        throw new ShowbyError(
+          "invalid",
+          [
+            problems.length === 1
+              ? "This theme cannot be saved:"
+              : `This theme cannot be saved, for ${problems.length} reasons:`,
+            ...problems.map((problem) => `  ${problem}`),
+          ].join("\n"),
+          {
+            hint: "See every token, what it colours and its built-in values with: showby theme tokens",
+          },
+        );
       }
       const theme: Theme = {
         id: input.id,

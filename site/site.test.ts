@@ -75,6 +75,13 @@ test("/llms.txt is served as written", () => {
   expect(llms).toContain("setup.md");
 });
 
+test("/themes.md is the repository's docs/themes.md, and llms.txt lists it", () => {
+  const guide = readFileSync(join(root, "docs", "themes.md"), "utf8");
+  expect(readFileSync(join(dist, "themes.md"), "utf8")).toBe(guide);
+  expect(guide).toContain("showby theme new");
+  expect(readFileSync(join(dist, "llms.txt"), "utf8")).toContain("/themes.md");
+});
+
 test("the install scripts are the repository's", () => {
   for (const file of ["install.sh", "install.ps1"]) {
     expect(readFileSync(join(dist, file))).toEqual(readFileSync(join(root, "scripts", file)));

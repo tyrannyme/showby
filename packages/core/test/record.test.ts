@@ -137,6 +137,29 @@ describe("themes", () => {
     }
     expect(r.core.putTheme(PERSON, { ...theme, builtin: true }).builtin).toBeUndefined();
   });
+
+  test("T2: a new theme with an unknown token or a wrong value is refused, naming each", () => {
+    const r = rig();
+    const error = refusal(() =>
+      r.core.putTheme(PERSON, {
+        ...theme,
+        tokens: { border: "#ccc", "font-sans": "Inter", radius: "big", accent: "#0a84ff" },
+      }),
+    );
+    expect(error.code).toBe("invalid");
+    expect(error.message).toContain('"border" is not a theme token. Did you mean "line"?');
+    expect(error.message).toContain('"font-sans" is not a theme token. Did you mean "type-ui"?');
+    expect(error.message).toContain('"radius" is a length');
+    expect(error.message).not.toContain("accent");
+    expect(r.core.listThemes(PERSON, undefined).themes).toEqual([]);
+  });
+
+  test("T2: a theme stored before the token check stays readable", () => {
+    const r = rig();
+    const old = { ...theme, id: "old", tokens: { border: "#ccc", background: "#111" } };
+    r.sql.run("INSERT INTO themes (id, value) VALUES (?, ?)", old.id, JSON.stringify(old));
+    expect(r.core.listThemes(PERSON, undefined).themes).toEqual([old]);
+  });
 });
 
 describe("plugins", () => {

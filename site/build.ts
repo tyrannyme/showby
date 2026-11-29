@@ -1,5 +1,5 @@
 // Builds the site into site/dist: the page with its
-// setup steps rendered from SETUP.md, the captures, and the files agents and
+// setup steps rendered from SETUP.md, the captures, the theme guide, and the files agents and
 // installers fetch, each copied from its one source in the repository.
 //
 //   bun run site/build.ts
@@ -96,6 +96,8 @@ page = page.replace(/\{\{capture:([^}]+)\}\}/g, (_, file: string) => {
 await Bun.write(join(dist, "index.html"), page);
 
 await Bun.write(join(dist, "setup.md"), setup);
+// The guide an agent follows when the person asks for a new look.
+copy(join(root, "docs", "themes.md"), "themes.md");
 for (const file of ["llms.txt", "robots.txt", "sitemap.xml", "_headers", "404.html"]) {
   copy(join(src, file), file);
 }

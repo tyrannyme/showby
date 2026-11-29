@@ -4,7 +4,8 @@ import { describeError, exitCodeFor, isShowbyError } from "./session.ts";
 import { ask } from "./commands/ask.ts";
 import { answers, wait } from "./commands/letters.ts";
 import { held, release, returnAsk, show, status, withdraw } from "./commands/asks.ts";
-import { plugin, theme, token } from "./commands/admin.ts";
+import { plugin, token } from "./commands/admin.ts";
+import { theme, THEME_HELP } from "./commands/theme.ts";
 import { hold, notify, settings, unhold } from "./commands/settings.ts";
 import { login, open, serve, VERSION, waker } from "./commands/local.ts";
 import { focus, pause, projects, resume } from "./commands/projects.ts";
@@ -15,6 +16,8 @@ import { ICON_ADVICE, projectCommand } from "./commands/icon.ts";
 interface Command {
   usage: string;
   about: string;
+  /** Lines before the usage: what to do first. */
+  lead?: string;
   /** Extra lines under the usage. */
   details?: string;
   run(argv: string[], ctx: Context): Promise<number>;
@@ -231,11 +234,30 @@ const COMMANDS: Record<string, Command> = {
     run: plugin,
   },
   theme: {
-    usage:
-      "showby theme add <file> [--scheme light|dark]\nshowby theme list [--json]\nshowby theme use <id>",
-    about: "add and choose themes",
-    details:
-      "add takes a JSON theme, or a CSS file of custom properties under :root (its name gives the id; --scheme is required).",
+    lead: THEME_HELP,
+    usage: [
+      "showby theme new <id> --scheme light|dark [--name NAME] [<file> | -]",
+      "showby theme tokens [--json]",
+      "showby theme check <file> [--scheme light|dark]",
+      "showby theme add <file> [--scheme light|dark] [--json]",
+      "showby theme use <id>",
+      "showby theme preview <id | file> [--out FILE | --out -]",
+      "showby theme list [--json]",
+      "showby theme show <id> [--json]",
+      "showby theme remove <id>",
+    ].join("\n"),
+    about: "give the page a new look: make, check, add and choose themes",
+    details: [
+      "tokens   every token, what it colours, its kind, and its value in room (dark) and paper (light)",
+      "new      writes <id>.json with every token at the built-in value for the scheme, ready to edit",
+      "check    validates a file without adding it, and warns about text that would be hard to read",
+      "add      refuses a token that does not exist or a value of the wrong kind (exit 2); else adds it",
+      "use      switches the page to the theme for its scheme, at once",
+      "preview  writes a page showing the theme, to ask the person about",
+      "remove   deletes a theme; if it was in use, its scheme goes back to the built-in theme",
+      "A file is JSON as new writes it, or CSS custom properties under :root (the file name gives the id,",
+      "and --scheme is required).",
+    ].join("\n"),
     run: theme,
   },
   open: { usage: "showby open", about: "open the page in a browser", run: open },
@@ -272,7 +294,9 @@ function commandHelp(name: string, command: Command): string {
     .split("\n")
     .map((each) => `  ${each}`)
     .join("\n");
-  const parts = [`${about}.`, "", "Usage:", usage];
+  const parts = [`${about}.`, ""];
+  if (command.lead) parts.push(command.lead, "");
+  parts.push("Usage:", usage);
   if (command.details) parts.push("", command.details);
   return parts.join("\n");
 }

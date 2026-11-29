@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { optionLabels } from "../src/commands/ask.ts";
-import { cssTokens } from "../src/commands/admin.ts";
+import { cssTokens } from "../src/commands/theme.ts";
 import { selfCommand } from "../src/platform.ts";
 import { shellArgv } from "../src/waker/run.ts";
 import { fakeClient, harness } from "./helpers.ts";
