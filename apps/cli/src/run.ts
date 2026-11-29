@@ -9,6 +9,7 @@ import { hold, notify, settings, unhold } from "./commands/settings.ts";
 import { login, open, serve, VERSION, waker } from "./commands/local.ts";
 import { focus, pause, projects, resume } from "./commands/projects.ts";
 import { devices, signin } from "./commands/devices.ts";
+import { tryCommand } from "./commands/try.ts";
 
 interface Command {
   usage: string;
@@ -50,6 +51,17 @@ const COMMANDS: Record<string, Command> = {
       "Exits 2 when refused, such as when the lane already has its limit of asks.",
     ].join("\n"),
     run: ask,
+  },
+  try: {
+    usage: "showby try [--project P] [--lane L] [--wait] [--json]",
+    about: "make a first ask with three sample pictures, to see Showby work end to end",
+    details: [
+      "It draws three small pictures, offers them as options A, B and C, and asks about them through",
+      "the same path as showby ask. It prints where to answer and how the answer comes back.",
+      "--wait     then wait for the answer and print it",
+      'Running it again replaces the earlier sample ask (its thing is "showby-try").',
+    ].join("\n"),
+    run: tryCommand,
   },
   answers: {
     usage: "showby answers [--project P] [--lane L] [--peek] [--json]",

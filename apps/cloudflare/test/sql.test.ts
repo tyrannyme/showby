@@ -99,7 +99,7 @@ describe("the Durable Object Sql adapter", () => {
     const sql = createSql(storage);
     migrate(sql, 2);
     sql.run(
-      "INSERT INTO asks (lane, question, choices, state, price, created_at, queued_at) VALUES ('glass/remote', 'q', '[]', 'open', 5, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+      "INSERT INTO asks (lane, question, choices, state, price, created_at, queued_at) VALUES ('garden/remote', 'q', '[]', 'open', 5, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
     );
     storage.queries.length = 0;
     const core = createCore({ sql, now: () => new Date("2026-11-28T00:00:00.000Z") });
@@ -107,7 +107,7 @@ describe("the Durable Object Sql adapter", () => {
     expect(storage.queries.some((q) => /^\s*PRAGMA/i.test(q))).toBe(false);
     expect(storage.queries.some((q) => /;\s*\S/.test(q))).toBe(false);
     expect(core.listAsks(PERSON, undefined).asks.map((a) => [a.project, a.lane])).toEqual([
-      ["glass", "remote"],
+      ["garden", "remote"],
     ]);
   });
 });

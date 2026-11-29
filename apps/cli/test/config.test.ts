@@ -94,7 +94,7 @@ describe("project and lane", () => {
 describe("server and token", () => {
   test("default is the local server, and only then may it be started", () => {
     const server = resolveServer({ env: { SHOWBY_HOME: tempDir() } });
-    expect(server).toEqual({ url: DEFAULT_SERVER, token: undefined, isDefault: true });
+    expect(server).toEqual({ url: DEFAULT_SERVER, token: undefined, startPort: 4747 });
   });
 
   test("SHOWBY_URL, then the saved login", () => {
@@ -103,14 +103,24 @@ describe("server and token", () => {
     expect(resolveServer({ env: { SHOWBY_HOME: home } })).toEqual({
       url: "https://saved.example",
       token: "sby_saved",
-      isDefault: false,
     });
     const env = { SHOWBY_HOME: home, SHOWBY_URL: "https://env.example", SHOWBY_TOKEN: "sby_env" };
     expect(resolveServer({ env })).toEqual({
       url: "https://env.example",
       token: "sby_env",
-      isDefault: false,
     });
+  });
+
+  test("U1: a loopback SHOWBY_URL with no token may be started on its own port", () => {
+    const home = tempDir();
+    const at = (url: string, token?: string) =>
+      resolveServer({ env: { SHOWBY_HOME: home, SHOWBY_URL: url, SHOWBY_TOKEN: token } }).startPort;
+    expect(at("http://127.0.0.1:4848")).toBe(4848);
+    expect(at("http://localhost:5000/")).toBe(5000);
+    expect(at("http://127.0.0.1:4848", "sby_x")).toBeUndefined();
+    expect(at("https://127.0.0.1:4848")).toBeUndefined();
+    expect(at("http://100.101.102.103:4747")).toBeUndefined();
+    expect(at("http://127.0.0.1:4848/showby")).toBeUndefined();
   });
 
   test("the saved token is never sent to a different server", () => {

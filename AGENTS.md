@@ -15,6 +15,8 @@ One queue where AI agents show a person what they made and ask one question abou
 | `apps/cloudflare`   | The Cloudflare host: a Worker, a Durable Object and R2.            |
 | `plugins/`          | First-party plugins.                                               |
 | `recipes/`          | One short recipe per agent tool for asking and being woken.        |
+| `scripts/`          | The install scripts, also served from the site.                    |
+| `SETUP.md`          | The guide an agent follows when told "Set this up".                |
 
 ## Commands
 

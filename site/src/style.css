@@ -1,0 +1,603 @@
+/* The app's own type, shipped with the site: no request leaves for a font. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(/fonts/inter.woff2) format("woff2-variations");
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url(/fonts/jetbrains-mono.woff2) format("woff2-variations");
+}
+
+/* room, the app's dark theme: untinted greys, one accent. */
+:root {
+  color-scheme: dark;
+  --background: #181818;
+  --foreground: #e8e8e8;
+  --surface: #1f1f1f;
+  --raised: #2a2a2a;
+  --stage: #0e0e0e;
+  --line: #333333;
+  --dim: #9a9a9a;
+  --accent: #f0b429;
+  --accent-foreground: #181818;
+  --type-ui:
+    "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --type-mono:
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 0.25rem;
+  --gutter: 16px;
+  --column: 44rem;
+  --wide: 80rem;
+  /* Every band lines up on one left edge: the wide column, centred. */
+  --edge: max(var(--gutter), calc((100% - var(--wide)) / 2));
+}
+
+/* paper, the app's light theme. */
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --background: #ededed;
+    --foreground: #161616;
+    --surface: #e4e4e4;
+    --raised: #fafafa;
+    --stage: #d6d6d6;
+    --line: #c9c9c9;
+    --dim: #5a5a5a;
+    --accent: #b25f00;
+    --accent-foreground: #ffffff;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 16px;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--type-ui);
+  font-size: 1rem;
+  line-height: 1.6;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--dim);
+  text-underline-offset: 0.2em;
+}
+a:hover {
+  text-decoration-color: currentColor;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+code,
+kbd,
+pre,
+.mono {
+  font-family: var(--type-mono);
+  font-size: 0.875em;
+}
+pre code {
+  font-size: inherit;
+}
+:not(pre) > code {
+  background: var(--raised);
+  border-radius: var(--radius);
+  padding: 0.1em 0.35em;
+  overflow-wrap: anywhere;
+}
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 0.35em;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--accent);
+  text-align: center;
+  line-height: 1.5;
+  font-size: 0.8em;
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+}
+.skip:focus {
+  left: var(--gutter);
+  top: 8px;
+  z-index: 2;
+  padding: 6px 10px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+/* Thin chrome at the edge, as in the app. */
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 44px;
+  padding: 0 var(--edge);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.mark img {
+  border-radius: 4px;
+}
+.bar nav {
+  display: flex;
+  gap: 20px;
+}
+.bar nav a {
+  color: var(--dim);
+  text-decoration: none;
+}
+.bar nav a:hover {
+  color: var(--foreground);
+}
+
+/* The notice line under the bar, like the app's: here it speaks to agents. */
+.notice {
+  margin: 0;
+  padding: 8px var(--edge);
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.notice a {
+  color: var(--foreground);
+  font-family: var(--type-mono);
+  font-size: 0.95em;
+}
+
+main > section,
+main > figure {
+  margin: 96px 0 0;
+  padding: 0 var(--edge);
+}
+.hero > *,
+.prose > * {
+  max-width: var(--column);
+}
+
+main > .hero {
+  margin-top: 48px;
+}
+.hero h1 {
+  font-size: 2.75rem;
+  letter-spacing: -0.03em;
+}
+.lede {
+  margin: 12px 0 0;
+  font-size: 1.3125rem;
+  line-height: 1.45;
+  color: var(--foreground);
+  max-width: 36em;
+}
+
+.start {
+  margin-top: 36px;
+}
+.label {
+  margin: 28px 0 8px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--dim);
+  letter-spacing: 0;
+}
+.start .label:first-child {
+  margin-top: 0;
+}
+.os {
+  margin: 14px 0 6px;
+  font-size: 0.8125rem;
+  color: var(--dim);
+}
+.after {
+  margin: 24px 0 0;
+  color: var(--dim);
+  font-size: 0.9375rem;
+}
+.after a {
+  color: var(--foreground);
+}
+
+/* A command on one line, with its copy button beside it. */
+.command {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage);
+}
+.command pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.command.primary {
+  border-color: var(--accent);
+}
+.command.primary pre {
+  white-space: pre-wrap;
+  font-size: 1.0625rem;
+  padding: 16px 16px;
+}
+.copy {
+  flex: none;
+  margin: 6px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--foreground);
+  font: 500 0.8125rem var(--type-ui);
+  cursor: pointer;
+  min-width: 5.5em;
+}
+.copy:hover {
+  border-color: var(--dim);
+}
+.primary .copy {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-foreground);
+}
+
+/* The take at full size: captures as large as the screen allows. */
+.shot {
+  margin: 0;
+}
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage);
+}
+main > .shot.wide {
+  margin-top: 56px;
+}
+figcaption {
+  margin-top: 10px;
+  color: var(--dim);
+  font-size: 0.875rem;
+}
+figcaption .mono {
+  color: var(--foreground);
+  margin-right: 4px;
+}
+
+section > h2 {
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+}
+.prose p,
+.prose li {
+  color: var(--foreground);
+}
+.prose > p {
+  margin: 16px 0 0;
+}
+.prose p:first-of-type {
+  margin-top: 16px;
+}
+
+/* How it works: four steps, each with its command or its screen. */
+.steps ol {
+  list-style: none;
+  margin: 32px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 64px;
+}
+.steps li {
+  display: grid;
+  gap: 20px;
+}
+.step-text {
+  max-width: var(--column);
+}
+.step-text h3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 1.25rem;
+}
+.step-text p {
+  margin: 10px 0 0;
+  color: var(--dim);
+}
+.step-text p a,
+.feature-text p a {
+  color: var(--foreground);
+}
+.num {
+  display: inline-grid;
+  place-items: center;
+  width: 1.6em;
+  height: 1.6em;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--accent);
+  font: 500 0.875rem var(--type-mono);
+}
+.term {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage);
+  overflow-x: auto;
+  line-height: 1.6;
+  font-size: 0.8125rem;
+}
+.prompt {
+  color: var(--dim);
+  user-select: none;
+}
+.phones {
+  display: flex;
+}
+.shot.phone {
+  width: min(340px, 80vw);
+}
+.shot.phone img {
+  border-radius: 12px;
+}
+.shot.phone.small {
+  width: min(280px, 70vw);
+}
+
+/* What else it does. */
+.feature {
+  margin-top: 48px;
+  display: grid;
+  gap: 20px;
+}
+.feature-text {
+  max-width: var(--column);
+}
+.feature h3,
+.facts h3 {
+  font-size: 1.125rem;
+}
+.feature-text p,
+.facts p {
+  margin: 8px 0 0;
+  color: var(--dim);
+}
+.facts {
+  list-style: none;
+  margin: 56px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+  border-top: 1px solid var(--line);
+}
+.facts li {
+  padding: 24px 0;
+  border-bottom: 1px solid var(--line);
+}
+.button {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  color: var(--foreground);
+  text-decoration: none;
+  font-weight: 500;
+  font-size: 0.9375rem;
+}
+.button:hover {
+  background: var(--raised);
+}
+
+@media (min-width: 1000px) {
+  .steps li.pair {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 48px;
+    align-items: start;
+  }
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    align-items: start;
+    gap: 48px;
+  }
+  .split .shot.phone {
+    justify-self: start;
+  }
+  .facts {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 48px;
+  }
+}
+
+/* Set it up: rendered from SETUP.md, the same text as /setup.md. */
+.setup .source {
+  color: var(--dim);
+  font-size: 0.875rem;
+}
+.setup .source a {
+  font-family: var(--type-mono);
+  color: var(--foreground);
+}
+.setup h3 {
+  margin: 36px 0 0;
+  font-size: 1.125rem;
+}
+.setup h4 {
+  margin: 24px 0 0;
+  font-size: 1rem;
+}
+.setup pre {
+  max-width: 60rem;
+  margin: 12px 0 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage);
+  overflow-x: auto;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.setup p {
+  margin: 12px 0 0;
+}
+.setup ul,
+.setup ol,
+.for-agents ul {
+  margin: 12px 0 0;
+  padding-left: 1.25em;
+}
+.setup li + li,
+.for-agents li + li {
+  margin-top: 6px;
+}
+.setup table {
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  display: block;
+  overflow-x: auto;
+}
+.setup th,
+.setup td {
+  text-align: left;
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.setup blockquote {
+  margin: 12px 0 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+  color: var(--dim);
+}
+
+.for-agents p a {
+  font-family: var(--type-mono);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  margin-top: 112px;
+  padding: 24px var(--edge) 40px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--dim);
+  font-size: 0.875rem;
+}
+.foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.foot nav a {
+  color: var(--foreground);
+  text-decoration: none;
+}
+.foot nav a:hover {
+  text-decoration: underline;
+}
+.foot p {
+  margin: 16px 0 0;
+}
+
+@media (max-width: 600px) {
+  .bar nav {
+    gap: 14px;
+  }
+  .bar nav a:first-child {
+    display: none;
+  }
+  main > .hero {
+    margin-top: 32px;
+  }
+  .hero h1 {
+    font-size: 2.25rem;
+  }
+  .lede {
+    font-size: 1.1875rem;
+  }
+  .command.primary pre {
+    font-size: 0.9375rem;
+    padding: 14px 12px;
+  }
+  /* An install command wraps at its spaces, never inside its address. */
+  .command:not(.primary) {
+    flex-direction: column;
+  }
+  .command:not(.primary) pre {
+    white-space: pre-wrap;
+    padding-bottom: 4px;
+  }
+  .command:not(.primary) .copy {
+    align-self: flex-end;
+    margin-top: 0;
+    padding: 6px 14px;
+  }
+  main > section,
+  main > figure {
+    margin-top: 72px;
+  }
+  section > h2 {
+    font-size: 1.5rem;
+  }
+  /* The strip at a readable size: its right end, with the counts. */
+  .strip img {
+    height: 44px;
+    object-fit: cover;
+    object-position: right center;
+  }
+  /* The hero already shows the phone capture at this width. */
+  .wide-only {
+    display: none;
+  }
+}

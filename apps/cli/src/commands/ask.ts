@@ -3,7 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { AskInput, Choice, FileInput, ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
-import { resolveWhere, where } from "../config.ts";
+import { resolveWhere, where, type Where } from "../config.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
 import { askState, count } from "../print.ts";
 import { connect } from "../session.ts";
@@ -75,6 +75,75 @@ export function checkFiles(cwd: string, names: string[]): string[] {
   });
 }
 
+export interface AskRequest {
+  where: Where;
+  question: string;
+  paths: string[];
+  fileLabels: (string | undefined)[];
+  choices: Choice[];
+  note?: string;
+  thing?: string;
+  after?: number;
+  wake?: string;
+  json: boolean;
+}
+
+/** Connects, uploads what the server lacks, asks, stores any wake, and prints the result. */
+export async function submitAsk(ctx: Context, request: AskRequest) {
+  const { project, lane } = request.where;
+  const { client, server, stateDir } = await connect(ctx);
+  const files = await uploadFiles(client, request.paths, request.fileLabels, ctx.stderr);
+  const input: AskInput = {
+    project,
+    lane,
+    question: request.question,
+    files: files.map((file) => file.input),
+  };
+  if (request.note) input.note = request.note;
+  if (request.thing) input.thing = request.thing;
+  if (request.after !== undefined) input.after = request.after;
+  if (request.choices.length > 0) input.choices = request.choices;
+
+  // The wake command is kept out of `input` on purpose: it never leaves this machine (B5).
+  const result = await client.ask(input);
+  const created = result.ask;
+  for (const warning of result.warnings) line(ctx.stderr, `warning: ${warning}`);
+
+  let wakePath: string | undefined;
+  if (request.wake) {
+    wakePath = addWake(stateDir, {
+      server: server.url,
+      project: created.project,
+      lane: created.lane,
+      askId: created.id,
+      command: request.wake,
+      cwd: resolve(ctx.cwd),
+      createdAt: new Date().toISOString(),
+    });
+    if (ctx.background && lockHolder(stateDir) === undefined) {
+      const log = join(stateDir, "waker.log");
+      ctx.background(["waker"], log);
+      line(ctx.stderr, `Started a waker in the background; its log is ${log}`);
+    }
+  }
+
+  const summary = {
+    ...result,
+    uploaded: files.filter((file) => file.uploaded).map((file) => file.input.name),
+    wake: wakePath ? { file: wakePath } : undefined,
+  };
+  if (!request.json) {
+    line(ctx.stdout, askState(created));
+    line(ctx.stdout, `  lane: ${where(created)}`);
+    if (created.choices.length > 0) {
+      line(ctx.stdout, `  choices: ${created.choices.map((choice) => choice.label).join(", ")}`);
+    }
+    for (const id of result.replaced) line(ctx.stdout, `  replaces ask ${id}`);
+    if (wakePath) line(ctx.stdout, `  wake: runs when the answer arrives (${wakePath})`);
+  }
+  return { created, client, server, summary };
+}
+
 export async function ask(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("ask", argv, {
     project: { type: "string" },
@@ -114,52 +183,18 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     : [];
   for (const label of values.choice ?? []) choices.push({ label });
 
-  const { project, lane } = resolveWhere(ctx, values);
-  const { client, server, stateDir } = await connect(ctx);
-  const files = await uploadFiles(client, paths, fileLabels, ctx.stderr);
-  const input: AskInput = { project, lane, question, files: files.map((file) => file.input) };
-  if (values.note) input.note = values.note;
-  if (values.thing) input.thing = values.thing;
-  if (after !== undefined) input.after = after;
-  if (choices.length > 0) input.choices = choices;
-
-  // The wake command is kept out of `input` on purpose: it never leaves this machine (B5).
-  const result = await client.ask(input);
-  const created = result.ask;
-  for (const warning of result.warnings) line(ctx.stderr, `warning: ${warning}`);
-
-  let wakePath: string | undefined;
-  if (values.wake) {
-    wakePath = addWake(stateDir, {
-      server: server.url,
-      project: created.project,
-      lane: created.lane,
-      askId: created.id,
-      command: values.wake,
-      cwd: resolve(ctx.cwd),
-      createdAt: new Date().toISOString(),
-    });
-    if (ctx.background && lockHolder(stateDir) === undefined) {
-      const log = join(stateDir, "waker.log");
-      ctx.background(["waker"], log);
-      line(ctx.stderr, `Started a waker in the background; its log is ${log}`);
-    }
-  }
-
-  const summary = {
-    ...result,
-    uploaded: files.filter((file) => file.uploaded).map((file) => file.input.name),
-    wake: wakePath ? { file: wakePath } : undefined,
-  };
-  if (!values.json) {
-    line(ctx.stdout, askState(created));
-    line(ctx.stdout, `  lane: ${where(created)}`);
-    if (created.choices.length > 0) {
-      line(ctx.stdout, `  choices: ${created.choices.map((choice) => choice.label).join(", ")}`);
-    }
-    for (const id of result.replaced) line(ctx.stdout, `  replaces ask ${id}`);
-    if (wakePath) line(ctx.stdout, `  wake: runs when the answer arrives (${wakePath})`);
-  }
+  const { created, client, summary } = await submitAsk(ctx, {
+    where: resolveWhere(ctx, values),
+    question,
+    paths,
+    fileLabels,
+    choices,
+    note: values.note,
+    thing: values.thing,
+    after,
+    wake: values.wake,
+    json: values.json ?? false,
+  });
   if (values.wait) {
     return finishWait(ctx, client, {
       project: created.project,

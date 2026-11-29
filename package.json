@@ -9,7 +9,7 @@
   ],
   "type": "module",
   "scripts": {
-    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/plugin && tsc --noEmit -p plugins && bun run --filter @showby/web check && bun run --filter @showby/cloudflare check",
+    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/plugin && tsc --noEmit -p plugins && tsc --noEmit -p site && bun run --filter @showby/web check && bun run --filter @showby/cloudflare check",
     "lint": "oxlint",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
@@ -17,7 +17,8 @@
     "dev": "bun run --filter showby dev",
     "build": "bun run --filter @showby/web build",
     "build:binary": "bun run build && bun run --filter showby build",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "site:build": "bun run site/build.ts"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

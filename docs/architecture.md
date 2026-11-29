@@ -134,6 +134,9 @@ showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]
 showby ask "<question>" <file>... [--project P] [--lane L] [--thing T] [--after ID]
            [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]
            [--wake COMMAND] [--wait] [--json]
+showby try [--project P] [--lane L] [--wait] [--json]
+                                                a first ask with three sample pictures as A, B, C;
+                                                asking again replaces it (thing "showby-try")
 showby answers [--project P] [--lane L] [--peek] [--json]   print undelivered letters, then ack them
 showby wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]
 showby withdraw <id>
@@ -173,7 +176,7 @@ showby open                                     open the page in a browser
 - The project comes from `--project`, then `SHOWBY_PROJECT`, then the main repository's folder name inside a git checkout, then the current folder's name. In a linked worktree that is the repository the worktree belongs to, found as `git rev-parse --git-common-dir` finds it (the worktree's `commondir` file), not the worktree's own folder. A submodule is a project of its own.
 - The lane comes from `--lane`, then `SHOWBY_LANE`, then the branch inside a git checkout, then `main`.
 - Every command prints the pair as `<project>/<lane>`. `pause`, `resume` and `focus` need `answer`; `projects` needs `watch`.
-- With the default local server and nothing listening, a command starts `showby serve` in the background first, so asking works with nothing running (U1).
+- With a local server (an `http://127.0.0.1` or `http://localhost` address and no token, which is the default) and nothing listening, a command starts `showby serve` on that port in the background first, so asking works with nothing running (U1).
 - Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out.
 - State lives in `SHOWBY_HOME`, or the platform's data directory: `~/.local/share/showby`, `~/Library/Application Support/showby`, `%LOCALAPPDATA%\showby`.
 

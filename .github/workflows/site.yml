@@ -1,0 +1,76 @@
+name: Site
+
+# Deploys the site at https://showby.tyranny.me after CI passes on a push to main,
+# when something it is built from changed.
+# Needs the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets, and skips without them.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 20
+          persist-credentials: false
+
+      # workflow_run has no path filter, and one push can carry several commits, so look at
+      # the last 20: deploying when nothing changed costs nothing, missing a change would.
+      - id: changes
+        shell: bash
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="$(git rev-list --max-count=20 HEAD | tail -n 1)"
+          changed="$(git diff --name-only "$base" HEAD -- site SETUP.md 'scripts/install.*' 'packages/web/icon*.svg' .github/workflows/site.yml)"
+          if [ -n "$changed" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Nothing the site is built from changed, so there is nothing to deploy."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          EVENT: ${{ github.event_name }}
+
+      - if: steps.changes.outputs.deploy == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
+
+      - if: steps.changes.outputs.deploy == 'true'
+        run: bun install --frozen-lockfile
+
+      - if: steps.changes.outputs.deploy == 'true'
+        run: bun run site:build
+
+      # The log is public, so keep the workers.dev URL (which names the account) out of it.
+      - if: steps.changes.outputs.deploy == 'true'
+        shell: bash # adds pipefail, so a failed deploy still fails the job
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN isn't set, so there is nothing to deploy to."
+            exit 0
+          fi
+          node_modules/.bin/wrangler deploy --config site/wrangler.jsonc 2>&1 | sed -E 's#https://[^ ]*\.workers\.dev#<workers.dev URL>#g'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

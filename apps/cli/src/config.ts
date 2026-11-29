@@ -6,7 +6,8 @@ import { DEFAULT_PROJECT, ProjectName } from "@showby/protocol";
 import { EXIT, Exit, type Context } from "./context.ts";
 
 /** The local server: protocol's DEFAULT_PORT on loopback. */
-export const DEFAULT_SERVER = "http://127.0.0.1:4747";
+export const DEFAULT_PORT = 4747;
+export const DEFAULT_SERVER = `http://127.0.0.1:${DEFAULT_PORT}`;
 
 export function stateDir(ctx: Pick<Context, "env" | "platform">): string {
   const env = ctx.env;
@@ -55,8 +56,24 @@ export function normalizeUrl(url: string): string {
 export interface Server {
   url: string;
   token?: string;
-  /** True when nothing chose a server, so the local one may be started (U1). */
-  isDefault: boolean;
+  /**
+   * The port to start Showby on when nothing answers (U1): set when the server
+   * is a plain http address on this machine and no token is used.
+   */
+  startPort?: number;
+}
+
+/** The port of an http://127.0.0.1 or http://localhost address, or undefined. */
+export function loopbackPort(url: string): number | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "http:" || parsed.pathname.replace(/\/+$/, "") !== "") return undefined;
+  if (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") return undefined;
+  return parsed.port ? Number(parsed.port) : 80;
 }
 
 /** SHOWBY_URL, then the saved login, then the local default. */
@@ -67,7 +84,9 @@ export function resolveServer(ctx: Pick<Context, "env" | "platform">): Server {
     : login
       ? normalizeUrl(login.url)
       : DEFAULT_SERVER;
-  return { url, token: tokenFor(ctx, url), isDefault: !ctx.env.SHOWBY_URL && !login };
+  const token = tokenFor(ctx, url);
+  const port = token ? undefined : loopbackPort(url);
+  return port === undefined ? { url, token } : { url, token, startPort: port };
 }
 
 /**

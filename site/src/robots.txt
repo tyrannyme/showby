@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://showby.tyranny.me/sitemap.xml

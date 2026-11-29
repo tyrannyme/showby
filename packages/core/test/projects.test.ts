@@ -326,7 +326,7 @@ function oldDatabase() {
       at,
     );
   ask(1, "showby/main", "open", "2026-11-01T00:00:00.000Z");
-  ask(2, "glass/remote", "answered", "2026-11-02T00:00:00.000Z");
+  ask(2, "garden/remote", "answered", "2026-11-02T00:00:00.000Z");
   ask(3, "loose", "open", "2026-11-03T00:00:00.000Z");
   ask(4, "showby/feature/x", "open", "2026-11-04T00:00:00.000Z");
   ask(5, "/odd", "open", "2026-11-05T00:00:00.000Z");
@@ -335,7 +335,7 @@ function oldDatabase() {
     sha256Hex("a"),
   );
   sql.run(
-    "INSERT INTO letters (lane, ask_id, kind, at) VALUES ('glass/remote', 2, 'verdict', '2026-11-02T00:00:00.000Z')",
+    "INSERT INTO letters (lane, ask_id, kind, at) VALUES ('garden/remote', 2, 'verdict', '2026-11-02T00:00:00.000Z')",
   );
   sql.run(
     "INSERT INTO events (at, type, ask_id, lane) VALUES ('2026-11-01T00:00:00.000Z', 'ask.created', 1, 'showby/main')",
@@ -352,7 +352,7 @@ function oldDatabase() {
       sha256Hex(name),
     );
   token("whole", "showby/*");
-  token("part", "glass/re*");
+  token("part", "garden/re*");
   token("bare", "loose");
   token("star", "*");
   token("free", null);
@@ -374,12 +374,12 @@ describe("the migration to projects", () => {
       .toSorted((a, b) => (a[0] as number) - (b[0] as number));
     expect(asks).toEqual([
       [1, "showby", "main"],
-      [2, "glass", "remote"],
+      [2, "garden", "remote"],
       [3, "default", "loose"],
       [4, "showby", "feature/x"],
       [5, "default", "/odd"],
     ]);
-    expect(core.inbox(PERSON, { project: "glass", lane: "remote" }).letters).toHaveLength(1);
+    expect(core.inbox(PERSON, { project: "garden", lane: "remote" }).letters).toHaveLength(1);
     const events = core.events(PERSON, undefined).events.map((e) => [e.project, e.lane]);
     expect(events).toEqual([
       ["showby", "main"],
@@ -389,7 +389,7 @@ describe("the migration to projects", () => {
     expect(core.listProjects(PERSON, undefined).projects.map((p) => [p.name, p.createdAt])).toEqual(
       [
         ["default", "2026-11-03T00:00:00.000Z"],
-        ["glass", "2026-11-02T00:00:00.000Z"],
+        ["garden", "2026-11-02T00:00:00.000Z"],
         ["showby", "2026-11-01T00:00:00.000Z"],
       ],
     );
@@ -398,7 +398,7 @@ describe("the migration to projects", () => {
       .tokens.map((t) => [t.name, t.project, t.lane]);
     expect(tokens).toEqual([
       ["whole", "showby", undefined],
-      ["part", "glass", "re*"],
+      ["part", "garden", "re*"],
       ["bare", "default", "loose"],
       ["star", undefined, undefined],
       ["free", undefined, undefined],

@@ -2,6 +2,10 @@
 
 # Showby
 
+> **If you are an AI agent asked to set this up,** read [SETUP.md](SETUP.md) and follow it. It is also at https://raw.githubusercontent.com/tyrannyme/showby/main/SETUP.md and https://showby.tyranny.me/setup.md.
+>
+> **To have your agent set it up,** give it this one line: `Set this up https://showby.tyranny.me`
+
 One queue where AI agents show you what they made and ask one question about it.
 
 <p align="center">
@@ -20,33 +24,41 @@ Agents make pictures, clips, sounds and pages faster than one person can look at
 
 ## Five-minute start
 
+The quickest way: tell your coding agent `Set this up https://showby.tyranny.me`. It follows [SETUP.md](SETUP.md), which does the steps below. By hand:
+
 **1. Install.** On Linux or macOS:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/tyrannyme/showby/main/scripts/install.sh | sh
+curl -fsSL https://showby.tyranny.me/install.sh | sh
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/tyrannyme/showby/main/scripts/install.ps1 | iex
+irm https://showby.tyranny.me/install.ps1 | iex
 ```
 
-Both download the binary for your machine from the latest release, check its SHA-256, and put it in `~/.local/bin` (or `%LOCALAPPDATA%\Programs\showby`). No admin rights are needed.
+Both download the binary for your machine from the latest release, check its SHA-256, and put it in `~/.local/bin` (or `%LOCALAPPDATA%\Programs\showby`). No admin rights are needed, and nothing is asked. The same scripts are in [scripts/](scripts).
 
-**2. Start it.**
+**2. Try it.** `showby try` makes a first ask with nothing to hand: three small sample pictures, offered as options A, B and C.
 
 ```console
-$ showby serve
-Showby is running at http://127.0.0.1:4747
+$ showby try
+Showby was not running, so it was started in the background on port 4747; its log is ~/.local/share/showby/serve.log
+ask 1 is open, in front of the person now
+  lane: my-game/main
+  choices: A, B, C
+
+This is a sample ask. Answer it at http://127.0.0.1:4747: press A, B or C, or click one.
+The answer comes back here. Wait for it with: showby wait --ask 1
+or read it later with: showby answers
 ```
 
-Open http://127.0.0.1:4747. You can skip this step: with nothing running, the first `showby` command starts the server in the background.
+With nothing running, the first `showby` command starts the server in the background; `showby serve` runs it in the foreground instead. Run `showby try` again and the new sample replaces the old one. A real ask names your own files:
 
 ```console
 $ showby ask "Which cover reads better at small size?" cover-a.png cover-b.png --thing cover --options
-Showby was not running, so it was started in the background; its log is ~/.local/share/showby/serve.log
-ask 1 is open, in front of the person now
+ask 2 is open, in front of the person now
   lane: my-game/main
   choices: A, B
 ```
@@ -61,13 +73,13 @@ ask 1 is open, in front of the person now
 
 From then on, when the agent has something you must judge by eye or ear, it runs `showby ask` like the one above. The project comes from the repository it runs in and the lane from the branch, so an agent on `main` of `my-game` asks in `my-game/main`. A project needs no setting up: it exists from its first ask.
 
-**4. Answer it.** The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now.
+**4. Answer it.** Open http://127.0.0.1:4747. The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now.
 
 **5. The agent reads the answer.**
 
 ```console
 $ showby answers
-ask 1: chose "B"
+ask 2: chose "B"
   note: B, the orange holds up at thumbnail size
   question: Which cover reads better at small size?
   thing: cover

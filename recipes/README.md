@@ -14,6 +14,12 @@ With a remote Showby, each agent gets its own token, made with `--scope ask --sc
 
 A recipe wakes only a session that has stopped. Each one says what its tool does when the session is still open, and how the wake avoids running a second copy.
 
+## The paragraph
+
+Every recipe starts from this paragraph, word for word. A tool recipe adds one sentence at its end that wakes a stopped session. [SETUP.md](../SETUP.md) gives the same paragraph, and a test fails if any of them drift apart.
+
+> When you have made something a person must judge by eye or ear (a picture, a clip, a sound, a page), or need a decision only they can make, ask through Showby instead of in chat: `showby ask "<one question>" <files…> --thing <name>`, adding `--options` when each file is one choice. Ask one question per ask, and give each option as its own file at full size. Use the same `--thing` when you redo it, so the new ask replaces the old one. Then carry on with other work and check with `showby answers`, which prints your answers and marks them read, or wait for one with `showby wait --ask <id>`. Showby takes the project from the repository and the lane from the branch; when you work for another project, add `--project <name>` to every `showby` command or set `SHOWBY_PROJECT`.
+
 ## Wanted
 
 These need someone to check how a stopped session is resumed by id, and what happens when it is still open, before a recipe is written:
