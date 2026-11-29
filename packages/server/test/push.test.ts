@@ -204,7 +204,7 @@ describe("the operations", () => {
     expect(message!.headers).toMatchObject({
       "content-encoding": "aes128gcm",
       ttl: expect.stringMatching(/^\d+$/),
-      urgency: "normal",
+      urgency: "high",
       topic: "showby-test",
     });
     expect(r.service.to(other.endpoint)).toHaveLength(0);

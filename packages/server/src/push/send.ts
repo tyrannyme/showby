@@ -51,7 +51,8 @@ export async function sendPush(
         "Content-Encoding": "aes128gcm",
         "Content-Type": "application/octet-stream",
         TTL: String(PUSH_TTL_SECONDS),
-        Urgency: "normal",
+        // High, so a sleeping phone is woken for it at once instead of at its next wake.
+        Urgency: "high",
         Topic: topicOf(payload.tag),
       },
       body,

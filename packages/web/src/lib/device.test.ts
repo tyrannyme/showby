@@ -164,6 +164,7 @@ describe("N1: a push message becomes one notification", () => {
       tag: "queue",
       badge: BADGE,
       silent: false,
+      renotify: true,
       data: { url: "/" },
     });
     expect(shown.waiting).toBe(3);
@@ -188,7 +189,7 @@ describe("N1: a push message becomes one notification", () => {
   });
 
   test("it is silent when the app is already in front", () => {
-    expect(notificationFor(payload, true).options.silent).toBe(true);
+    expect(notificationFor(payload, true).options).toMatchObject({ silent: true, renotify: false });
   });
 
   test("an unreadable message still shows something, and opens the queue", () => {

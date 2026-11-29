@@ -152,6 +152,8 @@ export interface ShownNotification {
     icon: string;
     badge: string;
     silent: boolean;
+    /** Buzz again when it replaces one still in the tray with the same tag. */
+    renotify: boolean;
     data: { url: string };
   };
   /** For the app icon's badge, when the payload says. */
@@ -178,8 +180,9 @@ function iconOf(url: unknown): string {
  * The notification a push message becomes, with the project's icon when the
  * message carries one. A message that cannot be read
  * still shows one: some browsers drop the subscription of a site that pushes
- * without showing anything. When a window of the app is focused it is shown
- * silently, since the person is already looking.
+ * without showing anything. Each one buzzes, even when it replaces one still in
+ * the tray. When a window of the app is focused it is shown silently, since the
+ * person is already looking.
  */
 export function notificationFor(data: unknown, focused: boolean): ShownNotification {
   const payload = (data && typeof data === "object" ? data : {}) as Partial<
@@ -197,6 +200,8 @@ export function notificationFor(data: unknown, focused: boolean): ShownNotificat
       icon: iconOf(payload.icon),
       badge: BADGE,
       silent: focused,
+      // A browser refuses renotify together with silent.
+      renotify: !focused,
       data: { url: safePath(payload.url) },
     },
     waiting,
