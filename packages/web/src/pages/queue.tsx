@@ -4,7 +4,7 @@ import { ShowbyError, type Ask, type VerdictInput } from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
 import { Ban, ChevronRight, Clock, Eye, PauseCircle, PenLine, Send } from "lucide-react";
-import { forwardRef, useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
   Along,
@@ -457,7 +457,7 @@ function AskScreen({
   // The answer given looks pressed at once; the others dim only if it takes a while.
   const [pressed, setPressed] = useState<string | null>(null);
   const waiting = useDelayed(busy);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const reported = useRef(new Set<number>());
 
   const submit = async (verdict: VerdictInput, which?: string) => {
@@ -645,12 +645,13 @@ function AskScreen({
  * with its key, then None of these, the line, and Not now; a plugin's
  * controls above them; "? all keys" under them.
  */
-const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite" | "compact">>(
+const DeskAnswers = forwardRef<HTMLTextAreaElement, Omit<DeckAnswersProps, "onWrite" | "compact">>(
   function DeskAnswers(props, ref) {
     const { ask, stage, text, busy, typing, tapped, pressed } = props;
     const choices = ask.choices.length > 0;
     const several = ask.files.length > 1;
     const withText = text.trim() !== "";
+    const [tall, setTall] = useState(false);
     return (
       <div
         data-waiting={props.waiting ? "" : undefined}
@@ -694,24 +695,25 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
             "answer flex w-full items-center gap-3 rounded-lg border px-3 has-disabled:cursor-progress",
             choices ? "min-h-11" : "min-h-[52px]",
             typing ? "field-open" : "border-line bg-raised hover:border-dim",
+            tall && "items-start py-1",
           )}
         >
-          <Key className="h-6 min-w-6 text-xs">{KEYS.text}</Key>
-          <input
+          <Key className={cn("h-6 min-w-6 text-xs", tall && "mt-2")}>{KEYS.text}</Key>
+          <LineField
             ref={ref}
             value={text}
+            onTall={setTall}
+            lines={6}
             onChange={(event) => props.onText(event.target.value)}
             onFocus={() => props.onTyping(true)}
             onBlur={() => props.onTyping(false)}
             disabled={busy}
-            maxLength={2000}
-            enterKeyHint="send"
             aria-label={choices ? "A line of text, alone or with a choice" : "Your answer"}
             placeholder={
               choices ? (typing ? "A line, alone or with a choice" : "Write a line") : "Your answer"
             }
             className={cn(
-              "h-10 min-w-0 flex-1 bg-transparent text-[15px] outline-none",
+              "min-w-0 flex-1 bg-transparent py-[9px] text-[15px] leading-[22px] outline-none",
               // Until it is used, the line reads as the row "Write a line"; open, as a field
               // whose placeholder is plainly a placeholder.
               choices && !typing
@@ -726,7 +728,10 @@ const DeskAnswers = forwardRef<HTMLInputElement, Omit<DeckAnswersProps, "onWrite
               onMouseDown={keepFocus}
               onClick={props.onSubmitText}
               disabled={busy}
-              className="shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground"
+              className={cn(
+                "shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground",
+                tall && "mb-1.5 self-end",
+              )}
             >
               Send
             </button>
@@ -895,6 +900,56 @@ interface DeckAnswersProps {
   compact: boolean;
 }
 
+/**
+ * The answer's field: one line, as a line reads, until the text breaks or
+ * wraps, then a box that grows with it up to `lines` and scrolls past that.
+ * Enter sends (the page's keys); Shift+Enter breaks the line.
+ */
+const LineField = forwardRef<
+  HTMLTextAreaElement,
+  Omit<React.ComponentProps<"textarea">, "ref" | "rows"> & {
+    value: string;
+    lines: number;
+    onTall: (tall: boolean) => void;
+  }
+>(function LineField({ value, lines, onTall, onKeyDown, ...rest }, ref) {
+  const own = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const field = own.current;
+    if (!field) return;
+    const style = getComputedStyle(field);
+    const line = parseFloat(style.lineHeight);
+    const pad = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    field.style.height = "auto";
+    const full = field.scrollHeight;
+    const most = line * lines + pad;
+    field.style.height = `${Math.min(full, most)}px`;
+    field.style.overflowY = full > most ? "auto" : "hidden";
+    onTall(full > line * 1.5 + pad);
+  });
+  return (
+    <textarea
+      ref={(node) => {
+        own.current = node;
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      }}
+      rows={1}
+      value={value}
+      maxLength={2000}
+      enterKeyHint="send"
+      onKeyDown={(event) => {
+        // A held Enter repeats past the page's keys; it must not break the line either.
+        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing)
+          event.preventDefault();
+        onKeyDown?.(event);
+      }}
+      {...rest}
+      className={cn("block resize-none", rest.className)}
+    />
+  );
+});
+
 /** Keeps the field focused while a button under the thumb is pressed. */
 const keepFocus = (event: React.PointerEvent | React.MouseEvent) => event.preventDefault();
 
@@ -904,13 +959,14 @@ const keepFocus = (event: React.PointerEvent | React.MouseEvent) => event.preven
  * with the choices beside it, so a line can go with a choice. The field stays
  * in place throughout, so focusing it from a tap opens the keyboard at once.
  */
-const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
+const DeckAnswers = forwardRef<HTMLTextAreaElement, DeckAnswersProps>(
   function DeckAnswers(props, ref) {
     const { ask, stage, text, busy, typing, tapped, pressed, compact } = props;
     const choices = ask.choices.length > 0;
     const several = ask.files.length > 1;
     const withText = text.trim() !== "";
     const showField = typing || !choices || withText;
+    const [tall, setTall] = useState(false);
     return (
       <div
         data-waiting={props.waiting ? "" : undefined}
@@ -957,21 +1013,22 @@ const DeckAnswers = forwardRef<HTMLInputElement, DeckAnswersProps>(
               ? "answer flex items-center gap-2 rounded-lg border pr-1.5 pl-3.5"
               : "sr-only",
             typing ? "field-open min-h-[52px]" : "min-h-12 border-line bg-raised",
+            tall && "items-end py-1",
           )}
         >
-          {!typing && <PenLine className="size-[18px] shrink-0 text-dim" />}
-          <input
+          {!typing && <PenLine className={cn("size-[18px] shrink-0 text-dim", tall && "mb-3")} />}
+          <LineField
             ref={ref}
             value={text}
+            onTall={setTall}
+            lines={5}
             onChange={(event) => props.onText(event.target.value)}
             onFocus={() => props.onTyping(true)}
             onBlur={() => props.onTyping(false)}
             disabled={busy}
-            maxLength={2000}
-            enterKeyHint="send"
             aria-label={choices ? "A line of text, alone or with a choice" : "Your answer"}
             placeholder={choices ? "A line, alone or with a choice" : "Your answer"}
-            className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-dim"
+            className="min-w-0 flex-1 bg-transparent py-2.5 text-base leading-6 outline-none placeholder:text-dim"
           />
           {typing && (
             <button

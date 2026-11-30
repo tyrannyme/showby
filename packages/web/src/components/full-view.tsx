@@ -64,7 +64,7 @@ export function FullView({
   stage: StageState;
   answers?: ViewAnswer[];
   /** The text line: its key closes the view and goes there. */
-  textInput?: React.RefObject<HTMLInputElement | null>;
+  textInput?: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const toText = useRef(false);
   const box = useRef<HTMLDivElement>(null);
