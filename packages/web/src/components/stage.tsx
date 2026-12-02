@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyAction } from "@/lib/keys";
 import { stepRate, type Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
-import { currentLayout } from "@/lib/use-layout";
 import { FIT, hasFullView, type View } from "@/lib/zoom";
 import { useTransport } from "./take";
 
@@ -56,14 +55,7 @@ export interface StageState {
 export function useStage(ask: Ask): StageState {
   const transport = useTransport(ask.id);
   const shape = askShape(ask);
-  const [layout, setLayout] = useState<Layout>(() => {
-    const remembered = readLayouts();
-    // A phone has no room to put options side by side: they stack, and the
-    // answers fall far below. Flip in place unless the person chose otherwise.
-    const deck = currentLayout() !== "desk";
-    if (remembered[askShape(ask)] === undefined && ask.files.length > 1 && deck) return "flip";
-    return layoutFor(ask, remembered);
-  });
+  const [layout, setLayout] = useState<Layout>(() => layoutFor(ask, readLayouts()));
   const [focus, setFocus] = useState(0);
   const [full, setFull] = useState<number | null>(null);
   const [view, setView] = useState<View>(FIT);

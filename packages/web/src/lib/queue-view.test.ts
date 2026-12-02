@@ -107,9 +107,9 @@ describe("shaping the queue", () => {
   test("R2: the layout is remembered per shape of ask", () => {
     const three = ask(1, ["clip", "clip", "clip"]);
     expect(askShape(three)).toBe("clip,clip,clip");
-    expect(layoutFor(three, {})).toBe("side");
-    expect(layoutFor(three, { "clip,clip,clip": "flip" })).toBe("flip");
-    expect(layoutFor(ask(2, ["picture"]), { "clip,clip,clip": "flip" })).toBe("side");
+    expect(layoutFor(three, {})).toBe("flip");
+    expect(layoutFor(three, { "clip,clip,clip": "side" })).toBe("side");
+    expect(layoutFor(ask(2, ["picture", "clip"]), { "clip,clip,clip": "side" })).toBe("flip");
   });
 
   test("a length is reported only when it differs", () => {

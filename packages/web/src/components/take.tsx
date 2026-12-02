@@ -41,6 +41,91 @@ export function fileTitle(ask: Ask, index: number) {
   return choice >= 0 && title === String.fromCharCode(65 + choice) ? file.name : title;
 }
 
+/** Looking at a file keeps the ask's transport and answers in place. On the deck,
+ * holding a tab briefly shows that file until the finger lifts. */
+export function FileTabs({
+  ask,
+  selected,
+  onSelect,
+  onHold,
+}: {
+  ask: Ask;
+  selected: number;
+  onSelect: (index: number) => void;
+  onHold?: (index: number | null) => void;
+}) {
+  const active = useRef<HTMLButtonElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const held = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    const tab = active.current;
+    const strip = tab?.parentElement;
+    if (!tab || !strip || strip.scrollWidth <= strip.clientWidth) return;
+    const bounds = strip.getBoundingClientRect();
+    const { left, right } = tab.getBoundingClientRect();
+    strip.scrollLeft += Math.min(0, left - bounds.left) + Math.max(0, right - bounds.right);
+  }, [selected]);
+
+  return (
+    <div
+      role="tablist"
+      aria-label="Files"
+      className="flex min-w-0 max-w-full shrink gap-1 overflow-x-auto"
+    >
+      {ask.files.map((_, index) => {
+        const title = fileTitle(ask, index);
+        const current = selected === index;
+        return (
+          <button
+            key={index}
+            ref={current ? active : undefined}
+            type="button"
+            role="tab"
+            aria-selected={current}
+            title={title}
+            className={cn(
+              "flex min-h-8 shrink-0 select-none items-center gap-2 border-b-2 px-2 text-sm",
+              current
+                ? "border-foreground text-foreground"
+                : "border-transparent text-dim hover:text-foreground",
+            )}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !current) {
+                event.preventDefault();
+                event.stopPropagation();
+                onSelect(index);
+              }
+            }}
+            onClick={(event) => {
+              if (!held.current || event.detail === 0) onSelect(index);
+              held.current = false;
+            }}
+            onPointerDown={(event) => {
+              held.current = false;
+              if (!onHold || event.button !== 0) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              clearTimeout(timer.current);
+              timer.current = setTimeout(() => {
+                held.current = true;
+                onHold(index);
+              }, 250);
+            }}
+            onContextMenu={onHold ? (event) => event.preventDefault() : undefined}
+            onLostPointerCapture={() => {
+              clearTimeout(timer.current);
+              if (held.current) onHold?.(null);
+            }}
+          >
+            <span className="font-mono text-xs">{index + 1}</span>
+            <span className="max-w-48 truncate">{title}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** One file of a take: a plugin's viewer for its kind when one is on, else the built-in one. */
 export function FileView({
   ask,

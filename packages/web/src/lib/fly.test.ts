@@ -21,6 +21,17 @@ describe("the full-size view grows from the picture's own place", () => {
     expect(rect.left).toBe(375);
   });
 
+  test("R1: a small picture stays centred at native size on the stage", () => {
+    expect(
+      containedRect({ left: 0, top: 0, width: 900, height: 600 }, { width: 400, height: 200 }),
+    ).toEqual({
+      left: 250,
+      top: 200,
+      width: 400,
+      height: 200,
+    });
+  });
+
   test("an unknown size leaves the box as it is", () => {
     const box = { left: 1, top: 2, width: 3, height: 4 };
     expect(containedRect(box, { width: 0, height: 0 })).toEqual(box);

@@ -3,7 +3,7 @@
 // at its own size and placed by one transform from its top left corner
 // (zoom.ts), so its place on the stage is a transform too.
 import type { InputKind } from "./motion.ts";
-import type { Size, Transform } from "./zoom.ts";
+import { fitScale, type Size, type Transform } from "./zoom.ts";
 
 export interface Rect {
   left: number;
@@ -12,10 +12,10 @@ export interface Rect {
   height: number;
 }
 
-/** Where a picture of `natural` size lands in `box` with `object-fit: contain`. */
+/** Where a picture of `natural` size lands in `box` with `object-fit: scale-down`. */
 export function containedRect(box: Rect, natural: Size): Rect {
   if (natural.width <= 0 || natural.height <= 0 || box.width <= 0 || box.height <= 0) return box;
-  const scale = Math.min(box.width / natural.width, box.height / natural.height);
+  const scale = fitScale(box, natural);
   const width = natural.width * scale;
   const height = natural.height * scale;
   return {

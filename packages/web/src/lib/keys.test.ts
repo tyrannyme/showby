@@ -63,6 +63,7 @@ describe("the keyboard map", () => {
     expect(actionFor({ key: "a" }, typing)).toBeNull();
     expect(actionFor({ key: " " }, typing)).toBeNull();
     expect(actionFor({ key: "0" }, typing)).toBeNull();
+    expect(actionFor({ key: "2" }, typing)).toBeNull();
     expect(actionFor({ key: "Enter" }, typing)).toEqual({ type: "submitText" });
     expect(actionFor({ key: "Escape" }, typing)).toEqual({ type: "blur" });
     expect(actionFor({ key: "å", code: "KeyA", altKey: true }, typing)).toEqual({
@@ -200,10 +201,12 @@ describe("the keys sheet", () => {
 
   test("R2: the file keys and the layout key appear only with several files", () => {
     const one = keySheet({ mode: "queue", choices: 2, files: 1 }).flatMap((g) => g.rows);
-    expect(one.some((row) => row.what === "pick a file")).toBe(false);
+    expect(one.some((row) => row.what === "show a file")).toBe(false);
     const three = keySheet({ mode: "queue", choices: 3, files: 3 }).flatMap((g) => g.rows);
-    expect(three.find((row) => row.what === "pick a file")?.keys).toEqual(["1", "2", "3"]);
-    expect(three.find((row) => row.what === "side by side, flip")?.keys).toEqual(["\\"]);
+    expect(three.find((row) => row.what === "show a file")?.keys).toEqual(["1", "2", "3"]);
+    expect(three.find((row) => row.what === "switch between tabs and side by side")?.keys).toEqual([
+      "\\",
+    ]);
   });
 
   test("R4: the choice keys are as many as the choices, drawn as answers", () => {

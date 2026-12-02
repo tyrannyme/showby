@@ -102,12 +102,12 @@ export function askShape(ask: Pick<Ask, "files">): string {
   return ask.files.map((file) => file.kind).join(",");
 }
 
-/** Side by side unless the person chose otherwise for this shape. */
+/** One file at a time unless the person chose otherwise for this shape. */
 export function layoutFor(
   ask: Pick<Ask, "files">,
   remembered: Record<string, Layout | undefined>,
 ): Layout {
-  return remembered[askShape(ask)] ?? "side";
+  return remembered[askShape(ask)] ?? "flip";
 }
 
 /** The kinds the transport can drive. */

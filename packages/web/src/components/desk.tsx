@@ -24,7 +24,7 @@ import { defaultAspect, MenuButton, setDeck, tabLetter, useDeckState, useMenuNot
 import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
-import { Buffering, FileView, useTransportState } from "./take";
+import { Buffering, FileTabs, FileView, useTransportState } from "./take";
 
 // ---------------------------------------------------------------- the frame
 
@@ -297,8 +297,8 @@ const GAP = 10;
 /**
  * The take, filling the left on the dark stage. Several files sit side by side
  * in the arrangement that gives each the largest picture (paneGrid), a short
- * last row centred; each pane carries only its letter. Flipped, one file shows
- * at a time at the same spot, the letters above it to flip by. Under it, the
+ * last row centred; each pane carries only its letter. By default, numbered tabs show one file
+ * at a time in the same spot. Under it, the
  * transport, when anything plays.
  */
 export function DeskTake({
@@ -368,13 +368,7 @@ export function DeskTake({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5 pt-4 pr-4 pb-4 pl-5">
-      {several && !side && (
-        <div role="tablist" aria-label="Files" className="-mb-2.5 flex shrink-0 gap-4">
-          {ask.files.map((_, index) =>
-            letter(index, index === stage.focus, () => stage.setFocus(index)),
-          )}
-        </div>
-      )}
+      {several && !side && <FileTabs ask={ask} selected={stage.focus} onSelect={stage.setFocus} />}
       <div
         ref={room}
         className="grid min-h-0 flex-1"

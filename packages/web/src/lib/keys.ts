@@ -377,12 +377,12 @@ export function keySheet(context: SheetContext): SheetGroup[] {
     const numbers = Array.from({ length: Math.min(context.files, 9) }, (_, i) => String(i + 1));
     look.push({
       keys: numbers,
-      what: "pick a file",
+      what: "show a file",
       presses: numbers.map((n) => ({ press: press(n), action: "file" })),
     });
     look.push({
       keys: [KEYS.layout],
-      what: "side by side, flip",
+      what: "switch between tabs and side by side",
       presses: [{ press: press("\\"), action: "layout" }],
     });
   }

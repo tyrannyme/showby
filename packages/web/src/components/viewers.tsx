@@ -133,7 +133,7 @@ export function ClipViewer({
         reportShape(event.currentTarget.videoWidth, event.currentTarget.videoHeight, onShape)
       }
       onClick={() => (playback.playing ? playback.pause() : playback.play())}
-      className="size-full object-contain"
+      className="size-full object-scale-down"
     />
   );
 }
@@ -145,7 +145,7 @@ export function PictureViewer({ file, url, onOpen, onShape }: ViewerProps) {
       // The full-size view finds the picture here, to grow from it and go back to it.
       data-stage-picture={url}
       alt={file.label ?? file.name}
-      className={cn("size-full object-contain", onOpen && "cursor-zoom-in")}
+      className={cn("size-full object-scale-down", onOpen && "cursor-zoom-in")}
       draggable={false}
       onClick={onOpen}
       onLoad={(event) =>

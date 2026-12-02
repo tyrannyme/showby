@@ -46,7 +46,7 @@ import {
 import { client } from "@/lib/client";
 import { Key } from "./key";
 import type { StageState } from "./stage";
-import { FileView, fileTitle, TransportBar, useTransportState } from "./take";
+import { FileTabs, FileView, fileTitle, TransportBar, useTransportState } from "./take";
 
 /** An answer shown in the bar: its key, what it is called, and what it does. */
 export interface ViewAnswer {
@@ -764,28 +764,7 @@ function Bar({
         <TransportBar transport={transport} files={1} layout="flip" onLayout={() => {}} />
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {several && (
-          <div role="tablist" aria-label="Files" className="flex min-w-0 items-center gap-1">
-            {ask.files.map((_, at) => (
-              <button
-                key={at}
-                type="button"
-                role="tab"
-                aria-selected={at === index}
-                onClick={() => onFlip(at)}
-                className={cn(
-                  "flex h-8 min-w-8 items-center gap-1.5 border-b-2 px-1.5",
-                  at === index
-                    ? "border-foreground text-foreground"
-                    : "border-transparent text-dim hover:text-foreground",
-                )}
-              >
-                <span className="font-mono text-dim">{at + 1}</span>
-                <span className="max-w-32 truncate">{fileTitle(ask, at)}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        {several && <FileTabs ask={ask} selected={index} onSelect={onFlip} />}
         {!several && <span className="min-w-0 truncate text-dim">{fileTitle(ask, index)}</span>}
         {t && image && (
           <span className="flex items-center gap-2 font-mono text-dim tabular">

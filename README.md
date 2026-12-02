@@ -108,9 +108,9 @@ no answers yet
 
 ## Asking and answering
 
-### Several options side by side
+### Comparing several files
 
-`--options` makes each file a choice, labelled A, B, C or by `--label`. `--choice` adds a choice that is not a file, such as "neither". On the page the options sit side by side and play in step; `\` flips between side by side and one at a time in place. Click a take, or press `Enter`, to see it full size, with the answers still along the bottom.
+`--options` makes each file a choice, labelled A, B, C or by `--label`. `--choice` adds a choice that is not a file, such as "neither". Each file opens in a numbered tab, fitted to the viewing area up to its native size. Click a tab or press `1`–`9` to compare files at the same playhead. Press an option’s letter to answer. Use `\` for side-by-side comparison. Click a take, or press `Enter`, to see it full size, with the answers still along the bottom.
 
 <p align="center"><img alt="The Fractal clip of the same ask open full size, filling the window, with the play bar, the files 1 Bars, 2 Fractal and 3 Sweep, and the answers A Bars, B Fractal, C Sweep, 0 None of these, Not now and / Write a line along the bottom." src="docs/images/full-size.webp" width="880"></p>
 

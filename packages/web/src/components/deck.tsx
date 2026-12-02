@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { knownShapes } from "@/lib/ahead";
@@ -47,7 +47,7 @@ import { FocusWords, ProjectList } from "./projects";
 import { useKeys } from "./stage";
 import { FirstRun, PasskeyOffer, useOfferWaiting } from "./this-device";
 import type { StageState } from "./stage";
-import { Buffering, FileView, fileTitle, useTransportState } from "./take";
+import { Buffering, FileTabs, FileView, fileTitle, useTransportState } from "./take";
 import { Waiting } from "./waiting";
 
 // ---------------------------------------------------------------- shared state
@@ -684,18 +684,6 @@ export function DeckStage({
     if (!height) height = stageHeight(limit.width, aspect, roomHeight);
   }
 
-  // Let go of a held tab if the finger leaves the screen elsewhere.
-  useEffect(() => {
-    if (held === null) return;
-    const release = () => setHeld(null);
-    addEventListener("pointerup", release);
-    addEventListener("pointercancel", release);
-    return () => {
-      removeEventListener("pointerup", release);
-      removeEventListener("pointercancel", release);
-    };
-  }, [held]);
-
   const view = (index: number) => (
     <FileView
       ask={ask}
@@ -746,7 +734,7 @@ export function DeckStage({
         ))}
         {held !== null && held !== stage.focus && (
           <span className="pointer-events-none absolute top-2.5 left-3 rounded-[3px] bg-background px-2 py-[3px] font-mono text-xs text-foreground">
-            {tabLetter(ask, held)} · {fileTitle(ask, held)} while held
+            {held + 1} · {fileTitle(ask, held)} while held
           </span>
         )}
       </div>
@@ -809,15 +797,17 @@ export function DeckStage({
         </div>
       )}
       {!bare && several && (
-        <OptionTabs
-          ask={ask}
-          on={stage.focus}
-          held={held}
-          side={side}
-          onFlip={stage.setFocus}
-          onHold={setHeld}
-          onLayout={stage.toggleLayout}
-        />
+        <div className="flex h-12 shrink-0 items-stretch border-t border-line/40">
+          <FileTabs ask={ask} selected={shown} onSelect={stage.setFocus} onHold={setHeld} />
+          <IconButton
+            label={side ? "Show tabs" : "Side by side"}
+            aria-pressed={side}
+            className={cn("ml-auto w-12", side ? "text-foreground" : "text-dim")}
+            onClick={stage.toggleLayout}
+          >
+            <Columns3 className="size-5" />
+          </IconButton>
+        </div>
       )}
     </div>
   );
@@ -827,88 +817,6 @@ export function DeckStage({
 export function tabLetter(ask: Ask, index: number): string {
   const choice = ask.choices.findIndex((each) => each.file === index);
   return choice >= 0 ? choiceKey(choice) : String(index + 1);
-}
-
-/** How long a press must last to count as holding a tab. */
-const HOLD_MS = 250;
-
-function OptionTabs({
-  ask,
-  on,
-  held,
-  side,
-  onFlip,
-  onHold,
-  onLayout,
-}: {
-  ask: Ask;
-  on: number;
-  held: number | null;
-  side: boolean;
-  onFlip: (index: number) => void;
-  onHold: (index: number | null) => void;
-  onLayout: () => void;
-}) {
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const holding = useRef(false);
-  return (
-    <div
-      role="tablist"
-      aria-label="Options"
-      className="flex h-12 shrink-0 border-t border-line/40 bg-stage select-none"
-    >
-      {ask.files.map((_, index) => (
-        <button
-          key={index}
-          type="button"
-          role="tab"
-          aria-selected={index === on}
-          className={cn(
-            "flex min-w-0 flex-1 touch-none items-center justify-center gap-2 border-b-2 px-1 text-[15px] [-webkit-touch-callout:none]",
-            index === on ? "border-foreground text-foreground" : "border-transparent text-dim",
-            held === index && "bg-raised",
-          )}
-          onContextMenu={(event) => event.preventDefault()}
-          onPointerDown={() => {
-            holding.current = false;
-            clearTimeout(timer.current);
-            timer.current = setTimeout(() => {
-              holding.current = true;
-              onHold(index);
-            }, HOLD_MS);
-          }}
-          onPointerUp={() => {
-            clearTimeout(timer.current);
-            if (holding.current) onHold(null);
-            else onFlip(index);
-            holding.current = false;
-          }}
-          onPointerCancel={() => {
-            clearTimeout(timer.current);
-            holding.current = false;
-            onHold(null);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              onFlip(index);
-            }
-          }}
-        >
-          <span className="font-mono text-[13px]">{tabLetter(ask, index)}</span>
-          <span className="truncate">{fileTitle(ask, index)}</span>
-        </button>
-      ))}
-      <IconButton
-        label={side ? "Flip in place" : "Side by side"}
-        aria-pressed={side}
-        className={cn("w-12", side ? "text-foreground" : "text-dim")}
-        onClick={onLayout}
-      >
-        <Columns3 className="size-5" />
-      </IconButton>
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------- put back
