@@ -365,13 +365,39 @@ describe("when to send", () => {
   test("N2: nothing at all while notifications are off", async () => {
     const r = rig();
     await r.device();
-    await r.person.putSettings({ notify: { enabled: false, minGapMinutes: 5 } });
+    await r.person.putSettings({ notify: { enabled: false, minGapMinutes: 5, held: true } });
     await r.ask();
     await r.settle();
     r.advance(10);
     await r.app.tick();
     expect(r.service.received).toHaveLength(0);
-    expect((await r.person.getSettings()).notify).toEqual({ enabled: false, minGapMinutes: 5 });
+    expect((await r.person.getSettings()).notify).toEqual({
+      enabled: false,
+      minGapMinutes: 5,
+      held: true,
+    });
+  });
+
+  test("N3: with held asks turned off, a held ask notifies nobody and an ask to answer still does", async () => {
+    const r = rig();
+    await r.person.putSettings({
+      heldLanes: ["intern/*"],
+      notify: { enabled: true, minGapMinutes: 0, held: false },
+    });
+    const device = await r.device();
+    await r.ask("Ready for the person?", "intern/one");
+    await r.settle();
+    r.advance(10);
+    await r.app.tick();
+    expect(r.service.to(device.endpoint)).toHaveLength(0);
+    expect((await r.person.pushLog({})).entries.map((e) => [e.kind, e.outcome])).toContainEqual([
+      "held",
+      "off",
+    ]);
+
+    await r.ask("For the person?", "main");
+    await r.settle();
+    expect(r.service.to(device.endpoint).map((m) => m.payload.kind)).toEqual(["queue"]);
   });
 
   test("N3: held asks go only to review devices, and asks to answer only to answer devices", async () => {
@@ -777,10 +803,10 @@ describe("the notification log", () => {
     await r.settle();
     r.watching.answer = false;
     // Off.
-    await r.person.putSettings({ notify: { enabled: false, minGapMinutes: 5 } });
+    await r.person.putSettings({ notify: { enabled: false, minGapMinutes: 5, held: true } });
     await r.ask("Off?", "e");
     await r.settle();
-    await r.person.putSettings({ notify: { enabled: true, minGapMinutes: 5 } });
+    await r.person.putSettings({ notify: { enabled: true, minGapMinutes: 5, held: true } });
     // Failed, then nothing to say on the retry.
     r.advance(10);
     r.service.answer(endpoint, 503);

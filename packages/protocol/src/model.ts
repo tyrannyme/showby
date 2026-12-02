@@ -288,6 +288,11 @@ export const Settings = z.object({
     enabled: z.boolean(),
     /** The least time between two notifications of one kind. */
     minGapMinutes: z.number().min(0).max(1440),
+    /**
+     * Whether asks held for a second look notify. Off when an agent does the
+     * reviewing, so the person hears only about asks that reach them.
+     */
+    held: z.boolean(),
   }),
 });
 export type Settings = z.infer<typeof Settings>;
@@ -300,7 +305,7 @@ export const DEFAULT_SETTINGS: Settings = {
   heldLanes: [],
   notNowMinutes: 30,
   theme: { follow: "system", light: "paper", dark: "room" },
-  notify: { enabled: true, minGapMinutes: 5 },
+  notify: { enabled: true, minGapMinutes: 5, held: true },
 };
 
 export const QueueView = z.object({

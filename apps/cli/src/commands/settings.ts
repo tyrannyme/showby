@@ -178,6 +178,9 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
       ctx.stdout,
       `notifications are ${current.notify.enabled ? "on" : "off"}, at most one of each kind every ${current.notify.minGapMinutes} min`,
     );
+    if (!current.notify.held) {
+      line(ctx.stdout, "held asks do not notify; turn them on with: showby notify held on");
+    }
     if (devices.length === 0) {
       line(ctx.stdout, "no devices; turn notifications on from the page on each device");
     }
@@ -205,6 +208,20 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
       client.putSettings({ notify: { ...current.notify, enabled: verb === "on" } }),
     );
     line(ctx.stdout, `notifications are now ${verb}`);
+    return EXIT.done;
+  }
+
+  if (verb === "held" && (value === "on" || value === "off") && positionals.length === 2) {
+    const current = await asAdmin("notify held", () => client.getSettings());
+    await asAdmin("notify held", () =>
+      client.putSettings({ notify: { ...current.notify, held: value === "on" } }),
+    );
+    line(
+      ctx.stdout,
+      value === "on"
+        ? "asks held for a second look notify again"
+        : "asks held for a second look no longer notify; asks that reach the queue still do",
+    );
     return EXIT.done;
   }
 
@@ -249,6 +266,6 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
 
   throw new Exit(
     EXIT.error,
-    'showby notify takes nothing, "on", "off", "gap <minutes>", "test" or "log", such as: showby notify gap 10',
+    'showby notify takes nothing, "on", "off", "held on", "held off", "gap <minutes>", "test" or "log", such as: showby notify held off',
   );
 }

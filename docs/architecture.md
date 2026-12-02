@@ -115,7 +115,7 @@ These follow from the product requirements. Change one only by changing the requ
   - **Queue** (to `answer` devices): when an ask is in the window that was not there at the last notification, one message for the whole window, such as "3 asks are waiting", tag `showby-queue`, opening `/`. Pause and focus decide the window, so notifications follow them with no rule of their own (J6): a paused or unfocused project's asks notify no one, and resuming brings them in as new.
   - When every ask in the message belongs to one project other than `default`, the title names it, such as "game: 3 asks are waiting". The held message does the same, and its body names the ask's `<project>/<lane>`.
   - When every ask in a message belongs to one project that has an icon, the payload's `icon` is that icon's address.
-  - **Held** (to `review` devices): when an ask is held that was not before, tag `showby-held`, opening `/review`.
+  - **Held** (to `review` devices): when an ask is held that was not before, tag `showby-held`, opening `/review`. None while `notify.held` is false, for when an agent does the reviewing and the person should hear only about asks that reach them; the log records each as off.
   - No more than one of each kind per `notify.minGapMinutes`. What arrives during the gap is sent when it ends, unless it has left the window by then.
   - None while the person is looking, which means a person is actually at a page, not that one is open. A device counts only while its page is visible, its window has focus, and the person used it (a pointer move, a key, a touch, a scroll or a click) within the last two minutes. While all three hold, the page sends `{"type":"here","idle":<ms since its last input>}` on the live socket it already holds, at once and then every 30 seconds; when they stop holding it sends `{"type":"away"}` once and then nothing, so an idle page never wakes the server (`PRESENCE` in `packages/protocol`). The host keeps each socket's last beat in memory (on Cloudflare, in the hibernating socket's attachment) and forgets it 75 seconds after that beat, two minutes after the input it reported, on "away", or when the socket closes. A socket that sends no beats is not looking, and only a browser's socket (one that sent `Origin`, which the waker's never does) counts at all. The live socket itself stays open whether the page is shown or hidden, so a page nobody is at still updates and a background tab's badge stays true; it closes only on `pagehide` or `freeze`, and the page opens it again and refetches on `pageshow`, `resume` or being shown. A hidden page sends no beats, so it never counts as looking, and on Cloudflare its socket sits hibernating at no cost until a change is broadcast.
   - While someone is looking, nothing of that kind is sent to any device, and everything in view counts as seen: looking away later does not send it. When nobody is, an arrival notifies every subscribed device with the scope, including one whose page is open but unattended. The gap still counts from the last message sent.
@@ -172,6 +172,7 @@ showby settings set <key> <value>               windowSeconds, laneFront, laneWa
                                                 price.picture, price.page, price.unknown
 showby notify [--json]                          notification settings and devices
 showby notify on|off | gap <minutes> | test     test sends to every device
+showby notify held on|off                       whether held asks notify
 showby notify log [--json]                      the last 200 notifications, and why any was not sent
 showby waker [--once]
 showby login <url> [--token T]                  remember a remote Showby
@@ -193,7 +194,7 @@ showby open                                     open the page in a browser
 
 - `--options` makes each file a choice, labelled A, B, C or by `--label`.
 - `showby serve --remote` without `--host` still listens only on 127.0.0.1, and says so on stderr.
-- `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold`, `settings set`, `notify on|off|gap` and `notify log` need `admin`.
+- `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold`, `settings set`, `notify on|off|held|gap` and `notify log` need `admin`.
 - `theme add` and `theme check` refuse what cannot work with exit 2 and warn about contrast below WCAG's 4.5:1 for text and 3:1 for marks; `theme add`, `use` and `remove` need `admin`. The guide for agents is [themes.md](themes.md), served as `/themes.md`.
 - `plugin add` installs a plugin turned off and prints the command that turns it on; `--enable` does both (X6).
 - The server comes from `SHOWBY_URL`, then the saved login, then `http://127.0.0.1:4747`. The token comes from `SHOWBY_TOKEN`, then the saved login.

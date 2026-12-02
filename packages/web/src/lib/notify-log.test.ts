@@ -112,6 +112,11 @@ describe("the notification log in plain words", () => {
     );
   });
 
+  test("N3: held asks turned off say so, not that everything is off", () => {
+    const line = logLine(entry({ outcome: "off", kind: "held" }), NOW);
+    expect(line.headline).toBe("Not sent: held asks do not notify");
+  });
+
   test("N1: notifications are off for every device", () => {
     const line = logLine(entry({ outcome: "off" }), NOW);
     expect(line.headline).toBe("Not sent: notifications are off for every device");

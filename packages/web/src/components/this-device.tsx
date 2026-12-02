@@ -231,6 +231,17 @@ function NotifySettings() {
         />
         <span>Send notifications</span>
       </label>
+      <label className="flex items-center gap-3">
+        <Switch
+          checked={saved.held}
+          disabled={save.isPending || !saved.enabled}
+          onCheckedChange={(held) => save.mutate({ ...saved, held })}
+        />
+        <span className="flex min-w-0 flex-col">
+          <span>Notify about held asks</span>
+          <span className="text-xs text-dim">asks waiting for a second look</span>
+        </span>
+      </label>
       <form
         className="flex items-center gap-3"
         onSubmit={(event) => {

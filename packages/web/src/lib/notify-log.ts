@@ -114,6 +114,12 @@ export function logLine(
         `${what}; turn them on with Turn on notifications on a device`,
       );
     case "off":
+      if (entry.kind === "held") {
+        return line(
+          "Not sent: held asks do not notify",
+          `${what}; turn on Notify about held asks under For every device`,
+        );
+      }
       return line(
         "Not sent: notifications are off for every device",
         `${what}; turn on Send notifications under For every device`,

@@ -77,9 +77,12 @@ describe("push devices in the core", () => {
     expect(r.core.getSettings(PERSON, undefined).notify).toEqual({
       enabled: true,
       minGapMinutes: 5,
+      held: true,
     });
-    const saved = r.core.putSettings(PERSON, { notify: { enabled: false, minGapMinutes: 0 } });
-    expect(saved.notify).toEqual({ enabled: false, minGapMinutes: 0 });
+    const saved = r.core.putSettings(PERSON, {
+      notify: { enabled: false, minGapMinutes: 0, held: true },
+    });
+    expect(saved.notify).toEqual({ enabled: false, minGapMinutes: 0, held: true });
     expect(saved.windowSeconds).toBe(600);
   });
 

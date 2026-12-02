@@ -86,7 +86,7 @@ async function subscribe() {
   const p256dh = base64url(new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey)));
   const auth = base64url(crypto.getRandomValues(new Uint8Array(16)));
   await post("subscribePush", { endpoint: "https://push.example.net/1", keys: { p256dh, auth } });
-  await post("putSettings", { notify: { enabled: true, minGapMinutes: 0 } });
+  await post("putSettings", { notify: { enabled: true, minGapMinutes: 0, held: true } });
 }
 
 /** Answer everything, so the next ask is new in the window, and forget what was sent. */

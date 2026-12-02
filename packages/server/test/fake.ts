@@ -170,7 +170,7 @@ export function fakeCore() {
   };
   // What the notifier reads, so it never counts as a call a test made.
   const notifierReads: Partial<Record<OperationName, () => unknown>> = {
-    getSettings: () => ({ notify: { enabled: false, minGapMinutes: 5 } }),
+    getSettings: () => ({ notify: { enabled: false, minGapMinutes: 5, held: true } }),
     queue: () => ({ window: [], windowPrice: 0 }),
     held: () => ({ asks: [] }),
   };

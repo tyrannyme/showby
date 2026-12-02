@@ -30,7 +30,9 @@ export function logLine(entry: PushLogEntry): string {
     case "no_devices":
       return `${at}  not sent ${kind}: no device is told about these; turn notifications on from the page`;
     case "off":
-      return `${at}  not sent ${kind}: notifications are off ("showby notify on")`;
+      return entry.kind === "held"
+        ? `${at}  not sent ${kind}: held asks do not notify ("showby notify held on")`
+        : `${at}  not sent ${kind}: notifications are off ("showby notify on")`;
   }
 }
 

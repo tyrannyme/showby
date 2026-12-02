@@ -240,8 +240,9 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       let fresh = ids.filter((id) => !seen.includes(id));
       const held = (state.held ?? []).filter((each) => ids.includes(each.id));
 
-      // Off: everything there now counts as seen, and nothing owed is sent.
-      if (!settings.notify.enabled) {
+      // Off, for all or for held asks: everything there now counts as seen,
+      // and nothing owed is sent.
+      if (!settings.notify.enabled || (kind === "held" && !settings.notify.held)) {
         if (fresh.length > 0 || state.owed) log({ kind, outcome: "off", asks: ids.length });
         save(kind, { seen: ids, lastAt: state.lastAt });
         continue;

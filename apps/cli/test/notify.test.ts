@@ -65,14 +65,28 @@ describe("showby notify", () => {
   test("N2: on, off and gap change only the notify settings", async () => {
     const s = notifyClient();
     expect(await harness(s.client).run(["notify", "off"])).toBe(0);
-    expect(s.settings().notify).toEqual({ enabled: false, minGapMinutes: 5 });
+    expect(s.settings().notify).toEqual({ enabled: false, minGapMinutes: 5, held: true });
     expect(await harness(s.client).run(["notify", "gap", "15"])).toBe(0);
-    expect(s.settings().notify).toEqual({ enabled: false, minGapMinutes: 15 });
+    expect(s.settings().notify).toEqual({ enabled: false, minGapMinutes: 15, held: true });
     expect(await harness(s.client).run(["notify", "on"])).toBe(0);
     expect(s.settings().notify.enabled).toBe(true);
     const bad = harness(s.client);
     expect(await bad.run(["notify", "gap", "2000"])).toBe(1);
     expect(bad.err()).toContain("0 to 1440");
+  });
+
+  test("N3: held off and on change only whether held asks notify", async () => {
+    const s = notifyClient();
+    const off = harness(s.client);
+    expect(await off.run(["notify", "held", "off"])).toBe(0);
+    expect(off.out()).toContain("no longer notify");
+    expect(s.settings().notify).toEqual({ enabled: true, minGapMinutes: 5, held: false });
+    const shown = harness(s.client);
+    expect(await shown.run(["notify"])).toBe(0);
+    expect(shown.out()).toContain("held asks do not notify");
+    expect(await harness(s.client).run(["notify", "held", "on"])).toBe(0);
+    expect(s.settings().notify.held).toBe(true);
+    expect(await harness(s.client).run(["notify", "held", "maybe"])).toBe(1);
   });
 
   test("N1: test sends to every device and says how many took it", async () => {

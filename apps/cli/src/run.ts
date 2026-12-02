@@ -172,7 +172,7 @@ const COMMANDS: Record<string, Command> = {
   },
   notify: {
     usage:
-      "showby notify [--json]\nshowby notify on|off\nshowby notify gap <minutes>\nshowby notify test\nshowby notify log [--json]",
+      "showby notify [--json]\nshowby notify on|off\nshowby notify held on|off\nshowby notify gap <minutes>\nshowby notify test\nshowby notify log [--json]",
     about: "print or change push notifications, and send a test to every device",
     details: [
       "Devices turn notifications on from the page. One notification says asks are waiting, and",
