@@ -595,7 +595,7 @@ export function createCore(deps: CoreDeps): Core {
     };
     if (row.note !== null) ask.note = row.note;
     if (row.thing !== null) ask.thing = row.thing;
-    if (row.state === "open") ask.place = view.places.get(row.id) ?? "behind";
+    if (row.state === "open") ask.place = view.places.get(row.id) ?? "queued";
     if (row.snoozed_until !== null) ask.snoozedUntil = row.snoozed_until;
     if (row.replaces !== null) ask.replaces = row.replaces;
     if (row.replaced_by !== null) ask.replacedBy = row.replaced_by;
@@ -795,7 +795,7 @@ export function createCore(deps: CoreDeps): Core {
         );
       }
 
-      const limit = settings.laneFront + settings.laneWaiting;
+      const limit = settings.laneLimit;
       if (unanswered.length - replaced.length >= limit) {
         throw new ShowbyError(
           "lane_full",

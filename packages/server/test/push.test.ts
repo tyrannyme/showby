@@ -437,11 +437,11 @@ describe("when to send", () => {
 
   test("N5: the badge a push sets counts as the open page does", async () => {
     const r = rig();
-    await r.person.putSettings({ heldLanes: ["intern/*"] });
+    // A window too small for two: the first ask enters alone, the next two wait.
+    await r.person.putSettings({ heldLanes: ["intern/*"], windowSeconds: 1 });
     const answerer = await r.device(await r.token("answer"));
     const reviewer = await r.device(await r.token("review"));
     const both = await r.device();
-    // One lane: the first ask is in the window, the next two wait behind it.
     for (const question of ["One?", "Two?", "Three?"]) await r.ask(question, "main");
     await r.ask("Held one?", "intern/a");
     await r.ask("Held two?", "intern/b");

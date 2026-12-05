@@ -146,16 +146,10 @@ const NUMBERS: {
     set: (s, v) => ({ ...s, windowSeconds: v }),
   },
   {
-    label: "Lane front",
-    note: "open asks a lane may have in front",
-    get: (s) => s.laneFront,
-    set: (s, v) => ({ ...s, laneFront: v }),
-  },
-  {
-    label: "Lane waiting",
-    note: "asks a lane may have waiting behind",
-    get: (s) => s.laneWaiting,
-    set: (s, v) => ({ ...s, laneWaiting: v }),
+    label: "Per lane",
+    note: "unanswered asks one lane may have at once",
+    get: (s) => s.laneLimit,
+    set: (s, v) => ({ ...s, laneLimit: v }),
   },
   {
     label: "Not now",
@@ -204,8 +198,7 @@ function PaceSection({ admin }: { admin: boolean }) {
     mutationFn: (next: Settings) =>
       client.putSettings({
         windowSeconds: next.windowSeconds,
-        laneFront: next.laneFront,
-        laneWaiting: next.laneWaiting,
+        laneLimit: next.laneLimit,
         notNowMinutes: next.notNowMinutes,
         price: next.price,
         heldLanes: next.heldLanes,
@@ -984,8 +977,8 @@ function DeckSettings({
               />
               <Row
                 name="Per lane"
-                hint="In front, and waiting behind"
-                value={`${s.laneFront} + ${s.laneWaiting}`}
+                hint="Unanswered asks one lane may have"
+                value={String(s.laneLimit)}
                 href="/settings/pace"
               />
             </Group>

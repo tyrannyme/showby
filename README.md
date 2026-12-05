@@ -116,7 +116,7 @@ no answers yet
 
 ```console
 $ showby ask "Which cover?" cover-a.png cover-b.png --options --label Blue --label Orange --choice "Neither, try warmer" --thing cover
-ask 2 is open, waiting behind its lane's first ask
+ask 2 is open, in front of the person now
   lane: my-game/main
   choices: Blue, Orange, Neither, try warmer
 ```
@@ -129,7 +129,7 @@ ask 2 is open, waiting behind its lane's first ask
 
 ```console
 $ showby ask "Does the intro feel too fast now?" intro.webm --thing intro
-ask 3 is open, waiting behind its lane's first ask
+ask 3 is open, in front of the person now
   lane: my-game/main
   replaces ask 1
 ```
@@ -139,7 +139,7 @@ Without a thing you get a warning, and a full lane is refused with exit code 2:
 ```console
 $ showby ask "Is the logo centred?" cover-a.png
 warning: This ask names no thing. Name one with --thing NAME, so that asking again about it replaces this ask instead of adding another.
-ask 4 is open, waiting behind its lane's first ask
+ask 4 is open, in front of the person now
   lane: my-game/main
 ...
 $ showby ask "Is the shadow too hard?" cover-b.png
@@ -147,7 +147,7 @@ Lane my-game/main already has 4 unanswered asks (2, 3, 4, 5), its limit of 4.
 Name what the ask is about with --thing NAME: asking again about the same thing replaces the earlier ask instead of adding one. Or withdraw an ask that matters less: showby withdraw ID
 ```
 
-`showby status` lists the lane's unanswered asks, `showby show <id>` one ask and its history, and `showby withdraw <id>` takes one back. The pace numbers are settings: `showby settings` prints them, and `showby settings set windowSeconds 900` or `showby settings set laneWaiting 5` changes one.
+`showby status` lists the lane's unanswered asks, `showby show <id>` one ask and its history, and `showby withdraw <id>` takes one back. The pace numbers are settings: `showby settings` prints them, and `showby settings set windowSeconds 900` or `showby settings set laneLimit 6` changes one.
 
 ### Getting the answer
 
@@ -172,7 +172,7 @@ An agent with nothing left to do can stop, and add `--wake` to its last ask. Whe
 
 ```console
 $ showby ask "Ship this cut?" cut.webm --thing cut --wake './after-review.sh'
-ask 8 is open, waiting behind its lane's first ask
+ask 8 is open, in front of the person now
   lane: my-game/main
   wake: runs when the answer arrives (~/.local/share/showby/wakes/<server>-8.json)
 ```

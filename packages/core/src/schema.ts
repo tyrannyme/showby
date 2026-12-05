@@ -39,6 +39,18 @@ function migrateHeldLanes(sql: Sql) {
   sql.run("UPDATE settings SET value = ? WHERE id = 1", JSON.stringify(settings));
 }
 
+/** `laneFront` and `laneWaiting` become one `laneLimit`, their sum. */
+function migrateLaneLimit(sql: Sql) {
+  const row = sql.all<{ value: string }>("SELECT value FROM settings WHERE id = 1")[0];
+  if (!row) return;
+  const { laneFront, laneWaiting, ...settings } = JSON.parse(row.value) as Record<string, unknown>;
+  if (laneFront === undefined && laneWaiting === undefined) return;
+  const front = typeof laneFront === "number" ? laneFront : 1;
+  const waiting = typeof laneWaiting === "number" ? laneWaiting : 3;
+  settings.laneLimit = front + waiting;
+  sql.run("UPDATE settings SET value = ? WHERE id = 1", JSON.stringify(settings));
+}
+
 const MIGRATIONS: Step[][] = [
   [
     `CREATE TABLE asks (
@@ -222,6 +234,9 @@ const MIGRATIONS: Step[][] = [
   ICON_TABLES,
   // The empty queue (T3): backdrops and the person's words, every change a row.
   BACKDROP_TABLES,
+  // A lane's asks all compete for the window; its one limit is what its front
+  // and its waiting allowed together.
+  [migrateLaneLimit],
 ];
 
 /** The schema version this code expects. */

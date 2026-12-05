@@ -58,7 +58,7 @@ These follow from the product requirements. Change one only by changing the requ
 
 ### Asking
 
-- An ask names its project and lane. A lane may have `laneFront + laneWaiting` unanswered asks (1 + 3). One more is refused with `lane_full` and a hint (A3).
+- An ask names its project and lane. A lane may have `laneLimit` unanswered asks (4). One more is refused with `lane_full` and a hint (A3).
 - Unanswered means `held` or `open`, snoozed or not.
 - An ask replaces an unanswered ask in the same lane when it names the same `thing`, or names that ask with `after` (A4). The replaced ask becomes `superseded` and both point at each other (A7). A replacement is free against the limit, joins the back of the line, and inherits `snoozedUntil` (A8).
 - An ask with no `thing` succeeds with a warning (A9).
@@ -67,7 +67,7 @@ These follow from the product requirements. Change one only by changing the requ
 ### The queue
 
 - Each file has a price: a clip's or sound's length plus the extra, a picture's and a page's flat price, a plugin kind's declared price, and `price.unknown` when a length is not known. An ask's price is the sum of its files'.
-- Candidates are, per lane within its project, its oldest open ask that is not snoozed, from projects that are not paused and, with a focus, only from the focused project. They are ordered by `queuedAt`, oldest first. The window takes candidates in order while the total price stays within `windowSeconds` (Q1). It never skips ahead to fit a cheaper one.
+- Candidates are the open asks that are not snoozed, from projects that are not paused and, with a focus, only from the focused project. A lane's asks compete like any others: nothing keeps a lane's second ask out while there is room. They are ordered by `queuedAt`, oldest first. The window takes candidates in order while the total price stays within `windowSeconds` (Q1). It never skips ahead to fit a cheaper one.
 - If the first candidate alone costs more than the window, it enters an empty window by itself (Q2).
 - "Not now" sets `snoozedUntil`. When that time passes the ask is a candidate again, with `queuedAt` set to that time.
 
@@ -167,8 +167,8 @@ showby focus <project> | focus --off
 showby hold <project>/<lane pattern>            hold new asks from matching lanes
 showby unhold <project>/<lane pattern>
 showby settings [--json]                        print every setting
-showby settings set <key> <value>               windowSeconds, laneFront, laneWaiting,
-                                                notNowMinutes, price.clipExtra, price.soundExtra,
+showby settings set <key> <value>               windowSeconds, laneLimit, notNowMinutes,
+                                                price.clipExtra, price.soundExtra,
                                                 price.picture, price.page, price.unknown
 showby notify [--json]                          notification settings and devices
 showby notify on|off | gap <minutes> | test     test sends to every device

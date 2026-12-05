@@ -164,7 +164,7 @@ const COMMANDS: Record<string, Command> = {
     usage: "showby settings [--json]\nshowby settings set <key> <value>",
     about: "print the settings, or change one of the pace numbers",
     details: [
-      "Keys: windowSeconds, laneFront, laneWaiting, notNowMinutes, and the prices",
+      "Keys: windowSeconds, laneLimit, notNowMinutes, and the prices",
       "price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown, in seconds.",
       'Held lanes change with "showby hold" and "showby unhold"; themes with "showby theme use".',
     ].join("\n"),

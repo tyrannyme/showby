@@ -78,8 +78,7 @@ export async function unhold(argv: string[], ctx: Context): Promise<number> {
 function numbers(current: Settings): Record<string, number> {
   const out: Record<string, number> = {
     windowSeconds: current.windowSeconds,
-    laneFront: current.laneFront,
-    laneWaiting: current.laneWaiting,
+    laneLimit: current.laneLimit,
     notNowMinutes: current.notNowMinutes,
   };
   for (const [key, value] of Object.entries(current.price)) out[`price.${key}`] = value;
@@ -88,8 +87,7 @@ function numbers(current: Settings): Record<string, number> {
 
 const NUMBER_KEYS = [
   "windowSeconds",
-  "laneFront",
-  "laneWaiting",
+  "laneLimit",
   "notNowMinutes",
   ...Object.keys(Settings.shape.price.shape).map((key) => `price.${key}`),
 ];
@@ -141,8 +139,8 @@ export async function settings(argv: string[], ctx: Context): Promise<number> {
     ? Settings.shape.price.shape[sub as keyof Settings["price"]]
     : Settings.shape[top];
   if (raw.trim() === "" || !schema.safeParse(value).success) {
-    const whole = ["laneFront", "laneWaiting"].includes(key) ? "a whole number" : "a number";
-    const least = key === "laneFront" || key === "windowSeconds" || key === "notNowMinutes";
+    const whole = key === "laneLimit" ? "a whole number" : "a number";
+    const least = key === "laneLimit" || key === "windowSeconds" || key === "notNowMinutes";
     throw new Exit(
       EXIT.error,
       `${key} takes ${whole} ${least ? "above 0" : "of 0 or more"}; got "${raw}".`,

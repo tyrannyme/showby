@@ -84,7 +84,7 @@ describe("projects", () => {
         paused: false,
         focused: false,
         open: 2,
-        inWindow: 1,
+        inWindow: 2,
         held: 1,
         createdAt: first.createdAt,
         lastAskAt: r.now(),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { PERSON } from "../src/index.ts";
-import { refusal, rig } from "./helpers.ts";
+import { createCore, migrate, PERSON, SCHEMA_VERSION } from "../src/index.ts";
+import { memorySql, refusal, rig } from "./helpers.ts";
 
 describe("asking", () => {
   test("A1: an ask carries a lane, a question and files, with optional choices, thing and note", () => {
@@ -66,9 +66,24 @@ describe("asking", () => {
     expect(r.ask({ thing: "z" }).ask.state).toBe("open");
   });
 
+  test("A3: a lane's old front and waiting limits become one limit, their sum", () => {
+    const sql = memorySql();
+    migrate(sql, SCHEMA_VERSION - 1);
+    sql.run(
+      "INSERT INTO settings (id, value) VALUES (1, ?)",
+      JSON.stringify({ laneFront: 1, laneWaiting: 12, windowSeconds: 900 }),
+    );
+    migrate(sql);
+    const core = createCore({ sql, now: () => new Date() });
+    const settings = core.getSettings(PERSON, undefined);
+    expect(settings.laneLimit).toBe(13);
+    expect(settings.windowSeconds).toBe(900);
+    expect(settings).not.toHaveProperty("laneFront");
+  });
+
   test("A3: the limit follows the settings", () => {
     const r = rig();
-    r.core.putSettings(PERSON, { laneWaiting: 0 });
+    r.core.putSettings(PERSON, { laneLimit: 1 });
     r.ask({ thing: "a" });
     expect(refusal(() => r.ask({ thing: "b" })).code).toBe("lane_full");
   });

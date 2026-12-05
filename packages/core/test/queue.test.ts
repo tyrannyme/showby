@@ -132,17 +132,14 @@ describe("the window", () => {
     expect(windowIds(r)).toEqual([a.id]);
   });
 
-  test("Q1: one candidate per lane; a lane's later asks wait behind", () => {
+  test("Q1: a lane's later asks share the window, oldest first", () => {
     const r = rig();
     const a1 = r.ask({ lane: "a", thing: "1" }).ask;
     r.advance(1);
     const a2 = r.ask({ lane: "a", thing: "2" }).ask;
     r.advance(1);
     const b1 = r.ask({ lane: "b", thing: "1" }).ask;
-    expect(windowIds(r)).toEqual([a1.id, b1.id]);
-    expect(r.core.getAsk(PERSON, { id: a2.id }).ask.place).toBe("behind");
-    r.core.answer(PERSON, { id: a1.id, verdict: { kind: "none" } });
-    expect(windowIds(r)).toEqual([a2.id, b1.id].toSorted((x, y) => x - y));
+    expect(windowIds(r)).toEqual([a1.id, a2.id, b1.id]);
   });
 
   test("Q2: an ask longer than the window enters an empty window alone", () => {
@@ -194,7 +191,7 @@ describe("the window", () => {
 
   test("Q4: the queue reports what waits, what is snoozed and what is held", () => {
     const r = rig();
-    r.core.putSettings(PERSON, { heldLanes: ["default/h"] });
+    r.core.putSettings(PERSON, { windowSeconds: 20, heldLanes: ["default/h"] });
     r.ask({ lane: "h" });
     const a = r.ask({ lane: "a", thing: "1", files: [clip(r, 10)] }).ask;
     r.ask({ lane: "a", thing: "2", files: [clip(r, 20)] });

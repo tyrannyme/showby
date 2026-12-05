@@ -105,8 +105,8 @@ describe("settings", () => {
     const s = settingsClient();
     for (const args of [
       ["bogus", "1"],
-      ["laneFront", "0"],
-      ["laneWaiting", "1.5"],
+      ["laneLimit", "0"],
+      ["laneLimit", "1.5"],
       ["windowSeconds", "lots"],
       ["heldLanes", "x"],
     ]) {

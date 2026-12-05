@@ -51,24 +51,12 @@ export function computeWindow(
   }
   awake.sort(byLine);
 
-  // Each lane's first `laneFront` asks are candidates; the rest wait behind them.
-  // A lane is a lane within its project.
-  const perLane = new Map<string, number>();
-  const candidates: OpenAsk[] = [];
-  for (const ask of awake) {
-    const key = `${ask.project}\u0000${ask.lane}`;
-    const seen = perLane.get(key) ?? 0;
-    perLane.set(key, seen + 1);
-    if (seen < settings.laneFront) candidates.push(ask);
-    else places.set(ask.id, "behind");
-  }
-
-  // Take candidates in order while they fit. Never skip ahead to a cheaper one;
+  // Take asks in order while they fit. Never skip ahead to a cheaper one;
   // the first may enter an empty window alone, however long it is.
   const window: number[] = [];
   let windowPrice = 0;
   let full = false;
-  for (const ask of candidates) {
+  for (const ask of awake) {
     if (!full && (window.length === 0 || windowPrice + ask.price <= settings.windowSeconds)) {
       window.push(ask.id);
       windowPrice += ask.price;

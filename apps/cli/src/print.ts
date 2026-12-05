@@ -19,9 +19,7 @@ function placeWords(ask: Ask): string {
     case "window":
       return "in front of the person now";
     case "queued":
-      return "first in its lane, waiting for room in the window";
-    case "behind":
-      return "waiting behind its lane's first ask";
+      return "waiting for room in the window";
     case "snoozed":
       return `put back until ${ask.snoozedUntil ?? "later"}`;
     case "paused":

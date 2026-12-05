@@ -70,12 +70,11 @@ export type AskState = z.infer<typeof AskState>;
 /**
  * Where an open ask stands.
  * window   in front of the person now
- * queued   first in its lane, waiting for room in the window
- * behind   waiting behind its lane's first ask
+ * queued   waiting for room in the window
  * snoozed  put back with "not now" until `snoozedUntil`
  * paused   held back because its project is paused, or another project has the focus
  */
-export const Place = z.enum(["window", "queued", "behind", "snoozed", "paused"]);
+export const Place = z.enum(["window", "queued", "snoozed", "paused"]);
 export type Place = z.infer<typeof Place>;
 
 /** The longest "not now": a year. */
@@ -257,10 +256,8 @@ export type ShowbyEvent = z.infer<typeof ShowbyEvent>;
 export const Settings = z.object({
   /** Seconds of price in front of the person at once. */
   windowSeconds: z.number().positive(),
-  /** Asks a lane may have in front. */
-  laneFront: z.number().int().positive(),
-  /** Asks a lane may have waiting behind. */
-  laneWaiting: z.number().int().nonnegative(),
+  /** Unanswered asks a lane may have at once. */
+  laneLimit: z.number().int().positive(),
   price: z.object({
     /** Added to a clip's length. */
     clipExtra: z.number().nonnegative(),
@@ -299,8 +296,7 @@ export type Settings = z.infer<typeof Settings>;
 
 export const DEFAULT_SETTINGS: Settings = {
   windowSeconds: 600,
-  laneFront: 1,
-  laneWaiting: 3,
+  laneLimit: 4,
   price: { clipExtra: 5, soundExtra: 5, picture: 5, page: 60, unknown: 30 },
   heldLanes: [],
   notNowMinutes: 30,
