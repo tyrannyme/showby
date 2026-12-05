@@ -180,7 +180,7 @@ export function Along({
   );
 }
 
-/** A count on the right of the top bar: "4 waiting · about 6 min". */
+/** A count on the right of the top bar: "4 more waiting · about 6 min". */
 export function TopCount({ n, words, more }: { n: number; words: string; more?: string }) {
   return (
     <span className="ml-auto truncate pr-3 pl-2 text-xs text-dim">

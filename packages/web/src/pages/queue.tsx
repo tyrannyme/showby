@@ -845,11 +845,9 @@ function DeckAsk({
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
       <DeckTop>
         {position}
-        <TopCount
-          n={along.waiting}
-          words="waiting"
-          more={along.waiting > 0 ? along.waitingTime : undefined}
-        />
+        {along.waiting > 0 && (
+          <TopCount n={along.waiting} words="more waiting" more={along.waitingTime} />
+        )}
       </DeckTop>
       <DeckStage
         stage={stage}
