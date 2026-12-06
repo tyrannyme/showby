@@ -237,6 +237,11 @@ const MIGRATIONS: Step[][] = [
   // A lane's asks all compete for the window; its one limit is what its front
   // and its waiting allowed together.
   [migrateLaneLimit],
+  // Fyis (F1): an ask is a question to answer or an fyi to look at.
+  [
+    `ALTER TABLE asks ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask'`,
+    `CREATE INDEX asks_kind_state ON asks (kind, state)`,
+  ],
 ];
 
 /** The schema version this code expects. */

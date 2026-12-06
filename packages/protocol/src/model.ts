@@ -63,8 +63,19 @@ export type Choice = z.infer<typeof Choice>;
  * returned    the reviewer sent it back to its lane
  * withdrawn   its lane took it back
  * superseded  a later ask about the same thing replaced it
+ * unseen      an fyi the person has not looked at yet
+ * seen        an fyi the person has looked at
  */
-export const AskState = z.enum(["held", "open", "answered", "returned", "withdrawn", "superseded"]);
+export const AskState = z.enum([
+  "held",
+  "open",
+  "answered",
+  "returned",
+  "withdrawn",
+  "superseded",
+  "unseen",
+  "seen",
+]);
 export type AskState = z.infer<typeof AskState>;
 
 /**
@@ -76,6 +87,19 @@ export type AskState = z.infer<typeof AskState>;
  */
 export const Place = z.enum(["window", "queued", "snoozed", "paused"]);
 export type Place = z.infer<typeof Place>;
+
+/**
+ * ask  a question the person answers
+ * fyi  a heads-up the person only looks at: one short line, perhaps with
+ *      files, never in the window and never answered (F1)
+ */
+export const AskKind = z.enum(["ask", "fyi"]);
+export type AskKind = z.infer<typeof AskKind>;
+
+/** The longest line an fyi may be, so a glance takes it in (F2). */
+export const FYI_MAX_CHARS = 280;
+/** The most files an fyi may show. */
+export const FYI_MAX_FILES = 8;
 
 /** The longest "not now": a year. */
 export const NOT_NOW_MAX_MINUTES = 365 * 24 * 60;
@@ -114,6 +138,7 @@ export type Verdict = z.infer<typeof Verdict>;
 
 export const Ask = z.object({
   id: z.number().int(),
+  kind: AskKind,
   project: z.string(),
   /** The lane within its project. */
   lane: z.string(),
@@ -157,6 +182,9 @@ export const AskInput = z.object({
   project: ProjectName.default(DEFAULT_PROJECT),
   /** The lane within the project. */
   lane: z.string().trim().min(1).max(200),
+  /** An ask to answer, or an fyi to look at. */
+  kind: AskKind.default("ask"),
+  /** The question, or an fyi's one line. */
   question: Line,
   note: z.string().max(2000).optional(),
   /** Names what the ask is about. Asking again with the same thing replaces. */
@@ -164,7 +192,8 @@ export const AskInput = z.object({
   /** Replace this exact earlier ask. */
   after: z.number().int().optional(),
   choices: z.array(Choice).max(26).optional(),
-  files: z.array(FileInput).min(1).max(26),
+  /** At least one for an ask; an fyi may have none. */
+  files: z.array(FileInput).max(26),
 });
 export type AskInput = z.infer<typeof AskInput>;
 
@@ -227,6 +256,7 @@ export const EVENT_TYPES = [
   "ask.withdrawn",
   "ask.superseded",
   "ask.repriced",
+  "ask.seen",
   "verdict.changed",
   "settings.changed",
   "theme.changed",
@@ -314,6 +344,8 @@ export const QueueView = z.object({
   /** Open asks held back because their project is paused or another has the focus. */
   paused: z.number().int(),
   held: z.number().int(),
+  /** Fyis the person has not looked at yet. */
+  fyi: z.number().int(),
   /** The project whose asks alone may enter the window, or null. */
   focus: z.string().nullable(),
 });

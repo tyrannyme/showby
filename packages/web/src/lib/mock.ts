@@ -44,6 +44,7 @@ const MEDIA: Record<string, { url: string; mime: string; duration?: number }> = 
 
 type Spec = {
   id: number;
+  kind?: "fyi";
   project: string;
   lane: string;
   question: string;
@@ -70,6 +71,38 @@ function priceOf(kind: string, duration?: number): number {
 }
 
 const SPECS: Spec[] = [
+  // Fyis (F1): what the agents did, to glance at.
+  {
+    id: 120,
+    kind: "fyi",
+    project: "game",
+    lane: "ui-polish",
+    question: "Merged the new settings screen; the old one is gone.",
+    files: [],
+    state: "seen",
+    minutesAgo: 340,
+  },
+  {
+    id: 133,
+    kind: "fyi",
+    project: "site",
+    lane: "deploy",
+    question: "Deployed the docs to production.",
+    thing: "docs-deploy",
+    files: [],
+    state: "unseen",
+    minutesAgo: 140,
+  },
+  {
+    id: 141,
+    kind: "fyi",
+    project: "game",
+    lane: "levels",
+    question: "Level 3 is blocked out; playtesting it next.",
+    files: [{ media: "picture", name: "level-3.jpg", kind: "picture" }],
+    state: "unseen",
+    minutesAgo: 35,
+  },
   {
     id: 131,
     project: "game",
@@ -323,6 +356,7 @@ function build(spec: Spec, now: number): Ask {
   });
   return {
     id: spec.id,
+    kind: spec.kind ?? "ask",
     project: spec.project,
     lane: spec.lane,
     question: spec.question,
@@ -335,7 +369,7 @@ function build(spec: Spec, now: number): Ask {
     files,
     state: spec.state,
     place: spec.state === "open" ? "window" : undefined,
-    price: files.reduce((sum, file) => sum + file.price, 0),
+    price: spec.kind === "fyi" ? 0 : files.reduce((sum, file) => sum + file.price, 0),
     createdAt: at,
     queuedAt: at,
   };
@@ -1018,8 +1052,10 @@ export function createMockClient(now = Date.now(), asked: MockMode = "open") {
     },
     async ask(input: Input<"ask">) {
       const id = nextId++;
+      const fyi = input.kind === "fyi";
       const ask: Ask = {
         id,
+        kind: fyi ? "fyi" : "ask",
         project: input.project ?? DEFAULT_PROJECT,
         lane: input.lane,
         question: input.question,
@@ -1027,8 +1063,8 @@ export function createMockClient(now = Date.now(), asked: MockMode = "open") {
         thing: input.thing,
         choices: input.choices ?? [],
         files: [],
-        state: "open",
-        place: "window",
+        state: fyi ? "unseen" : "open",
+        place: fyi ? undefined : "window",
         price: 0,
         createdAt: new Date().toISOString(),
         queuedAt: new Date().toISOString(),
@@ -1080,8 +1116,19 @@ export function createMockClient(now = Date.now(), asked: MockMode = "open") {
         snoozed: open.length - awake.length,
         paused: back.length,
         held: sorted((ask) => ask.state === "held").length,
+        fyi: sorted((ask) => ask.state === "unseen").length,
         focus,
       };
+    },
+    async seeFyis(input = {}) {
+      const rows = sorted(
+        (ask) => ask.state === "unseen" && (input.through === undefined || ask.id <= input.through),
+      );
+      for (const ask of rows) {
+        ask.state = "seen";
+        emit("ask.seen", ask);
+      }
+      return { seen: rows.length };
     },
     async answer({ id, verdict }) {
       const ask = get(id);
@@ -1160,6 +1207,7 @@ export function createMockClient(now = Date.now(), asked: MockMode = "open") {
           (!input.project || ask.project === input.project) &&
           (!input.lane || ask.lane === input.lane) &&
           (!input.state || ask.state === input.state) &&
+          (!input.kind || ask.kind === input.kind) &&
           (!input.thing || ask.thing === input.thing) &&
           (input.before === undefined || ask.id < input.before),
       ).toReversed();
@@ -1473,6 +1521,7 @@ export function createMockClient(now = Date.now(), asked: MockMode = "open") {
       return { sha256, size: blob.size };
     },
     fileUrl: (askId, index) => media.get(`${askId}/${index}`) ?? "/mock/missing",
+    readFile: (askId, index) => fetch(media.get(`${askId}/${index}`) ?? "/mock/missing"),
     pluginUrl: (pluginId, path) => `/plugins/${pluginId}/${path}`,
     async signIn(token, label) {
       if (mode === "open") return meNow();

@@ -6,8 +6,18 @@ export function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`;
 }
 
+/** Each choice quoted, so a label with a comma in it reads as one: "Yes, ship it", "No". */
+export function choiceList(choices: readonly { label: string }[]): string {
+  return choices.map((choice) => JSON.stringify(choice.label)).join(", ");
+}
+
 /** One line saying where an ask stands, e.g. "ask 12 is open, in the window". */
 export function askState(ask: Ask): string {
+  if (ask.kind === "fyi") {
+    if (ask.state === "unseen") return `fyi ${ask.id} is posted; the person has not seen it yet`;
+    if (ask.state === "seen") return `fyi ${ask.id} was seen by the person`;
+    return `fyi ${ask.id} is ${ask.state}`;
+  }
   if (ask.state === "held")
     return `ask ${ask.id} is held for a second look before the person sees it`;
   const place = ask.place ? `, ${placeWords(ask)}` : "";
@@ -70,13 +80,11 @@ export function formatAsk(ask: Ask): string {
   const lines = [
     `${askState(ask)}`,
     `  lane: ${ask.project}/${ask.lane}`,
-    `  question: ${ask.question}`,
+    ask.kind === "fyi" ? `  line: ${ask.question}` : `  question: ${ask.question}`,
   ];
   if (ask.thing) lines.push(`  thing: ${ask.thing}`);
   if (ask.note) lines.push(`  note: ${ask.note}`);
-  if (ask.choices.length > 0) {
-    lines.push(`  choices: ${ask.choices.map((choice) => choice.label).join(", ")}`);
-  }
+  if (ask.choices.length > 0) lines.push(`  choices: ${choiceList(ask.choices)}`);
   for (const file of ask.files) {
     const label = file.label ? `${file.label}: ` : "";
     lines.push(`  file ${file.index}: ${label}${file.name} (${file.kind}, ${file.price}s)`);
@@ -97,5 +105,6 @@ export function formatAsk(ask: Ask): string {
 /** One row per ask for lists. */
 export function askRow(ask: Ask): string {
   const place = ask.place ? ` ${ask.place}` : "";
-  return `${String(ask.id).padStart(5)}  ${ask.state}${place}  ${ask.project}/${ask.lane}  ${ask.question}`;
+  const kind = ask.kind === "fyi" ? "fyi " : "";
+  return `${String(ask.id).padStart(5)}  ${kind}${ask.state}${place}  ${ask.project}/${ask.lane}  ${ask.question}`;
 }

@@ -6,6 +6,7 @@ import { shapeQueue } from "./queue-view.ts";
 function ask(id: number, verdict?: VerdictInput, at = "2026-11-28T10:00:00Z"): Ask {
   return {
     id,
+    kind: "ask",
     project: "game",
     lane: "ui",
     question: `Question ${id}?`,
@@ -35,6 +36,7 @@ function view(window: Ask[]): QueueView {
     snoozed: 0,
     paused: 0,
     held: 0,
+    fyi: 0,
     focus: null,
   };
 }

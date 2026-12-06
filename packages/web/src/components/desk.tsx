@@ -301,7 +301,27 @@ const GAP = 10;
  * at a time in the same spot. Under it, the
  * transport, when anything plays.
  */
-export function DeskTake({
+export function DeskTake(props: {
+  stage: StageState;
+  onDuration?: (index: number, seconds: number) => void;
+}) {
+  if (props.stage.ask.files.length === 0) return <NoFiles ask={props.stage.ask} />;
+  return <DeskTakeFiles {...props} />;
+}
+
+/** An ask with no files, or an fyi with none: its words stand where a take would be. */
+function NoFiles({ ask }: { ask: Ask }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-stage px-10 text-center">
+      <p className="max-w-[36ch] text-2xl leading-snug text-balance">{ask.question}</p>
+      <p className="text-sm text-dim">
+        {ask.kind === "fyi" ? "Nothing to answer." : "No files: answer from the words alone."}
+      </p>
+    </div>
+  );
+}
+
+function DeskTakeFiles({
   stage,
   onDuration,
 }: {

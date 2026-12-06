@@ -21,6 +21,7 @@ function file(kind: string, index = 0): TakeFile {
 function ask(...kinds: string[]): Ask {
   return {
     id: 7,
+    kind: "ask",
     project: "repo",
     lane: "main",
     question: "Is this right?",

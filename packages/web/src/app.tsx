@@ -17,6 +17,7 @@ import { setBadge } from "@/lib/pwa";
 import { showTabBadge } from "@/lib/tab-badge";
 import { useDeck, useVisualViewport } from "@/lib/use-layout";
 import { useTheme } from "@/lib/use-theme";
+import { FyiPage } from "@/pages/fyi";
 import { QueuePage } from "@/pages/queue";
 import { RecordAskPage, RecordPage } from "@/pages/record";
 import { ReviewPage } from "@/pages/review";
@@ -227,6 +228,7 @@ function Signed({ me }: { me: Me }) {
       <Switch>
         {answer && <Route path="/" component={QueuePage} />}
         {review && <Route path="/review" component={ReviewPage} />}
+        {watch && <Route path="/fyi" component={FyiPage} />}
         {watch && <Route path="/record" component={RecordPage} />}
         {watch && (
           <Route path="/record/:id">{(params) => <RecordAskPage id={Number(params.id)} />}</Route>

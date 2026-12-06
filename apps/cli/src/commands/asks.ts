@@ -1,8 +1,19 @@
-// Looking at and acting on asks: status, show, withdraw, held, release, return.
+// Looking at and acting on asks: status, show, files, withdraw, held, release, return.
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { id, parse } from "../args.ts";
-import { resolveWhere, where } from "../config.ts";
+import { resolveWhere, stateDir, where } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { askRow, askState, count, formatAsk } from "../print.ts";
+
+/**
+ * Commands that name an ask by id take --project and --lane too, and ignore
+ * them: the id already says where the ask is, and agents pass them by habit.
+ */
+const WHERE_IGNORED = {
+  project: { type: "string" },
+  lane: { type: "string" },
+} as const;
 import { connect, isShowbyError } from "../session.ts";
 
 export async function status(argv: string[], ctx: Context): Promise<number> {
@@ -35,21 +46,25 @@ export async function status(argv: string[], ctx: Context): Promise<number> {
   const waiting = asks
     .filter((ask) => ask.state === "open" || ask.state === "held")
     .toSorted((a, b) => a.id - b.id);
+  const unseen = asks.filter((ask) => ask.state === "unseen").length;
   if (values.json) {
-    json(ctx.stdout, { ...at, asks: waiting });
+    json(ctx.stdout, { ...at, asks: waiting, unseenFyis: unseen });
     return EXIT.done;
   }
-  if (waiting.length === 0) {
-    line(ctx.stdout, `no unanswered asks in lane ${pair}`);
-    return EXIT.done;
+  if (waiting.length === 0) line(ctx.stdout, `no unanswered asks in lane ${pair}`);
+  else {
+    line(ctx.stdout, `lane ${pair} has ${count(waiting.length, "unanswered ask")}:`);
+    for (const ask of waiting) line(ctx.stdout, `  ${askState(ask)}: ${ask.question}`);
   }
-  line(ctx.stdout, `lane ${pair} has ${count(waiting.length, "unanswered ask")}:`);
-  for (const ask of waiting) line(ctx.stdout, `  ${askState(ask)}: ${ask.question}`);
+  if (unseen > 0) line(ctx.stdout, `${count(unseen, "fyi")} not seen by the person yet`);
   return EXIT.done;
 }
 
 export async function show(argv: string[], ctx: Context): Promise<number> {
-  const { values, positionals } = parse("show", argv, { json: { type: "boolean" } });
+  const { values, positionals } = parse("show", argv, {
+    json: { type: "boolean" },
+    ...WHERE_IGNORED,
+  });
   const askId = id("show", positionals[0]);
   const { client } = await connect(ctx);
   const detail = await client.getAsk({ id: askId });
@@ -61,15 +76,65 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
   if (detail.takes.length > 1) line(ctx.stdout, `  takes: ${detail.takes.join(" → ")}`);
   line(ctx.stdout, "  history:");
   for (const entry of detail.history) line(ctx.stdout, `    ${entry.at}  ${entry.type}`);
+  if (detail.ask.files.length > 0) {
+    line(ctx.stdout, `  to open the exact files sent: showby files ${detail.ask.id}`);
+  }
+  return EXIT.done;
+}
+
+/** File names on disk: the names sent, with the file's index in front when two are the same. */
+export function savedNames(names: string[]): string[] {
+  const safe = names.map((name) => name.replace(/[/\\]/g, "_").replace(/^\.+/, "_") || "file");
+  return safe.map((name, index) =>
+    safe.indexOf(name) === safe.lastIndexOf(name) ? name : `${index}-${name}`,
+  );
+}
+
+export async function files(argv: string[], ctx: Context): Promise<number> {
+  const { values, positionals } = parse("files", argv, {
+    out: { type: "string" },
+    json: { type: "boolean" },
+    ...WHERE_IGNORED,
+  });
+  const askId = id("files", positionals[0]);
+  const { client } = await connect(ctx);
+  const { ask } = await client.getAsk({ id: askId });
+  if (ask.files.length === 0) {
+    throw new Exit(EXIT.refused, `Ask ${ask.id} has no files; its words are all there is.`);
+  }
+  const dir = values.out
+    ? resolve(ctx.cwd, values.out)
+    : join(stateDir(ctx), "files", String(ask.id));
+  mkdirSync(dir, { recursive: true });
+  const names = savedNames(ask.files.map((file) => file.name));
+  const saved: { index: number; path: string; blob: string; kind: string }[] = [];
+  for (const file of ask.files) {
+    const path = join(dir, names[file.index]!);
+    const response = await client.readFile(ask.id, file.index);
+    await Bun.write(path, response);
+    saved.push({ index: file.index, path, blob: file.blob, kind: file.kind });
+  }
+  if (values.json) {
+    json(ctx.stdout, { ask: ask.id, dir, files: saved });
+    return EXIT.done;
+  }
+  line(ctx.stdout, `saved ${count(saved.length, "file")} of ask ${ask.id} as sent:`);
+  for (const file of saved) {
+    const label = ask.files[file.index]?.label;
+    line(ctx.stdout, `  ${label ? `${label}: ` : ""}${file.path}`);
+  }
   return EXIT.done;
 }
 
 export async function withdraw(argv: string[], ctx: Context): Promise<number> {
-  const { positionals } = parse("withdraw", argv, {});
+  const { positionals } = parse("withdraw", argv, WHERE_IGNORED);
   const askId = id("withdraw", positionals[0]);
   const { client } = await connect(ctx);
   const ask = await client.withdraw({ id: askId });
-  line(ctx.stdout, `withdrew ask ${ask.id} from lane ${where(ask)}`);
+  line(
+    ctx.stdout,
+    `withdrew ${ask.kind === "fyi" ? "fyi" : "ask"} ${ask.id} from lane ${where(ask)}`,
+  );
   return EXIT.done;
 }
 
@@ -100,7 +165,10 @@ export async function held(argv: string[], ctx: Context): Promise<number> {
 }
 
 export async function release(argv: string[], ctx: Context): Promise<number> {
-  const { values, positionals } = parse("release", argv, { question: { type: "string" } });
+  const { values, positionals } = parse("release", argv, {
+    question: { type: "string" },
+    ...WHERE_IGNORED,
+  });
   const askId = id("release", positionals[0]);
   const { client } = await connect(ctx);
   const ask = await client.release({ id: askId, question: values.question });
@@ -109,7 +177,10 @@ export async function release(argv: string[], ctx: Context): Promise<number> {
 }
 
 export async function returnAsk(argv: string[], ctx: Context): Promise<number> {
-  const { values, positionals } = parse("return", argv, { reason: { type: "string" } });
+  const { values, positionals } = parse("return", argv, {
+    reason: { type: "string" },
+    ...WHERE_IGNORED,
+  });
   const askId = id("return", positionals[0]);
   if (!values.reason?.trim()) {
     throw new Exit(

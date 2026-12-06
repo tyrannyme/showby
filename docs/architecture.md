@@ -64,6 +64,16 @@ These follow from the product requirements. Change one only by changing the requ
 - An ask with no `thing` succeeds with a warning (A9).
 - A lane whose `<project>/<lane>` matches `heldLanes` has its asks created `held` (S1): `game/*` holds a whole project and `game/art*` some of its lanes. A held ask is not in the queue. Release puts it at the back of the line, counted from the release (Q3). Return sends a letter to the lane (S3).
 
+- An ask with no files is accepted when it offers choices (A10): a decision in words. It costs `price.picture`, the time to read it. One with neither files nor choices is refused, with the ways out.
+
+### Fyis
+
+- An fyi (F1) is an ask of kind `fyi`: one line of at most 280 characters (F2) and up to 8 files, with no note and no choices. `ask { kind: "fyi" }` makes one; `showby fyi` is the command line's way.
+- It is created `unseen` and becomes `seen` when the person looks (`seeFyis { through? }`, `answer` scope, one `ask.seen` event each). It is never held, never in the window, never answered and never notified, writes no letter, costs nothing and does not count against the lane's limit. Its lane may withdraw it while unseen.
+- A new fyi with the same `thing`, or naming one with `after`, replaces the lane's unseen fyi about it, which becomes `superseded`. Fyis and asks never replace each other.
+- `queue` counts the unseen fyis (`fyi`), and `listAsks { kind }` lists only fyis or only asks. The page's FYI list shows unseen and seen fyis newest first and marks them seen up to the newest it shows, while it is visible.
+- The command line refuses a line over 280 characters before sending. A Showby from before fyis would take one as an ask, so the command line withdraws it at once and says the server needs updating.
+
 ### The queue
 
 - Each file has a price: a clip's or sound's length plus the extra, a picture's and a page's flat price, a plugin kind's declared price, and `price.unknown` when a length is not known. An ask's price is the sum of its files'.
@@ -145,9 +155,11 @@ These follow from the product requirements. Change one only by changing the requ
 
 ```
 showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]
-showby ask "<question>" <file>... [--project P] [--lane L] [--thing T] [--after ID]
+showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]
            [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]
            [--wake COMMAND] [--wait] [--json]
+showby fyi "<line>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID] [--label LABEL]... [--json]
+                                                tell the person something in one line, with nothing to answer
 showby try [--project P] [--lane L] [--wait] [--json]
                                                 a first ask with three sample pictures as A, B, C;
                                                 asking again replaces it (thing "showby-try")
@@ -156,6 +168,7 @@ showby wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]
 showby withdraw <id>
 showby status [--project P] [--lane L] [--json]
 showby show <id> [--json]
+showby files <id> [--out DIR] [--json]          save an ask's files exactly as they were sent
 showby held [--json]                            the held lane patterns and the held asks
 showby release <id> [--question TEXT]
 showby return <id> --reason TEXT
@@ -193,6 +206,8 @@ showby open                                     open the page in a browser
 ```
 
 - `--options` makes each file a choice, labelled A, B, C or by `--label`.
+- `ask` warns on stderr when the question is over 140 characters, and when it offers no choices, since the person must then type.
+- Commands that name an ask by id (`show`, `files`, `withdraw`, `release`, `return`) accept `--project` and `--lane` and ignore them: the id already says where the ask is.
 - `showby serve --remote` without `--host` still listens only on 127.0.0.1, and says so on stderr.
 - `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold`, `settings set`, `notify on|off|held|gap` and `notify log` need `admin`.
 - `theme add` and `theme check` refuse what cannot work with exit 2 and warn about contrast below WCAG's 4.5:1 for text and 3:1 for marks; `theme add`, `use` and `remove` need `admin`. The guide for agents is [themes.md](themes.md), served as `/themes.md`.

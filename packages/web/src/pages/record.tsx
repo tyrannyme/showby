@@ -26,11 +26,10 @@ function StateMark({ state }: { state: Ask["state"] }) {
     <span
       className={cn(
         "font-mono text-xs",
-        state === "open" && "text-foreground",
-        state === "held" && "text-foreground",
+        (state === "open" || state === "held" || state === "unseen") && "text-foreground",
         state === "answered" && "text-ok",
         state === "returned" && "text-danger",
-        (state === "withdrawn" || state === "superseded") && "text-dim",
+        (state === "withdrawn" || state === "superseded" || state === "seen") && "text-dim",
       )}
     >
       {state}
@@ -409,17 +408,21 @@ function AskRecord({ detail }: { detail: AskDetail }) {
             <div className="min-h-0 flex-1 overflow-y-auto pb-4">
               <ColumnQuestion ask={ask} id />
               <div className="flex flex-col gap-5 px-5 pt-4 text-sm">
-                {(ask.thing || ask.price !== undefined) && (
+                {(ask.thing || ask.kind === "ask") && (
                   <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-dim">
                     {ask.thing && (
                       <span>
                         thing <span className="font-mono text-foreground">{ask.thing}</span>
                       </span>
                     )}
-                    <span>
-                      price{" "}
-                      <span className="font-mono text-foreground tabular">{clock(ask.price)}</span>
-                    </span>
+                    {ask.kind === "ask" && (
+                      <span>
+                        price{" "}
+                        <span className="font-mono text-foreground tabular">
+                          {clock(ask.price)}
+                        </span>
+                      </span>
+                    )}
                   </p>
                 )}
                 {ask.choices.length > 0 && (
@@ -458,7 +461,9 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                   </Section>
                 )}
                 <Section title="Verdicts">
-                  {verdicts.length === 0 ? (
+                  {ask.kind === "fyi" ? (
+                    <p className="text-dim">An fyi: nothing to answer.</p>
+                  ) : verdicts.length === 0 ? (
                     <p className="text-dim">None yet.</p>
                   ) : (
                     <ol className="flex flex-col gap-1.5">
@@ -481,7 +486,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                         <span className="w-20 shrink-0 text-dim">{relative(entry.at)}</span>
                         <span>
                           {entry.type === "ask.created"
-                            ? `asked by ${lanePath(ask)}`
+                            ? `${ask.kind === "fyi" ? "told" : "asked"} by ${lanePath(ask)}`
                             : entry.type.replace(/^ask\./, "")}
                         </span>
                       </li>
@@ -603,7 +608,9 @@ function DeckRecordAsk({ detail, stage }: { detail: AskDetail; stage: StageState
             </DeckSection>
           )}
           <DeckSection title="Verdicts">
-            {verdicts.length === 0 ? (
+            {ask.kind === "fyi" ? (
+              <p className="py-2 text-sm text-dim">An fyi: nothing to answer.</p>
+            ) : verdicts.length === 0 ? (
               <p className="py-2 text-sm text-dim">None yet.</p>
             ) : (
               verdicts.map((verdict) => (
@@ -630,7 +637,7 @@ function DeckRecordAsk({ detail, stage }: { detail: AskDetail; stage: StageState
                 </span>
                 <span>
                   {entry.type === "ask.created"
-                    ? `Asked by ${lanePath(ask)}`
+                    ? `${ask.kind === "fyi" ? "Told" : "Asked"} by ${lanePath(ask)}`
                     : entry.type.replace(/^ask\./, "")}
                 </span>
               </div>

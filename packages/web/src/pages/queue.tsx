@@ -3,7 +3,7 @@
 import { ShowbyError, type Ask, type VerdictInput } from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
-import { Ban, ChevronRight, Clock, Eye, PauseCircle, PenLine, Send } from "lucide-react";
+import { Ban, ChevronRight, Clock, Eye, Megaphone, PauseCircle, PenLine, Send } from "lucide-react";
 import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
@@ -1189,6 +1189,15 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNo
           onClick={() => navigate("/review")}
         />
       )}
+      {watch && screen.counts.fyi > 0 && (
+        <EmptyRow
+          icon={<Megaphone />}
+          name="FYI"
+          hint="what your agents did, one line each"
+          value={screen.counts.fyi}
+          onClick={() => navigate("/fyi")}
+        />
+      )}
       {paused > 0 && (
         <EmptyRow
           icon={<PauseCircle />}
@@ -1198,7 +1207,12 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNo
           onClick={watch ? () => setDeck({ menu: true }) : undefined}
         />
       )}
-      <div className={cn((snoozed > 0 || review || paused > 0) && "border-t border-line")}>
+      <div
+        className={cn(
+          (snoozed > 0 || review || paused > 0 || (watch && screen.counts.fyi > 0)) &&
+            "border-t border-line",
+        )}
+      >
         <LastAnswers deck={desk === undefined} />
       </div>
     </>

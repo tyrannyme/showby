@@ -147,7 +147,7 @@ Lane my-game/main already has 4 unanswered asks (2, 3, 4, 5), its limit of 4.
 Name what the ask is about with --thing NAME: asking again about the same thing replaces the earlier ask instead of adding one. Or withdraw an ask that matters less: showby withdraw ID
 ```
 
-`showby status` lists the lane's unanswered asks, `showby show <id>` one ask and its history, and `showby withdraw <id>` takes one back. The pace numbers are settings: `showby settings` prints them, and `showby settings set windowSeconds 900` or `showby settings set laneLimit 6` changes one.
+`showby status` lists the lane's unanswered asks, `showby show <id>` one ask and its history, `showby files <id>` saves its files exactly as they were sent (so a reviewer opens what you saw, not whatever now has that name on disk), and `showby withdraw <id>` takes one back. The pace numbers are settings: `showby settings` prints them, and `showby settings set windowSeconds 900` or `showby settings set laneLimit 6` changes one.
 
 ### Getting the answer
 
@@ -165,6 +165,29 @@ No answer for lane my-game/main within 2 seconds. Run the same command to keep w
 ```
 
 `showby ask … --wait` asks and then waits in one go. Add `--json` to any command to read the result from a program. Exit codes: 0 done, 1 error, 2 refused, 3 timed out.
+
+### A decision in words
+
+A question with nothing to look at needs no file, as long as it offers its answers:
+
+```console
+$ showby ask "Ship the lobby to production today?" --choice Yes --choice No --thing ship-lobby
+ask 14 is open, in front of the person now
+  lane: my-game/lobby
+  choices: "Yes", "No"
+```
+
+### Telling, not asking
+
+When an agent has something to report but nothing to ask, such as merged, deployed, blocked or done, it sends an fyi: one line of at most 280 characters, with a screenshot if it helps.
+
+```console
+$ showby fyi "Merged the new walking model; tests pass." --thing walking-model
+fyi 15 is posted; the person has not seen it yet
+  lane: my-game/walking
+```
+
+Fyis never enter the window, never notify, need no answer and do not count against the lane's limit. They wait in the FYI list in the menu, newest first, one line each, with how many are new; opening the list marks them seen. A new fyi with the same `--thing` replaces the lane's unseen one, so a lane reporting progress on one piece of work shows only its latest line. So you can follow what every agent did at a glance, instead of reading their long messages.
 
 ### Waking an agent that stopped
 

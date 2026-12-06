@@ -1,11 +1,17 @@
 // ask: upload the files the server lacks, ask, and optionally store a wake or wait.
 import { existsSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import type { AskInput, Choice, FileInput, ShowbyClient } from "@showby/protocol";
+import {
+  type AskInput,
+  type Choice,
+  type FileInput,
+  FYI_MAX_CHARS,
+  type ShowbyClient,
+} from "@showby/protocol";
 import { parse } from "../args.ts";
 import { resolveWhere, where, type Where } from "../config.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
-import { askState, count } from "../print.ts";
+import { askState, choiceList, count } from "../print.ts";
 import { connect } from "../session.ts";
 import { addWake, lockHolder } from "../waker/store.ts";
 import { maybeHintIcon } from "./icon.ts";
@@ -78,6 +84,8 @@ export function checkFiles(cwd: string, names: string[]): string[] {
 
 export interface AskRequest {
   where: Where;
+  /** An ask to answer (the default), or an fyi to look at. */
+  kind?: "ask" | "fyi";
   question: string;
   paths: string[];
   fileLabels: (string | undefined)[];
@@ -97,6 +105,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   const input: AskInput = {
     project,
     lane,
+    kind: request.kind ?? "ask",
     question: request.question,
     files: files.map((file) => file.input),
   };
@@ -108,6 +117,14 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   // The wake command is kept out of `input` on purpose: it never leaves this machine (B5).
   const result = await client.ask(input);
   const created = result.ask;
+  if (input.kind === "fyi" && created.kind !== "fyi") {
+    // A Showby from before fyis reads this as an ask; take it back at once.
+    await client.withdraw({ id: created.id }).catch(() => {});
+    throw new Exit(
+      EXIT.refused,
+      `The Showby at ${server.url} is too old to take an fyi, so nothing was sent. Update it, then send the fyi again.`,
+    );
+  }
   for (const warning of result.warnings) line(ctx.stderr, `warning: ${warning}`);
 
   let wakePath: string | undefined;
@@ -137,7 +154,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
     line(ctx.stdout, askState(created));
     line(ctx.stdout, `  lane: ${where(created)}`);
     if (created.choices.length > 0) {
-      line(ctx.stdout, `  choices: ${created.choices.map((choice) => choice.label).join(", ")}`);
+      line(ctx.stdout, `  choices: ${choiceList(created.choices)}`);
     }
     for (const id of result.replaced) line(ctx.stdout, `  replaces ask ${id}`);
     if (wakePath) line(ctx.stdout, `  wake: runs when the answer arrives (${wakePath})`);
@@ -160,11 +177,18 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     json: { type: "boolean" },
   });
   const [question, ...names] = positionals;
-  if (!question?.trim() || names.length === 0) {
+  if (!question?.trim() || (names.length === 0 && (values.choice ?? []).length === 0)) {
     throw new Exit(
       EXIT.error,
-      'showby ask needs a question and at least one file, such as: showby ask "Which logo?" a.png b.png',
+      [
+        'showby ask needs a question and at least one file, such as: showby ask "Which logo?" a.png b.png',
+        'A decision in words needs no file when it names its choices: showby ask "Ship it today?" --choice Yes --choice No',
+        'To tell the person something with nothing to answer, send an fyi: showby fyi "<line>"',
+      ].join("\n"),
     );
+  }
+  if (values.options && names.length === 0) {
+    throw new Exit(EXIT.error, "--options makes each file a choice, but there are no files.");
   }
   const after = values.after === undefined ? undefined : Number(values.after);
   if (after !== undefined && !Number.isInteger(after)) {
@@ -183,6 +207,8 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     ? fileLabels.map((label, file) => ({ label: label as string, file }))
     : [];
   for (const label of values.choice ?? []) choices.push({ label });
+  for (const warning of askAdvice(question, choices.length))
+    line(ctx.stderr, `warning: ${warning}`);
 
   const { created, client, server, summary } = await submitAsk(ctx, {
     where: resolveWhere(ctx, values),
@@ -206,6 +232,74 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
       extra: summary,
     });
   }
+  if (values.json) json(ctx.stdout, summary);
+  return EXIT.done;
+}
+
+/** A question longer than this takes study, not a glance. */
+const LONG_QUESTION = 140;
+
+/** What would make the ask quicker to answer, said before it is sent. */
+export function askAdvice(question: string, choices: number): string[] {
+  const advice: string[] = [];
+  if (question.trim().length > LONG_QUESTION) {
+    advice.push(
+      `The question is ${question.trim().length} characters. The person answers at a glance: ask one thing in one short sentence, and put context in --note.`,
+    );
+  }
+  if (choices === 0) {
+    advice.push(
+      "This ask offers no choices, so the person must type an answer. For a yes-or-no question add --choice Yes --choice No; to pick among the files add --options.",
+    );
+  }
+  return advice;
+}
+
+export async function fyi(argv: string[], ctx: Context): Promise<number> {
+  const { values, positionals } = parse("fyi", argv, {
+    project: { type: "string" },
+    lane: { type: "string" },
+    thing: { type: "string" },
+    after: { type: "string" },
+    label: { type: "string", multiple: true },
+    json: { type: "boolean" },
+  });
+  const [text, ...names] = positionals;
+  if (!text?.trim()) {
+    throw new Exit(
+      EXIT.error,
+      'showby fyi needs one short line, such as: showby fyi "Merged the new title screen"',
+    );
+  }
+  if (text.trim().length > FYI_MAX_CHARS) {
+    throw new Exit(
+      EXIT.refused,
+      `An fyi is one line of at most ${FYI_MAX_CHARS} characters; this one has ${text.trim().length}. Say what happened in one short sentence, and show the rest as a file.`,
+    );
+  }
+  const after = values.after === undefined ? undefined : Number(values.after);
+  if (after !== undefined && !Number.isInteger(after)) {
+    throw new Exit(EXIT.error, `--after takes an fyi's id, such as 12; got "${values.after}".`);
+  }
+  const paths = checkFiles(ctx.cwd, names);
+  const labels = values.label ?? [];
+  if (labels.length > paths.length) {
+    throw new Exit(
+      EXIT.error,
+      `There are ${count(labels.length, "--label value")} for ${count(paths.length, "file")}; give one per file at most.`,
+    );
+  }
+  const { summary } = await submitAsk(ctx, {
+    where: resolveWhere(ctx, values),
+    kind: "fyi",
+    question: text.trim(),
+    paths,
+    fileLabels: labels,
+    choices: [],
+    thing: values.thing,
+    after,
+    json: values.json ?? false,
+  });
   if (values.json) json(ctx.stdout, summary);
   return EXIT.done;
 }

@@ -1,9 +1,10 @@
 // The command table, help text, and the one place errors become exit codes.
+import { FYI_MAX_CHARS } from "@showby/protocol";
 import { EXIT, Exit, line, type Context } from "./context.ts";
 import { describeError, exitCodeFor, isShowbyError } from "./session.ts";
-import { ask } from "./commands/ask.ts";
+import { ask, fyi } from "./commands/ask.ts";
 import { answers, wait } from "./commands/letters.ts";
-import { held, release, returnAsk, show, status, withdraw } from "./commands/asks.ts";
+import { files, held, release, returnAsk, show, status, withdraw } from "./commands/asks.ts";
 import { plugin, token } from "./commands/admin.ts";
 import { theme, THEME_HELP } from "./commands/theme.ts";
 import { hold, notify, settings, unhold } from "./commands/settings.ts";
@@ -40,7 +41,7 @@ const COMMANDS: Record<string, Command> = {
   },
   ask: {
     usage:
-      'showby ask "<question>" <file>... [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]\n           [--wake COMMAND] [--wait] [--json]',
+      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]\n           [--wake COMMAND] [--wait] [--json]',
     about: "show the person files and ask one question about them",
     details: [
       "--project P      the project; see the end of showby --help for where it comes from otherwise",
@@ -53,9 +54,28 @@ const COMMANDS: Record<string, Command> = {
       "--note TEXT      what the take is for",
       "--wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server",
       "--wait           then wait for the answer, like: showby wait --ask <id>",
+      "Files are needed unless the ask names its choices: a decision in words, such as",
+      '  showby ask "Ship it today?" --choice Yes --choice No',
+      "To report something with nothing to answer, use showby fyi instead.",
       "Exits 2 when refused, such as when the lane already has its limit of asks.",
     ].join("\n"),
     run: ask,
+  },
+  fyi: {
+    usage:
+      'showby fyi "<line>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--label LABEL]... [--json]',
+    about: "tell the person what happened, in one line, with nothing to answer",
+    details: [
+      "An fyi is a heads-up: the person sees it in the FYI list and glances at it. It never enters",
+      "the window, nothing comes back, and it does not count against the lane's limit of asks.",
+      `The line is at most ${FYI_MAX_CHARS} characters. Files are optional, such as a screenshot of the result.`,
+      "--thing T        names what this is about; a new fyi with the same thing replaces the unseen one",
+      "--after ID       replace that exact unseen fyi",
+      "--label LABEL    a label per file, in order",
+      "Use it for progress the person may want to follow: merged, deployed, blocked, done.",
+      "Anything that needs a decision is an ask, not an fyi.",
+    ].join("\n"),
+    run: fyi,
   },
   try: {
     usage: "showby try [--project P] [--lane L] [--wait] [--json]",
@@ -81,7 +101,11 @@ const COMMANDS: Record<string, Command> = {
       "Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.",
     run: wait,
   },
-  withdraw: { usage: "showby withdraw <id>", about: "take an unanswered ask back", run: withdraw },
+  withdraw: {
+    usage: "showby withdraw <id>",
+    about: "take an unanswered ask or unseen fyi back",
+    run: withdraw,
+  },
   status: {
     usage: "showby status [--project P] [--lane L] [--json]",
     about: "list the lane's unanswered asks and where they stand",
@@ -89,6 +113,16 @@ const COMMANDS: Record<string, Command> = {
     run: status,
   },
   show: { usage: "showby show <id> [--json]", about: "show one ask and its history", run: show },
+  files: {
+    usage: "showby files <id> [--out DIR] [--json]",
+    about: "save an ask's files exactly as they were sent, to open them",
+    details: [
+      "Each file is saved under its own name, with its index in front when two share a name.",
+      "--out DIR    where to save them; by default files/<id> in the state directory",
+      "Use it to look at what the person was shown, not whatever now has the same name on disk.",
+    ].join("\n"),
+    run: files,
+  },
   projects: {
     usage: "showby projects [--json]",
     about: "list the projects with their asks, and which is paused or has the focus",

@@ -6,6 +6,7 @@ import { shapeQueue } from "./queue-view.ts";
 function ask(id: number, kinds: string[] = ["picture"]): Ask {
   return {
     id,
+    kind: "ask",
     project: "game",
     lane: "lane",
     question: `Question ${id}?`,
@@ -35,6 +36,7 @@ function view(ids: number[]): QueueView {
     snoozed: 0,
     paused: 0,
     held: 0,
+    fyi: 0,
     focus: null,
   };
 }

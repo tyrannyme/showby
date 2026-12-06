@@ -5,6 +5,7 @@ import {
   Ask,
   AskDetail,
   AskInput,
+  AskKind,
   AskResult,
   AskState,
   DEFAULT_PROJECT,
@@ -101,6 +102,15 @@ export const OPERATIONS = {
   // The queue and answering
   queue: op("answer", None, QueueView),
   answer: op("answer", z.object({ id: z.number().int(), verdict: VerdictInput }), Ask),
+  /**
+   * The person has looked at the fyis (F3): every unseen fyi up to and
+   * including `through` becomes seen. Without `through`, every unseen fyi.
+   */
+  seeFyis: op(
+    "answer",
+    z.object({ through: z.number().int().optional() }).optional(),
+    z.object({ seen: z.number().int() }),
+  ),
   /** Bring a snoozed ask back to the front. */
   unsnooze: op("answer", Id, Ask),
   /** The page reports a clip's or sound's real length once it has loaded. */
@@ -125,6 +135,8 @@ export const OPERATIONS = {
         /** The lane within its project; give `project` too, or it matches that lane in any project. */
         lane: z.string().optional(),
         state: AskState.optional(),
+        /** Only asks, or only fyis. */
+        kind: AskKind.optional(),
         thing: z.string().optional(),
         /** Only asks with an id below this, for paging backwards. */
         before: z.number().int().optional(),
@@ -315,6 +327,8 @@ export type ShowbyClient = {
   ): Promise<BlobRecord>;
   /** URL of a take's file, for <video src> or a download. */
   fileUrl(askId: number, index: number): string;
+  /** A take's stored bytes, as sent with the ask. Refuses like an operation does. */
+  readFile(askId: number, index: number): Promise<Response>;
   /** URL of a file inside an installed plugin. */
   pluginUrl(pluginId: string, path: string): string;
   /** Exchange a token for a browser session cookie. */

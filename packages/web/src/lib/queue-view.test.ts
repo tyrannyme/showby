@@ -14,6 +14,7 @@ import {
 function ask(id: number, kinds: string[] = ["clip"]): Ask {
   return {
     id,
+    kind: "ask",
     project: "game",
     lane: "lane",
     question: `Question ${id}?`,
@@ -43,6 +44,7 @@ function view(ids: number[]): QueueView {
     snoozed: 1,
     paused: 3,
     held: 2,
+    fyi: 0,
     focus: null,
   };
 }
@@ -62,6 +64,7 @@ describe("shaping the queue", () => {
       snoozed: 1,
       paused: 3,
       held: 2,
+      fyi: 0,
       waitingTime: "about 7 min",
     });
   });

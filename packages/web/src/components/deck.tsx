@@ -14,6 +14,7 @@ import {
   FileText,
   ListVideo,
   Maximize2,
+  Megaphone,
   Menu,
   Monitor,
   Pause,
@@ -627,7 +628,20 @@ export function DeckTransport({ transport }: { transport: Transport }) {
  * under it: the transport, the file's facts, and a tab per option. Holding a
  * tab shows that option while held; a tap flips to it. Both keep the playhead.
  */
-export function DeckStage({
+export function DeckStage(props: Parameters<typeof DeckStageFiles>[0]) {
+  if (props.stage.ask.files.length === 0) {
+    return (
+      <div className="flex min-h-16 shrink-0 items-center justify-center bg-stage px-4 text-[13px] text-dim">
+        {props.stage.ask.kind === "fyi"
+          ? "Nothing to answer."
+          : "No files: answer from the words alone."}
+      </div>
+    );
+  }
+  return <DeckStageFiles {...props} />;
+}
+
+function DeckStageFiles({
   stage,
   limit,
   sideways,
@@ -1147,6 +1161,23 @@ export function MenuSheet({
                 heldCount > 0 ? (
                   <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
                     {heldCount}
+                  </span>
+                ) : undefined
+              }
+            />
+          )}
+          {watch && (
+            <MenuItem
+              href="/fyi"
+              icon={<Megaphone />}
+              name="FYI"
+              on={active("/fyi")}
+              onPick={close}
+              desk={desk}
+              right={
+                view && view.fyi > 0 ? (
+                  <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
+                    {view.fyi}
                   </span>
                 ) : undefined
               }

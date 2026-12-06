@@ -11,7 +11,10 @@ import {
   ShowbyError,
   TOKEN_PREFIX,
   type Actor,
+  FYI_MAX_CHARS,
+  FYI_MAX_FILES,
   type Ask,
+  type AskKind,
   type AskState,
   type BlobRecord,
   type Choice,
@@ -54,6 +57,7 @@ type Handlers = {
 
 interface AskRow {
   id: number;
+  kind: AskKind;
   project: string;
   lane: string;
   question: string;
@@ -367,6 +371,12 @@ function toToken(row: TokenRow): Token {
 
 function refuseUnlessOpen(row: AskRow, doing: string) {
   if (row.state === "open") return;
+  if (row.kind === "fyi") {
+    throw new ShowbyError(
+      "conflict",
+      `Ask ${row.id} is an fyi, so it cannot be ${doing}: the person only looks at it.`,
+    );
+  }
   if (row.state === "superseded") {
     throw new ShowbyError(
       "superseded",
@@ -583,6 +593,7 @@ export function createCore(deps: CoreDeps): Core {
       .map(toFile);
     const ask: Ask = {
       id: row.id,
+      kind: row.kind,
       project: row.project,
       lane: row.lane,
       question: row.question,
@@ -727,6 +738,111 @@ export function createCore(deps: CoreDeps): Core {
     return undefined;
   }
 
+  /** Stores an ask's described files under its id. */
+  function insertFiles(id: number, files: ReturnType<typeof describeFile>[]) {
+    for (const f of files) {
+      sql.run(
+        "INSERT INTO ask_files (ask_id, idx, name, label, blob, size, mime, kind, duration, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        id,
+        f.index,
+        f.name,
+        f.label ?? null,
+        f.blob,
+        f.size,
+        f.mime,
+        f.kind,
+        f.duration ?? null,
+        f.price,
+      );
+    }
+  }
+
+  /**
+   * An fyi (F1): one short line, perhaps with files, that the person only looks
+   * at. It never enters the window, is never held, writes no letter and does
+   * not count against the lane's limit. One with the same thing, or named by
+   * `after`, replaces the lane's unseen fyi about it.
+   */
+  function postFyi(
+    input: Parsed<"ask">,
+    files: ReturnType<typeof describeFile>[],
+    now: string,
+  ): Output<"ask"> {
+    if (input.question.length > FYI_MAX_CHARS) {
+      throw new ShowbyError(
+        "invalid",
+        `An fyi is one line of at most ${FYI_MAX_CHARS} characters; this one has ${input.question.length}.`,
+        {
+          hint: "Say what happened in one short sentence, so a glance takes it in. Show the rest as a file.",
+        },
+      );
+    }
+    if (input.note !== undefined || (input.choices?.length ?? 0) > 0) {
+      throw new ShowbyError("invalid", "An fyi has no note and no choices: it is only a line.", {
+        hint: "To ask the person something, use showby ask.",
+      });
+    }
+    if (files.length > FYI_MAX_FILES) {
+      throw new ShowbyError(
+        "invalid",
+        `An fyi shows at most ${FYI_MAX_FILES} files; this one has ${files.length}.`,
+      );
+    }
+    const warnings: string[] = [];
+    const unseen = sql.all<AskRow>(
+      "SELECT * FROM asks WHERE project = ? AND lane = ? AND state = 'unseen' ORDER BY id",
+      input.project,
+      input.lane,
+    );
+    const replaced = unseen.filter(
+      (r) => (input.thing !== undefined && r.thing === input.thing) || r.id === input.after,
+    );
+    if (input.after !== undefined && !replaced.some((r) => r.id === input.after)) {
+      warnings.push(
+        `Ask ${input.after} is not an unseen fyi in this lane, so --after replaced nothing.`,
+      );
+    }
+    sql.run(
+      "INSERT INTO projects (name, paused, created_at) VALUES (?, 0, ?) ON CONFLICT (name) DO NOTHING",
+      input.project,
+      now,
+    );
+    const replaces = replaced.length > 0 ? Math.max(...replaced.map((r) => r.id)) : null;
+    const id = sql.all<{ id: number }>(
+      `INSERT INTO asks (kind, project, lane, question, thing, choices, state, price, created_at, queued_at, replaces)
+       VALUES ('fyi', ?, ?, ?, ?, '[]', 'unseen', 0, ?, ?, ?) RETURNING id`,
+      input.project,
+      input.lane,
+      input.question,
+      input.thing ?? null,
+      now,
+      now,
+      replaces,
+    )[0]!.id;
+    insertFiles(id, files);
+    emit("ask.created", now, {
+      askId: id,
+      ...whereOf(input),
+      data: {
+        kind: "fyi",
+        question: input.question,
+        thing: input.thing,
+        price: 0,
+        replaced: replaced.map((r) => r.id),
+      },
+    });
+    for (const old of replaced) {
+      sql.run("UPDATE asks SET state = 'superseded', replaced_by = ? WHERE id = ?", id, old.id);
+      emit("ask.superseded", now, { askId: old.id, ...whereOf(old), data: { replacedBy: id } });
+    }
+    return {
+      ask: askById(id, now),
+      replaced: replaced.map((r) => r.id),
+      warnings,
+      projectIcon: icons.status(input.project),
+    };
+  }
+
   // ---------------------------------------------------------------- operations
 
   const handlers: Handlers = {
@@ -758,7 +874,14 @@ export function createCore(deps: CoreDeps): Core {
         }
         return describeFile(file, index, blob, settings, kinds);
       });
+      if (input.kind === "fyi") return postFyi(input, files, now);
       const choices = input.choices ?? [];
+      // A decision in words needs no file, but it must offer its choices (A10).
+      if (files.length === 0 && choices.length === 0) {
+        throw new ShowbyError("invalid", "An ask with no files must offer choices.", {
+          hint: 'Add the file the question is about, or offer the answers with --choice, such as --choice Yes --choice No. To tell the person something with nothing to answer, send an fyi: showby fyi "<line>"',
+        });
+      }
       for (const choice of choices) {
         if (choice.file !== undefined && choice.file >= files.length) {
           throw new ShowbyError(
@@ -803,8 +926,8 @@ export function createCore(deps: CoreDeps): Core {
           {
             hint:
               input.thing === undefined
-                ? "Name what the ask is about with --thing NAME: asking again about the same thing replaces the earlier ask instead of adding one. Or withdraw an ask that matters less: showby withdraw ID"
-                : "Withdraw an ask that matters less (showby withdraw ID), or replace one with --after ID.",
+                ? "Name what the ask is about with --thing NAME: asking again about the same thing replaces the earlier ask instead of adding one. Or withdraw an ask that matters less: showby withdraw ID. The person can raise the limit with: showby settings set laneLimit N"
+                : "Withdraw an ask that matters less (showby withdraw ID), or replace one with --after ID. The person can raise the limit with: showby settings set laneLimit N",
           },
         );
       }
@@ -825,7 +948,9 @@ export function createCore(deps: CoreDeps): Core {
         .toSorted();
       const snoozedUntil = snoozes.at(-1) ?? null;
       const replaces = replaced.length > 0 ? Math.max(...replaced.map((r) => r.id)) : null;
-      const price = files.reduce((sum, f) => sum + f.price, 0);
+      // Words alone cost what a picture does: a moment to read.
+      const price =
+        files.length === 0 ? settings.price.picture : files.reduce((sum, f) => sum + f.price, 0);
 
       const inserted = sql.all<{ id: number }>(
         `INSERT INTO asks (project, lane, question, note, thing, choices, state, price, created_at, queued_at, snoozed_until, replaces)
@@ -844,21 +969,7 @@ export function createCore(deps: CoreDeps): Core {
         replaces,
       );
       const id = inserted[0]!.id;
-      for (const f of files) {
-        sql.run(
-          "INSERT INTO ask_files (ask_id, idx, name, label, blob, size, mime, kind, duration, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          id,
-          f.index,
-          f.name,
-          f.label ?? null,
-          f.blob,
-          f.size,
-          f.mime,
-          f.kind,
-          f.duration ?? null,
-          f.price,
-        );
-      }
+      insertFiles(id, files);
       emit("ask.created", now, {
         askId: id,
         ...whereOf(input),
@@ -886,11 +997,21 @@ export function createCore(deps: CoreDeps): Core {
       const row = askRow(input.id);
       // An ask outside the token's lanes is answered as if it did not exist.
       if (!canSeeLane(actor, row)) throw noSuchAsk(input.id);
-      if (row.state !== "open" && row.state !== "held") {
+      if (row.state !== "open" && row.state !== "held" && row.state !== "unseen") {
+        const done =
+          row.state === "returned" || row.state === "answered" || row.state === "seen"
+            ? " It is already out of the queue, so there is nothing to withdraw."
+            : "";
         throw new ShowbyError(
           "conflict",
-          `Ask ${row.id} cannot be withdrawn: it is ${row.state}.`,
+          `Ask ${row.id} cannot be withdrawn: it is ${row.state}.${done}`,
           {
+            hint:
+              row.state === "superseded"
+                ? `Withdraw ask ${row.replaced_by}, which replaced it.`
+                : row.state === "returned"
+                  ? "To try again, ask again with the same --thing; the returned ask needs nothing more."
+                  : undefined,
             replacedBy: opt(row.replaced_by),
           },
         );
@@ -947,6 +1068,9 @@ export function createCore(deps: CoreDeps): Core {
       const held = one(
         sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM asks WHERE state = 'held'"),
       )!.n;
+      const fyi = one(
+        sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM asks WHERE state = 'unseen'"),
+      )!.n;
       return {
         window,
         windowPrice: view.windowPrice,
@@ -954,8 +1078,23 @@ export function createCore(deps: CoreDeps): Core {
         snoozed,
         paused,
         held,
+        fyi,
         focus: focusNow(),
       };
+    },
+
+    seeFyis(_actor, input, now) {
+      const rows = sql.all<AskRow>(
+        input?.through === undefined
+          ? "SELECT * FROM asks WHERE state = 'unseen' ORDER BY id"
+          : "SELECT * FROM asks WHERE state = 'unseen' AND id <= ? ORDER BY id",
+        ...(input?.through === undefined ? [] : [input.through]),
+      );
+      for (const row of rows) {
+        sql.run("UPDATE asks SET state = 'seen' WHERE id = ?", row.id);
+        emit("ask.seen", now, { askId: row.id, ...whereOf(row) });
+      }
+      return { seen: rows.length };
     },
 
     answer(_actor, input, now) {
@@ -1024,7 +1163,7 @@ export function createCore(deps: CoreDeps): Core {
         input.index,
       );
       sql.run(
-        "UPDATE asks SET price = (SELECT COALESCE(SUM(price), 0) FROM ask_files WHERE ask_id = ?) WHERE id = ?",
+        "UPDATE asks SET price = (SELECT COALESCE(SUM(price), 0) FROM ask_files WHERE ask_id = ?) WHERE id = ? AND kind = 'ask'",
         row.id,
         row.id,
       );
@@ -1135,6 +1274,10 @@ export function createCore(deps: CoreDeps): Core {
       if (input?.state !== undefined) {
         where.push("state = ?");
         params.push(input.state);
+      }
+      if (input?.kind !== undefined) {
+        where.push("kind = ?");
+        params.push(input.kind);
       }
       if (input?.thing !== undefined) {
         where.push("thing = ?");

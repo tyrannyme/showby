@@ -144,6 +144,21 @@ export function createClient(options: ClientOptions): ShowbyClient {
 
     fileUrl: (askId, index) => `${base}${PATHS.file(askId, index)}`,
 
+    async readFile(askId, index) {
+      const response = await request(PATHS.file(askId, index));
+      if (!response.ok) {
+        const text = await response.text();
+        let body: unknown;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          body = undefined;
+        }
+        throw errorFrom(response, body);
+      }
+      return response;
+    },
+
     pluginUrl: (pluginId, path) =>
       `${base}${PATHS.plugin(
         encodeURIComponent(pluginId),

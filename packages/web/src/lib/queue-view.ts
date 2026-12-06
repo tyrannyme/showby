@@ -18,6 +18,8 @@ export interface QueueScreen {
     /** Held back by a paused project or another project's focus. */
     paused: number;
     held: number;
+    /** Fyis the person has not seen yet (F3). */
+    fyi: number;
     /** A rough time for what waits behind the window. */
     waitingTime: string;
   };
@@ -61,6 +63,7 @@ export function shapeQueue(
       snoozed: view.snoozed,
       paused: view.paused,
       held: view.held,
+      fyi: view.fyi ?? 0,
       waitingTime: rough(view.waiting.price),
     },
   };

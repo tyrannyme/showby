@@ -150,6 +150,7 @@ describe("loop and lane history", () => {
   test("X3: lane history says how each ask ended", () => {
     const base = {
       id: 1,
+      kind: "ask" as const,
       project: "p",
       lane: "l",
       question: "q",

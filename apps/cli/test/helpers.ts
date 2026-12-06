@@ -71,6 +71,7 @@ export function harness(
 export function makeAsk(overrides: Partial<Ask> = {}): Ask {
   return {
     id: 7,
+    kind: "ask",
     project: "test",
     lane: "lane",
     question: "Which one?",
