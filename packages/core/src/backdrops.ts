@@ -148,8 +148,8 @@ export function createBackdrops(deps: {
     picture: { blob: string; mime: string; size: number } | null,
     options: BackdropOptions | null,
     now: string,
-    previous: BackdropRow | undefined,
   ) {
+    const was = current(scheme)?.blob ?? null;
     const inserted = sql.all<{ id: number }>(
       `INSERT INTO backdrops (scheme, blob, mime, size, fit, anchor, pixels, scrim, at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
@@ -169,7 +169,7 @@ export function createBackdrops(deps: {
         backdrop: picture
           ? { blob: picture.blob, mime: picture.mime, version: inserted[0]!.id, ...options }
           : null,
-        was: previous?.blob ?? null,
+        was,
       },
     });
   }
@@ -208,13 +208,8 @@ export function createBackdrops(deps: {
         const chosen = uploaded(blob);
         // "both" is one picture for both schemes: the dark one, which the light scheme falls back to.
         const target: BackdropScheme = scheme === "light" ? "light" : "dark";
-        const was = current(target);
-        const options = { ...BACKDROP_DEFAULTS, ...changes };
-        record(target, chosen, options, now, was);
-        if (scheme === "both") {
-          const light = current("light");
-          if (light?.blob) record("light", null, null, now, light);
-        }
+        record(target, chosen, { ...BACKDROP_DEFAULTS, ...changes }, now);
+        if (scheme === "both" && current("light")?.blob) record("light", null, null, now);
         return page();
       }
       const rows = schemesOf(scheme)
@@ -229,24 +224,15 @@ export function createBackdrops(deps: {
       }
       for (const row of rows) {
         const options = { ...optionsOf(row), ...changes };
-        const same = JSON.stringify(options) === JSON.stringify(optionsOf(row));
-        if (!same) {
-          record(
-            row.scheme,
-            { blob: row.blob!, mime: row.mime!, size: row.size! },
-            options,
-            now,
-            row,
-          );
-        }
+        if (JSON.stringify(options) === JSON.stringify(optionsOf(row))) continue;
+        record(row.scheme, { blob: row.blob!, mime: row.mime!, size: row.size! }, options, now);
       }
       return page();
     },
 
     clearBackdrop(_actor: unknown, input: { scheme: "dark" | "light" | "both" }, now: string) {
       for (const scheme of schemesOf(input.scheme)) {
-        const was = current(scheme);
-        if (was?.blob) record(scheme, null, null, now, was);
+        if (current(scheme)?.blob) record(scheme, null, null, now);
       }
       return page();
     },
