@@ -1,4 +1,4 @@
-import { Settings, type ShowbyClient } from "@showby/protocol";
+import { DEFAULT_SETTINGS, Settings, type ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect, ifForbidden } from "../session.ts";
@@ -82,12 +82,7 @@ function numbers(current: Settings): Record<string, number> {
   return out;
 }
 
-const NUMBER_KEYS = [
-  "windowSeconds",
-  "laneLimit",
-  "notNowMinutes",
-  ...Object.keys(Settings.shape.price.shape).map((key) => `price.${key}`),
-];
+const NUMBER_KEYS = Object.keys(numbers(DEFAULT_SETTINGS));
 
 export async function settings(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("settings", argv, { json: { type: "boolean" } });
