@@ -422,7 +422,7 @@ function AskScreen({
   top: React.ReactNode;
 }) {
   const a = useAnswers(ask, draft, onDraft, onAnswer);
-  const { stage, input, text, choose, none, notNow } = a;
+  const { stage, input, text, choose, none, notNow, typing } = a;
   const [entry] = useState(() =>
     fromEmpty ? "room" : arrivedBy && arrivedBy !== "keyboard" ? "pointer" : null,
   );
@@ -472,6 +472,80 @@ function AskScreen({
       .catch(() => {});
   };
 
+  const sideways = layout === "deck-landscape";
+  const root = useRef<HTMLDivElement>(null);
+  const room = useSize(root);
+  const panel = useRef<HTMLDivElement>(null);
+  const panelSize = useSize(panel);
+  const position = <Along index={screen.index} count={screen.strip.length} onMove={onMove} />;
+  const foot = (
+    <div ref={panel} className="arrive shrink-0">
+      <DeckAnswers a={a} compact={sideways} />
+    </div>
+  );
+  const stageRoom = Math.max(0, room.height - 48 - panelSize.height - (typing ? 52 : 76));
+  const deckView = sideways ? (
+    <div ref={root} className="flex min-h-0 flex-1 pb-[var(--deck-bottom)]">
+      <DeckStage
+        stage={stage}
+        sideways
+        bare={typing}
+        limit={{ width: Math.max(0, room.width - SIDE_COLUMN), height: room.height }}
+        onDuration={onDuration}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-11 shrink-0 items-center">
+          <MenuButton />
+          {position}
+        </div>
+        {!typing && (
+          <div className="arrive shrink-0 px-3.5 pb-1">
+            <Meta ask={ask} ago={false} />
+            <h1 className="mt-1 text-[15px] leading-[1.3] font-medium">{ask.question}</h1>
+          </div>
+        )}
+        <div className="arrive min-h-0 flex-1 overflow-y-auto">
+          {!typing && ask.note && <p className="px-3.5 text-[13px] text-dim">{ask.note}</p>}
+          {!typing && (
+            <div className="px-3.5 pt-2 empty:hidden">
+              <PluginPanels slot="ask.below" ask={ask} />
+            </div>
+          )}
+        </div>
+        {foot}
+      </div>
+    </div>
+  ) : (
+    <div ref={root} className="flex min-h-0 flex-1 flex-col">
+      <DeckTop>
+        {position}
+        {screen.counts.waiting > 0 && (
+          <TopCount
+            n={screen.counts.waiting}
+            words="more waiting"
+            more={screen.counts.waitingTime}
+          />
+        )}
+      </DeckTop>
+      <DeckStage
+        stage={stage}
+        bare={typing}
+        limit={{ width: room.width, height: stageRoom }}
+        onDuration={onDuration}
+      />
+      <div className="arrive min-h-0 flex-1 overflow-y-auto">
+        <Question ask={ask} oneLine={typing} />
+        {!typing && (
+          <div className="flex flex-col gap-3 px-4 pb-3 empty:hidden">
+            <PluginPanels slot="ask.below" ask={ask} />
+            <PluginPanels slot="queue.side" />
+          </div>
+        )}
+      </div>
+      {foot}
+    </div>
+  );
+
   return (
     <>
       <FullView
@@ -494,13 +568,7 @@ function AskScreen({
         data-arrive={arriving ? (entry === "room" ? "room" : "") : undefined}
       >
         {layout !== "desk" ? (
-          <DeckAsk
-            a={a}
-            screen={screen}
-            onMove={onMove}
-            sideways={layout === "deck-landscape"}
-            onDuration={onDuration}
-          />
+          deckView
         ) : (
           <DeskFrame
             take={<DeskTake stage={stage} onDuration={onDuration} />}
@@ -728,99 +796,6 @@ function DeskAnswers({ a }: { a: Answers }) {
           ) : undefined
         }
       />
-    </div>
-  );
-}
-
-function DeckAsk({
-  a,
-  screen,
-  onMove,
-  sideways,
-  onDuration,
-}: {
-  a: Answers;
-  screen: QueueScreen;
-  onMove: (by: number) => void;
-  sideways: boolean;
-  onDuration: (index: number, seconds: number) => void;
-}) {
-  const { ask, stage, typing } = a;
-  const root = useRef<HTMLDivElement>(null);
-  const room = useSize(root);
-  const panel = useRef<HTMLDivElement>(null);
-  const panelSize = useSize(panel);
-  const position = <Along index={screen.index} count={screen.strip.length} onMove={onMove} />;
-  const foot = (
-    <div ref={panel} className="arrive shrink-0">
-      <DeckAnswers a={a} compact={sideways} />
-    </div>
-  );
-
-  if (sideways) {
-    return (
-      <div ref={root} className="flex min-h-0 flex-1 pb-[var(--deck-bottom)]">
-        <DeckStage
-          stage={stage}
-          sideways
-          bare={typing}
-          limit={{ width: Math.max(0, room.width - SIDE_COLUMN), height: room.height }}
-          onDuration={onDuration}
-        />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-11 shrink-0 items-center">
-            <MenuButton />
-            {position}
-          </div>
-          {!typing && (
-            <div className="arrive shrink-0 px-3.5 pb-1">
-              <Meta ask={ask} ago={false} />
-              <h1 className="mt-1 text-[15px] leading-[1.3] font-medium">{ask.question}</h1>
-            </div>
-          )}
-          <div className="arrive min-h-0 flex-1 overflow-y-auto">
-            {!typing && ask.note && <p className="px-3.5 text-[13px] text-dim">{ask.note}</p>}
-            {!typing && (
-              <div className="px-3.5 pt-2 empty:hidden">
-                <PluginPanels slot="ask.below" ask={ask} />
-              </div>
-            )}
-          </div>
-          {foot}
-        </div>
-      </div>
-    );
-  }
-
-  const stageRoom = Math.max(0, room.height - 48 - panelSize.height - (typing ? 52 : 76));
-  return (
-    <div ref={root} className="flex min-h-0 flex-1 flex-col">
-      <DeckTop>
-        {position}
-        {screen.counts.waiting > 0 && (
-          <TopCount
-            n={screen.counts.waiting}
-            words="more waiting"
-            more={screen.counts.waitingTime}
-          />
-        )}
-      </DeckTop>
-      <DeckStage
-        stage={stage}
-        bare={typing}
-        limit={{ width: room.width, height: stageRoom }}
-        onDuration={onDuration}
-      />
-      <div className="arrive min-h-0 flex-1 overflow-y-auto">
-        <Question ask={ask} oneLine={typing} />
-        {!typing && (
-          <div className="flex flex-col gap-3 px-4 pb-3 empty:hidden">
-            <PluginPanels slot="ask.below" ask={ask} />
-            <PluginPanels slot="queue.side" />
-          </div>
-        )}
-      </div>
-      {foot}
     </div>
   );
 }
