@@ -115,7 +115,7 @@ export async function startSample(mode: Sample = "open", port = 0) {
   const ask = async (where: string, question: string, rest: Rest) => {
     const [project, lane] = where.split("/") as [string, string];
     const { fyi, choices, choiceFiles, files = [], answer, returned, ...more } = rest;
-    const { ask } = await client.ask({
+    const { ask: made } = await client.ask({
       project,
       lane,
       question,
@@ -127,10 +127,10 @@ export async function startSample(mode: Sample = "open", port = 0) {
         return { name, label, mime, kind, duration, blob: blob[file]! };
       }),
     });
-    if (fyi === "seen") seen = ask.id;
-    if (answer && ask.state === "held") await client.release({ id: ask.id });
-    if (answer) await client.answer({ id: ask.id, verdict: answer });
-    if (returned) await client.return({ id: ask.id, reason: returned });
+    if (fyi === "seen") seen = made.id;
+    if (answer && made.state === "held") await client.release({ id: made.id });
+    if (answer) await client.answer({ id: made.id, verdict: answer });
+    if (returned) await client.return({ id: made.id, reason: returned });
   };
   await ask("site/blog", "Does the header image crop well on phones?", {
     choices: ["Looks right", "Crop is off"],
