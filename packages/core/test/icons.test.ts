@@ -26,29 +26,28 @@ describe("project icons in the core", () => {
     });
   });
 
-  test("an icon's address names the project safely and changes with the icon", () => {
-    const sql = memorySql();
-    const core = createCore({ sql, now: () => new Date() });
-    core.migrate();
-    core.registerBlob({ sha256: "b".repeat(64), size: 10, mime: "image/png" });
-    core.registerBlob({ sha256: "c".repeat(64), size: 10, mime: "image/webp" });
-    core.ask(PERSON, {
-      project: "my game?#",
-      lane: "main",
-      question: "?",
-      files: [{ name: "a.png", blob: "b".repeat(64) }],
-    });
-    const one = core.setProjectIcon(PERSON, { project: "my game?#", blob: "b".repeat(64) });
-    expect(one.icon!.url).toStartWith("/api/projects/my%20game%3F%23/icon?v=");
-    const two = core.setProjectIcon(PERSON, { project: "my game?#", blob: "c".repeat(64) });
-    expect(two.icon!.url).not.toBe(one.icon!.url);
-    // Setting the same icon again changes nothing.
-    const again = core.setProjectIcon(PERSON, { project: "my game?#", blob: "c".repeat(64) });
-    expect(again.icon!.url).toBe(two.icon!.url);
-    expect(core.projectIconBlob(PERSON, "my game?#")).toMatchObject({ mime: "image/webp" });
-  });
-
-  test("the type is read from the bytes alone", () => {
+  test("an icon's address names the project safely and changes with it, and its type comes from its bytes", () => {
+    {
+      const sql = memorySql();
+      const core = createCore({ sql, now: () => new Date() });
+      core.migrate();
+      core.registerBlob({ sha256: "b".repeat(64), size: 10, mime: "image/png" });
+      core.registerBlob({ sha256: "c".repeat(64), size: 10, mime: "image/webp" });
+      core.ask(PERSON, {
+        project: "my game?#",
+        lane: "main",
+        question: "?",
+        files: [{ name: "a.png", blob: "b".repeat(64) }],
+      });
+      const one = core.setProjectIcon(PERSON, { project: "my game?#", blob: "b".repeat(64) });
+      expect(one.icon!.url).toStartWith("/api/projects/my%20game%3F%23/icon?v=");
+      const two = core.setProjectIcon(PERSON, { project: "my game?#", blob: "c".repeat(64) });
+      expect(two.icon!.url).not.toBe(one.icon!.url);
+      // Setting the same icon again changes nothing.
+      const again = core.setProjectIcon(PERSON, { project: "my game?#", blob: "c".repeat(64) });
+      expect(again.icon!.url).toBe(two.icon!.url);
+      expect(core.projectIconBlob(PERSON, "my game?#")).toMatchObject({ mime: "image/webp" });
+    }
     expect(iconType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(
       "image/png",
     );

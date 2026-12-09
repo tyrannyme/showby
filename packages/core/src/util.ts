@@ -1,5 +1,16 @@
 import { ShowbyError } from "@showby/protocol";
 
+type Present<T> = { [K in keyof T as null extends T[K] ? never : K]: T[K] } & {
+  [K in keyof T as null extends T[K] ? K : never]?: Exclude<T[K], null>;
+};
+
+/** `fields` without those that are null or undefined, so a shape leaves them out. */
+export function present<T extends object>(fields: T): Present<T> {
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== null && value !== undefined),
+  ) as Present<T>;
+}
+
 /** True when `text` matches `pattern`, where `*` matches any run of characters. */
 export function matchesPattern(pattern: string, text: string): boolean {
   const source = pattern

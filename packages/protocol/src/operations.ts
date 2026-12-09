@@ -33,20 +33,23 @@ import {
   VerdictInput,
 } from "./model.ts";
 import {
-  DEVICE_OPERATIONS,
   type PairRequest,
+  Pairing,
+  PairingInput,
+  Passkey,
   type PasskeyAssertion,
+  PasskeyCreationOptions,
+  PasskeyRegistration,
   type PasskeyRequestOptions,
+  Session,
+  DeviceLabel,
 } from "./devices.ts";
 import { BackdropScheme, EmptyPage, EmptyWordsInput, SetBackdropInput } from "./backdrop.ts";
 
 const Id = z.object({ id: z.number().int() });
 const None = z.object({}).optional();
 
-/**
- * What an operation needs: one scope, any one of several, or none at all.
- * Read it with `permits`, never by comparing it to a single scope.
- */
+/** One scope, any one of several, or none. Read it with `permits`, never by comparing. */
 export type OperationScope = Scope | readonly Scope[] | null;
 
 function op<I extends z.ZodType, O extends z.ZodType>(scope: OperationScope, input: I, output: O) {
@@ -169,21 +172,13 @@ export const OPERATIONS = {
     z.object({ focus: z.string().nullable() }),
   ),
 
-  /**
-   * Give a project its icon: an uploaded PNG, JPEG, WebP or SVG of at most
-   * 256 KB, its type sniffed from its bytes. An agent may not replace the
-   * person's icon; the person (a caller holding "answer") may replace any.
-   */
+  /** Give a project an uploaded icon. An agent may not replace the person's. */
   setProjectIcon: op(
     ["ask", "answer"],
     z.object({
       project: ProjectName,
       blob: Sha256,
-      /**
-       * Whose choice this is. Defaults to "person" for a caller holding
-       * "answer", else "agent". Anyone may set as an agent, as the command line
-       * does on the person's own machine; only "answer" may set as the person.
-       */
+      /** Whose choice this is: "person" by default for a caller holding "answer", which alone may say so. */
       by: z.enum(["person", "agent"]).optional(),
     }),
     IconResult,
@@ -194,11 +189,7 @@ export const OPERATIONS = {
   // The empty queue: the person's backdrop and words, and their last answers.
   /** The backdrop for each scheme and the person's words, when set. */
   emptyPage: op(["answer", "watch"], None, EmptyPage),
-  /**
-   * The person sets a backdrop: an uploaded PNG, JPEG, WebP, AVIF or GIF of at
-   * most 8 MB, its type sniffed from its bytes, or new options for the current
-   * one. Only shown when nothing waits.
-   */
+  /** The person sets an uploaded backdrop, or new options for the current one. */
   setBackdrop: op("answer", SetBackdropInput, EmptyPage),
   /** The person removes a backdrop. "both" removes the dark and the light one. */
   clearBackdrop: op(
@@ -249,10 +240,7 @@ export const OPERATIONS = {
     z.object({ devices: z.array(PushDevice), looking: z.array(Looker).optional() }),
   ),
   removePushDevice: op("admin", Id, z.object({ removed: z.boolean() })),
-  /**
-   * Sends a "test" payload to that one device, or with no endpoint to every
-   * device not marked failed; `devices` then counts those that took it.
-   */
+  /** Sends a test to that device, or to every one not failed; `devices` counts those that took it. */
   testPush: op(
     ANSWER_OR_REVIEW,
     z.object({ endpoint: z.string().max(2000).optional() }).optional(),
@@ -267,7 +255,28 @@ export const OPERATIONS = {
   ),
 
   // Signed-in devices, pairing and passkeys (devices.ts).
-  ...DEVICE_OPERATIONS,
+  /** Every signed-in device. */
+  listSessions: op("admin", None, z.object({ sessions: z.array(Session) })),
+  /**
+   * Sign a device out. Ending itself is leaving: what it made keeps working.
+   * Ending another needs admin and throws it out with all it made (`ended`).
+   */
+  revokeSession: op(null, Id, ThrowOut.extend({ revoked: z.boolean() })),
+  /** Rename a device, by default the one asking. Renaming another needs admin. */
+  renameSession: op(
+    null,
+    z.object({ id: z.number().int().optional(), label: DeviceLabel }),
+    Session,
+  ),
+  /** A link and a short code that sign in one new device once, with no more than the caller holds. */
+  startPairing: op(["answer", "review"], PairingInput, Pairing),
+  /** The options for navigator.credentials.create. Needs a person-level caller. */
+  passkeyRegisterOptions: op(["answer", "review"], None, PasskeyCreationOptions),
+  /** Store a passkey made with those options. It grants the caller's scopes, never more. */
+  passkeyRegister: op(["answer", "review"], PasskeyRegistration, Passkey),
+  listPasskeys: op("admin", None, z.object({ passkeys: z.array(Passkey) })),
+  /** Remove a passkey: it is thrown out with everything that came from it (`ended`). */
+  removePasskey: op("admin", Id, ThrowOut.extend({ removed: z.boolean() })),
 } as const;
 
 export type OperationName = keyof typeof OPERATIONS;
@@ -362,15 +371,7 @@ export type ShowbyClient = {
  *   POST   /api/pair                  { secret, label? } or { code, label? } -> Me, sets the cookie
  *   POST   /api/passkey/options       -> PasskeyRequestOptions
  *   POST   /api/passkey/verify        PasskeyAssertion -> Me, sets the cookie
- *   GET    /api/live                  WebSocket; the server sends {"seq":n} after each change (scope: any).
- *                                      A browser's socket (one that sent Origin) that sends presence
- *                                      beats (presence.ts) counts as the person looking, for its answer
- *                                      and review scopes: no notification then.
- *
- * A body too large for one request (Cloudflare refuses over 100 MB) is cut into
- * parts, each PUT with `?part` under its own SHA-256, then joined in order. The
- * join checks the whole against its name and registers it as a PUT would; a
- * missing part is `missing_blob`. The server keeps no upload state.
+ *   GET    /api/live                  WebSocket; {"seq":n} after each change, presence beats in (scope: any)
  *
  * A token travels as `Authorization: Bearer <secret>`. The session cookie holds
  * a session's secret, never a token; the three sign-in routes need no token.

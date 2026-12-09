@@ -23,21 +23,27 @@ const SHA = "a".repeat(64);
 const bytes = new Uint8Array(1000).map((_, i) => i & 0xff);
 
 describe("putBlob", () => {
-  test("a body no larger than one part goes up in one request", async () => {
-    const { seen, client } = fakeServer();
-    const progress: unknown[] = [];
-    await client.putBlob(SHA, bytes, {
-      partSize: 1000,
-      onProgress: (step) => progress.push(step),
-    });
-    expect(seen).toEqual([`PUT /api/blobs/${SHA}`]);
-    expect(progress).toEqual([{ sent: 1000, total: 1000 }]);
-  });
-
-  test("a stream goes up in one request, whatever its length", async () => {
-    const { seen, client } = fakeServer();
-    await client.putBlob(SHA, new Blob([bytes]).stream(), { partSize: 10 });
-    expect(seen).toEqual([`PUT /api/blobs/${SHA}`]);
+  test("a body no larger than a part, or a stream, goes up in one request", async () => {
+    {
+      const { seen, client } = fakeServer();
+      const progress: unknown[] = [];
+      await client.putBlob(SHA, bytes, {
+        partSize: 1000,
+        onProgress: (step) => progress.push(step),
+      });
+      expect(seen).toEqual([`PUT /api/blobs/${SHA}`]);
+      expect(progress).toEqual([{ sent: 1000, total: 1000 }]);
+    }
+    {
+      const { seen, client } = fakeServer();
+      await client.putBlob(SHA, new Blob([bytes]).stream(), { partSize: 10 });
+      expect(seen).toEqual([`PUT /api/blobs/${SHA}`]);
+    }
+    {
+      const { seen, client } = fakeServer();
+      await client.putBlob(SHA, bytes);
+      expect(seen).toEqual([`PUT /api/blobs/${SHA}`]);
+    }
   });
 
   test("a larger body goes up in parts under their own SHA-256, then is joined", async () => {
@@ -59,11 +65,5 @@ describe("putBlob", () => {
         { sent: 1000, total: 1000 },
       ]);
     }
-  });
-
-  test("the default part size keeps a small file in one request", async () => {
-    const { seen, client } = fakeServer();
-    await client.putBlob(SHA, bytes);
-    expect(seen).toEqual([`PUT /api/blobs/${SHA}`]);
   });
 });

@@ -42,25 +42,20 @@ describe("the token list", () => {
   const room = { ...shared, ...declared(css, (s) => s.includes('[data-scheme="dark"]')) };
   const paper = { ...shared, ...declared(css, (s) => s.includes('[data-scheme="light"]')) };
 
-  test("names exactly the tokens the built-in themes in styles.css define", () => {
-    const names = THEME_TOKENS.map((t) => t.name).toSorted();
-    expect(Object.keys(room).toSorted()).toEqual(names);
-    expect(Object.keys(paper).toSorted()).toEqual(names);
-  });
-
-  test("gives each token its value in room and in paper", () => {
+  test("the token list is the one styles.css and the page use, each with its values, kind and purpose", () => {
+    {
+      const names = THEME_TOKENS.map((t) => t.name).toSorted();
+      expect(Object.keys(room).toSorted()).toEqual(names);
+      expect(Object.keys(paper).toSorted()).toEqual(names);
+    }
     expect(builtinTokens("dark")).toEqual(room);
     expect(builtinTokens("light")).toEqual(paper);
-  });
-
-  test("is the list the page applies", () => {
-    const page = readFileSync(join(web, "src", "lib", "themes.ts"), "utf8");
-    const list = /THEME_TOKENS = \[([\s\S]*?)\]/.exec(page)?.[1] ?? "";
-    const names = [...list.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
-    expect(names).toEqual(THEME_TOKENS.map((t) => t.name));
-  });
-
-  test("every token says what it does and is of a known kind", () => {
+    {
+      const page = readFileSync(join(web, "src", "lib", "themes.ts"), "utf8");
+      const list = /THEME_TOKENS = \[([\s\S]*?)\]/.exec(page)?.[1] ?? "";
+      const names = [...list.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+      expect(names).toEqual(THEME_TOKENS.map((t) => t.name));
+    }
     for (const token of THEME_TOKENS) {
       expect(token.about.length).toBeGreaterThan(5);
       expect(["colour", "font family", "length"]).toContain(token.kind);
@@ -69,7 +64,7 @@ describe("the token list", () => {
 });
 
 describe("refusals", () => {
-  test("an unknown token is named, with the nearest real one", () => {
+  test("unknown tokens, wrong values and old character rules are refused; real and partial themes pass", () => {
     expect(themeProblems({ border: "#ccc" })).toEqual([
       '"border" is not a theme token. Did you mean "line"?',
     ]);
@@ -80,16 +75,10 @@ describe("refusals", () => {
     expect(nearestToken("--accent")).toBe("accent");
     expect(nearestToken("zzzzzzzz")).toBeUndefined();
     expect(themeProblems({ zzzzzzzz: "1" })[0]).toContain("A theme sets only these: background");
-  });
-
-  test("a value of the wrong kind is refused", () => {
     expect(themeProblems({ accent: "Inter" })[0]).toStartWith('"accent" is a colour, but "Inter"');
     expect(themeProblems({ radius: "large" })[0]).toStartWith('"radius" is a length');
     expect(themeProblems({ radius: "12" })).toHaveLength(1);
     expect(themeProblems({ background: "" })).toHaveLength(1);
-  });
-
-  test("real values pass, and a theme may set only some tokens", () => {
     expect(
       themeProblems({
         background: "#fff",
@@ -107,47 +96,44 @@ describe("refusals", () => {
     ).toEqual([]);
     expect(themeProblems({ radius: "0" })).toEqual([]);
     expect(themeProblems({})).toEqual([]);
-  });
-
-  test("the old character rules still hold", () => {
     expect(themeProblems({ "Bad Name": "red" })).toHaveLength(1);
     expect(themeProblems({ background: "red; display: none" })[0]).toContain('";"');
   });
 });
 
 describe("colour maths", () => {
-  test("hex, rgb, hsl, oklch and names compute to sRGB", () => {
-    expect(parseColour("#fff").rgba).toEqual([255, 255, 255, 1]);
-    expect(parseColour("#00000080").rgba?.[3]).toBeCloseTo(0.5, 2);
-    expect(parseColour("rgb(10, 20, 30)").rgba).toEqual([10, 20, 30, 1]);
-    expect(parseColour("rgb(100% 0% 0% / 50%)").rgba).toEqual([255, 0, 0, 0.5]);
-    const blue = parseColour("hsl(240 100% 50%)").rgba!;
-    expect(blue.map(Math.round)).toEqual([0, 0, 255, 1]);
-    expect(parseColour("hsla(120, 100%, 25%, 1)").rgba!.map(Math.round)).toEqual([0, 128, 0, 1]);
-    const white = parseColour("oklch(1 0 0)").rgba!;
-    expect(white.map(Math.round)).toEqual([255, 255, 255, 1]);
-    expect(parseColour("navy").rgba).toEqual([0, 0, 128, 1]);
-    expect(parseColour("lab(50% 0 0)")).toEqual({ recognised: true });
-    expect(parseColour("16px").recognised).toBe(false);
-  });
-
-  test("contrast is WCAG's", () => {
+  test("colours compute to sRGB and contrast is WCAG's", () => {
+    {
+      expect(parseColour("#fff").rgba).toEqual([255, 255, 255, 1]);
+      expect(parseColour("#00000080").rgba?.[3]).toBeCloseTo(0.5, 2);
+      expect(parseColour("rgb(10, 20, 30)").rgba).toEqual([10, 20, 30, 1]);
+      expect(parseColour("rgb(100% 0% 0% / 50%)").rgba).toEqual([255, 0, 0, 0.5]);
+      const blue = parseColour("hsl(240 100% 50%)").rgba!;
+      expect(blue.map(Math.round)).toEqual([0, 0, 255, 1]);
+      expect(parseColour("hsla(120, 100%, 25%, 1)").rgba!.map(Math.round)).toEqual([0, 128, 0, 1]);
+      const white = parseColour("oklch(1 0 0)").rgba!;
+      expect(white.map(Math.round)).toEqual([255, 255, 255, 1]);
+      expect(parseColour("navy").rgba).toEqual([0, 0, 128, 1]);
+      expect(parseColour("lab(50% 0 0)")).toEqual({ recognised: true });
+      expect(parseColour("16px").recognised).toBe(false);
+    }
     expect(contrastRatio([0, 0, 0, 1], [255, 255, 255, 1])).toBeCloseTo(21, 5);
     expect(contrastRatio([119, 119, 119, 1], [255, 255, 255, 1])).toBeCloseTo(4.48, 2);
   });
 
-  test("the built-in themes pass their own check", () => {
+  test("the built-in themes pass their own check, and a low or uncomputable pair is named", () => {
     expect(contrastWarnings("dark", {})).toEqual([]);
     expect(contrastWarnings("light", {})).toEqual([]);
-  });
-
-  test("a low pair is named with its ratio, and an uncomputable one is said so", () => {
-    const warnings = contrastWarnings("light", { dim: "#bbbbbb", accent: "lab(50% 0 0)" });
-    expect(warnings.some((w) => w.startsWith("dim on background") && w.includes(":1"))).toBe(true);
-    expect(warnings.some((w) => w.startsWith("Could not check accent-foreground on accent"))).toBe(
-      true,
-    );
-    expect(themeContrast("dark", {}).every((r) => r.ratio !== undefined)).toBe(true);
+    {
+      const warnings = contrastWarnings("light", { dim: "#bbbbbb", accent: "lab(50% 0 0)" });
+      expect(warnings.some((w) => w.startsWith("dim on background") && w.includes(":1"))).toBe(
+        true,
+      );
+      expect(
+        warnings.some((w) => w.startsWith("Could not check accent-foreground on accent")),
+      ).toBe(true);
+      expect(themeContrast("dark", {}).every((r) => r.ratio !== undefined)).toBe(true);
+    }
   });
 });
 

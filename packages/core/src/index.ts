@@ -1,5 +1,5 @@
 export * from "./ports.ts";
-export { createCore, VAPID_KEY } from "./core.ts";
+export { type Core, createCore, VAPID_KEY } from "./core.ts";
 export { migrate, SCHEMA_VERSION } from "./schema.ts";
 export {
   MAX_DEPTH,
@@ -12,7 +12,6 @@ export {
   type NewPasskey,
   type Parent,
   type SignedIn,
-  type StoredPasskey,
 } from "./devices.ts";
 export { ICON_LIMITS, iconType, type IconType } from "./icons.ts";
 export { backdropType, type BackdropType } from "./backdrops.ts";

@@ -8,11 +8,7 @@ export const Line = z.string().trim().min(1).max(2000);
 
 export const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 
-/**
- * A project: what a lane belongs to, such as a game or a tool. It exists from
- * its first ask. No "/" (the pair prints as "<project>/<lane>") and no "*"
- * (patterns use it).
- */
+/** What a lane belongs to. No "/" (the pair prints as "<project>/<lane>") and no "*" (patterns use it). */
 export const ProjectName = z
   .string()
   .trim()
@@ -27,8 +23,7 @@ export const DEFAULT_PROJECT = "default";
 export const Scope = z.enum(["ask", "review", "answer", "watch", "admin"]);
 export type Scope = z.infer<typeof Scope>;
 
-/** Built-in kinds of file. A plugin adds kinds named "<plugin id>/<kind>". */
-export const BUILTIN_KINDS = ["clip", "picture", "sound", "page"] as const;
+/** "clip", "picture", "sound", "page", or a plugin's "<plugin id>/<kind>". */
 export const FileKind = z.string().min(1).max(100);
 export type FileKind = z.infer<typeof FileKind>;
 
@@ -78,27 +73,15 @@ export const AskState = z.enum([
 ]);
 export type AskState = z.infer<typeof AskState>;
 
-/**
- * Where an open ask stands.
- * window   in front of the person now
- * queued   waiting for room in the window
- * snoozed  put back with "not now" until `snoozedUntil`
- * paused   held back because its project is paused, or another project has the focus
- */
+/** Where an open ask stands: in front of the person, waiting for room, put back with "not now", or held back by a pause or another project's focus. */
 export const Place = z.enum(["window", "queued", "snoozed", "paused"]);
 export type Place = z.infer<typeof Place>;
 
-/**
- * ask  a question the person answers
- * fyi  a heads-up the person only looks at: one short line, perhaps with
- *      files, never in the window and never answered
- */
+/** A question the person answers, or an fyi: a short line they only look at, never in the window. */
 export const AskKind = z.enum(["ask", "fyi"]);
 export type AskKind = z.infer<typeof AskKind>;
 
-/** The longest line an fyi may be, so a glance takes it in. */
 export const FYI_MAX_CHARS = 280;
-/** The most files an fyi may show. */
 export const FYI_MAX_FILES = 8;
 
 /** The longest "not now": a year. */
@@ -202,10 +185,7 @@ export const AskResult = z.object({
   /** Ids of the asks this one superseded. */
   replaced: z.array(z.number().int()),
   warnings: z.array(z.string()),
-  /**
-   * Whether the ask's project has an icon: set by an agent or by the
-   * person, none yet, or removed by the person, who then wants none.
-   */
+  /** Who set the project's icon, none yet, or removed by the person, who then wants none. */
   projectIcon: z.enum(["agent", "person", "none", "removed"]).optional(),
 });
 export type AskResult = z.infer<typeof AskResult>;
@@ -298,10 +278,7 @@ export const Settings = z.object({
     /** A clip or sound whose length is unknown, or a kind nothing prices. */
     unknown: z.number().nonnegative(),
   }),
-  /**
-   * Lanes held for a second look, matched against "<project>/<lane>": "game/*"
-   * holds a whole project. `*` matches any run of characters.
-   */
+  /** Lanes held for a second look, matched against "<project>/<lane>"; `*` matches any run. */
   heldLanes: z.array(z.string()),
   /** How long "not now" puts an ask back. */
   notNowMinutes: z.number().positive().max(NOT_NOW_MAX_MINUTES),
@@ -315,10 +292,7 @@ export const Settings = z.object({
     enabled: z.boolean(),
     /** The least time between two notifications of one kind. */
     minGapMinutes: z.number().min(0).max(1440),
-    /**
-     * Whether asks held for a second look notify. Off when an agent does the
-     * reviewing, so the person hears only about asks that reach them.
-     */
+    /** Whether held asks notify: off when an agent does the reviewing. */
     held: z.boolean(),
   }),
 });
@@ -351,11 +325,7 @@ export const QueueView = z.object({
 });
 export type QueueView = z.infer<typeof QueueView>;
 
-/**
- * What really made a device, passkey, token or plugin: the token or person token it came
- * from, or the session or passkey that made it. It never changes, even after
- * the maker signs itself out.
- */
+/** What really made a device, passkey, token or plugin. It never changes, even after the maker leaves. */
 export const MadeBy = z.object({
   kind: z.enum(["person", "token", "session", "passkey"]),
   /** The token's, session's or passkey's id; absent for the person token. */
@@ -482,11 +452,10 @@ export const PluginControl = z.object({
 });
 export type PluginControl = z.infer<typeof PluginControl>;
 
-export const PANEL_SLOTS = ["queue.side", "queue.empty", "ask.below", "page"] as const;
 export const PluginPanel = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
   name: z.string(),
-  slot: z.enum(PANEL_SLOTS),
+  slot: z.enum(["queue.side", "queue.empty", "ask.below", "page"]),
 });
 export type PluginPanel = z.infer<typeof PluginPanel>;
 
@@ -559,18 +528,9 @@ export const Looker = z.object({
 export type Looker = z.infer<typeof Looker>;
 
 /**
- * One line of the notification log: a message sent or tried, or a decision not
- * to send one, and why. The newest 200 are kept. Nothing secret: the push
- * service is named by its host only.
- *
- * outcome
- *   sent        the push service took it
- *   failed      it did not (see status or error); `next` says when it is tried again
- *   looking     held back: the person was at the page; `viewer` names the device
- *   gap         inside the gap since the last one; `next` says when it goes
- *   nothing     not sent: the asks it was about had left (answered, snoozed, released)
- *   no_devices  no device is told about this kind
- *   off         notifications are off
+ * One line of the notification log: a message sent or tried, or why one was
+ * not (the person was looking, inside the gap, nothing left to say, no
+ * devices, off). The newest 200 are kept; the push service is named by host only.
  */
 export const PushLogEntry = z.object({
   id: z.number().int(),
@@ -605,11 +565,7 @@ export const PushPayload = z.object({
   body: z.string(),
   /** Path to open when tapped, such as "/" or "/review". */
   url: z.string(),
-  /**
-   * The app icon's badge, counted as the open page counts it (badgeCount): for
-   * a device that answers, the asks in the window plus those waiting behind
-   * it; for a device that only reviews, the held asks.
-   */
+  /** The app icon's badge, counted as the open page counts it (badgeCount). */
   waiting: z.number().int().nonnegative(),
   /** Notifications with the same tag replace each other. */
   tag: z.string(),
@@ -619,10 +575,9 @@ export const PushPayload = z.object({
 export type PushPayload = z.infer<typeof PushPayload>;
 
 /**
- * The number on the app icon, the same from the open page and from a push
- * message: someone who answers sees the asks in the window plus those waiting
- * (not snoozed or held); someone who only reviews sees the held asks. Null for
- * a token that does neither.
+ * The number on the app icon, from the open page and in a push message: the
+ * window plus the asks waiting for someone who answers, the held asks for
+ * someone who only reviews, null for neither.
  */
 export function badgeCount(
   scopes: readonly string[],

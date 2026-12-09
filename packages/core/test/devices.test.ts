@@ -29,31 +29,32 @@ function personSession(r: ReturnType<typeof rig>) {
 }
 
 describe("the core checks the caller inside each transaction", () => {
-  test("a session thrown out after it was authenticated can do nothing more", () => {
-    const r = rig();
-    const actor = personSession(r);
-    r.core.revokeSession(PERSON, { id: actor.sessionId! });
-    expect(refusal(() => r.core.startPairing(actor, undefined)).code).toBe("unauthorized");
-    expect(refusal(() => r.core.queue(actor, undefined)).code).toBe("unauthorized");
-    expect(refusal(() => r.core.addPasskey(actor, newPasskey())).code).toBe("unauthorized");
-  });
-
-  test("a session that signed itself out after it was authenticated can make nothing", () => {
-    const r = rig();
-    const actor = personSession(r);
-    r.core.endSession(actor.sessionId!);
-    expect(refusal(() => r.core.startPairing(actor, undefined)).code).toBe("unauthorized");
-    expect(refusal(() => r.core.addPasskey(actor, newPasskey())).code).toBe("unauthorized");
-    expect(
-      refusal(() =>
-        r.core.createSession({
-          scopes: ["answer"],
-          via: "token",
-          label: "x",
-          parent: `session:${actor.sessionId}`,
-        }),
-      ).code,
-    ).toBe("unauthorized");
+  test("a session thrown out or signed out after it was authenticated can do or make nothing more", () => {
+    {
+      const r = rig();
+      const actor = personSession(r);
+      r.core.revokeSession(PERSON, { id: actor.sessionId! });
+      expect(refusal(() => r.core.startPairing(actor, undefined)).code).toBe("unauthorized");
+      expect(refusal(() => r.core.queue(actor, undefined)).code).toBe("unauthorized");
+      expect(refusal(() => r.core.addPasskey(actor, newPasskey())).code).toBe("unauthorized");
+    }
+    {
+      const r = rig();
+      const actor = personSession(r);
+      r.core.endSession(actor.sessionId!);
+      expect(refusal(() => r.core.startPairing(actor, undefined)).code).toBe("unauthorized");
+      expect(refusal(() => r.core.addPasskey(actor, newPasskey())).code).toBe("unauthorized");
+      expect(
+        refusal(() =>
+          r.core.createSession({
+            scopes: ["answer"],
+            via: "token",
+            label: "x",
+            parent: `session:${actor.sessionId}`,
+          }),
+        ).code,
+      ).toBe("unauthorized");
+    }
   });
 
   test("a token revoked after it was authenticated can make no session or passkey", () => {
@@ -108,36 +109,37 @@ describe("the core checks the caller inside each transaction", () => {
     expect(r.core.sessionInfo(own!.actor.sessionId!)?.label).toBe("Chrome on Linux");
   });
 
-  test("the copy holds at most 50 passkeys and refuses the next in plain words", () => {
-    const r = rig();
-    // Each from a session of its own token, so no one maker reaches its own bound.
-    const maker = () => {
-      const { token } = r.core.createToken(PERSON, { name: "t", scopes: ["answer"] });
-      return r.core.createSession({
-        scopes: ["answer"],
-        via: "token",
-        label: "x",
-        parent: `token:${token.id}`,
-      }).actor;
-    };
-    for (let i = 0; i < MAX_PASSKEYS; i++) r.core.addPasskey(maker(), newPasskey());
-    const error = refusal(() => r.core.addPasskey(maker(), newPasskey()));
-    expect(error.code).toBe("conflict");
-    expect(error.message).toBe("This Showby already has 50 passkeys.");
-  });
-
-  test("the person token is never refused: past 20 of its sessions, its own least used one gives way", () => {
-    const r = rig();
-    const first = personSession(r);
-    for (let i = 0; i < 25; i++) {
-      r.advance(1);
-      personSession(r);
+  test("the copy refuses its 51st passkey in plain words, but the person token is never refused", () => {
+    {
+      const r = rig();
+      // Each from a session of its own token, so no one maker reaches its own bound.
+      const maker = () => {
+        const { token } = r.core.createToken(PERSON, { name: "t", scopes: ["answer"] });
+        return r.core.createSession({
+          scopes: ["answer"],
+          via: "token",
+          label: "x",
+          parent: `token:${token.id}`,
+        }).actor;
+      };
+      for (let i = 0; i < MAX_PASSKEYS; i++) r.core.addPasskey(maker(), newPasskey());
+      const error = refusal(() => r.core.addPasskey(maker(), newPasskey()));
+      expect(error.code).toBe("conflict");
+      expect(error.message).toBe("This Showby already has 50 passkeys.");
     }
-    expect(r.core.sessionInfo(first.sessionId!)).toBeNull();
-    const live = r.sql.all<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM sessions WHERE parent = 'person' AND ended IS NULL",
-    )[0]!.n;
-    expect(live).toBe(20);
+    {
+      const r = rig();
+      const first = personSession(r);
+      for (let i = 0; i < 25; i++) {
+        r.advance(1);
+        personSession(r);
+      }
+      expect(r.core.sessionInfo(first.sessionId!)).toBeNull();
+      const live = r.sql.all<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM sessions WHERE parent = 'person' AND ended IS NULL",
+      )[0]!.n;
+      expect(live).toBe(20);
+    }
   });
 
   test("a push subscription whose session lapsed is told nothing", () => {
