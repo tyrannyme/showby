@@ -358,65 +358,79 @@ export function FirstRun({ deck }: { deck?: boolean }) {
   const { offer, on, done } = useFirstRun();
   const screen = useFirstRunScreen();
   // It arrives as a notice does, and leaves in the frame it is dismissed.
-  const visible = !!offer && !(deck && screen);
-  let body: React.ReactNode = null;
-  if (!offer) {
-    body = null;
-  } else if (offer === "notify") {
-    body = (
-      <>
+  if (!offer || (deck && screen)) return null;
+  return (
+    <OfferLine deck={deck} onClose={done}>
+      {offer === "notify" ? (
+        <>
+          <span>
+            {pushLost()
+              ? "Notifications stopped reaching this device."
+              : "Get one notification when asks arrive, instead of checking."}
+          </span>
+          <button
+            type="button"
+            disabled={on.isPending}
+            className={LINK}
+            onClick={() => on.mutate()}
+          >
+            {on.isPending ? "Turning on…" : "Turn on"}
+          </button>
+          {on.error ? <span className="text-danger">{describe(on.error).message}</span> : null}
+        </>
+      ) : offer === "install-steps" ? (
         <span>
-          {pushLost()
-            ? "Notifications stopped reaching this device."
-            : "Get one notification when asks arrive, instead of checking."}
+          To be notified when asks arrive, install Showby: tap Share, then Add to Home Screen.
         </span>
-        <button
-          type="button"
-          disabled={on.isPending}
-          className="text-foreground underline decoration-line underline-offset-2 hover:decoration-foreground"
-          onClick={() => on.mutate()}
-        >
-          {on.isPending ? "Turning on…" : "Turn on"}
-        </button>
-        {on.error ? <span className="text-danger">{describe(on.error).message}</span> : null}
-      </>
-    );
-  } else if (offer === "install-steps") {
-    body = (
-      <span>
-        To be notified when asks arrive, install Showby: tap Share, then Add to Home Screen.
-      </span>
-    );
-  } else {
-    body = (
-      <>
-        <span>Install Showby to open it like an app.</span>
-        <button
-          type="button"
-          className="text-foreground underline decoration-line underline-offset-2 hover:decoration-foreground"
-          onClick={() => void install().then((accepted) => accepted && done())}
-        >
-          Install
-        </button>
-      </>
-    );
-  }
-  if (!visible) return null;
+      ) : (
+        <>
+          <span>Install Showby to open it like an app.</span>
+          <button
+            type="button"
+            className={LINK}
+            onClick={() => void install().then((accepted) => accepted && done())}
+          >
+            Install
+          </button>
+        </>
+      )}
+    </OfferLine>
+  );
+}
+
+const LINK =
+  "text-foreground underline decoration-line underline-offset-2 hover:decoration-foreground";
+
+/** The line both offers sit in, with a way to close it. */
+function OfferLine({
+  deck,
+  warn,
+  close = "Dismiss",
+  onClose,
+  children,
+}: {
+  deck?: boolean;
+  warn?: boolean;
+  close?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
   return (
     <p
       role="status"
       className={cn(
         "notice flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line text-dim",
         deck ? "min-h-11 bg-surface py-1 pr-1 pl-4 text-[13px]" : "px-4 py-1.5 text-xs md:px-6",
+        warn && "border-danger/45 text-foreground",
       )}
     >
-      {body}
+      {children}
       <button
         type="button"
         className={cn("ml-auto hover:text-foreground", deck && "min-h-11 px-2.5")}
-        onClick={done}
+        onClick={onClose}
       >
-        Dismiss
+        {close}
       </button>
     </p>
   );
@@ -515,26 +529,19 @@ export function PasskeyOffer({ deck }: { deck?: boolean }) {
     (offered || !!said) && me.data?.open === false && answers && passkeysHere() === "ok";
   // It arrives as a notice does, and leaves in the frame it is dismissed.
   if (!visible) return null;
-  const shownSaid = said;
   const done = () => {
     doneOfferingPasskey();
     setSaid(null);
   };
-  const button = cn(
-    "text-foreground underline decoration-line underline-offset-2 hover:decoration-foreground",
-    deck && "min-h-11 px-1 no-underline",
-  );
   return (
-    <p
-      role="status"
-      className={cn(
-        "notice flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line text-dim",
-        deck ? "min-h-11 bg-surface py-1 pr-1 pl-4 text-[13px]" : "px-4 py-1.5 text-xs md:px-6",
-        shownSaid?.warn && "border-danger/45 text-foreground",
-      )}
+    <OfferLine
+      deck={deck}
+      warn={said?.warn}
+      close={said && !said.warn ? "Done" : "Dismiss"}
+      onClose={done}
     >
-      {shownSaid ? (
-        <span className="min-w-0 flex-1">{shownSaid.text}</span>
+      {said ? (
+        <span className="min-w-0 flex-1">{said.text}</span>
       ) : (
         <>
           <span className="min-w-0 flex-1 sm:flex-none">
@@ -543,20 +550,13 @@ export function PasskeyOffer({ deck }: { deck?: boolean }) {
           <button
             type="button"
             disabled={add.isPending}
-            className={button}
+            className={cn(LINK, deck && "min-h-11 px-1 no-underline")}
             onClick={() => add.mutate()}
           >
             {add.isPending ? "Adding…" : "Add a passkey"}
           </button>
         </>
       )}
-      <button
-        type="button"
-        className={cn("ml-auto hover:text-foreground", deck && "min-h-11 px-2.5")}
-        onClick={done}
-      >
-        {shownSaid && !shownSaid.warn ? "Done" : "Dismiss"}
-      </button>
-    </p>
+    </OfferLine>
   );
 }
