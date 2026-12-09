@@ -760,9 +760,7 @@ function Bar({
       ref={barRef}
       className="relative flex shrink-0 flex-col gap-1 border-t border-line/60 bg-stage pr-[max(env(safe-area-inset-right),0.75rem)] pb-[max(env(safe-area-inset-bottom),0.375rem)] pl-[max(env(safe-area-inset-left),0.75rem)] pt-1.5 text-xs"
     >
-      {transport.duration > 0 && (
-        <TransportBar transport={transport} files={1} layout="flip" onLayout={() => {}} />
-      )}
+      {transport.duration > 0 && <TransportBar transport={transport} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {several && <FileTabs ask={ask} selected={index} onSelect={onFlip} />}
         {!several && <span className="min-w-0 truncate text-dim">{fileTitle(ask, index)}</span>}

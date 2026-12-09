@@ -2,12 +2,11 @@
 // take (its transport, layout, focus and full-size view) and the keys that
 // play and inspect it.
 import type { Ask } from "@showby/protocol";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyAction } from "@/lib/keys";
-import { stepRate, type Transport } from "@/lib/playback";
+import { stepRate, Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
 import { FIT, hasFullView, type View } from "@/lib/zoom";
-import { useTransport } from "./take";
 
 const LAYOUTS = "showby.layouts";
 
@@ -53,7 +52,9 @@ export interface StageState {
 
 /** Render the component that calls this with `key={ask.id}`, so a new ask starts fresh. */
 export function useStage(ask: Ask): StageState {
-  const transport = useTransport(ask.id);
+  // One transport per ask, disposed when the ask leaves the screen.
+  const transport = useMemo(() => new Transport(), [ask.id]);
+  useEffect(() => () => transport.dispose(), [transport]);
   const shape = askShape(ask);
   const [layout, setLayout] = useState<Layout>(() => layoutFor(ask, readLayouts()));
   const [focus, setFocus] = useState(0);
@@ -152,4 +153,22 @@ export function useKeys(handler: (event: KeyboardEvent, inText: boolean) => void
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
   }, [current]);
+}
+
+/** True while an ask's words come up, for `ms`; a key or a press finishes it at once. */
+export function useArriving(arrives: boolean, ms: number): boolean {
+  const [arriving, setArriving] = useState(arrives);
+  useEffect(() => {
+    if (!arriving) return;
+    const end = () => setArriving(false);
+    const timer = setTimeout(end, ms + 40);
+    addEventListener("keydown", end, true);
+    addEventListener("pointerdown", end, true);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener("keydown", end, true);
+      removeEventListener("pointerdown", end, true);
+    };
+  }, [arriving, ms]);
+  return arriving;
 }
