@@ -1,4 +1,3 @@
-// What a host passes to the server, and what it gets back.
 import type { Blobs, Core, Hasher } from "@showby/core";
 import type { Actor, LiveBeat } from "@showby/protocol";
 import type { Looking, WatchScope } from "./presence.ts";
@@ -17,7 +16,6 @@ export interface AppDeps {
   personToken?: string;
   /** A SHA-256 hasher for checking uploads; defaults to the core's pure TypeScript one. */
   sha256?: () => Hasher;
-  /** The page's files. Return null to fall through to a 404. */
   assets?: (request: Request) => Promise<Response | null>;
   /** VAPID's `sub`, a mailto: or https: URL; without it, the page's address when https. */
   pushContact?: string;
@@ -32,13 +30,11 @@ export interface AppDeps {
    * (a timer, the Durable Object's alarm), never from work left after the response.
    */
   schedule?: () => void;
-  /** How the server reaches push services. Defaults to the global fetch. */
   pushFetch?: (request: Request) => Promise<Response>;
   /** How long a push service has to answer before the try counts as failed. Tests shorten it. */
   pushTimeoutMs?: number;
   /** How the notifier waits between quick tries to a brand-new subscription. Tests pass one that does not sleep. */
   pushWait?: (ms: number) => Promise<void>;
-  /** The clock the notifier and passkey challenges read. Defaults to the system clock. */
   now?: () => Date;
   /**
    * SHOWBY_ORIGIN, such as "https://showby.example": the only origin passkeys
@@ -48,11 +44,8 @@ export interface AppDeps {
 }
 
 export interface App {
-  /** Handle everything except the WebSocket upgrade at /api/live. */
   fetch(request: Request): Promise<Response>;
-  /** Who is calling, from the bearer token or session cookie. Null if nobody. */
   authenticate(request: Request): Actor | null;
-  /** Call `listener` with the new sequence number after every change. Returns unsubscribe. */
   onChange(listener: (seq: number) => void): () => void;
   /** Send what has come due: a notification held back by the gap, a retry, an ask back from "not now". */
   tick(): Promise<void>;

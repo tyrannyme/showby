@@ -1,6 +1,3 @@
-// Signing in a device: the session cookie, sign-in links and codes, and
-// passkeys. The core stores; this checks what needs the request's address or
-// Web Crypto, and sets the cookie.
 import { type Core, parentOf, type SignedIn } from "@showby/core";
 import {
   type Actor,
@@ -43,11 +40,9 @@ export interface DeviceContext {
   readJson(request: Request): Promise<unknown>;
   isHttps(request: Request): boolean;
   me(actor: Actor): Me;
-  /** Something changed in the record: tell the waiters. */
   changed(): void;
   /** A session may have ended (a cap gave way): the host checks its sockets. */
   ended(): void;
-  /** The copy's public origin (SHOWBY_ORIGIN), normalised, when set. */
   publicOrigin?: string;
   now(): Date;
 }
@@ -62,7 +57,6 @@ export function clearedCookie(secure: boolean): string {
   return `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${flag}`;
 }
 
-/** A name for a device from its User-Agent, such as "Chrome on Android". */
 const BROWSERS: [RegExp, string][] = [
   [/Edg\//, "Edge"],
   [/Firefox\/|FxiOS\//, "Firefox"],
@@ -117,7 +111,6 @@ const unusableCode = () =>
     hint: "Make a new one on a device that is signed in (showby signin, or Settings → Devices), and use it within 10 minutes.",
   });
 
-/** The device's own name for itself, or one made from its User-Agent. */
 function labelFor(request: Request, given: string | undefined): string {
   return given ?? deviceLabel(request.headers.get("user-agent"));
 }
@@ -146,7 +139,6 @@ function parseOrInvalid<T>(
   return result.data as T;
 }
 
-/** The relying party id for an origin: its host name, without the port. */
 function rpIdOf(pageOrigin: string): string {
   return safeUrl(pageOrigin)?.hostname ?? "";
 }
@@ -380,7 +372,6 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
   }
 
   return {
-    /** Answer an operation the core leaves to the server. */
     async serverOperation(
       name: ServerOperationName,
       actor: Actor,
@@ -400,7 +391,6 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
       return passkeyRegister(actor, input, request);
     },
 
-    /** A pairing's path made into a link at the page's origin. */
     pairingUrl(path: string, request: Request): string {
       return origin(request) + path;
     },

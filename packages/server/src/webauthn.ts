@@ -1,6 +1,3 @@
-// The parts of Web Authentication a server checks, with Web Crypto and no
-// CBOR: the page sends the public key as SPKI, which the browser exposes, so
-// the attestation object is never parsed.
 import { concat, fromBase64url as decode, toBase64url } from "./push/bytes.ts";
 
 export { toBase64url };
@@ -37,7 +34,6 @@ export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   return difference === 0;
 }
 
-/** The client data, checked for its type and origin. Returns its challenge. */
 export function readClientData(
   clientDataJSON: Uint8Array<ArrayBuffer>,
   type: "webauthn.create" | "webauthn.get",
@@ -105,7 +101,6 @@ function importParams(algorithm: number): ImportParams {
   return fail(`algorithm ${algorithm} is not supported`);
 }
 
-/** Import an SPKI public key for one of ALGORITHMS; throws if it is not one. */
 export async function importPublicKey(spki: Uint8Array<ArrayBuffer>, algorithm: number) {
   const params = importParams(algorithm);
   try {

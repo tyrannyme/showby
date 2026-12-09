@@ -1,5 +1,3 @@
-// The HTTP app over the core. Web-standard APIs only, so the same app runs on
-// Bun and inside a Cloudflare Durable Object.
 import {
   type CoreOperationName,
   createSha256,
@@ -54,7 +52,6 @@ export function createApp(deps: AppDeps): App {
   const personMark = closed || deps.open ? null : sha256Hex(deps.personToken!);
   // A new person token ends the sessions and passkeys made from the old one.
   if (personMark) core.adoptPersonToken(personMark);
-  /** Requests whose old token cookie was just turned into a session. */
   const upgraded = new WeakMap<Request, Actor>();
   /**
    * Old token cookies spent in the last minute, by a hash of the token, so the
@@ -64,7 +61,6 @@ export function createApp(deps: AppDeps): App {
   const recentUpgrades = new Map<string, { made: SignedIn; at: number }>();
   const accessListeners = new Set<() => void>();
 
-  /** Some access may have ended: the host checks its live sockets. */
   const accessEnded = () => callEach(accessListeners, "An access listener failed:");
 
   // The change bus: listeners from the host, and requests held open by `wait`.
@@ -82,7 +78,6 @@ export function createApp(deps: AppDeps): App {
     wait: deps.pushWait,
   });
 
-  /** Tell waiters and listeners about a change; unless told not to, the notifier looks too. */
   function noticeChanges(notify = true) {
     const seq = core.lastSeq();
     if (seq <= seen) return;
@@ -103,7 +98,6 @@ export function createApp(deps: AppDeps): App {
     callEach(listeners, "A change listener failed:", seen);
   }
 
-  /** Resolves on the next change, after `ms`, or when `signal` aborts. */
   function nextChange(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
       const done = () => {
@@ -348,7 +342,6 @@ export function createApp(deps: AppDeps): App {
     return Response.json(record);
   });
 
-  /** The parts' bytes one after another, read only as fast as they are consumed. */
   function joinParts(parts: string[]) {
     let index = 0;
     let reader: {
@@ -384,7 +377,6 @@ export function createApp(deps: AppDeps): App {
     return { body, failure: () => failure };
   }
 
-  /** Store a stream under its SHA-256; refuse it if the bytes do not match. */
   async function storeBlob(
     sha256: string,
     body: ReadableStream<Uint8Array>,
@@ -628,7 +620,6 @@ export function createApp(deps: AppDeps): App {
     }
   }
 
-  /** The devices in use now, one line per device name, for `listPushDevices`. */
   function lookingNow(): Looker[] {
     const byLabel = new Map<string, Set<Looker["scopes"][number]>>();
     for (const looker of deps.lookers?.() ?? []) {
@@ -685,7 +676,6 @@ export function createApp(deps: AppDeps): App {
   };
 }
 
-/** What a session made from this actor's token may do, and what ends it. */
 function grantOf(actor: Actor, label: string): Grant {
   return {
     scopes: actor.scopes,
@@ -697,18 +687,15 @@ function grantOf(actor: Actor, label: string): Grant {
   };
 }
 
-/** "session:12" as ["session", "12"]. */
 function splitKey(key: string): [string, string] {
   const at = key.indexOf(":");
   return at < 0 ? [key, ""] : [key.slice(0, at), key.slice(at + 1)];
 }
 
-/** Operations that can end someone's access. */
 const ENDING_OPERATIONS = new Set<OperationName>(["revokeSession", "revokeToken", "removePasskey"]);
 /** How long the same old token cookie keeps getting the same new session. */
 const OLD_COOKIE_REUSE_MS = 60_000;
 
-/** Routes that set the cookie themselves, so an old cookie is not replaced there. */
 const SIGN_IN_PATHS = new Set(["/api/session", "/api/pair", "/api/passkey/verify"]);
 
 function isServerOperation(name: OperationName): name is ServerOperationName {
@@ -742,7 +729,6 @@ function isZodError(
   );
 }
 
-/** The body as JSON, refused past MAX_JSON_BYTES without reading the rest. */
 async function readJson(request: Request): Promise<unknown> {
   const declared = request.headers.get("content-length");
   if (declared !== null && !(Number(declared) <= MAX_JSON_BYTES)) throw bodyTooLarge();
@@ -775,7 +761,6 @@ function bodyTooLarge(): ShowbyError {
   });
 }
 
-/** Call each listener, logging rather than passing on what one throws. */
 function callEach<T>(listeners: Set<(value: T) => void>, failed: string, value?: T) {
   for (const listener of listeners) {
     try {
@@ -790,7 +775,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/** An answer from `inbox` or `events` with nothing in it yet. */
 function isEmpty(output: unknown): boolean {
   if (!isRecord(output)) return false;
   const list = output.letters ?? output.events;
@@ -846,7 +830,6 @@ function isSafeMethod(method: string): boolean {
   return method === "GET" || method === "HEAD" || method === "OPTIONS";
 }
 
-/** A browser request sent by a page from another origin. */
 function isCrossOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (origin === null) return request.headers.get("sec-fetch-site") === "cross-site";
@@ -864,7 +847,6 @@ function blobName(sha256: string): string {
   return sha256;
 }
 
-/** `{ parts: [sha256, …] }`, in the order their bytes are joined. */
 function readParts(body: unknown): string[] {
   const parts = isRecord(body) ? body.parts : undefined;
   if (
@@ -951,7 +933,6 @@ function isFrameRequest(request: Request, mime: string): boolean {
   return !/utf-?16/i.test(parseType(mime)?.charset ?? "");
 }
 
-/** A stream that passes every chunk through, then adds `tail`. */
 function appending(tail: Uint8Array): TransformStream<Uint8Array, Uint8Array> {
   return new TransformStream({
     flush(controller) {
@@ -960,7 +941,6 @@ function appending(tail: Uint8Array): TransformStream<Uint8Array, Uint8Array> {
   });
 }
 
-/** A closed Showby, for a person's browser: a page that says what to do, with nothing to load. */
 function closedPage(): Response {
   const html = `<!doctype html>
 <html lang="en">
@@ -997,7 +977,6 @@ pre { background: #262626; padding: 12px 16px; border-radius: 6px; overflow-x: a
   });
 }
 
-/** A single `bytes=` range, null for none (or several), or unsatisfiable. */
 function parseRange(
   header: string | undefined,
   size: number,

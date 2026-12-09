@@ -33,13 +33,10 @@ const NEW_SUBSCRIPTION_WAITS_MS = [2_000, 4_000, 8_000];
 interface Owed {
   asks: number[];
   devices: number[];
-  /** The try this will be: 1 for the first. */
   attempt: number;
-  /** Not before this time. */
   at: string;
 }
 
-/** What the notifier keeps per kind, as JSON in the core. */
 interface KindState {
   /** Asks the person has been told about, or was looking at. */
   seen: number[];
@@ -351,7 +348,6 @@ export function createNotifier(deps: NotifierDeps) {
     );
   }
 
-  /** Send the test message; how many push services took it. */
   async function testTargets(targets: PushTarget[]): Promise<number> {
     if (targets.length === 0) return 0;
     const payload = {
@@ -423,7 +419,6 @@ export function createNotifier(deps: NotifierDeps) {
       return !!target && !target.failed && (await testTargets([target])) === 1;
     },
 
-    /** Every device not marked failed; how many took it. */
     async testAll() {
       const targets = new Map<number, PushTarget>();
       for (const scope of ["answer", "review"] as const) {
@@ -434,13 +429,11 @@ export function createNotifier(deps: NotifierDeps) {
   };
 }
 
-/** Remember asks held back because someone was looking, keeping the first time for each. */
 function hold(held: KindState["held"] = [], ids: readonly number[], now: Date) {
   const added = [...new Set(ids)].filter((id) => !held.some((each) => each.id === id));
   return [...held, ...added.map((id) => ({ id, at: now.toISOString() }))];
 }
 
-/** "Chrome on Linux and Safari on iPhone". */
 function names(people: readonly Looking[]): string {
   const labels = [...new Set(people.map((looker) => looker.label || "a browser"))];
   if (labels.length <= 1) return labels[0] ?? "a browser";
@@ -460,14 +453,12 @@ function count(asks: readonly Ask[], one: string, many: string) {
   return named(asks, asks.length === 1 ? `an ask ${one}` : `${asks.length} asks ${many}`);
 }
 
-/** "game: 3 asks are waiting" when every ask is in one project other than the default. */
 function named(asks: readonly Ask[], title: string): string {
   const [only, ...others] = new Set(asks.map((ask) => ask.project));
   if (only !== undefined && !others.length && only !== DEFAULT_PROJECT) return `${only}: ${title}`;
   return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
-/** The project's icon, when every ask belongs to one project that has one. */
 function iconOf(core: Core, asks: readonly Ask[]): { icon?: string } {
   const [only, ...others] = new Set(asks.map((ask) => ask.project));
   const icon = only !== undefined && !others.length && core.projectIconBlob(NOTIFIER, only);

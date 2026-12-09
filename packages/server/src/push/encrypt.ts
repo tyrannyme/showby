@@ -110,7 +110,6 @@ async function hkdf(
   return new Uint8Array(bits);
 }
 
-/** The JWK of an uncompressed P-256 point (0x04 || x || y), without its private part. */
 export function pointToJwk(point: Uint8Array): Jwk {
   if (point.byteLength !== 65 || point[0] !== 4) {
     throw new Error("Not an uncompressed P-256 point.");

@@ -1,6 +1,3 @@
-// What a host keeps for each live socket to say whether a person is at that
-// page, and how it turns that into who is looking. The rules are in
-// @showby/protocol's presence.ts; this is the bookkeeping both hosts share.
 import { type LiveBeat, PRESENCE } from "@showby/protocol";
 
 export type WatchScope = "answer" | "review";
@@ -12,7 +9,6 @@ export interface PresenceLimits {
   idleMs: number;
 }
 
-/** A positive number of seconds as milliseconds, or null. */
 function seconds(value: string | undefined): number | null {
   const n = Number(value);
   return value && Number.isFinite(n) && n > 0 ? n * 1000 : null;
@@ -35,18 +31,15 @@ export function presenceLimits(env: {
   };
 }
 
-/** What a host keeps for a socket that said "here": when, and when it last saw input. */
 export interface Presence {
   beatAt: number;
   inputAt: number;
 }
 
-/** The presence a beat leaves on its socket: kept for "here", none for "away". */
 export function presenceAfter(beat: LiveBeat, now: number): Presence | null {
   return beat.type === "here" ? { beatAt: now, inputAt: now - beat.idle } : null;
 }
 
-/** A device in use right now, as the notifier sees it. */
 export interface Looking {
   label: string;
   scopes: WatchScope[];

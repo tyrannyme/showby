@@ -4,7 +4,6 @@ import { concat, fromBase64url, toBase64url, utf8 } from "./bytes.ts";
 import { type Jwk, subtle } from "./webcrypto.ts";
 import { pointToJwk } from "./encrypt.ts";
 
-/** What the core stores: the public key for browsers, the private key as a JWK. */
 export interface VapidKeys {
   /** Uncompressed P-256 point, base64url: what pushManager.subscribe takes. */
   publicKey: string;
@@ -46,7 +45,6 @@ export async function vapidAuthorization(
   return `vapid t=${signing}.${toBase64url(signature)}, k=${keys.publicKey}`;
 }
 
-/** Check a VAPID header against its own public key. For tests and diagnosis. */
 export async function verifyVapid(
   header: string,
 ): Promise<{ valid: boolean; claims: Record<string, unknown> }> {

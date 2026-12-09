@@ -1,7 +1,3 @@
-// Project icons and the empty queue's backdrops. Setting one sniffs the
-// uploaded bytes here, because the core never sees bytes; serving one uses
-// the same protections as a take's file, so an SVG icon can never run script
-// or be a page at Showby's address.
 import { backdropType, type Blobs, type Core, ICON_LIMITS, iconType } from "@showby/core";
 import { BACKDROP_LIMITS, BACKDROP_MAX_BYTES, ICON_MAX_BYTES, ShowbyError } from "@showby/protocol";
 

@@ -2,7 +2,6 @@
 // Cloudflare's type definitions of `crypto.subtle` differ in detail, and the
 // same code must check against both, so it goes through this.
 
-/** A JSON Web Key for P-256, as Web Crypto imports and exports it. */
 export interface Jwk {
   kty?: string;
   crv?: string;
@@ -13,7 +12,6 @@ export interface Jwk {
   key_ops?: string[];
 }
 
-/** A key Web Crypto made or imported; opaque here. */
 export interface Key {
   readonly type: string;
 }

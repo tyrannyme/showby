@@ -1,5 +1,3 @@
-// Small byte helpers for Web Push and passkeys: base64url both ways, and joining arrays.
-
 export function toBase64url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);

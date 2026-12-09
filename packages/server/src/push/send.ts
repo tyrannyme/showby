@@ -1,4 +1,3 @@
-// One push message to one device, and what the push service said about it.
 import type { PushTarget } from "@showby/core";
 import type { PushPayload } from "@showby/protocol";
 import { utf8 } from "./bytes.ts";
@@ -98,7 +97,6 @@ export async function sendPush(
 
 class TimedOut extends Error {}
 
-/** An error in a few words, with nothing from the request in it. */
 function words(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   return (
