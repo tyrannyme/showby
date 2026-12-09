@@ -59,7 +59,9 @@ export function createBlobs(bucket: R2BucketLike, partSize = PART_SIZE): Blobs {
 
     async put(sha256, body) {
       const reader = body.getReader();
-      const buffer = new PartBuffer();
+      // Bytes read and not yet stored, joined only when a part is due.
+      let pending: Uint8Array[] = [];
+      let length = 0;
       const parts: R2UploadedPartLike[] = [];
       let upload: R2MultipartUploadLike | null = null;
       let size = 0;
@@ -68,13 +70,17 @@ export function createBlobs(bucket: R2BucketLike, partSize = PART_SIZE): Blobs {
           const { done, value } = await reader.read();
           if (done) break;
           size += value.byteLength;
-          buffer.push(value);
-          while (buffer.length >= partSize) {
+          pending.push(value);
+          length += value.byteLength;
+          while (length >= partSize) {
+            const all = await joined(pending);
             upload ??= await bucket.createMultipartUpload(key(sha256));
-            parts.push(await upload.uploadPart(parts.length + 1, buffer.take(partSize)));
+            parts.push(await upload.uploadPart(parts.length + 1, all.slice(0, partSize)));
+            pending = [all.slice(partSize)];
+            length -= partSize;
           }
         }
-        const rest = buffer.take(buffer.length);
+        const rest = await joined(pending);
         if (!upload) {
           await bucket.put(key(sha256), rest);
           return { size };
@@ -91,34 +97,6 @@ export function createBlobs(bucket: R2BucketLike, partSize = PART_SIZE): Blobs {
   };
 }
 
-/** Collects chunks and hands them out again in pieces of a chosen size. */
-class PartBuffer {
-  private chunks: Uint8Array[] = [];
-  length = 0;
-
-  push(chunk: Uint8Array) {
-    if (chunk.byteLength === 0) return;
-    this.chunks.push(chunk);
-    this.length += chunk.byteLength;
-  }
-
-  take(bytes: number): Uint8Array {
-    const out = new Uint8Array(bytes);
-    let filled = 0;
-    while (filled < bytes) {
-      const chunk = this.chunks[0]!;
-      const need = bytes - filled;
-      if (chunk.byteLength <= need) {
-        out.set(chunk, filled);
-        filled += chunk.byteLength;
-        this.chunks.shift();
-      } else {
-        out.set(chunk.subarray(0, need), filled);
-        filled += need;
-        this.chunks[0] = chunk.subarray(need);
-      }
-    }
-    this.length -= bytes;
-    return out;
-  }
+async function joined(chunks: Uint8Array[]): Promise<Uint8Array> {
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }

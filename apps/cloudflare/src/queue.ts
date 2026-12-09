@@ -131,23 +131,20 @@ export class Queue extends DurableObject<ShowbyEnv> {
 
   private live(request: Request): Response {
     if (!sameOrigin(request)) {
-      const refused = new ShowbyError(
-        "forbidden",
-        "The live feed only opens from Showby's own page.",
+      return refuse(
+        new ShowbyError("forbidden", "The live feed only opens from Showby's own page."),
       );
-      return Response.json(refused.toBody(), { status: refused.status });
     }
     const actor = this.app.authenticate(request);
     if (!actor) {
-      // The app refuses in its own words, including the `closed` state.
-      const refused = new ShowbyError("unauthorized", "Sign in with a token to follow changes.", {
-        hint: "Send `Authorization: Bearer <token>`, or sign in on the page first.",
-      });
-      return Response.json(refused.toBody(), { status: refused.status });
+      return refuse(
+        new ShowbyError("unauthorized", "Sign in with a token to follow changes.", {
+          hint: "Send `Authorization: Bearer <token>`, or sign in on the page first.",
+        }),
+      );
     }
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
-      const wrong = new ShowbyError("invalid", "This address only takes a WebSocket upgrade.");
-      return Response.json(wrong.toBody(), { status: wrong.status });
+      return refuse(new ShowbyError("invalid", "This address only takes a WebSocket upgrade."));
     }
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [
@@ -191,4 +188,8 @@ export class Queue extends DurableObject<ShowbyEnv> {
       // Already closed.
     }
   }
+}
+
+function refuse(error: ShowbyError): Response {
+  return Response.json(error.toBody(), { status: error.status });
 }
