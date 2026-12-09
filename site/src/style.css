@@ -683,13 +683,10 @@ section > h2 {
   .screen.desk {
     display: none;
   }
-  .screen.phone {
-    width: min(300px, 82%);
-    margin: 0 auto;
-  }
+  .screen.phone,
   .proof figcaption {
     width: min(300px, 82%);
-    margin: 10px auto 0;
+    margin-inline: auto;
   }
 }
 

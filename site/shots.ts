@@ -81,15 +81,13 @@ export async function shoot(
 
 /**
  * Where the first visible button, link or tab whose label is this, or whose
- * text or label starts with it, sits in CSS pixels; with `lowest`, the one
- * lowest on the screen, such as an answer row under a tab of the same name.
+ * text or label starts with it, sits in CSS pixels.
  */
-export async function find(page: Page, text: string, lowest = false) {
+export async function find(page: Page, text: string) {
   const at = await page.eval<{ x: number; y: number } | null>(`(() => {
     const want = ${JSON.stringify(text)};
     const all = [...document.querySelectorAll("button, a, [role=tab]")]
       .filter((el) => el.getClientRects().length > 0);
-    if (${lowest}) all.reverse();
     const hit = all.find((el) => el.getAttribute("aria-label") === want)
       ?? all.find((el) => el.innerText.replace(/\\s+/g, " ").trim().startsWith(want))
       ?? all.find((el) => (el.getAttribute("aria-label") ?? "").startsWith(want));

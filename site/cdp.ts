@@ -15,26 +15,13 @@ export type Viewport = {
 
 export type Clip = { x: number; y: number; width: number; height: number };
 
-export type Page = {
-  send: (method: string, params?: Record<string, unknown>) => Promise<any>;
-  goto: (url: string) => Promise<void>;
-  eval: <T = unknown>(expression: string) => Promise<T>;
-  /** Waits until the expression is truthy in the page, or throws after `ms`. */
-  until: (expression: string, ms?: number) => Promise<void>;
-  /** A PNG of the viewport, or of one region of it. */
-  shot: (clip?: Clip) => Promise<Uint8Array>;
-  /** Calls `handler` with the params of each event of this name from the page. */
-  on: (method: string, handler: (params: any) => void) => void;
-  close: () => Promise<void>;
-};
-
-export type Browser = { open: (viewport: Viewport) => Promise<Page>; close: () => Promise<void> };
+export type Page = Awaited<ReturnType<Awaited<ReturnType<typeof launch>>["open"]>>;
 
 const PHONE_AGENT =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 /** Starts headless Chrome with a fresh profile. */
-export async function launch(): Promise<Browser> {
+export async function launch() {
   const path = ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"]
     .map((name) => Bun.which(name))
     .find(Boolean);
@@ -93,7 +80,7 @@ export async function launch(): Promise<Browser> {
     });
 
   return {
-    async open(viewport) {
+    async open(viewport: Viewport) {
       const { targetId } = await call("Target.createTarget", { url: "about:blank" });
       const { sessionId } = await call("Target.attachToTarget", { targetId, flatten: true });
       const send = (method: string, params?: Record<string, unknown>) =>
@@ -124,6 +111,7 @@ export async function launch(): Promise<Browser> {
           throw new Error(exceptionDetails.exception?.description ?? expression);
         return result.value as T;
       };
+      /** Waits until the expression is truthy in the page, or throws after `ms`. */
       const until = async (expression: string, ms = 10000) => {
         const started = Date.now();
         while (Date.now() - started < ms) {
@@ -137,18 +125,20 @@ export async function launch(): Promise<Browser> {
         send,
         eval: evaluate,
         until,
-        async goto(url) {
+        async goto(url: string) {
           await send("Page.navigate", { url });
           await until(`document.readyState === "complete"`, 15000);
         },
-        async shot(clip) {
+        /** A PNG of the viewport, or of one region of it. */
+        async shot(clip?: Clip) {
           const { data } = await send("Page.captureScreenshot", {
             format: "png",
             clip: clip && { ...clip, scale: 1 },
           });
           return Buffer.from(data, "base64");
         },
-        on(method, handler) {
+        /** Calls `handler` with the params of each event of this name from the page. */
+        on(method: string, handler: (params: any) => void) {
           listeners.set(`${sessionId}:${method}`, handler);
         },
         async close() {

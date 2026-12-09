@@ -15,8 +15,8 @@ import { INTRO, clipsReady, click, find, key, notNow, run, shoot, toAsk } from "
 const out = join(import.meta.dir, "src", "captures");
 
 /** A finger on the button for a moment, so its pressed look shows. */
-async function tap(page: Page, text: string, lowest = false): Promise<void> {
-  const { x, y } = await find(page, text, lowest);
+async function tap(page: Page, text: string): Promise<void> {
+  const { x, y } = await find(page, text);
   await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
   await Bun.sleep(140);
   await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -100,9 +100,9 @@ await shoot(["ffmpeg", "magick"], async ({ open, work }) => {
     await Bun.sleep(1700);
     await tap(phone, "2 Fractal");
     await Bun.sleep(1900);
-    await tap(phone, "B Fractal", true);
+    await tap(phone, "B Fractal");
     await Bun.sleep(2300);
-    await tap(phone, "A Ship it", true);
+    await tap(phone, "A Ship it");
     await Bun.sleep(2100);
   });
   await phone.close();

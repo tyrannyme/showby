@@ -40,27 +40,21 @@ const EDGE = "#7a7a7a";
 
 const SHOWBY = ["bun", "run", join(root, "apps", "cli", "src", "main.ts")];
 /** The session shown, each command broken where a person would break it. */
-const SESSION: string[][][] = [
+const SESSION = [
   [
-    ["ask", "Which intro reads best on the title screen?"],
-    ["intro-bars.webm", "intro-fractal.webm", "intro-sweep.webm"],
-    [
-      "--options",
-      "--label",
-      "Bars",
-      "--label",
-      "Fractal",
-      "--label",
-      "Sweep",
-      "--thing",
-      "title-intro",
-    ],
+    `ask "Which intro reads best on the title screen?"`,
+    "intro-bars.webm intro-fractal.webm intro-sweep.webm",
+    "--options --label Bars --label Fractal --label Sweep --thing title-intro",
   ],
-  [["answers"]],
-  [["answers"]],
+  ["answers"],
+  ["answers"],
 ];
-
-const quote = (word: string) => (/^[\w./=-]+$/.test(word) ? word : `"${word}"`);
+/** A command's words, as a shell would split them. */
+const words = (lines: string[]) =>
+  lines
+    .join(" ")
+    .match(/"[^"]*"|\S+/g)!
+    .map((word) => word.replace(/^"(.*)"$/, "$1"));
 
 /**
  * Runs the session against a Showby started from source in remote mode, on a
@@ -72,7 +66,7 @@ async function terminalSession(work: string): Promise<string> {
   const folder = join(work, "game");
   mkdirSync(folder, { recursive: true });
   // The sample clips, under the names the ask gives them.
-  const clips = SESSION[0]![1]!;
+  const clips = SESSION[0]![1]!.split(" ");
   clips.forEach((name, i) =>
     copyFileSync(join(dist, "mock", `clip-${"abc"[i]}.webm`), join(folder, name)),
   );
@@ -123,8 +117,7 @@ async function terminalSession(work: string): Promise<string> {
 
     let shown = "";
     for (const [index, lines] of SESSION.entries()) {
-      const typed = lines.map((words) => words.map(quote).join(" ")).join(" \\\n    ");
-      shown += `$ showby ${typed}\n${cli(lines.flat())}\n`;
+      shown += `$ showby ${lines.join(" \\\n    ")}\n${cli(words(lines))}\n`;
       if (index > 0) continue;
       const answer = await fetch(`${url}/api/answer`, {
         method: "POST",
