@@ -71,11 +71,7 @@ export function loopbackPort(url: string): number | undefined {
 
 export function resolveServer(ctx: Pick<Context, "env" | "platform">): Server {
   const login = readLogin(stateDir(ctx));
-  const url = ctx.env.SHOWBY_URL
-    ? normalizeUrl(ctx.env.SHOWBY_URL)
-    : login
-      ? normalizeUrl(login.url)
-      : DEFAULT_SERVER;
+  const url = normalizeUrl(ctx.env.SHOWBY_URL || (login?.url ?? DEFAULT_SERVER));
   const token = tokenFor(ctx, url);
   const port = token ? undefined : loopbackPort(url);
   return port === undefined ? { url, token } : { url, token, startPort: port };

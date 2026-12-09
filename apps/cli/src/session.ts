@@ -78,14 +78,11 @@ function tail(path: string, lines = 5): string[] {
  * something answers but refuses: with no token, a Showby on this machine
  * answers `me`, so that is another program or a Showby that wants a token.
  */
-async function probe(client: ShowbyClient): Promise<"up" | "down" | ShowbyError> {
-  try {
-    await client.me();
-    return "up";
-  } catch (error) {
-    if (error instanceof ShowbyError && error.code !== "unreachable") return error;
-    return "down";
-  }
+function probe(client: ShowbyClient): Promise<"up" | "down" | ShowbyError> {
+  return client.me().then(
+    () => "up",
+    (error) => (error instanceof ShowbyError && error.code !== "unreachable" ? error : "down"),
+  );
 }
 
 export function ifForbidden(message: string) {
