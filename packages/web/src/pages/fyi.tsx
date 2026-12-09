@@ -8,7 +8,7 @@ import { ProjectIcon } from "@/components/project-icon";
 import { Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
 import { can, describe, keys, useMe } from "@/lib/data";
-import { type FyiRun, groupFyis, headline, newestUnseen, shownFyis, timeOfDay } from "@/lib/fyi";
+import { groupFyis, headline, newestUnseen, shownFyis, timeOfDay } from "@/lib/fyi";
 import { lanePath } from "@/lib/projects";
 
 export function FyiPage() {
@@ -59,7 +59,17 @@ export function FyiPage() {
                 {day.label}
               </h2>
               {day.runs.map((run) => (
-                <Run key={run.asks[0]!.id} run={run} fresh={fresh.current} />
+                <div key={run.asks[0]!.id} className="border-b border-line">
+                  <h3 className="flex items-center gap-1.5 px-4 pt-3 pb-1 pl-[34px] font-mono text-xs text-dim">
+                    <ProjectIcon project={run.project} size={14} />
+                    <span className="truncate">{lanePath(run)}</span>
+                  </h3>
+                  <ul>
+                    {run.asks.map((ask) => (
+                      <FyiRow key={ask.id} ask={ask} fresh={fresh.current.has(ask.id)} />
+                    ))}
+                  </ul>
+                </div>
               ))}
             </section>
           ))}
@@ -76,22 +86,6 @@ export function FyiPage() {
         </div>
       </div>
     </>
-  );
-}
-
-function Run({ run, fresh }: { run: FyiRun; fresh: Set<number> }) {
-  return (
-    <div className="border-b border-line">
-      <h3 className="flex items-center gap-1.5 px-4 pt-3 pb-1 pl-[34px] font-mono text-xs text-dim">
-        <ProjectIcon project={run.project} size={14} />
-        <span className="truncate">{lanePath(run)}</span>
-      </h3>
-      <ul>
-        {run.asks.map((ask) => (
-          <FyiRow key={ask.id} ask={ask} fresh={fresh.has(ask.id)} />
-        ))}
-      </ul>
-    </div>
   );
 }
 

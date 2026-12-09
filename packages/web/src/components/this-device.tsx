@@ -52,18 +52,15 @@ const IOS_STEPS = (
 );
 
 function stateWords(state: PushState): string | null {
-  switch (state) {
-    case "insecure":
-      return `Notifications need a secure address: HTTPS, or localhost on the machine running Showby. This page is on plain http at ${location.host}. Serve Showby over HTTPS, such as with tailscale serve, and open it there.`;
-    case "install-first":
-      return "On iPhone and iPad, notifications work only in the installed app. Install Showby, open it from the home screen, and turn them on there.";
-    case "unsupported":
-      return "This browser cannot show notifications from a web app. Try a current Chrome, Edge, Firefox or Safari.";
-    case "blocked":
-      return `Notifications are blocked for Showby in this browser. ${unblockHint(navigator.userAgent, isStandalone(), navigator.maxTouchPoints)}`;
-    default:
-      return null;
-  }
+  if (state === "insecure")
+    return `Notifications need a secure address: HTTPS, or localhost on the machine running Showby. This page is on plain http at ${location.host}. Serve Showby over HTTPS, such as with tailscale serve, and open it there.`;
+  if (state === "install-first")
+    return "On iPhone and iPad, notifications work only in the installed app. Install Showby, open it from the home screen, and turn them on there.";
+  if (state === "unsupported")
+    return "This browser cannot show notifications from a web app. Try a current Chrome, Edge, Firefox or Safari.";
+  if (state === "blocked")
+    return `Notifications are blocked for Showby in this browser. ${unblockHint(navigator.userAgent, isStandalone(), navigator.maxTouchPoints)}`;
+  return null;
 }
 
 export function ThisDevice({ admin }: { admin: boolean }) {

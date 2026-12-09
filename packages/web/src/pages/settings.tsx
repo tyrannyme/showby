@@ -717,7 +717,18 @@ function PluginsSection({ admin }: { admin: boolean }) {
                   .map(([n, part]) => `${n} ${n > 1 ? part : part.slice(0, -1)}`)
                   .join(" · ")}
               </span>
-              <PluginMaker enabled={enabled} madeBy={madeBy} />
+              {!enabled && thrownOutMaker(madeBy) ? (
+                <span className="text-xs text-danger">
+                  Off: {thrownOutMaker(madeBy)}, which installed or last changed it, was thrown out.
+                  Turn it on again only if you trust it.
+                </span>
+              ) : (
+                makerWords(madeBy) && (
+                  <span className="text-xs text-dim">
+                    installed or changed {makerWords(madeBy)}
+                  </span>
+                )
+              )}
               {enabled &&
                 statuses.map(
                   (status) =>
@@ -752,21 +763,6 @@ function PluginsSection({ admin }: { admin: boolean }) {
       </p>
     </Section>
   );
-}
-
-/** Who installed or last changed a plugin; one left off after its maker was thrown out says so. */
-function PluginMaker({ enabled, madeBy }: { enabled: boolean; madeBy: unknown }) {
-  const thrown = thrownOutMaker(madeBy);
-  if (!enabled && thrown) {
-    return (
-      <span className="text-xs text-danger">
-        Off: {thrown}, which installed or last changed it, was thrown out. Turn it on again only if
-        you trust it.
-      </span>
-    );
-  }
-  const maker = makerWords(madeBy);
-  return maker ? <span className="text-xs text-dim">installed or changed {maker}</span> : null;
 }
 
 const STATE_HINT: Record<string, string> = {

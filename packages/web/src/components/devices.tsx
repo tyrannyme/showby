@@ -436,54 +436,6 @@ export function EndControl({
   );
 }
 
-function ThisDevicePart({ me, row, deck }: { me: Me; row?: Session; deck: boolean }) {
-  const [renaming, setRenaming] = useState(false);
-  const mayRename = can(me.scopes, "answer") || can(me.scopes, "review");
-  const label = row?.label ?? me.session?.label ?? "This device";
-  const how = row ? `Signed in ${viaWords(row.via)}, ${relative(row.createdAt)}` : null;
-  return (
-    <div className={cn("flex flex-col", deck ? "gap-0" : "gap-2")}>
-      {renaming ? (
-        <div className={cn(deck && "px-4 py-2.5")}>
-          <RenameField label={label} deck={deck} onDone={() => setRenaming(false)} />
-        </div>
-      ) : (
-        <div
-          className={cn(
-            "flex items-center gap-3",
-            deck && "min-h-[60px] border-b border-line px-4 py-2",
-          )}
-        >
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className={cn(deck ? "text-base leading-tight" : "")}>{label}</span>
-            {how && <span className={small(deck)}>{how}</span>}
-          </span>
-          {mayRename && me.session && (
-            <RenameButton deck={deck} onClick={() => setRenaming(true)} />
-          )}
-        </div>
-      )}
-      {deck ? (
-        <button
-          type="button"
-          onClick={signOut}
-          className="flex min-h-[60px] w-full flex-col justify-center px-4 py-2 text-left"
-        >
-          <span className="text-base leading-tight text-danger">Sign out</span>
-          <span className="text-[13px] text-dim">Other devices stay signed in.</span>
-        </button>
-      ) : (
-        <div className="flex items-center gap-3">
-          <Button variant="outline" className="h-8 bg-raised" onClick={signOut}>
-            Sign out
-          </Button>
-          <span className="text-xs text-dim">Other devices stay signed in.</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function limitsOf(row: { project?: string; lane?: string }): string | null {
   if (!row.project && !row.lane) return null;
   return `${row.project ?? "*"}/${row.lane ?? "*"}`;
@@ -611,6 +563,48 @@ export function Devices({ me, deck, focus }: { me: Me; deck: boolean; focus?: bo
   const pairs = can(me.scopes, "answer") || can(me.scopes, "review");
   const { sessions, passkeys, rows } = useDevices(admin);
   const current = sessions.data?.find((row) => row.current || row.id === me.session?.id);
+  const [renaming, setRenaming] = useState(false);
+  const label = current?.label ?? me.session?.label ?? "This device";
+  const how = current ? `Signed in ${viaWords(current.via)}, ${relative(current.createdAt)}` : null;
+  const thisDevice = (
+    <div className={cn("flex flex-col", deck ? "gap-0" : "gap-2")}>
+      {renaming ? (
+        <div className={cn(deck && "px-4 py-2.5")}>
+          <RenameField label={label} deck={deck} onDone={() => setRenaming(false)} />
+        </div>
+      ) : (
+        <div
+          className={cn(
+            "flex items-center gap-3",
+            deck && "min-h-[60px] border-b border-line px-4 py-2",
+          )}
+        >
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className={cn(deck ? "text-base leading-tight" : "")}>{label}</span>
+            {how && <span className={small(deck)}>{how}</span>}
+          </span>
+          {pairs && me.session && <RenameButton deck={deck} onClick={() => setRenaming(true)} />}
+        </div>
+      )}
+      {deck ? (
+        <button
+          type="button"
+          onClick={signOut}
+          className="flex min-h-[60px] w-full flex-col justify-center px-4 py-2 text-left"
+        >
+          <span className="text-base leading-tight text-danger">Sign out</span>
+          <span className="text-[13px] text-dim">Other devices stay signed in.</span>
+        </button>
+      ) : (
+        <div className="flex items-center gap-3">
+          <Button variant="outline" className="h-8 bg-raised" onClick={signOut}>
+            Sign out
+          </Button>
+          <span className="text-xs text-dim">Other devices stay signed in.</span>
+        </div>
+      )}
+    </div>
+  );
   const support = passkeysHere();
   const [said, setSaid] = useState<{ text: string; warn: boolean } | null>(null);
   const add = useMutation({
@@ -767,7 +761,7 @@ export function Devices({ me, deck, focus }: { me: Me; deck: boolean; focus?: bo
   const problem = deck ? "error-in px-4 py-2 text-xs" : undefined;
   const parts = (
     <>
-      {part("This device", <ThisDevicePart me={me} row={current} deck={deck} />)}
+      {part("This device", thisDevice)}
       {pairs &&
         part(
           "Sign in another device",
