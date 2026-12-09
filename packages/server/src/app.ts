@@ -34,8 +34,7 @@ import {
   normalizeOrigin,
   sessionCookie,
 } from "./devices.ts";
-import { mountIcons } from "./icons.ts";
-import { mountBackdrops } from "./backdrops.ts";
+import { disposition, isDocumentRequest, servePicture, sniffPicture } from "./pictures.ts";
 import { createNotifier, ORIGIN_KEY } from "./push/notifier.ts";
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -560,20 +559,16 @@ export function createApp(deps: AppDeps): App {
     return new Response(stored.body, { headers });
   });
 
-  const icons = mountIcons(app, {
-    core,
-    blobs,
-    requireActor: (request) => requireActor(request, null),
-    isDocumentRequest,
-    disposition,
+  app.get("/api/projects/:project/icon", async (c) => {
+    const actor = requireActor(c.req.raw, null);
+    const icon = core.projectIconBlob(actor, c.req.param("project"));
+    return servePicture(c.req.raw, blobs, icon, "icon", c.req.query("v"));
   });
 
-  const backdrops = mountBackdrops(app, {
-    core,
-    blobs,
-    requireReader: (request) => void requireActor(request, ["answer", "review", "watch"]),
-    isDocumentRequest,
-    disposition,
+  app.get("/api/backdrop/:scheme", async (c) => {
+    requireActor(c.req.raw, ["answer", "review", "watch"]);
+    const picture = core.backdropBlob(c.req.param("scheme"));
+    return servePicture(c.req.raw, blobs, picture, "backdrop", c.req.query("v"));
   });
 
   app.post("/api/:operation", async (c) => {
@@ -607,10 +602,10 @@ export function createApp(deps: AppDeps): App {
       await notifier.keys();
     }
     if (name === "setProjectIcon" && permits(OPERATIONS.setProjectIcon.scope, actor.scopes)) {
-      await icons.sniff(input);
+      await sniffPicture(core, blobs, input, "icon");
     }
     if (name === "setBackdrop" && permits(OPERATIONS.setBackdrop.scope, actor.scopes)) {
-      await backdrops.sniff(input);
+      await sniffPicture(core, blobs, input, "backdrop");
     }
     let output = call(actor, input);
     if (name === "subscribePush") rememberOrigin(request);
@@ -1000,21 +995,6 @@ function appending(tail: Uint8Array): TransformStream<Uint8Array, Uint8Array> {
       controller.enqueue(tail);
     },
   });
-}
-
-/**
- * A browser opening the address as a page, rather than a page embedding or
- * fetching it. Without Fetch Metadata, a request that asks for HTML.
- */
-function isDocumentRequest(request: Request): boolean {
-  const dest = request.headers.get("sec-fetch-dest");
-  if (dest !== null) return dest.toLowerCase() === "document";
-  return (request.headers.get("accept") ?? "").toLowerCase().includes("text/html");
-}
-
-function disposition(kind: "inline" | "attachment", name: string): string {
-  const plain = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  return `${kind}; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 /** A closed Showby, for a person's browser: a page that says what to do, with nothing to load. */
