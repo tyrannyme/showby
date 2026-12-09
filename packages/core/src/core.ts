@@ -1461,19 +1461,18 @@ export function createCore(deps: CoreDeps) {
       migrate(sql);
     },
 
+    // One statement each is atomic, so these need no transaction.
     registerBlob(record: BlobRecord) {
-      sql.transaction(() => {
-        sql.run(
-          `INSERT INTO blobs (sha256, size, mime, duration) VALUES (?, ?, ?, ?)
-           ON CONFLICT (sha256) DO UPDATE SET size = excluded.size,
-             mime = COALESCE(excluded.mime, blobs.mime),
-             duration = COALESCE(excluded.duration, blobs.duration)`,
-          record.sha256,
-          record.size,
-          record.mime ?? null,
-          record.duration ?? null,
-        );
-      });
+      sql.run(
+        `INSERT INTO blobs (sha256, size, mime, duration) VALUES (?, ?, ?, ?)
+         ON CONFLICT (sha256) DO UPDATE SET size = excluded.size,
+           mime = COALESCE(excluded.mime, blobs.mime),
+           duration = COALESCE(excluded.duration, blobs.duration)`,
+        record.sha256,
+        record.size,
+        record.mime ?? null,
+        record.duration ?? null,
+      );
     },
 
     getBlob,
@@ -1530,16 +1529,14 @@ export function createCore(deps: CoreDeps) {
     getPrivate,
 
     setPrivate(key: string, value: string | null) {
-      sql.transaction(() => {
-        if (value === null) sql.run("DELETE FROM private WHERE key = ?", key);
-        else {
-          sql.run(
-            "INSERT INTO private (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            key,
-            value,
-          );
-        }
-      });
+      if (value === null) sql.run("DELETE FROM private WHERE key = ?", key);
+      else {
+        sql.run(
+          "INSERT INTO private (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+          key,
+          value,
+        );
+      }
     },
 
     pushTargets(scope: "answer" | "review") {
@@ -1560,10 +1557,8 @@ export function createCore(deps: CoreDeps) {
 
     /** What the push service said: "sent" records the time, "gone" marks the device failed. */
     recordPush(id: number, outcome: "sent" | "gone") {
-      sql.transaction(() => {
-        const column = outcome === "sent" ? "last_sent_at" : "failed_at";
-        sql.run(`UPDATE push_devices SET ${column} = ? WHERE id = ?`, iso(), id);
-      });
+      const column = outcome === "sent" ? "last_sent_at" : "failed_at";
+      sql.run(`UPDATE push_devices SET ${column} = ? WHERE id = ?`, iso(), id);
     },
 
     logPush(entry: Omit<PushLogEntry, "id" | "at">) {
