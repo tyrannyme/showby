@@ -19,9 +19,6 @@ const presenceLimits: PresenceLimits = {
   idleMs: Number(import.meta.env.VITE_SHOWBY_IDLE_MS) || PRESENCE_LIMITS.idleMs,
 };
 
-/** Sample data is now a real Showby (packages/web/scripts/sample.ts). */
-export const mock = false;
-
 const signedOutListeners = new Set<() => void>();
 let signedOut = false;
 

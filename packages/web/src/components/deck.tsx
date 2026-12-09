@@ -27,7 +27,7 @@ import { Collapsible } from "@base-ui/react/collapsible";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { client, mock } from "@/lib/client";
+import { client } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient } from "@/lib/data";
 import { clock, playhead, relative, rough } from "@/lib/format";
 import { actionFor } from "@/lib/keys";
@@ -962,11 +962,9 @@ export function MenuSheet({
         )}
         <div className="mt-1.5 flex items-center justify-between gap-3 border-t border-line px-5 pt-3 text-[13px] text-dim">
           <span>
-            {mock
-              ? "Sample data"
-              : me.open
-                ? "On this machine, no sign-in needed"
-                : `Signed in as ${me.session?.label ?? "this device"}`}
+            {me.open
+              ? "On this machine, no sign-in needed"
+              : `Signed in as ${me.session?.label ?? "this device"}`}
           </span>
           {!me.open && (
             <button type="button" className="min-h-11 text-foreground" onClick={signOut}>
