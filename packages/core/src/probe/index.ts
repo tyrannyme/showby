@@ -69,18 +69,17 @@ export function mimeFromName(name: string): string | undefined {
   return BY_EXTENSION[name.slice(dot + 1).toLowerCase()];
 }
 
-type Kind =
-  | "mp4"
-  | "ebml"
-  | "wav"
-  | "mp3"
-  | "aac"
-  | "flac"
-  | "ogg"
-  | "gif"
-  | "still"
-  | "text"
-  | "none";
+const DURATIONS = {
+  mp4: (r: Reader) => mp4Duration(r),
+  wav: (r: Reader) => wavDuration(r),
+  mp3: (r: Reader, _head: View, start: number) => mp3Duration(r, start),
+  aac: (r: Reader, _head: View, start: number) => adtsDuration(r, start),
+  flac: (r: Reader, _head: View, start: number) => flacDuration(r, start),
+  ogg: (r: Reader, head: View) => oggDuration(r, head),
+  gif: (r: Reader) => gifDuration(r),
+};
+
+type Kind = keyof typeof DURATIONS | "ebml" | "still" | "text" | "none";
 
 interface Sniffed {
   kind: Kind;
@@ -145,24 +144,7 @@ async function sniff(r: Reader, head: View): Promise<Sniffed> {
 }
 
 async function duration(r: Reader, head: View, s: Sniffed): Promise<number | undefined> {
-  switch (s.kind) {
-    case "mp4":
-      return mp4Duration(r);
-    case "wav":
-      return wavDuration(r);
-    case "mp3":
-      return mp3Duration(r, s.start);
-    case "aac":
-      return adtsDuration(r, s.start);
-    case "flac":
-      return flacDuration(r, s.start);
-    case "ogg":
-      return oggDuration(r, head);
-    case "gif":
-      return gifDuration(r);
-    default:
-      return undefined;
-  }
+  return DURATIONS[s.kind as keyof typeof DURATIONS]?.(r, head, s.start);
 }
 
 /** Sniff the type from the bytes (falling back to the name) and read the length when the format has one. Never throws on a malformed file: return what is known. */

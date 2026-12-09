@@ -23,18 +23,13 @@ export function askState(ask: Ask): string {
 }
 
 function placeWords(ask: Ask): string {
-  switch (ask.place) {
-    case "window":
-      return "in front of the person now";
-    case "queued":
-      return "waiting for room in the window";
-    case "snoozed":
-      return `put back until ${ask.snoozedUntil ?? "later"}`;
-    case "paused":
-      return `waiting while project ${ask.project} is paused or another project has the focus`;
-    default:
-      return String(ask.place);
-  }
+  const words: Record<string, string> = {
+    window: "in front of the person now",
+    queued: "waiting for room in the window",
+    snoozed: `put back until ${ask.snoozedUntil ?? "later"}`,
+    paused: `waiting while project ${ask.project} is paused or another project has the focus`,
+  };
+  return Object.hasOwn(words, ask.place ?? "") ? words[ask.place!]! : String(ask.place);
 }
 
 /** The verdict in words an agent acts on without guessing. */

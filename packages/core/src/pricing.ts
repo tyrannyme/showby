@@ -38,18 +38,10 @@ export function priceOf(
   kinds: FullKind[],
 ): number {
   const p = settings.price;
-  switch (kind) {
-    case "clip":
-      return duration === undefined ? p.unknown : duration + p.clipExtra;
-    case "sound":
-      return duration === undefined ? p.unknown : duration + p.soundExtra;
-    case "picture":
-      return p.picture;
-    case "page":
-      return p.page;
-    default:
-      return kinds.find((k) => k.kind === kind)?.price ?? p.unknown;
-  }
+  const extra = kind === "clip" ? p.clipExtra : kind === "sound" ? p.soundExtra : undefined;
+  if (extra !== undefined) return duration === undefined ? p.unknown : duration + extra;
+  if (kind === "picture" || kind === "page") return p[kind];
+  return kinds.find((k) => k.kind === kind)?.price ?? p.unknown;
 }
 
 export function describeFile(
