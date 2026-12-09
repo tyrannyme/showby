@@ -1,4 +1,3 @@
-// The command table, help text, and the one place errors become exit codes.
 import { FYI_MAX_CHARS, ShowbyError } from "@showby/protocol";
 import { EXIT, Exit, line, type Context } from "./context.ts";
 import { describeError, exitCodeFor } from "./session.ts";
@@ -335,7 +334,6 @@ function commandHelp(name: string, command: Command): string {
   return parts.join("\n");
 }
 
-/** Runs one command line. Returns the exit code; never exits the process. */
 export async function run(argv: string[], ctx: Context): Promise<number> {
   const [name, ...rest] = argv;
   if (!name || name === "--help" || name === "-h" || name === "help") {

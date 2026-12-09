@@ -1,11 +1,5 @@
 // The waker: runs each stored wake's command when its ask's letter arrives.
 // It never acks; the woken agent does.
-//
-// For each server with waiting wakes it holds one WebSocket to /api/live and
-// reads the inbox only when the server says something changed, when the
-// socket opens, and on a slow safety interval. That lets a hosted Showby
-// sleep between changes. A server whose socket cannot be opened at all is
-// long-polled instead, and the socket is tried again later.
 import { spawn } from "node:child_process";
 import { PATHS, type Letter, type ShowbyClient } from "@showby/protocol";
 import type { Out } from "../context.ts";
@@ -22,7 +16,6 @@ import {
   type Wake,
 } from "./store.ts";
 
-/** The parts of a WebSocket the waker uses, so tests can stand in for one. */
 export interface LiveSocket {
   addEventListener(type: "open" | "close", listener: () => void): void;
   addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
@@ -31,20 +24,14 @@ export interface LiveSocket {
 
 export interface WakerOptions {
   stateDir: string;
-  /** A client for a wake's server. */
   clientFor: (server: string) => ShowbyClient;
-  /** The token for a wake's server, sent when opening its live socket. */
   tokenFor?: (server: string) => string | undefined;
   /** Opens a server's live socket. Defaults to a WebSocket to /api/live. */
   openLive?: (server: string, token: string | undefined) => LiveSocket;
-  /** Check every stored wake once and return. */
   once?: boolean;
   signal?: AbortSignal;
-  /** Where the waker says what it did. */
   log?: Out;
-  /** Runs a wake's command. Defaults to the platform's shell. */
   exec?: (wake: Wake, letter: Letter) => Promise<number>;
-  /** Environment the command inherits. Defaults to this process's. */
   env?: Record<string, string | undefined>;
   maxAttempts?: number;
   backoffMs?: number;
@@ -68,7 +55,6 @@ export async function runWaker(options: WakerOptions): Promise<WakerResult> {
   return options.once ? waker.once() : waker.forever();
 }
 
-/** ws:// or wss:// for the server's live feed. */
 export function liveUrl(server: string): string {
   return `${server.replace(/^http/, "ws")}${PATHS.live}`;
 }
@@ -152,7 +138,6 @@ class Waker {
     }
   }
 
-  /** Claims and runs a wake whose letter has arrived. */
   async handle(stored: Stored, letter: Letter): Promise<void> {
     if (this.running.has(stored.key) || dueIn(stored.wake) > 0) return;
     this.running.add(stored.key);
@@ -210,7 +195,6 @@ class Waker {
   }
 }
 
-/** One server: its live socket, or long-polling when there is none. */
 class Link {
   private readonly client: ShowbyClient;
   private socket: LiveSocket | undefined;
@@ -343,7 +327,6 @@ class Link {
     this.connect();
   }
 
-  /** Holds an inbox request open per lane until `until`, handling letters as they come. A lane is a lane within its project. */
   private async poll(until: number): Promise<void> {
     this.polling = true;
     try {
@@ -361,7 +344,6 @@ class Link {
     }
   }
 
-  /** Each (project, lane) with a wake still waiting for its letter. */
   private lanes(): { project: string; lane: string }[] {
     const lanes = new Map<string, { project: string; lane: string }>();
     for (const stored of this.w.waitingFor(this.server)) {
@@ -372,12 +354,10 @@ class Link {
     return [...lanes.values()];
   }
 
-  /** Asks for a check; checks that pile up while one runs become one more. */
   poke(): void {
     if (!this.done && !this.polling) void this.check();
   }
 
-  /** Reads each lane's inbox once and runs the wakes whose letter is there. True if the server answered. */
   check(): Promise<boolean> {
     if (this.checking) {
       this.again = true;
@@ -394,7 +374,6 @@ class Link {
     return this.checking;
   }
 
-  /** Reads a lane's inbox, holding it `wait` seconds if given. False if the server did not answer. */
   private async read(at: { project: string; lane: string }, wait?: number): Promise<boolean> {
     try {
       const { letters } = await this.client.inbox(wait === undefined ? at : { ...at, wait });
@@ -470,7 +449,6 @@ class Link {
     }
   }
 
-  /** The ask, or the last ask in its chain of replacements. */
   private async follow(
     id: number,
   ): Promise<{ id: number; state: string; project: string; lane: string }> {
@@ -497,7 +475,6 @@ class Link {
     this.w.say(`dropped the wake for ask ${held.wake.askId}: ${reason}`);
   }
 
-  /** Re-keys a wake to the ask that replaced its own. Returns the new key, if it still waits. */
   private move(key: string, to: { id: number; project: string; lane: string }): string | undefined {
     const askId = to.id;
     const stateDir = this.w.o.stateDir;
@@ -540,7 +517,6 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** The platform's shell argv for a command string. */
 export function shellArgv(
   command: string,
   platform: NodeJS.Platform = process.platform,
@@ -553,7 +529,6 @@ export function shellArgv(
   return ["sh", "-c", command];
 }
 
-/** Runs the wake's command in its folder with SHOWBY_* set. Resolves with the exit code. */
 export function shellExec(
   wake: Wake,
   letter: Letter,

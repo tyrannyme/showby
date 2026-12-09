@@ -1,5 +1,3 @@
-// The theme command: list the tokens, start a theme from the built-in values,
-// check it, add it, switch to it, preview it, show it and remove it.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, extname, resolve } from "node:path";
 import {
@@ -55,7 +53,6 @@ function scheme(value: string | undefined, why: string): Scheme {
   throw new Exit(EXIT.error, `${why} needs --scheme light or --scheme dark.`);
 }
 
-/** Custom properties declared under :root, without the leading "--". */
 export function cssTokens(css: string): Record<string, string> {
   const tokens: Record<string, string> = {};
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -68,7 +65,6 @@ export function cssTokens(css: string): Record<string, string> {
   return tokens;
 }
 
-/** A theme read from a JSON file as `theme new` writes it, or from a CSS file. */
 export function themeFromFile(path: string, schemeFlag?: string): Theme {
   if (!existsSync(path)) {
     throw new Exit(
@@ -142,13 +138,11 @@ function printWarnings(out: Out, made: Theme): void {
   line(out, `Warning: ${pairs} may be hard to read:`, ...warnings.map((each) => `  ${each}`));
 }
 
-/** Adding, choosing and removing themes needs the admin scope; say so plainly. */
 const asAdmin = (what: string) =>
   ifForbidden(
     `showby theme ${what} changes the person's page, so it needs a token with the "admin" scope, such as the person's own. Ask the person to run it, or to give you such a token.`,
   );
 
-/** Every theme the page can use: the built-ins first, then the person's. */
 async function allThemes(client: ShowbyClient): Promise<Theme[]> {
   const { themes } = await client.listThemes();
   const builtins: Theme[] = BUILTIN_THEMES.map((each) => ({
@@ -185,7 +179,6 @@ function whenShown(settings: Settings["theme"], chosen: Scheme): string {
   return `The page is set to stay ${settings.follow}, so this shows only after the person sets it to follow the system or ${chosen} in Settings.`;
 }
 
-/** A small HTML page that shows a theme's tokens as the page would use them. */
 export function previewPage(made: Theme): string {
   const tokens = { ...builtinTokens(made.scheme), ...made.tokens };
   const vars = Object.entries(tokens)

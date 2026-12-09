@@ -1,4 +1,3 @@
-// Argument parsing on node:util, with errors that say what to do next.
 import { parseArgs } from "node:util";
 import { Scope } from "@showby/protocol";
 import { EXIT, Exit } from "./context.ts";
@@ -21,7 +20,6 @@ export function parse<const O extends Options>(command: string, argv: string[], 
   }
 }
 
-/** A positive whole number such as an ask id. */
 export function id(command: string, value: string | undefined, what = "an ask id"): number {
   const n = Number(value);
   if (!value || !Number.isInteger(n) || n < 0) {
@@ -33,7 +31,6 @@ export function id(command: string, value: string | undefined, what = "an ask id
   return n;
 }
 
-/** Refuses a --scope that is not one. */
 export function checkScopes(scopes: string[] = []): Scope[] {
   for (const scope of scopes) {
     if (!Scope.safeParse(scope).success) {

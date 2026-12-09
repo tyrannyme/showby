@@ -1,4 +1,3 @@
-// answers and wait: print each undelivered letter, then ack it.
 import type { Letter, ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { resolveWhere, where, type Where } from "../config.ts";
@@ -6,7 +5,6 @@ import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { count, formatLetter, letterSummary } from "../print.ts";
 import { connect } from "../session.ts";
 
-/** Prints letters as JSON, each with its summary in words, beside `extra`. */
 function printJson(ctx: Context, letters: Letter[], extra?: object): void {
   const each = letters.map((letter) => ({ ...letter, summary: letterSummary(letter) }));
   json(ctx.stdout, { ...extra, letters: each });
@@ -98,7 +96,6 @@ export async function wait(argv: string[], ctx: Context): Promise<number> {
   return finishWait(ctx, client, { ...at, ask: askId, timeout, json: values.json ?? false });
 }
 
-/** Waits, then prints and acks like `answers`, or reports the timeout with exit 3. */
 export async function finishWait(
   ctx: Context,
   client: ShowbyClient,

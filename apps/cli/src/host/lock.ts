@@ -1,4 +1,3 @@
-// One Showby per data directory, and open mode only on loopback.
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 
@@ -31,7 +30,6 @@ export function acquireLock(dataDir: string): { release(): void } {
   };
 }
 
-/** A hostname that only this machine can reach. */
 export function isLoopback(hostname: string): boolean {
   const name = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (name === "localhost" || name.endsWith(".localhost")) return true;
@@ -41,7 +39,6 @@ export function isLoopback(hostname: string): boolean {
   return false;
 }
 
-/** Refuse open mode anywhere but loopback. */
 export function checkBinding(options: { hostname: string; remote: boolean }): void {
   if (options.remote || isLoopback(options.hostname)) return;
   throw new Error(
@@ -49,7 +46,6 @@ export function checkBinding(options: { hostname: string; remote: boolean }): vo
   );
 }
 
-/** The host part of a URL for `hostname`, with brackets for IPv6. */
 export function urlHost(hostname: string): string {
   return hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname;
 }

@@ -1,12 +1,10 @@
 // Human text for asks and letters. Machine output is the protocol's JSON as-is.
 import type { Ask, Letter, VerdictInput } from "@showby/protocol";
 
-/** "1 file", "2 files". */
 export function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`;
 }
 
-/** Each choice quoted, so a label with a comma in it reads as one: "Yes, ship it", "No". */
 export function choiceList(choices: readonly { label: string }[]): string {
   return choices.map((choice) => JSON.stringify(choice.label)).join(", ");
 }
@@ -102,7 +100,6 @@ export function formatAsk(ask: Ask): string {
   return lines.join("\n");
 }
 
-/** One row per ask for lists. */
 export function askRow(ask: Ask): string {
   const place = ask.place ? ` ${ask.place}` : "";
   const kind = ask.kind === "fyi" ? "fyi " : "";

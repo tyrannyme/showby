@@ -1,4 +1,3 @@
-// Admin commands: tokens and plugins. Themes are in theme.ts.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { PluginManifest } from "@showby/protocol";
@@ -88,7 +87,6 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
   return EXIT.done;
 }
 
-/** Every file under a folder, as forward-slash paths, skipping hidden ones. */
 function walk(root: string, dir = root): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir).toSorted()) {

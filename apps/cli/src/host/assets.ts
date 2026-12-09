@@ -1,12 +1,8 @@
-// The page's files: from the binary, from packages/web/dist, or a note that
-// the page has not been built.
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 
-/** Finds a file by its URL path, such as "/index.html". */
 export type AssetSource = (path: string) => Promise<Blob | null>;
 
-/** A source over a map from URL path to file path, such as the embedded files. */
 export function mapSource(files: Record<string, string>): AssetSource {
   return async (path) => {
     const file = files[path];
@@ -14,7 +10,6 @@ export function mapSource(files: Record<string, string>): AssetSource {
   };
 }
 
-/** A source over a directory on disk, read on each request so a rebuild shows up. */
 export function dirSource(root: string): AssetSource {
   const base = normalize(root);
   return async (path) => {
@@ -68,7 +63,6 @@ function cacheControl(path: string): string {
     : "public, max-age=300";
 }
 
-/** Serve the page from `source`, falling back to index.html for page routes. */
 export function createAssets(source: AssetSource | null) {
   return async (request: Request): Promise<Response | null> => {
     if (request.method !== "GET" && request.method !== "HEAD") return null;

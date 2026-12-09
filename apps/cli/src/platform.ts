@@ -1,4 +1,3 @@
-// The real world for main.ts: starting this program in the background and opening a browser.
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";

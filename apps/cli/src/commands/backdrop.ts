@@ -1,5 +1,3 @@
-// The empty queue's backdrop: the person's picture, shown only when
-// nothing waits. Set it from a file, show what is set, or remove it.
 import { statSync } from "node:fs";
 import {
   BACKDROP_ANCHORS,
@@ -75,7 +73,6 @@ function printPage(ctx: Context, page: EmptyPage) {
   line(ctx.stdout, "It shows only when nothing waits.");
 }
 
-/** showby backdrop set <file> | show | clear */
 export async function backdrop(argv: string[], ctx: Context): Promise<number> {
   const [verb, ...rest] = argv;
   const { values, positionals } = parse("backdrop", rest, {

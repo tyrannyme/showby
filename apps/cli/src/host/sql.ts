@@ -1,4 +1,3 @@
-// The core's Sql over bun:sqlite.
 import { Database } from "bun:sqlite";
 import type { Sql, SqlValue } from "@showby/core";
 

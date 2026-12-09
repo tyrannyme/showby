@@ -1,4 +1,3 @@
-// `showby notify log`: the notification log, newest first, one line each.
 import type { PushLogEntry } from "@showby/protocol";
 
 const KIND: Record<PushLogEntry["kind"], string> = {
@@ -44,7 +43,6 @@ function answer(entry: PushLogEntry): string {
   return `${who} took it${took}`;
 }
 
-/** An ISO time as hh:mm:ss UTC. */
 function clock(iso: string): string {
   return `${iso.slice(11, 19)}Z`;
 }

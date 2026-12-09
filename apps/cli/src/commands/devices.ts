@@ -1,4 +1,3 @@
-// Signing in another device from the terminal, and the list of signed-in devices.
 import { type MadeBy, qr, type Scope } from "@showby/protocol";
 import { checkScopes, id, parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
@@ -28,25 +27,21 @@ export function drawQr(text: string): string {
   return lines.join("\n");
 }
 
-/** "  project game  lane main/*", or nothing when the device may go anywhere. */
 export function limits(device: { project?: string; lane?: string }): string {
   const project = device.project ? `  project ${device.project}` : "";
   const lane = device.lane ? `  lane ${device.lane}` : "";
   return project + lane;
 }
 
-/** "  (3 more end with it)", or nothing when nothing hangs from it. */
 export function below(descendants?: number): string {
   return descendants ? `  (${descendants} more end with it)` : "";
 }
 
-/** ", and 2 other devices and passkeys it signed in", or nothing for none. */
 export function others(ended: number, how: string): string {
   if (ended === 0) return "";
   return `, and ${ended} other ${ended === 1 ? "device, passkey or token" : "devices, passkeys and tokens"} that ${how}`;
 }
 
-/** Says how many plugins a throw-out switched off, if any. */
 export function sayPluginsOff(ctx: Context, count: number): void {
   if (!count) return;
   line(
@@ -55,7 +50,6 @@ export function sayPluginsOff(ctx: Context, count: number): void {
   );
 }
 
-/** "made by device 3 \"Laptop\" (signed out)", for listings. */
 export function madeByWords(by: MadeBy | undefined): string {
   if (!by || by.kind === "person") return "made by the person token";
   const name = by.label ? ` "${by.label}"` : "";

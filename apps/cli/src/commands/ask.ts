@@ -1,4 +1,3 @@
-// ask: upload the files the server lacks, ask, and optionally store a wake or wait.
 import { existsSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
@@ -24,7 +23,6 @@ export async function sha256File(path: string): Promise<string> {
   return hasher.digest("hex");
 }
 
-/** A, B, … Z, then the --label values in their place where given. */
 export function optionLabels(n: number, labels: string[] = []): string[] {
   return Array.from({ length: n }, (_, i) => labels[i] ?? String.fromCharCode(65 + i));
 }
@@ -39,7 +37,6 @@ const SHOW_PROGRESS_BYTES = 64 * 1024 ** 2;
 
 const mb = (bytes: number) => (bytes / 1024 ** 2).toFixed(0);
 
-/** Hashes each file and uploads only those the server does not hold. */
 export async function uploadFiles(
   client: ShowbyClient,
   paths: string[],
@@ -70,7 +67,6 @@ export async function uploadFiles(
   return out;
 }
 
-/** --after as an id, and the files' paths, with no more --label values than files. */
 function filesAndAfter(
   ctx: Context,
   what: "an ask id" | "an fyi's id",
@@ -104,7 +100,6 @@ export function checkFiles(cwd: string, names: string[]): string[] {
 
 export interface AskRequest {
   where: Where;
-  /** An ask to answer (the default), or an fyi to look at. */
   kind?: "ask" | "fyi";
   question: string;
   paths: string[];
@@ -117,7 +112,6 @@ export interface AskRequest {
   json: boolean;
 }
 
-/** Connects, uploads what the server lacks, asks, stores any wake, and prints the result. */
 export async function submitAsk(ctx: Context, request: AskRequest) {
   const { project, lane } = request.where;
   const { client, server, stateDir } = await connect(ctx);

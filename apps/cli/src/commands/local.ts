@@ -1,4 +1,3 @@
-// Commands about this machine: serve, waker, login, open.
 import { join, resolve } from "node:path";
 import { ShowbyError } from "@showby/protocol";
 import { parse } from "../args.ts";
@@ -63,7 +62,6 @@ export async function serve(argv: string[], ctx: Context): Promise<number> {
   return EXIT.done;
 }
 
-/** Runs the waker over the stored wakes, with each server's token from `tokenOf`. */
 function startWaker(ctx: Context, tokenOf: (server: string) => string | undefined, once = false) {
   const makeClient = ctx.makeClient;
   if (!makeClient) throw new Exit(EXIT.error, "No way to reach a server was set up.");
@@ -128,7 +126,6 @@ export async function open(argv: string[], ctx: Context): Promise<number> {
   return EXIT.done;
 }
 
-/** ", limited to projects matching "game"", or nothing for an unlimited token. */
 function limits(me: { project?: string; lane?: string }): string {
   const parts = [
     me.project === undefined ? undefined : `projects matching "${me.project}"`,

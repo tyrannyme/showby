@@ -1,4 +1,3 @@
-// Connecting to a server: resolve it, build a client, start the local one if needed.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ShowbyError, type ShowbyClient } from "@showby/protocol";
@@ -64,7 +63,6 @@ async function ensureLocal(
   );
 }
 
-/** The last few lines of a log, or a note that it is empty. */
 function tail(path: string, lines = 5): string[] {
   try {
     const text = readFileSync(path, "utf8").trimEnd();
@@ -90,7 +88,6 @@ async function probe(client: ShowbyClient): Promise<"up" | "down" | ShowbyError>
   }
 }
 
-/** A catch handler that turns a "forbidden" refusal into `message` with exit 2. */
 export function ifForbidden(message: string) {
   return (error: unknown): never => {
     if (error instanceof ShowbyError && error.code === "forbidden") {

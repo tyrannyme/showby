@@ -18,7 +18,6 @@ const W = 800;
 const H = 500;
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
-/** A card in the page's neutral greys, with a caption under the drawing. */
 function card(title: string, caption: string, accent: string, drawing: string): string {
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`,
@@ -85,7 +84,6 @@ function sound(): string {
   return card("A sound", "a voice line, a mix, a jingle: judged by ear", accent, bars.join("\n"));
 }
 
-/** The three sample pictures, as SVG text by file name. */
 export function sampleTake(): { name: string; svg: string }[] {
   return [
     { name: "picture.svg", svg: picture() },

@@ -1,5 +1,3 @@
-// The local host: Showby on a person's own machine, with bun:sqlite, the disk
-// and Bun.serve.
 import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
@@ -23,16 +21,12 @@ import { openSql } from "./sql.ts";
 export interface LocalHostOptions {
   port: number;
   hostname: string;
-  /** Serve other machines; every request then needs a token. */
   remote: boolean;
   dataDir: string;
-  /** Remote mode's person token, from SHOWBY_PERSON_TOKEN. */
   personToken?: string;
   /** VAPID's contact for push services, from SHOWBY_PUSH_CONTACT: a mailto: or https: URL. */
   pushContact?: string;
-  /** The address the page is opened at, from SHOWBY_ORIGIN, such as https://showby.example. */
   publicOrigin?: string;
-  /** How push services are reached. Tests pass a stand-in; defaults to fetch. */
   pushFetch?: (request: Request) => Promise<Response>;
   version: string;
 }
@@ -52,18 +46,14 @@ const REMOTE_IDLE_SECONDS = 120;
 /** setTimeout's longest wait; a later tick is simply rescheduled. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
-/** What each live socket records: what its browser shows the person, what let it in, and whether they are there. */
 interface LiveData {
   viewing: ("answer" | "review")[];
-  /** The app's accessKey for the session or token that opened it. */
   access: string;
-  /** The device's name, for the notification log. */
   label: string;
   /** Set by its last "here" beat; none means nobody is at that page. */
   presence?: Presence | null;
 }
 
-/** The close code for a socket whose sign-in has ended. */
 const SIGNED_OUT = 4001;
 
 function nativeSha256(): Hasher {
@@ -82,7 +72,6 @@ function refuse(status: number, code: string, message: string): Response {
   return Response.json({ error: { code, message } }, { status });
 }
 
-/** A plain answer with no detail, for requests that never reach the app. */
 function plain(status: number, message: string): Response {
   return new Response(`${message}\n`, {
     status,
@@ -90,7 +79,6 @@ function plain(status: number, message: string): Response {
   });
 }
 
-/** Owner-only, where the platform has such a thing. */
 function ownerOnly(path: string) {
   if (process.platform === "win32") return;
   try {
@@ -100,7 +88,6 @@ function ownerOnly(path: string) {
   }
 }
 
-/** A browser may only open the live socket from the page's own origin. */
 function sameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return true;
@@ -139,7 +126,6 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       beatSeconds: process.env.SHOWBY_TEST_BEAT_SECONDS,
       idleSeconds: process.env.SHOWBY_TEST_IDLE_SECONDS,
     });
-    /** Close every socket whose sign-in no longer works: ended, revoked or lapsed. */
     function closeEnded() {
       for (const ws of sockets) {
         if (!app.accessValid(ws.data.access)) {
@@ -150,7 +136,6 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopping = false;
-    /** Run `tick` when the notifier next has something due. */
     function schedule() {
       clearTimeout(timer);
       timer = undefined;

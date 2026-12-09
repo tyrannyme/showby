@@ -1,5 +1,3 @@
-// Project icons: set one from a file, remove one, and a gentle nudge after
-// asking in a project that has none.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AskResult, ICON_MAX_BYTES } from "@showby/protocol";
@@ -18,17 +16,14 @@ export const ICON_ADVICE = [
 const HINTS_FILE = "icon-hints.json";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** A word the shell passes through unchanged, quoted only when it must be. */
 function shellWord(word: string): string {
   return /^[\w.,:+@%=-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
 }
 
-/** The command that gives a project an icon. */
 export function iconCommand(project: string): string {
   return `showby project icon <file> --project ${shellWord(project)}`;
 }
 
-/** The one line printed after asking in a project with no icon. */
 export function iconHint(project: string): string {
   return `${project} has no icon in the person's queue yet. Add one with: ${iconCommand(project)}`;
 }
@@ -67,7 +62,6 @@ export function maybeHintIcon(
   line(ctx.stderr, iconHint(project));
 }
 
-/** showby project icon <file> [--project P] | showby project icon --clear [--project P] */
 export async function projectCommand(argv: string[], ctx: Context): Promise<number> {
   const [sub, ...rest] = argv;
   if (sub !== "icon") {

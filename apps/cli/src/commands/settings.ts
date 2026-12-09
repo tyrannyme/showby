@@ -1,17 +1,14 @@
-// Settings: hold and unhold lanes for a second look, print the settings, set the pace numbers.
 import { Settings, type ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect, ifForbidden } from "../session.ts";
 import { logLine } from "./notify-log.ts";
 
-/** Changing settings needs the admin scope; say so plainly instead of naming an operation. */
 const asAdmin = (command: string, does = "changes the settings") =>
   ifForbidden(
     `showby ${command} ${does}, so it needs a token with the "admin" scope, such as the person's token.`,
   );
 
-/** Reads the settings and saves `change(current)`, both refused in plain words without admin. */
 async function change(
   client: ShowbyClient,
   command: string,
@@ -147,7 +144,6 @@ export async function settings(argv: string[], ctx: Context): Promise<number> {
   return EXIT.done;
 }
 
-/** Notifications: print them and the devices, turn them on or off, set the gap, send a test. */
 export async function notify(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("notify", argv, { json: { type: "boolean" } });
   const [verb, value] = positionals;

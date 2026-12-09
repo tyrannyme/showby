@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// The showby binary. Everything testable lives in run.ts; this wires in the real world.
 import { createClient } from "@showby/protocol";
 import { openUrl, startBackground } from "./platform.ts";
 import { run } from "./run.ts";

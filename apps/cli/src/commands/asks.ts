@@ -1,4 +1,3 @@
-// Looking at and acting on asks: status, show, files, withdraw, held, release, return.
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { id, parse } from "../args.ts";

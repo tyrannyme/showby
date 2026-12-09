@@ -1,4 +1,3 @@
-// Projects: list them, pause and resume one, and focus on one.
 import type { ProjectSummary } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
@@ -6,7 +5,6 @@ import { count } from "../print.ts";
 import { connect, ifForbidden } from "../session.ts";
 import { iconCommand } from "./icon.ts";
 
-/** Pausing and focusing need the answer scope; say so plainly. */
 const asPerson = (command: string) =>
   ifForbidden(
     `showby ${command} changes what the person sees, so it needs a token with the "answer" scope, such as the person's token.`,
@@ -30,7 +28,6 @@ function describe(p: ProjectSummary): string {
   return `${p.name}${state}: ${count(p.open, "open ask")}, ${p.inWindow} in the window${held}, ${iconMark(p)}`;
 }
 
-/** Whether a project has an icon, and whose choice it is. */
 function iconMark(p: ProjectSummary): string {
   if (p.icon)
     return p.icon.setBy === "person" ? "icon chosen by the person" : "icon set by an agent";

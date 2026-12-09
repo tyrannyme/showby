@@ -25,13 +25,11 @@ import { DEFAULT_PROJECT, type Letter } from "@showby/protocol";
 export interface Wake {
   server: string;
   project: string;
-  /** The lane within the project. */
   lane: string;
   askId: number;
   command: string;
   cwd: string;
   createdAt: string;
-  /** Failed runs so far. */
   attempts?: number;
   /** Not before this time, after a failure. */
   nextAt?: string;
@@ -129,7 +127,6 @@ export function isWaiting(stateDir: string, key: string): boolean {
   return existsSync(join(wakesDir(stateDir), `${key}.json`));
 }
 
-/** A claimed wake: only the waker that renamed it holds this. */
 export interface Claim {
   key: string;
   path: string;
@@ -179,7 +176,6 @@ export function isAlive(pid: number): boolean {
   }
 }
 
-/** Puts back claims whose waker is gone, so they run again. */
 export function recover(stateDir: string): number {
   const running = join(wakesDir(stateDir), "running");
   let names: string[];
@@ -204,7 +200,6 @@ export function recover(stateDir: string): number {
 
 const LOCK = "waker.lock";
 
-/** The pid of a live waker holding the lock, if any. */
 export function lockHolder(stateDir: string): number | undefined {
   try {
     const pid = Number(readFileSync(join(stateDir, LOCK), "utf8").trim());
@@ -214,7 +209,6 @@ export function lockHolder(stateDir: string): number | undefined {
   }
 }
 
-/** Takes the waker lock if free. Returns a release function, or undefined if held. */
 export function takeLock(stateDir: string): (() => void) | undefined {
   mkdirSync(stateDir, { recursive: true });
   const path = join(stateDir, LOCK);
