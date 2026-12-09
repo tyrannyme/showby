@@ -20,7 +20,7 @@ import { hasClock } from "@/lib/queue-view";
 import { useSize } from "@/lib/use-layout";
 import { motionMs } from "@/lib/motion";
 import { useChangedBy, usePresence } from "@/lib/use-motion";
-import { defaultAspect, MenuButton, setDeck, tabLetter, useDeckState, useMenuNotice } from "./deck";
+import { defaultAspect, setDeck, tabLetter, useDeckState } from "./deck";
 import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
@@ -61,7 +61,7 @@ export function DeskFrame({ take, column }: { take: React.ReactNode; column: Rea
   );
 }
 
-/** The column's top: the menu, where the ask stands, and a count on the right. */
+/** The column's top: where the ask stands, and a count on the right. The rail holds the menu. */
 export function ColumnTop({
   children,
   right,
@@ -69,10 +69,8 @@ export function ColumnTop({
   children?: React.ReactNode;
   right?: React.ReactNode;
 }) {
-  const notice = useMenuNotice();
   return (
     <div className="flex h-12 shrink-0 items-center pr-3 pl-1">
-      <MenuButton small dot={notice} />
       {children}
       {right !== undefined && (
         <span className="ml-auto truncate pl-2 text-xs text-dim">{right}</span>

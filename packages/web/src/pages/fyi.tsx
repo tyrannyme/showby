@@ -110,21 +110,22 @@ function FyiRow({ ask, fresh }: { ask: Ask; fresh: boolean }) {
           aria-label={fresh ? "New" : undefined}
           className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", fresh && "bg-foreground")}
         />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] leading-snug break-words">
-            {head && <span className="font-semibold">{head}</span>}
-            {head && <span className="text-dim">: </span>}
-            <span className={cn(head && "text-dim")}>{rest}</span>
-          </span>
-          {ask.files.length > 0 && (
-            <span className="mt-2 flex flex-wrap gap-2">
-              {ask.files.map((file) => (
-                <Thumb key={file.index} ask={ask} index={file.index} className="h-[54px] w-24" />
-              ))}
-            </span>
-          )}
+        <span className="min-w-0 flex-1 text-[15px] leading-snug break-words">
+          {head && <span className="font-semibold">{head}</span>}
+          {head && <span className="text-dim">: </span>}
+          <span className={cn(head && "text-dim")}>{rest}</span>
         </span>
-        <span className="shrink-0 pt-[3px] font-mono text-xs text-dim">
+        {ask.files.length > 0 && (
+          <span className="relative shrink-0">
+            <Thumb ask={ask} index={0} className="h-11 w-16" />
+            {ask.files.length > 1 && (
+              <span className="absolute right-0.5 bottom-0.5 rounded-[2px] bg-background/85 px-1 font-mono text-[11px] leading-4 tabular">
+                +{ask.files.length - 1}
+              </span>
+            )}
+          </span>
+        )}
+        <span className="w-10 shrink-0 pt-[3px] text-right font-mono text-xs text-dim">
           {timeOfDay(ask.createdAt)}
         </span>
       </Link>

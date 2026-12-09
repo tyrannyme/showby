@@ -119,7 +119,10 @@ const SPECS: Spec[] = [
     project: "game",
     lane: "levels",
     question: "Level 3 blocked out: playtesting it next.",
-    files: [{ media: "picture", name: "level-3.jpg", kind: "picture" }],
+    files: [
+      { media: "picture", name: "level-3.jpg", kind: "picture" },
+      { media: "picture", name: "level-3-top.jpg", kind: "picture" },
+    ],
     state: "unseen",
     minutesAgo: 35,
   },

@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { client } from "@/lib/client";
 import { describe, keys, queryClient } from "@/lib/data";
-import { deskColumn } from "@/lib/layout";
+import { deskColumn, deskRail } from "@/lib/layout";
 import { sha256Hex } from "@/lib/sha256";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { type BackdropLook, EmptyScene, personWords, useEmptyPage, useScheme } from "./empty";
@@ -55,7 +55,9 @@ function useEmptyArea(deck: boolean): { width: number; height: number } {
     addEventListener("resize", update);
     return () => removeEventListener("resize", update);
   }, []);
-  return deck ? size : { width: size.width - deskColumn(size.width), height: size.height };
+  return deck
+    ? size
+    : { width: size.width - deskColumn(size.width) - deskRail(size.width), height: size.height };
 }
 
 /** The empty queue as it will look, scaled down to the width there is. */

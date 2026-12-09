@@ -42,6 +42,11 @@ export function deskColumn(width: number): number {
   return Math.round(Math.min(COLUMN_MAX, Math.max(COLUMN_MIN, width * 0.28)));
 }
 
+/** The desk rail's width (rail.tsx): icons, or icons and names from 1536 px (Tailwind's 2xl). */
+export function deskRail(width: number): number {
+  return width >= 1536 ? 208 : 64;
+}
+
 export interface PaneGrid {
   /** Columns in the grid; the last row may hold fewer panes, centred. */
   cols: number;

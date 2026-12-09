@@ -243,6 +243,8 @@ Avoid glows, gradient wordmarks, glass cards and pill chips.
 
 On a phone (a touch screen whose short side is under 600 px, or any window under 768 px wide) the page uses the deck layout instead of the desk (M1). The take runs full width at its own shape, and every answer is a row at least 52 px tall at the bottom, under the thumb. There is no top bar: a menu button opens a sheet from the bottom with the counts, the projects and the places. Notices and the focus sit in a slim line above the take.
 
+On the desk, a rail down the left edge holds the places (the queue, the second look, the FYI list, the record, plugin pages and settings) with their counts, so moving around is one click. It shows icons, with names from 1536 px wide (`deskRail`). The menu button at its top, or `-`, opens a sheet from the right with the counts, what is in front and the projects. The deck's menu and the rail list the same places, from `usePlaces`.
+
 ### Motion
 
 Motion is there to confirm a press, show where something came from, and keep a change from jarring. It is never decoration on the take.

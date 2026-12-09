@@ -1,11 +1,12 @@
-// The frame: who is signed in, what they may see, the menu (the one way to
-// move around, on the desk and the deck alike), and the routes.
+// The frame: who is signed in, what they may see, the way to move around (the
+// menu on the deck; the rail and the menu on the desk), and the routes.
 import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCw, WifiOff } from "lucide-react";
 import { Component, useEffect, useState, useSyncExternalStore } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
+import { Rail } from "@/components/rail";
 import { DeckScreen, Plain } from "@/components/screens";
 import { Button } from "@/components/ui/button";
 import { PluginPanels, usePluginPages } from "@/plugins";
@@ -276,9 +277,10 @@ function Signed({ me }: { me: Me }) {
   return (
     // The installed app draws under the notch and the home indicator
     // (viewport-fit=cover), so the frame keeps clear of them. No bar runs
-    // across the top: every screen starts with the menu button.
-    <div className="flex h-full flex-col overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
-      <main className="flex min-h-0 flex-1 flex-col">{routes}</main>
+    // across the top: the rail down the left holds the places and the menu.
+    <div className="flex h-full overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
+      <Rail me={me} pages={pages} />
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">{routes}</main>
       <MenuSheet me={me} pages={pages} desk />
     </div>
   );

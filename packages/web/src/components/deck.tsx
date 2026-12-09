@@ -36,6 +36,7 @@ import { can, changeProjects, describe, keys, queryClient } from "@/lib/data";
 import { clock, playhead, relative, rough } from "@/lib/format";
 import { actionFor, choiceKey } from "@/lib/keys";
 import { stageHeight } from "@/lib/layout";
+import { useDeck } from "@/lib/use-layout";
 import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
 import { useChangedBy } from "@/lib/use-motion";
@@ -203,8 +204,14 @@ export function PlainTop({
   onClose?: () => void;
   right?: React.ReactNode;
 }) {
+  const deck = useDeck();
   return (
-    <div className="flex h-12 shrink-0 items-center border-b border-line px-1">
+    <div
+      className={cn(
+        "flex h-12 shrink-0 items-center border-b border-line px-1",
+        !deck && !onClose && !back && "pl-4",
+      )}
+    >
       {onClose ? (
         <IconButton label="Close" onClick={onClose}>
           <X className="size-[22px]" />
@@ -218,7 +225,7 @@ export function PlainTop({
           <ChevronLeft className="size-[22px]" />
         </Link>
       ) : (
-        <MenuButton />
+        deck && <MenuButton />
       )}
       <span className="ml-0.5 truncate text-base font-medium">{title}</span>
       {right !== undefined && (
@@ -921,7 +928,6 @@ function MenuItem({
   right,
   on,
   onPick,
-  desk,
 }: {
   href: string;
   icon: React.ReactNode;
@@ -929,7 +935,6 @@ function MenuItem({
   right?: React.ReactNode;
   on: boolean;
   onPick: () => void;
-  desk?: boolean;
 }) {
   return (
     <Link
@@ -937,16 +942,59 @@ function MenuItem({
       onClick={onPick}
       aria-current={on ? "page" : undefined}
       className={cn(
-        "flex items-center gap-3.5 px-5 [&>svg]:size-5",
-        desk ? "min-h-11 hover:bg-raised/60 [&>svg]:size-[18px]" : "min-h-14",
+        "flex min-h-14 items-center gap-3.5 px-5 [&>svg]:size-5",
         on ? "bg-raised [&>svg]:text-foreground" : "[&>svg]:text-dim",
       )}
     >
       {icon}
-      <span className={cn("flex-1", desk ? "text-[15px]" : "text-base")}>{name}</span>
+      <span className="flex-1 text-base">{name}</span>
       {right ?? <ChevronRight className="size-[18px] text-dim" />}
     </Link>
   );
+}
+
+/** A count beside a place: the asks held, the fyis not seen. */
+export function Badge({ n }: { n: number }) {
+  return (
+    <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
+      {n}
+    </span>
+  );
+}
+
+export interface Place {
+  href: string;
+  icon: React.ReactNode;
+  name: string;
+  on: boolean;
+  /** Asks in front, held asks or unseen fyis; nothing when there are none. */
+  count?: number;
+}
+
+/** The places of Showby this person may go, in menu order, with their counts. */
+export function usePlaces(me: Me, pages: { id: string; name: string }[]): Place[] {
+  const [location] = useLocation();
+  const answer = can(me.scopes, "answer");
+  const review = can(me.scopes, "review");
+  const watch = can(me.scopes, "watch");
+  const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
+  const held = useQuery({
+    queryKey: keys.held,
+    queryFn: async () => (await client.held()).asks,
+    enabled: review && !answer,
+  });
+  const view = queue.data;
+  const on = (href: string) => (href === "/" ? location === "/" : location.startsWith(href));
+  const places: Place[] = [];
+  const add = (href: string, icon: React.ReactNode, name: string, count?: number) =>
+    places.push({ href, icon, name, on: on(href), count: count || undefined });
+  if (answer) add("/", <ListVideo />, "Queue", view?.window.length);
+  if (review) add("/review", <Eye />, "Second look", view?.held ?? held.data?.length);
+  if (watch) add("/fyi", <Megaphone />, "FYI", view?.fyi);
+  if (watch) add("/record", <RotateCcwClock />, "Record");
+  for (const page of pages) add(`/p/${page.id}`, <FileText />, page.name);
+  if (watch || answer || review) add("/settings", <Settings />, "Settings");
+  return places;
 }
 
 /** True when the menu holds something new for the person: an offer or a new version. */
@@ -983,18 +1031,12 @@ export function MenuSheet({
   const review = can(me.scopes, "review");
   const watch = can(me.scopes, "watch");
   const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
-  const held = useQuery({
-    queryKey: keys.held,
-    queryFn: async () => (await client.held()).asks,
-    enabled: review && !answer,
-  });
+  const places = usePlaces(me, pages);
   const close = () => {
     setDeck({ menu: false });
     setPutBack(false);
   };
-  const active = (href: string) => (href === "/" ? location === "/" : location.startsWith(href));
   const view = queue.data;
-  const heldCount = view?.held ?? held.data?.length ?? 0;
 
   // "-" opens the menu on the desk, wherever the page is; inside, it closes it.
   useKeys((event, inText) => {
@@ -1133,88 +1175,29 @@ export function MenuSheet({
             <ProjectList answer={answer} deck={!desk} />
           </section>
         )}
-        <nav className="flex flex-col pt-1.5">
-          {answer && (
-            <MenuItem
-              href="/"
-              icon={<ListVideo />}
-              name="Queue"
-              on={active("/")}
-              onPick={close}
-              desk={desk}
-              right={
-                onScreen !== null && active("/") ? (
-                  <span className="font-mono text-[13px] text-dim">#{onScreen} on screen</span>
-                ) : undefined
-              }
-            />
-          )}
-          {review && (
-            <MenuItem
-              href="/review"
-              icon={<Eye />}
-              name="Second look"
-              on={active("/review")}
-              onPick={close}
-              desk={desk}
-              right={
-                heldCount > 0 ? (
-                  <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
-                    {heldCount}
-                  </span>
-                ) : undefined
-              }
-            />
-          )}
-          {watch && (
-            <MenuItem
-              href="/fyi"
-              icon={<Megaphone />}
-              name="FYI"
-              on={active("/fyi")}
-              onPick={close}
-              desk={desk}
-              right={
-                view && view.fyi > 0 ? (
-                  <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
-                    {view.fyi}
-                  </span>
-                ) : undefined
-              }
-            />
-          )}
-          {watch && (
-            <MenuItem
-              href="/record"
-              icon={<RotateCcwClock />}
-              name="Record"
-              on={active("/record")}
-              onPick={close}
-              desk={desk}
-            />
-          )}
-          {pages.map((page) => (
-            <MenuItem
-              key={page.id}
-              href={`/p/${page.id}`}
-              icon={<FileText />}
-              name={page.name}
-              on={active(`/p/${page.id}`)}
-              onPick={close}
-              desk={desk}
-            />
-          ))}
-          {(watch || answer || review) && (
-            <MenuItem
-              href="/settings"
-              icon={<Settings />}
-              name="Settings"
-              on={active("/settings")}
-              onPick={close}
-              desk={desk}
-            />
-          )}
-        </nav>
+        {!desk && (
+          <nav className="flex flex-col pt-1.5">
+            {places.map((place) => (
+              <MenuItem
+                key={place.href}
+                href={place.href}
+                icon={place.icon}
+                name={place.name}
+                on={place.on}
+                onPick={close}
+                right={
+                  place.href === "/" ? (
+                    onScreen !== null && place.on ? (
+                      <span className="font-mono text-[13px] text-dim">#{onScreen} on screen</span>
+                    ) : undefined
+                  ) : place.count ? (
+                    <Badge n={place.count} />
+                  ) : undefined
+                }
+              />
+            ))}
+          </nav>
+        )}
         {updated && !desk && (
           <button
             type="button"
