@@ -473,6 +473,220 @@ function AskScreen({
   };
 
   const sideways = layout === "deck-landscape";
+  const { busy, tapped, pressed } = a;
+  const choices = ask.choices.length > 0;
+  const withText = text.trim() !== "";
+  const showField = typing || !choices || withText;
+  const [tall, setTall] = useState(false);
+  const deskAnswers = (
+    <div
+      data-waiting={a.waiting ? "" : undefined}
+      className="arrive flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3"
+    >
+      <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
+      <Choices a={a} desk />
+      {choices && (
+        <DeskRow k={KEYS.none} onClick={a.none} disabled={busy} pressed={pressed === "none"}>
+          None of these
+        </DeskRow>
+      )}
+      <label
+        data-pressed={pressed === "text" ? "" : undefined}
+        data-tapped={tapped ? "" : undefined}
+        className={cn(
+          "answer flex w-full items-center gap-3 rounded-lg border px-3 has-disabled:cursor-progress",
+          choices ? "min-h-11" : "min-h-[52px]",
+          typing ? "field-open" : "border-line bg-raised hover:border-dim",
+          tall && "items-start py-1",
+        )}
+      >
+        <Key className={cn("h-6 min-w-6 text-xs", tall && "mt-2")}>{KEYS.text}</Key>
+        <LineField
+          a={a}
+          onTall={setTall}
+          lines={6}
+          placeholder={
+            choices ? (typing ? "A line, alone or with a choice" : "Write a line") : "Your answer"
+          }
+          className={cn(
+            "min-w-0 flex-1 bg-transparent py-[9px] text-[15px] leading-[22px] outline-none",
+            // Until it is used, the line reads as the row "Write a line"; open, as a field
+            // whose placeholder is plainly a placeholder.
+            choices && !typing
+              ? "cursor-pointer placeholder:text-foreground"
+              : "placeholder:text-dim placeholder:italic",
+          )}
+        />
+        {a.text.trim() !== "" && (
+          <button
+            type="button"
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={a.sendText}
+            disabled={busy}
+            className={cn(
+              "shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground",
+              tall && "mb-1.5 self-end",
+            )}
+          >
+            Send
+          </button>
+        )}
+      </label>
+      <DeskRow
+        k={KEYS.notNow}
+        onClick={a.notNow}
+        disabled={busy}
+        pressed={pressed === "notNow"}
+        icon={<Clock />}
+        className="mt-1"
+      >
+        Not now
+      </DeskRow>
+      {/* While writing, the keys for the line take the foot's place, so nothing above moves. */}
+      <KeysFoot
+        context={{ mode: "queue", choices: ask.choices.length, files: ask.files.length }}
+        instead={
+          typing ? (
+            <span className={cn("flex items-center gap-x-3", tapped && "tap-in")}>
+              <span className="flex items-center gap-1.5">
+                <Key>{KEYS.submit}</Key> send
+              </span>
+              {choices && (
+                <span className="flex items-center gap-1.5">
+                  <Key>Alt</Key>
+                  <Key>{choiceKey(0)}</Key> with a choice
+                </span>
+              )}
+              <span className="flex items-center gap-1.5">
+                <Key>{KEYS.blur}</Key> leave
+              </span>
+            </span>
+          ) : undefined
+        }
+      />
+    </div>
+  );
+  // The field stays mounted throughout, so a tap that focuses it opens the keyboard at once.
+  const deckAnswers = (
+    <div
+      data-waiting={a.waiting ? "" : undefined}
+      className={cn(
+        "flex flex-col",
+        sideways
+          ? "gap-1.5 pt-1.5 pr-0 pb-1 pl-3.5"
+          : "gap-2 border-t border-line bg-surface px-4 pt-3 pb-[calc(0.5rem+var(--deck-bottom))]",
+        typing && !sideways && "pt-2.5 pb-2.5",
+      )}
+    >
+      {!typing && (
+        <>
+          <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
+          {!choices && (
+            <p className="text-[13px] text-dim">No named choices. Answer with a line.</p>
+          )}
+          <Choices a={a} compact={sideways} />
+        </>
+      )}
+      <label
+        data-pressed={pressed === "text" ? "" : undefined}
+        data-tapped={tapped ? "" : undefined}
+        className={cn(
+          showField ? "answer flex items-center gap-2 rounded-lg border pr-1.5 pl-3.5" : "sr-only",
+          typing ? "field-open min-h-[52px]" : "min-h-12 border-line bg-raised",
+          tall && "items-end py-1",
+        )}
+      >
+        {!typing && <PenLine className={cn("size-[18px] shrink-0 text-dim", tall && "mb-3")} />}
+        <LineField
+          a={a}
+          onTall={setTall}
+          lines={5}
+          placeholder={choices ? "A line, alone or with a choice" : "Your answer"}
+          className="min-w-0 flex-1 bg-transparent py-2.5 text-base leading-6 outline-none placeholder:text-dim"
+        />
+        {typing && (
+          <button
+            type="button"
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={a.sendText}
+            disabled={busy || !withText}
+            className={cn(
+              "flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-key px-3 text-sm font-semibold text-key-foreground disabled:cursor-progress",
+              !busy && "disabled:opacity-40",
+            )}
+          >
+            <Send className="size-4" />
+            Send
+          </button>
+        )}
+      </label>
+      {typing && choices && (
+        <div className={cn("flex items-center gap-2", tapped && "tap-in")}>
+          <span className="mr-0.5 shrink-0 text-xs text-dim">or with</span>
+          {ask.choices.map((_, index) => (
+            <button
+              key={index}
+              type="button"
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={() => a.choose(index)}
+              disabled={busy}
+              data-pressed={pressed === `choice:${index}` ? "" : undefined}
+              className="answer press flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-sm disabled:cursor-progress"
+            >
+              <span className="font-mono text-[13px] font-semibold text-key">
+                {choiceKey(index)}
+              </span>
+              <span className="truncate">{choiceName(ask, index)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {!typing && (
+        <div className={cn("flex", sideways ? "gap-1.5" : "gap-2")}>
+          {[
+            choices && {
+              icon: <Ban />,
+              label: sideways ? "None" : "None of these",
+              k: KEYS.none,
+              act: a.none,
+              which: "none",
+            },
+            choices && {
+              icon: <PenLine />,
+              label: sideways ? "Write" : "Write a line",
+              k: KEYS.text,
+              act: () => a.input.current?.focus(),
+            },
+            { icon: <Clock />, label: "Not now", k: KEYS.notNow, act: a.notNow, which: "notNow" },
+          ].map(
+            (cell) =>
+              cell && (
+                <button
+                  key={cell.k}
+                  type="button"
+                  onClick={cell.act}
+                  disabled={busy}
+                  data-pressed={cell.which && pressed === cell.which ? "" : undefined}
+                  className={cn(
+                    "answer press relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line bg-raised px-1 text-foreground active:border-dim active:bg-line disabled:cursor-progress [&_svg]:size-[19px]",
+                    sideways
+                      ? "min-h-[52px] text-[11.5px] [&_svg]:size-[17px]"
+                      : "min-h-14 text-[12.5px]",
+                  )}
+                >
+                  <Key className="absolute top-1 right-1">{cell.k}</Key>
+                  {cell.icon}
+                  <span className="truncate">{cell.label}</span>
+                </button>
+              ),
+          )}
+        </div>
+      )}
+    </div>
+  );
   const root = useRef<HTMLDivElement>(null);
   const room = useSize(root);
   const panel = useRef<HTMLDivElement>(null);
@@ -480,7 +694,7 @@ function AskScreen({
   const position = <Along index={screen.index} count={screen.strip.length} onMove={onMove} />;
   const foot = (
     <div ref={panel} className="arrive shrink-0">
-      <DeckAnswers a={a} compact={sideways} />
+      {deckAnswers}
     </div>
   );
   const stageRoom = Math.max(0, room.height - 48 - panelSize.height - (typing ? 52 : 76));
@@ -585,7 +799,7 @@ function AskScreen({
                     <PluginPanels slot="queue.side" />
                   </div>
                 </div>
-                <DeskAnswers a={a} />
+                {deskAnswers}
               </>
             }
           />
@@ -705,230 +919,7 @@ function LineField({
 /** Keeps the field focused while a button under the thumb is pressed. */
 const keepFocus = (event: React.PointerEvent | React.MouseEvent) => event.preventDefault();
 
-function DeskAnswers({ a }: { a: Answers }) {
-  const { ask, busy, typing, tapped, pressed } = a;
-  const choices = ask.choices.length > 0;
-  const [tall, setTall] = useState(false);
-  return (
-    <div
-      data-waiting={a.waiting ? "" : undefined}
-      className="arrive flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3"
-    >
-      <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
-      <Choices a={a} desk />
-      {choices && (
-        <DeskRow k={KEYS.none} onClick={a.none} disabled={busy} pressed={pressed === "none"}>
-          None of these
-        </DeskRow>
-      )}
-      <label
-        data-pressed={pressed === "text" ? "" : undefined}
-        data-tapped={tapped ? "" : undefined}
-        className={cn(
-          "answer flex w-full items-center gap-3 rounded-lg border px-3 has-disabled:cursor-progress",
-          choices ? "min-h-11" : "min-h-[52px]",
-          typing ? "field-open" : "border-line bg-raised hover:border-dim",
-          tall && "items-start py-1",
-        )}
-      >
-        <Key className={cn("h-6 min-w-6 text-xs", tall && "mt-2")}>{KEYS.text}</Key>
-        <LineField
-          a={a}
-          onTall={setTall}
-          lines={6}
-          placeholder={
-            choices ? (typing ? "A line, alone or with a choice" : "Write a line") : "Your answer"
-          }
-          className={cn(
-            "min-w-0 flex-1 bg-transparent py-[9px] text-[15px] leading-[22px] outline-none",
-            // Until it is used, the line reads as the row "Write a line"; open, as a field
-            // whose placeholder is plainly a placeholder.
-            choices && !typing
-              ? "cursor-pointer placeholder:text-foreground"
-              : "placeholder:text-dim placeholder:italic",
-          )}
-        />
-        {a.text.trim() !== "" && (
-          <button
-            type="button"
-            onPointerDown={keepFocus}
-            onMouseDown={keepFocus}
-            onClick={a.sendText}
-            disabled={busy}
-            className={cn(
-              "shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground",
-              tall && "mb-1.5 self-end",
-            )}
-          >
-            Send
-          </button>
-        )}
-      </label>
-      <DeskRow
-        k={KEYS.notNow}
-        onClick={a.notNow}
-        disabled={busy}
-        pressed={pressed === "notNow"}
-        icon={<Clock />}
-        className="mt-1"
-      >
-        Not now
-      </DeskRow>
-      {/* While writing, the keys for the line take the foot's place, so nothing above moves. */}
-      <KeysFoot
-        context={{ mode: "queue", choices: ask.choices.length, files: ask.files.length }}
-        instead={
-          typing ? (
-            <span className={cn("flex items-center gap-x-3", tapped && "tap-in")}>
-              <span className="flex items-center gap-1.5">
-                <Key>{KEYS.submit}</Key> send
-              </span>
-              {choices && (
-                <span className="flex items-center gap-1.5">
-                  <Key>Alt</Key>
-                  <Key>{choiceKey(0)}</Key> with a choice
-                </span>
-              )}
-              <span className="flex items-center gap-1.5">
-                <Key>{KEYS.blur}</Key> leave
-              </span>
-            </span>
-          ) : undefined
-        }
-      />
-    </div>
-  );
-}
-
 const SIDE_COLUMN = 216;
-
-/** The field stays mounted throughout, so a tap that focuses it opens the keyboard at once. */
-function DeckAnswers({ a, compact }: { a: Answers; compact: boolean }) {
-  const { ask, busy, typing, tapped, pressed } = a;
-  const choices = ask.choices.length > 0;
-  const withText = a.text.trim() !== "";
-  const showField = typing || !choices || withText;
-  const [tall, setTall] = useState(false);
-  return (
-    <div
-      data-waiting={a.waiting ? "" : undefined}
-      className={cn(
-        "flex flex-col",
-        compact
-          ? "gap-1.5 pt-1.5 pr-0 pb-1 pl-3.5"
-          : "gap-2 border-t border-line bg-surface px-4 pt-3 pb-[calc(0.5rem+var(--deck-bottom))]",
-        typing && !compact && "pt-2.5 pb-2.5",
-      )}
-    >
-      {!typing && (
-        <>
-          <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
-          {!choices && (
-            <p className="text-[13px] text-dim">No named choices. Answer with a line.</p>
-          )}
-          <Choices a={a} compact={compact} />
-        </>
-      )}
-      <label
-        data-pressed={pressed === "text" ? "" : undefined}
-        data-tapped={tapped ? "" : undefined}
-        className={cn(
-          showField ? "answer flex items-center gap-2 rounded-lg border pr-1.5 pl-3.5" : "sr-only",
-          typing ? "field-open min-h-[52px]" : "min-h-12 border-line bg-raised",
-          tall && "items-end py-1",
-        )}
-      >
-        {!typing && <PenLine className={cn("size-[18px] shrink-0 text-dim", tall && "mb-3")} />}
-        <LineField
-          a={a}
-          onTall={setTall}
-          lines={5}
-          placeholder={choices ? "A line, alone or with a choice" : "Your answer"}
-          className="min-w-0 flex-1 bg-transparent py-2.5 text-base leading-6 outline-none placeholder:text-dim"
-        />
-        {typing && (
-          <button
-            type="button"
-            onPointerDown={keepFocus}
-            onMouseDown={keepFocus}
-            onClick={a.sendText}
-            disabled={busy || !withText}
-            className={cn(
-              "flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-key px-3 text-sm font-semibold text-key-foreground disabled:cursor-progress",
-              !busy && "disabled:opacity-40",
-            )}
-          >
-            <Send className="size-4" />
-            Send
-          </button>
-        )}
-      </label>
-      {typing && choices && (
-        <div className={cn("flex items-center gap-2", tapped && "tap-in")}>
-          <span className="mr-0.5 shrink-0 text-xs text-dim">or with</span>
-          {ask.choices.map((_, index) => (
-            <button
-              key={index}
-              type="button"
-              onPointerDown={keepFocus}
-              onMouseDown={keepFocus}
-              onClick={() => a.choose(index)}
-              disabled={busy}
-              data-pressed={pressed === `choice:${index}` ? "" : undefined}
-              className="answer press flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-sm disabled:cursor-progress"
-            >
-              <span className="font-mono text-[13px] font-semibold text-key">
-                {choiceKey(index)}
-              </span>
-              <span className="truncate">{choiceName(ask, index)}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {!typing && (
-        <div className={cn("flex", compact ? "gap-1.5" : "gap-2")}>
-          {[
-            choices && {
-              icon: <Ban />,
-              label: compact ? "None" : "None of these",
-              k: KEYS.none,
-              act: a.none,
-              which: "none",
-            },
-            choices && {
-              icon: <PenLine />,
-              label: compact ? "Write" : "Write a line",
-              k: KEYS.text,
-              act: () => a.input.current?.focus(),
-            },
-            { icon: <Clock />, label: "Not now", k: KEYS.notNow, act: a.notNow, which: "notNow" },
-          ].map(
-            (cell) =>
-              cell && (
-                <button
-                  key={cell.k}
-                  type="button"
-                  onClick={cell.act}
-                  disabled={busy}
-                  data-pressed={cell.which && pressed === cell.which ? "" : undefined}
-                  className={cn(
-                    "answer press relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line bg-raised px-1 text-foreground active:border-dim active:bg-line disabled:cursor-progress [&_svg]:size-[19px]",
-                    compact
-                      ? "min-h-[52px] text-[11.5px] [&_svg]:size-[17px]"
-                      : "min-h-14 text-[12.5px]",
-                  )}
-                >
-                  <Key className="absolute top-1 right-1">{cell.k}</Key>
-                  {cell.icon}
-                  <span className="truncate">{cell.label}</span>
-                </button>
-              ),
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** How much of the deck's lists shows under the empty queue's words, as a hint to scroll. */
 const PEEK = 76;
