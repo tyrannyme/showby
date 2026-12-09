@@ -249,7 +249,23 @@ export interface SheetContext {
   readOnly?: boolean;
 }
 
-const press = (key: string, extra: Partial<KeyPress> = {}): KeyPress => ({ key, ...extra });
+type Press = SheetRow["presses"][number];
+
+/** One press behind a row of the sheet, and the action the map should give it. */
+const press = (key: string, action: Press["action"], extra: Partial<Press> = {}): Press => ({
+  press: { key },
+  action,
+  ...extra,
+});
+/** The same, typed while the line has focus. */
+const typed = (key: string, action: Press["action"]): Press => press(key, action, { inText: true });
+
+const row = (keys: string[], what: string, presses: Press[], extra: Partial<SheetRow> = {}) => ({
+  keys,
+  what,
+  presses,
+  ...extra,
+});
 
 /**
  * Every key the page answers to here, grouped as the sheet shows them. Built
@@ -260,174 +276,99 @@ export function keySheet(context: SheetContext): SheetGroup[] {
   const groups: SheetGroup[] = [];
   const letters = Array.from({ length: Math.min(context.choices, 9) }, (_, i) => choiceKey(i));
   if (context.mode === "queue" && !context.readOnly) {
-    const answer: SheetRow[] = [];
-    if (letters.length > 0) {
-      answer.push({
-        keys: letters,
-        what: "choose",
-        answer: true,
-        presses: letters.map((letter) => ({
-          press: press(letter.toLowerCase()),
-          action: "choice",
-        })),
-      });
-      answer.push({
-        keys: [KEYS.none],
-        what: "none of these",
-        presses: [{ press: press("0"), action: "none" }],
-      });
-    }
-    answer.push({
-      keys: [KEYS.text, KEYS.submit],
-      what: "write a line, send",
-      presses: [
-        { press: press("/"), action: "text" },
-        { press: press("Enter"), inText: true, action: "submitText" },
+    const choices = letters.length > 0;
+    const altA = { press: { key: "a", altKey: true, code: "KeyA" }, inText: true };
+    groups.push({
+      title: "Answer",
+      rows: [
+        ...(choices
+          ? [
+              row(
+                letters,
+                "choose",
+                letters.map((letter) => press(letter.toLowerCase(), "choice")),
+                { answer: true },
+              ),
+              row([KEYS.none], "none of these", [press("0", "none")]),
+            ]
+          : []),
+        row([KEYS.text, KEYS.submit], "write a line, send", [
+          press("/", "text"),
+          typed("Enter", "submitText"),
+        ]),
+        ...(choices
+          ? [row(["Alt", letters[0]!], "send with a choice", [press("a", "choice", altA)])]
+          : []),
+        row([KEYS.blur], "leave the line", [typed("Escape", "blur")]),
+        row([KEYS.notNow], "not now", [press("Backspace", "notNow")]),
       ],
     });
-    if (letters.length > 0) {
-      answer.push({
-        keys: ["Alt", letters[0]!],
-        what: "send with a choice",
-        presses: [
-          { press: press("a", { altKey: true, code: "KeyA" }), inText: true, action: "choice" },
-        ],
-      });
-    }
-    answer.push({
-      keys: [KEYS.blur],
-      what: "leave the line",
-      presses: [{ press: press("Escape"), inText: true, action: "blur" }],
-    });
-    answer.push({
-      keys: [KEYS.notNow],
-      what: "not now",
-      presses: [{ press: press("Backspace"), action: "notNow" }],
-    });
-    groups.push({ title: "Answer", rows: answer });
   }
   if (context.mode === "review" && !context.readOnly) {
     groups.push({
       title: "Second look",
       rows: [
-        {
-          keys: [KEYS.release],
-          what: "release to the queue",
-          answer: true,
-          presses: [{ press: press("r"), action: "release" }],
-        },
-        {
-          keys: [KEYS.reword],
-          what: "reword, then release",
-          presses: [{ press: press("e"), action: "reword" }],
-        },
-        {
-          keys: [KEYS.return],
-          what: "return with a reason",
-          presses: [{ press: press("x"), action: "return" }],
-        },
-        {
-          keys: [KEYS.submit, KEYS.blur],
-          what: "send, cancel",
-          presses: [
-            { press: press("Enter"), inText: true, action: "submitText" },
-            { press: press("Escape"), inText: true, action: "blur" },
-          ],
-        },
+        row([KEYS.release], "release to the queue", [press("r", "release")], { answer: true }),
+        row([KEYS.reword], "reword, then release", [press("e", "reword")]),
+        row([KEYS.return], "return with a reason", [press("x", "return")]),
+        row([KEYS.submit, KEYS.blur], "send, cancel", [
+          typed("Enter", "submitText"),
+          typed("Escape", "blur"),
+        ]),
       ],
     });
   }
   groups.push({
     title: "Play",
     rows: [
-      {
-        keys: [KEYS.playPause],
-        what: "play, pause",
-        presses: [{ press: press(" "), action: "playPause" }],
-      },
-      {
-        keys: [KEYS.seekBack, KEYS.seekForward],
-        what: "seek 1 s, with ⇧ 5 s",
-        presses: [
-          { press: press("ArrowLeft"), action: "seek" },
-          { press: press("ArrowRight", { shiftKey: true }), action: "seek" },
-        ],
-      },
-      {
-        keys: [KEYS.stepBack, KEYS.stepForward],
-        what: "frame back, forward",
-        presses: [
-          { press: press(","), action: "step" },
-          { press: press("."), action: "step" },
-        ],
-      },
-      {
-        keys: [KEYS.slower, KEYS.faster],
-        what: "slower, faster",
-        presses: [
-          { press: press("<"), action: "rate" },
-          { press: press(">"), action: "rate" },
-        ],
-      },
-      { keys: [KEYS.loop], what: "loop", presses: [{ press: press(";"), action: "loop" }] },
+      row([KEYS.playPause], "play, pause", [press(" ", "playPause")]),
+      row([KEYS.seekBack, KEYS.seekForward], "seek 1 s, with ⇧ 5 s", [
+        press("ArrowLeft", "seek"),
+        press("ArrowRight", "seek", { press: { key: "ArrowRight", shiftKey: true } }),
+      ]),
+      row([KEYS.stepBack, KEYS.stepForward], "frame back, forward", [
+        press(",", "step"),
+        press(".", "step"),
+      ]),
+      row([KEYS.slower, KEYS.faster], "slower, faster", [press("<", "rate"), press(">", "rate")]),
+      row([KEYS.loop], "loop", [press(";", "loop")]),
     ],
   });
-  const look: SheetRow[] = [];
-  if (context.files > 1) {
-    const numbers = Array.from({ length: Math.min(context.files, 9) }, (_, i) => String(i + 1));
-    look.push({
-      keys: numbers,
-      what: "show a file",
-      presses: numbers.map((n) => ({ press: press(n), action: "file" })),
-    });
-    look.push({
-      keys: [KEYS.layout],
-      what: "switch between tabs and side by side",
-      presses: [{ press: press("\\"), action: "layout" }],
-    });
-  }
-  look.push({
-    keys: [KEYS.full],
-    what: "full size, and back",
-    presses: [{ press: press("Enter"), action: "full" }],
-  });
-  look.push({
-    keys: [KEYS.zoomOut, KEYS.zoomIn],
-    what: "zoom, in full size",
-    view: true,
-    presses: [
-      { press: press("-"), action: "zoom" },
-      { press: press("+"), action: "zoom" },
+  const numbers = Array.from({ length: Math.min(context.files, 9) }, (_, i) => String(i + 1));
+  const view = { view: true };
+  groups.push({
+    title: "Look",
+    rows: [
+      ...(context.files > 1
+        ? [
+            row(
+              numbers,
+              "show a file",
+              numbers.map((n) => press(n, "file")),
+            ),
+            row([KEYS.layout], "switch between tabs and side by side", [press("\\", "layout")]),
+          ]
+        : []),
+      row([KEYS.full], "full size, and back", [press("Enter", "full")]),
+      row(
+        [KEYS.zoomOut, KEYS.zoomIn],
+        "zoom, in full size",
+        [press("-", "zoom"), press("+", "zoom")],
+        view,
+      ),
+      row([KEYS.actual], "picture at 1:1, in full size", [press("\\", "actual")], view),
     ],
   });
-  look.push({
-    keys: [KEYS.actual],
-    what: "picture at 1:1, in full size",
-    view: true,
-    presses: [{ press: press("\\"), action: "actual" }],
+  const move = context.mode === "review" ? "previous, next held ask" : "previous, next ask";
+  groups.push({
+    title: "Move",
+    rows: [
+      ...(context.readOnly
+        ? []
+        : [row([KEYS.previous, KEYS.next], move, [press("[", "move"), press("]", "move")])]),
+      row([KEYS.menu], "menu: places, projects", [press("-", "menu")]),
+      row([KEYS.keys], "this sheet", [press("?", "keys", { press: { key: "?", shiftKey: true } })]),
+    ],
   });
-  groups.push({ title: "Look", rows: look });
-  const move: SheetRow[] = [];
-  if (!context.readOnly) {
-    move.push({
-      keys: [KEYS.previous, KEYS.next],
-      what: context.mode === "review" ? "previous, next held ask" : "previous, next ask",
-      presses: [
-        { press: press("["), action: "move" },
-        { press: press("]"), action: "move" },
-      ],
-    });
-  }
-  move.push({
-    keys: [KEYS.menu],
-    what: "menu: places, projects",
-    presses: [{ press: press("-"), action: "menu" }],
-  });
-  move.push({
-    keys: [KEYS.keys],
-    what: "this sheet",
-    presses: [{ press: press("?", { shiftKey: true }), action: "keys" }],
-  });
-  groups.push({ title: "Move", rows: move });
   return groups;
 }

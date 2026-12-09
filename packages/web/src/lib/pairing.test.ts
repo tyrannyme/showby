@@ -7,7 +7,6 @@ import {
   endingQuestion,
   endsDevice,
   howWords,
-  madeByWords,
   makerWords,
   offersSettings,
   PAIRING_MS,
@@ -105,24 +104,8 @@ describe("devices and what goes with them", () => {
     expect(stateOf({ state: "lapsed" })).toBe("lapsed");
     expect(stateOf({ state: "something new" })).toBe("live");
     expect(descendantsOf({})).toBe(0);
-    expect(descendantsOf({ descendants: "3" })).toBe(0);
-    expect(madeByWords({})).toBeNull();
     expect(stateWords("live")).toBeNull();
     expect(stateWords("left")).toBe("Signed out");
-  });
-
-  test("where a device came from, including a maker that has since left", () => {
-    expect(madeByWords({ madeBy: { kind: "person" } })).toBe("from the person token");
-    expect(madeByWords({ madeBy: { kind: "token", label: "orchestrator" } })).toBe(
-      "from the token orchestrator",
-    );
-    expect(madeByWords({ madeBy: { kind: "session", label: "Chrome on Mac" } })).toBe(
-      "from Chrome on Mac",
-    );
-    expect(
-      madeByWords({ madeBy: { kind: "session", label: "Chrome on Mac", state: "left" } }),
-    ).toBe("from Chrome on Mac, now signed out");
-    expect(madeByWords({ madeBy: { kind: "passkey" } })).toBe("from a passkey");
   });
 
   test("how a device got in and from what reads as one phrase", () => {
@@ -135,6 +118,18 @@ describe("devices and what goes with them", () => {
     );
     expect(howWords({ via: "passkey", madeBy: { kind: "passkey", label: "Pixel" } })).toBe(
       "with the passkey Pixel",
+    );
+    expect(
+      howWords({
+        via: "pairing",
+        madeBy: { kind: "session", label: "Chrome on Mac", state: "left" },
+      }),
+    ).toBe("with a code or link from Chrome on Mac, now signed out");
+    expect(howWords({ via: "pairing", madeBy: { kind: "passkey" } })).toBe(
+      "with a code or link from a passkey",
+    );
+    expect(howWords({ via: "pairing", madeBy: { kind: "person" } })).toBe(
+      "with a code or link from the person token",
     );
     expect(howWords({ via: "pairing" })).toBe("with a code or link");
   });
@@ -207,7 +202,7 @@ describe("devices and what goes with them", () => {
       ],
       passkeys: [{ id: 7, madeBy: { kind: "session", id: 2 } }],
       tokens: [{ id: 9, madeBy: { kind: "session", id: 1 } }],
-    };
+    } as const;
     expect(belowOf({ kind: "session", id: 1 }, rows)).toEqual({
       devices: 2,
       passkeys: 1,
@@ -248,7 +243,7 @@ describe("devices and what goes with them", () => {
         { id: 3, madeBy: { kind: "passkey", id: 7 } },
       ],
       passkeys: [{ id: 7, madeBy: { kind: "session", id: 2 } }],
-    };
+    } as const;
     expect(endsDevice({ kind: "session", id: 1 }, 3, rows)).toBe(true);
     expect(endsDevice({ kind: "passkey", id: 7 }, 3, rows)).toBe(true);
     expect(endsDevice({ kind: "session", id: 3 }, 3, rows)).toBe(true);
