@@ -106,27 +106,21 @@ function render(list) {
         return node;
       }
       case "table": {
-        /** @param {Inline[]} content @param {number} i @param {"th" | "td"} tag */
-        const cell = (content, i, tag) => {
-          const node = h(tag, inlines(content));
-          const align = block.align[i];
-          if (align) node.style.textAlign = align;
-          return node;
-        };
-        const head = h("thead", [
+        /** @param {Inline[][]} cells @param {"th" | "td"} tag */
+        const row = (cells, tag) =>
           h(
             "tr",
-            block.head.map((c, i) => cell(c, i, "th")),
-          ),
-        ]);
+            cells.map((content, i) => {
+              const node = h(tag, inlines(content));
+              const align = block.align[i];
+              if (align) node.style.textAlign = align;
+              return node;
+            }),
+          );
+        const head = h("thead", [row(block.head, "th")]);
         const body = h(
           "tbody",
-          block.rows.map((row) =>
-            h(
-              "tr",
-              row.map((c, i) => cell(c, i, "td")),
-            ),
-          ),
+          block.rows.map((cells) => row(cells, "td")),
         );
         return h("table", [head, body]);
       }

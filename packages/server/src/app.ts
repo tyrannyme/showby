@@ -70,7 +70,7 @@ export function createApp(deps: AppDeps): App {
   // The change bus: listeners from the host, and requests held open by `wait`.
   const listeners = new Set<(seq: number) => void>();
   const waiters = new Set<() => void>();
-  let seen = safeLastSeq();
+  let seen = core.lastSeq();
 
   const notifier = createNotifier({
     core,
@@ -81,14 +81,6 @@ export function createApp(deps: AppDeps): App {
     timeoutMs: deps.pushTimeoutMs,
     wait: deps.pushWait,
   });
-
-  function safeLastSeq(): number {
-    try {
-      return core.lastSeq();
-    } catch {
-      return 0;
-    }
-  }
 
   /** Tell waiters and listeners about a change; unless told not to, the notifier looks too. */
   function noticeChanges(notify = true) {
