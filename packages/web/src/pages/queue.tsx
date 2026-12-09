@@ -846,44 +846,6 @@ function DeckAsk({
 /** The width the answers keep on a phone on its side. */
 const SIDE_COLUMN = 216;
 
-/** One of the three cells under the choices: None of these, Write a line, Not now. */
-function Cell({
-  a,
-  compact,
-  icon,
-  label,
-  k,
-  onClick,
-  which,
-}: {
-  a: Answers;
-  compact: boolean;
-  icon: React.ReactNode;
-  label: string;
-  /** Its key, shown as a key where there is a keyboard (a narrow desk window). */
-  k: string;
-  onClick: () => void;
-  /** The answer it gives, which looks pressed at once when given. */
-  which?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={a.busy}
-      data-pressed={which && a.pressed === which ? "" : undefined}
-      className={cn(
-        "answer press relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line bg-raised px-1 text-foreground active:border-dim active:bg-line disabled:cursor-progress [&_svg]:size-[19px]",
-        compact ? "min-h-[52px] text-[11.5px] [&_svg]:size-[17px]" : "min-h-14 text-[12.5px]",
-      )}
-    >
-      <Key className="absolute top-1 right-1">{k}</Key>
-      {icon}
-      <span className="truncate">{label}</span>
-    </button>
-  );
-}
-
 /**
  * The answers under the thumb. While writing, the choices sit beside the field,
  * so a line can go with a choice. The field stays mounted throughout, so a tap
@@ -973,36 +935,43 @@ function DeckAnswers({ a, compact }: { a: Answers; compact: boolean }) {
       )}
       {!typing && (
         <div className={cn("flex", compact ? "gap-1.5" : "gap-2")}>
-          {choices && (
-            <Cell
-              a={a}
-              compact={compact}
-              icon={<Ban />}
-              label={compact ? "None" : "None of these"}
-              k={KEYS.none}
-              onClick={a.none}
-              which="none"
-            />
+          {[
+            choices && {
+              icon: <Ban />,
+              label: compact ? "None" : "None of these",
+              k: KEYS.none,
+              act: a.none,
+              which: "none",
+            },
+            choices && {
+              icon: <PenLine />,
+              label: compact ? "Write" : "Write a line",
+              k: KEYS.text,
+              act: () => a.input.current?.focus(),
+            },
+            { icon: <Clock />, label: "Not now", k: KEYS.notNow, act: a.notNow, which: "notNow" },
+          ].map(
+            (cell) =>
+              cell && (
+                <button
+                  key={cell.k}
+                  type="button"
+                  onClick={cell.act}
+                  disabled={busy}
+                  data-pressed={cell.which && pressed === cell.which ? "" : undefined}
+                  className={cn(
+                    "answer press relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line bg-raised px-1 text-foreground active:border-dim active:bg-line disabled:cursor-progress [&_svg]:size-[19px]",
+                    compact
+                      ? "min-h-[52px] text-[11.5px] [&_svg]:size-[17px]"
+                      : "min-h-14 text-[12.5px]",
+                  )}
+                >
+                  <Key className="absolute top-1 right-1">{cell.k}</Key>
+                  {cell.icon}
+                  <span className="truncate">{cell.label}</span>
+                </button>
+              ),
           )}
-          {choices && (
-            <Cell
-              a={a}
-              compact={compact}
-              icon={<PenLine />}
-              label={compact ? "Write" : "Write a line"}
-              k={KEYS.text}
-              onClick={() => a.input.current?.focus()}
-            />
-          )}
-          <Cell
-            a={a}
-            compact={compact}
-            icon={<Clock />}
-            label="Not now"
-            k={KEYS.notNow}
-            onClick={a.notNow}
-            which="notNow"
-          />
         </div>
       )}
     </div>
@@ -1061,57 +1030,67 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
       };
   // Drawn only while the window is empty; any ask in front gets the neutral room.
   const shown = emptyRoom(screen) ? backdrop : undefined;
+  const rows = [
+    snoozed > 0 &&
+      !watch && {
+        icon: <Clock />,
+        name: "Put back",
+        hint: next ? `#${next.id} comes back ${relative(next.snoozedUntil!)}` : "with “not now”",
+        value: snoozed,
+      },
+    review && {
+      icon: <Eye />,
+      name: "Held for a second look",
+      hint: held > 0 ? "waiting for you to release or return" : "nothing held",
+      value: held,
+      onClick: () => navigate("/review"),
+    },
+    watch &&
+      screen.counts.fyi > 0 && {
+        icon: <Megaphone />,
+        name: "FYI",
+        hint: "what your agents did, one line each",
+        value: screen.counts.fyi,
+        onClick: () => navigate("/fyi"),
+      },
+    paused > 0 && {
+      icon: <PauseCircle />,
+      name: "Paused",
+      hint: screen.focus ? `outside the focus on ${screen.focus}` : "in paused projects",
+      value: paused,
+      onClick: watch ? () => setDeck({ menu: true }) : undefined,
+    },
+  ];
   const lists = (
     <>
-      {snoozed > 0 &&
-        (watch ? (
-          <section aria-label="Put back">
-            <ListHead right={snoozed}>Put back</ListHead>
-            <PutBackList />
-          </section>
-        ) : (
-          <EmptyRow
-            icon={<Clock />}
-            name="Put back"
-            hint={
-              next ? `#${next.id} comes back ${relative(next.snoozedUntil!)}` : "with “not now”"
-            }
-            value={snoozed}
-          />
-        ))}
-      {review && (
-        <EmptyRow
-          icon={<Eye />}
-          name="Held for a second look"
-          hint={held > 0 ? "waiting for you to release or return" : "nothing held"}
-          value={held}
-          onClick={() => navigate("/review")}
-        />
+      {snoozed > 0 && watch && (
+        <section aria-label="Put back">
+          <ListHead right={snoozed}>Put back</ListHead>
+          <PutBackList />
+        </section>
       )}
-      {watch && screen.counts.fyi > 0 && (
-        <EmptyRow
-          icon={<Megaphone />}
-          name="FYI"
-          hint="what your agents did, one line each"
-          value={screen.counts.fyi}
-          onClick={() => navigate("/fyi")}
-        />
+      {rows.map(
+        (row) =>
+          row && (
+            <button
+              key={row.name}
+              type="button"
+              disabled={!row.onClick}
+              onClick={row.onClick}
+              className="flex min-h-14 w-full items-center gap-3.5 border-t border-line px-4 text-left disabled:cursor-default [&>svg]:size-5"
+            >
+              <span className="text-dim [&>svg]:size-5">{row.icon}</span>
+              <span className="flex-1 text-base leading-tight">
+                {row.name}
+                <br />
+                <span className="text-[13px] text-dim">{row.hint}</span>
+              </span>
+              <span className="font-mono text-[15px] tabular">{row.value}</span>
+              <ChevronRight className={cn("size-[18px] text-dim", !row.onClick && "invisible")} />
+            </button>
+          ),
       )}
-      {paused > 0 && (
-        <EmptyRow
-          icon={<PauseCircle />}
-          name="Paused"
-          hint={screen.focus ? `outside the focus on ${screen.focus}` : "in paused projects"}
-          value={paused}
-          onClick={watch ? () => setDeck({ menu: true }) : undefined}
-        />
-      )}
-      <div
-        className={cn(
-          (snoozed > 0 || review || paused > 0 || (watch && screen.counts.fyi > 0)) &&
-            "border-t border-line",
-        )}
-      >
+      <div className={cn((snoozed > 0 || rows.some(Boolean)) && "border-t border-line")}>
         <LastAnswers deck={!desk} />
       </div>
     </>
@@ -1174,37 +1153,5 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
         <span className="ml-auto pr-3.5 font-mono text-xs text-foreground">0 in front</span>
       </DeckTop>
     </div>
-  );
-}
-
-function EmptyRow({
-  icon,
-  name,
-  hint,
-  value,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  name: string;
-  hint: string;
-  value: number;
-  onClick?: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={!onClick}
-      onClick={onClick}
-      className="flex min-h-14 w-full items-center gap-3.5 border-t border-line px-4 text-left disabled:cursor-default [&>svg]:size-5"
-    >
-      <span className="text-dim [&>svg]:size-5">{icon}</span>
-      <span className="flex-1 text-base leading-tight">
-        {name}
-        <br />
-        <span className="text-[13px] text-dim">{hint}</span>
-      </span>
-      <span className="font-mono text-[15px] tabular">{value}</span>
-      <ChevronRight className={cn("size-[18px] text-dim", !onClick && "invisible")} />
-    </button>
   );
 }
