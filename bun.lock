@@ -14,7 +14,7 @@
     },
     "apps/cli": {
       "name": "showby",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "bin": {
         "showby": "./src/main.ts",
       },
@@ -26,7 +26,7 @@
     },
     "apps/cloudflare": {
       "name": "@showby/cloudflare",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "dependencies": {
         "@showby/core": "workspace:*",
         "@showby/protocol": "workspace:*",
