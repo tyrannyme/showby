@@ -48,12 +48,8 @@ export interface WakerOptions {
   env?: Record<string, string | undefined>;
   maxAttempts?: number;
   backoffMs?: number;
-  /** Seconds each inbox request may hold when long-polling. */
-  waitSeconds?: number;
   /** How often to look for new wake files. */
   scanMs?: number;
-  /** How often to check every wake even if the server said nothing. */
-  safetyMs?: number;
 }
 
 export interface WakerResult {
@@ -61,8 +57,11 @@ export interface WakerResult {
   failed: number;
 }
 
+/** How often every wake is checked though the server said nothing, and how long a long-poll lasts. */
 const SAFETY_MS = 5 * 60_000;
 const MAX_BACKOFF_MS = 60_000;
+/** Seconds each inbox request may hold when long-polling. */
+const POLL_SECONDS = 25;
 
 export async function runWaker(options: WakerOptions): Promise<WakerResult> {
   const waker = new Waker(options);
@@ -105,7 +104,7 @@ class Waker {
     const servers = new Set(listWaiting(this.o.stateDir).map((stored) => stored.wake.server));
     for (const server of servers) {
       const link = new Link(this, server);
-      await link.tidy().catch((error) => link.tidyFailed(error));
+      await link.tidy();
       await link.check();
     }
     await this.runDue();
@@ -238,17 +237,16 @@ class Link {
     return this.stopped || this.w.stopped;
   }
 
-  tidyFailed(error: unknown): void {
-    this.w.say(`could not look up the asks of the wakes for ${this.server}: ${message(error)}`);
-  }
-
   start(): void {
-    void this.tidy().catch((error) => this.tidyFailed(error));
+    void this.tidy();
     this.connect();
-    this.every(this.w.o.safetyMs ?? SAFETY_MS, async () => {
-      await this.tidy().catch((error) => this.tidyFailed(error));
-      this.poke();
-    });
+    const safety = () =>
+      this.later(SAFETY_MS, async () => {
+        await this.tidy();
+        this.poke();
+        safety();
+      });
+    safety();
   }
 
   stop(): void {
@@ -272,13 +270,6 @@ class Link {
       if (!this.done) then();
     }, ms);
     this.timers.add(timer);
-  }
-
-  private every(ms: number, then: () => Promise<void> | void): void {
-    this.later(ms, async () => {
-      await then();
-      this.every(ms, then);
-    });
   }
 
   private backoff(): number {
@@ -348,8 +339,7 @@ class Link {
     this.w.say(
       `${this.server} answers but its live feed would not open; following its inbox by long-polling for now`,
     );
-    const until = Date.now() + (this.w.o.safetyMs ?? SAFETY_MS);
-    await this.poll(until);
+    await this.poll(Date.now() + SAFETY_MS);
     this.connect();
   }
 
@@ -361,24 +351,8 @@ class Link {
         const lanes = this.lanes();
         if (lanes.length === 0) return;
         const started = Date.now();
-        let failed = false;
-        await Promise.all(
-          lanes.map(async (at) => {
-            try {
-              const { letters } = await this.client.inbox({
-                ...at,
-                wait: this.w.o.waitSeconds ?? 25,
-              });
-              await this.deliver(letters);
-            } catch (error) {
-              failed = true;
-              this.w.say(
-                `could not reach ${this.server} for lane ${at.project}/${at.lane}: ${message(error)}`,
-              );
-            }
-          }),
-        );
-        if (failed) await sleep(this.backoff(), this.w.o.signal);
+        const answered = await Promise.all(lanes.map((at) => this.read(at, POLL_SECONDS)));
+        if (answered.includes(false)) await sleep(this.backoff(), this.w.o.signal);
         // A server that answers at once instead of holding must not make this spin.
         else if (Date.now() - started < 100) await sleep(500, this.w.o.signal);
       }
@@ -400,12 +374,7 @@ class Link {
 
   /** Asks for a check; checks that pile up while one runs become one more. */
   poke(): void {
-    if (this.done || this.polling) return;
-    if (this.checking) {
-      this.again = true;
-      return;
-    }
-    void this.check();
+    if (!this.done && !this.polling) void this.check();
   }
 
   /** Reads each lane's inbox once and runs the wakes whose letter is there. True if the server answered. */
@@ -418,21 +387,25 @@ class Link {
       let ok = true;
       do {
         this.again = false;
-        for (const at of this.lanes()) {
-          try {
-            const { letters } = await this.client.inbox(at);
-            await this.deliver(letters);
-          } catch (error) {
-            ok = false;
-            this.w.say(
-              `could not reach ${this.server} for lane ${at.project}/${at.lane}: ${message(error)}`,
-            );
-          }
-        }
+        for (const at of this.lanes()) if (!(await this.read(at))) ok = false;
       } while (this.again && !this.done);
       return ok;
     })().finally(() => (this.checking = undefined));
     return this.checking;
+  }
+
+  /** Reads a lane's inbox, holding it `wait` seconds if given. False if the server did not answer. */
+  private async read(at: { project: string; lane: string }, wait?: number): Promise<boolean> {
+    try {
+      const { letters } = await this.client.inbox(wait === undefined ? at : { ...at, wait });
+      await this.deliver(letters);
+      return true;
+    } catch (error) {
+      this.w.say(
+        `could not reach ${this.server} for lane ${at.project}/${at.lane}: ${message(error)}`,
+      );
+      return false;
+    }
   }
 
   private async deliver(letters: Letter[]): Promise<void> {
@@ -452,6 +425,14 @@ class Link {
    * watch scope; without it this does nothing.
    */
   async tidy(): Promise<void> {
+    try {
+      await this.tidyEach();
+    } catch (error) {
+      this.w.say(`could not look up the asks of the wakes for ${this.server}: ${message(error)}`);
+    }
+  }
+
+  private async tidyEach(): Promise<void> {
     if (!this.mayWatch) return;
     for (const stored of this.w.waitingFor(this.server)) {
       if (stored.wake.letter || this.done) continue;
@@ -494,8 +475,11 @@ class Link {
     id: number,
   ): Promise<{ id: number; state: string; project: string; lane: string }> {
     let { ask } = await this.client.getAsk({ id });
-    for (let hops = 0; ask.state === "superseded" && ask.replacedBy !== undefined; hops++) {
-      if (hops >= 100) break;
+    for (
+      let hops = 0;
+      hops < 100 && ask.state === "superseded" && ask.replacedBy !== undefined;
+      hops++
+    ) {
       ({ ask } = await this.client.getAsk({ id: ask.replacedBy }));
     }
     return ask;
@@ -503,7 +487,10 @@ class Link {
 
   private drop(key: string, reason: string): void {
     const held = claim(this.w.o.stateDir, key);
-    if (!held) return;
+    if (held) this.retire(held, reason);
+  }
+
+  private retire(held: Claim, reason: string): void {
     held.wake.droppedReason = reason;
     held.wake.finishedAt = new Date().toISOString();
     settle(this.w.o.stateDir, held, "dropped");
@@ -519,10 +506,7 @@ class Link {
     if (!held) return undefined;
     const from = held.wake.askId;
     if (isWaiting(stateDir, next)) {
-      held.wake.droppedReason = `ask ${from} was replaced by ask ${askId}, which has a wake of its own`;
-      held.wake.finishedAt = new Date().toISOString();
-      settle(stateDir, held, "dropped");
-      this.w.say(`dropped the wake for ask ${from}: ${held.wake.droppedReason}`);
+      this.retire(held, `ask ${from} was replaced by ask ${askId}, which has a wake of its own`);
       return undefined;
     }
     held.wake.followed = [...(held.wake.followed ?? []), from];

@@ -115,9 +115,10 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
   checkBinding(options);
   mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
   const lock = acquireLock(options.dataDir);
-  const cleanup: (() => void)[] = [() => lock.release()];
-  const undo = () => {
-    for (const step of cleanup.toReversed()) step();
+  // What to undo, in reverse, on a failed start or on stop.
+  const cleanup: (() => unknown)[] = [() => lock.release()];
+  const undo = async () => {
+    for (const step of cleanup.splice(0).toReversed()) await step();
   };
 
   try {
@@ -263,7 +264,7 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       }
       throw error;
     }
-    cleanup.push(() => void server.stop(true));
+    cleanup.push(() => server.stop(true));
     // Anything that came due while Showby was not running goes out now.
     app.tick().catch(logFailure).finally(schedule);
 
@@ -273,26 +274,18 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       server.publish(LIVE_TOPIC, JSON.stringify({ seq }));
     });
     // A sign-out, a revoked token or a removed passkey closes its live sockets at once.
-    const stopWatchingAccess = app.onAccessEnded(closeEnded);
+    cleanup.push(unsubscribe, app.onAccessEnded(closeEnded), () => {
+      stopping = true;
+      clearTimeout(timer);
+    });
 
     let stopped: Promise<void> | null = null;
     return {
       url: `http://${urlHost(options.hostname)}:${server.port}`,
-      stop() {
-        stopped ??= (async () => {
-          stopping = true;
-          clearTimeout(timer);
-          unsubscribe();
-          stopWatchingAccess();
-          await server.stop(true);
-          sql.close();
-          lock.release();
-        })();
-        return stopped;
-      },
+      stop: () => (stopped ??= undo()),
     };
   } catch (error) {
-    undo();
+    await undo();
     throw error;
   }
 }
