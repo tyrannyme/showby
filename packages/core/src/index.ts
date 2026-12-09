@@ -12,7 +12,6 @@ export {
   type NewPasskey,
   type Parent,
   type SignedIn,
-  type StoredPasskey,
 } from "./devices.ts";
 export { ICON_LIMITS, iconType, type IconType } from "./icons.ts";
 export { backdropType, type BackdropType } from "./backdrops.ts";

@@ -46,7 +46,7 @@ import { createBackdrops, lastAnsweredIds } from "./backdrops.ts";
 import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
-import { base64url, matchesPattern, parse } from "./util.ts";
+import { base64url, matchesPattern, parse, present } from "./util.ts";
 import { computeWindow, type Visibility, type WindowView } from "./window.ts";
 import { mimeFromName } from "./probe/index.ts";
 
@@ -162,17 +162,9 @@ interface PushLogRow {
 }
 
 function toPushLogEntry(row: PushLogRow): PushLogEntry {
-  const entry: PushLogEntry = { id: row.id, at: row.at, kind: row.kind, outcome: row.outcome };
-  if (row.device_id !== null) entry.device = { id: row.device_id, label: row.device_label ?? "" };
-  if (row.attempt !== null) entry.attempt = row.attempt;
-  if (row.service !== null) entry.service = row.service;
-  if (row.status !== null) entry.status = row.status;
-  if (row.error !== null) entry.error = row.error;
-  if (row.ms !== null) entry.ms = row.ms;
-  if (row.asks !== null) entry.asks = row.asks;
-  if (row.next !== null) entry.next = row.next;
-  if (row.viewer !== null) entry.viewer = row.viewer;
-  return entry;
+  const { id, at, kind, outcome, device_id, device_label, ...rest } = row;
+  const device = device_id === null ? null : { id: device_id, label: device_label ?? "" };
+  return present({ id, at, kind, outcome, device, ...rest });
 }
 
 /** The scopes a push device can be told about. */
@@ -206,10 +198,6 @@ function addMinutes(iso: string, minutes: number): string {
     ? Math.min(Math.max(minutes, 1), NOT_NOW_MAX_MINUTES)
     : NOT_NOW_MAX_MINUTES;
   return new Date(Date.parse(iso) + bounded * 60_000).toISOString();
-}
-
-function ids(list: number[]): string {
-  return list.join(", ");
 }
 
 function requireScope(actor: Actor, scope: OperationScope, name: string) {
@@ -254,15 +242,14 @@ function checkEndpoint(endpoint: string) {
 }
 
 function toPushDevice(row: PushRow): PushDevice {
-  const device: PushDevice = {
+  return present({
     id: row.id,
     label: row.label,
     scopes: JSON.parse(row.scopes) as Scope[],
     createdAt: row.created_at,
-  };
-  if (row.last_sent_at !== null) device.lastSentAt = row.last_sent_at;
-  if (row.failed_at !== null) device.failed = true;
-  return device;
+    lastSentAt: row.last_sent_at,
+    failed: row.failed_at === null ? null : true,
+  });
 }
 
 function toPushTarget(row: PushRow): PushTarget {
@@ -333,40 +320,28 @@ function toVerdict(row: VerdictRow): Verdict {
 }
 
 function toFile(row: FileRow): TakeFile {
-  const file: TakeFile = {
-    index: row.idx,
-    name: row.name,
-    blob: row.blob,
-    size: row.size,
-    mime: row.mime,
-    kind: row.kind,
-    price: row.price,
-  };
-  if (row.label !== null) file.label = row.label;
-  if (row.duration !== null) file.duration = row.duration;
-  return file;
+  const { idx, name, label, blob, size, mime, kind, duration, price } = row;
+  return present({ index: idx, name, blob, size, mime, kind, price, label, duration });
 }
 
 function toEvent(row: EventRow): ShowbyEvent {
-  const event: ShowbyEvent = { seq: row.seq, at: row.at, type: row.type };
-  if (row.ask_id !== null) event.askId = row.ask_id;
-  if (row.project !== null) event.project = row.project;
-  if (row.lane !== null) event.lane = row.lane;
-  if (row.data !== null) event.data = JSON.parse(row.data);
-  return event;
+  const { seq, at, type, project, lane } = row;
+  const data = row.data === null ? null : JSON.parse(row.data);
+  return present({ seq, at, type, askId: row.ask_id, project, lane, data });
 }
 
 function toToken(row: TokenRow): Token {
-  const token: Token = {
-    id: row.id,
-    name: row.name,
-    scopes: JSON.parse(row.scopes) as Scope[],
+  const { id, name, project, lane } = row;
+  const scopes = JSON.parse(row.scopes) as Scope[];
+  return present({
+    id,
+    name,
+    scopes,
     createdAt: row.created_at,
-  };
-  if (row.project !== null) token.project = row.project;
-  if (row.lane !== null) token.lane = row.lane;
-  if (row.last_used_at !== null) token.lastUsedAt = row.last_used_at;
-  return token;
+    project,
+    lane,
+    lastUsedAt: row.last_used_at,
+  });
 }
 
 function refuseUnlessOpen(row: AskRow, doing: string) {
@@ -482,11 +457,7 @@ export function createCore(deps: CoreDeps): Core {
         sha256,
       ),
     );
-    if (!row) return null;
-    const record: BlobRecord = { sha256: row.sha256, size: row.size };
-    if (row.mime !== null) record.mime = row.mime;
-    if (row.duration !== null) record.duration = row.duration;
-    return record;
+    return row ? present(row) : null;
   }
 
   const icons = createIcons({ sql, emit, getBlob });
@@ -496,6 +467,22 @@ export function createCore(deps: CoreDeps): Core {
     const row = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", id));
     if (!row) throw noSuchAsk(id);
     return row;
+  }
+
+  function countState(state: AskState): number {
+    return sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM asks WHERE state = ?", state)[0]!.n;
+  }
+
+  function heldRow(id: number, doing: string): AskRow {
+    const row = askRow(id);
+    if (row.state === "held") return row;
+    throw new ShowbyError(
+      "conflict",
+      `Ask ${row.id} cannot be ${doing}: it is ${row.state}, not held.`,
+      {
+        replacedBy: opt(row.replaced_by),
+      },
+    );
   }
 
   function verdictById(id: number | null): Verdict | undefined {
@@ -573,7 +560,7 @@ export function createCore(deps: CoreDeps): Core {
     }
     return rows.map((row) => {
       const c = counts.get(row.name);
-      const summary: ProjectSummary = {
+      const summary: ProjectSummary = present({
         name: row.name,
         paused: row.paused === 1,
         focused: focus === row.name,
@@ -581,8 +568,8 @@ export function createCore(deps: CoreDeps): Core {
         inWindow: inWindow.get(row.name) ?? 0,
         held: c?.held ?? 0,
         createdAt: row.created_at,
-      };
-      if (c?.last) summary.lastAskAt = c.last;
+        lastAskAt: c?.last || null,
+      });
       return { ...summary, ...iconFields.get(row.name) };
     });
   }
@@ -591,29 +578,28 @@ export function createCore(deps: CoreDeps): Core {
     const files = sql
       .all<FileRow>("SELECT * FROM ask_files WHERE ask_id = ? ORDER BY idx", row.id)
       .map(toFile);
-    const ask: Ask = {
-      id: row.id,
-      kind: row.kind,
-      project: row.project,
-      lane: row.lane,
-      question: row.question,
+    const { id, kind, project, lane, question, state, price, note, thing, replaces } = row;
+    return present({
+      id,
+      kind,
+      project,
+      lane,
+      question,
       choices: JSON.parse(row.choices) as Choice[],
       files,
-      state: row.state,
-      price: row.price,
+      state,
+      price,
       createdAt: row.created_at,
       queuedAt: row.queued_at,
-    };
-    if (row.note !== null) ask.note = row.note;
-    if (row.thing !== null) ask.thing = row.thing;
-    if (row.state === "open") ask.place = view.places.get(row.id) ?? "queued";
-    if (row.snoozed_until !== null) ask.snoozedUntil = row.snoozed_until;
-    if (row.replaces !== null) ask.replaces = row.replaces;
-    if (row.replaced_by !== null) ask.replacedBy = row.replaced_by;
-    if (row.return_reason !== null) ask.returnReason = row.return_reason;
-    const verdict = verdictById(row.verdict_id);
-    if (verdict) ask.verdict = verdict;
-    return ask;
+      note,
+      thing,
+      place: state === "open" ? (view.places.get(id) ?? "queued") : null,
+      snoozedUntil: row.snoozed_until,
+      replaces,
+      replacedBy: row.replaced_by,
+      returnReason: row.return_reason,
+      verdict: verdictById(row.verdict_id),
+    });
   }
 
   function askById(id: number, now: string): Ask {
@@ -621,22 +607,23 @@ export function createCore(deps: CoreDeps): Core {
   }
 
   function toLetter(row: LetterRow): Letter {
-    const ask = askRow(row.ask_id);
-    const letter: Letter = {
-      id: row.id,
-      project: row.project,
-      lane: row.lane,
-      askId: row.ask_id,
-      question: ask.question,
-      kind: row.kind,
-      at: row.at,
-    };
-    if (ask.thing !== null) letter.thing = ask.thing;
+    const { id, project, lane, kind, at, reason } = row;
+    const { question, thing } = askRow(row.ask_id);
     const verdict = verdictById(row.verdict_id);
-    if (verdict) letter.verdict = verdict;
-    if (row.choice_label !== null) letter.choiceLabel = row.choice_label;
-    if (row.reason !== null) letter.reason = row.reason;
-    return letter;
+    const choiceLabel = row.choice_label;
+    return present({
+      id,
+      project,
+      lane,
+      askId: row.ask_id,
+      question,
+      kind,
+      at,
+      thing,
+      verdict,
+      choiceLabel,
+      reason,
+    });
   }
 
   function toPlugin(row: PluginRow): InstalledPlugin {
@@ -738,8 +725,53 @@ export function createCore(deps: CoreDeps): Core {
     return undefined;
   }
 
-  /** Stores an ask's described files under its id. */
-  function insertFiles(id: number, files: ReturnType<typeof describeFile>[]) {
+  /** The lane's asks in `states`, and those a new one with the same thing, or named by `after`, replaces. */
+  function inLane(input: Parsed<"ask">, states: string) {
+    const rows = sql.all<AskRow>(
+      `SELECT * FROM asks WHERE project = ? AND lane = ? AND ${states} ORDER BY id`,
+      input.project,
+      input.lane,
+    );
+    const replaced = rows.filter(
+      (r) => (input.thing !== undefined && r.thing === input.thing) || r.id === input.after,
+    );
+    const missed = input.after !== undefined && !replaced.some((r) => r.id === input.after);
+    return { rows, replaced, missed };
+  }
+
+  /** Store a new ask or fyi with its files, supersede what it replaces, and answer as `ask` does. */
+  function create(
+    input: Parsed<"ask">,
+    files: TakeFile[],
+    made: { state: AskState; price: number; choices: Choice[]; snoozedUntil: string | null },
+    replaced: AskRow[],
+    warnings: string[],
+    now: string,
+  ): Output<"ask"> {
+    // A project exists from its first ask.
+    sql.run(
+      "INSERT INTO projects (name, paused, created_at) VALUES (?, 0, ?) ON CONFLICT (name) DO NOTHING",
+      input.project,
+      now,
+    );
+    const replaces = replaced.length > 0 ? Math.max(...replaced.map((r) => r.id)) : null;
+    const id = sql.all<{ id: number }>(
+      `INSERT INTO asks (kind, project, lane, question, note, thing, choices, state, price, created_at, queued_at, snoozed_until, replaces)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      input.kind,
+      input.project,
+      input.lane,
+      input.question,
+      input.note ?? null,
+      input.thing ?? null,
+      JSON.stringify(made.choices),
+      made.state,
+      made.price,
+      now,
+      now,
+      made.snoozedUntil,
+      replaces,
+    )[0]!.id;
     for (const f of files) {
       sql.run(
         "INSERT INTO ask_files (ask_id, idx, name, label, blob, size, mime, kind, duration, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -755,6 +787,29 @@ export function createCore(deps: CoreDeps): Core {
         f.price,
       );
     }
+    const ids = replaced.map((r) => r.id);
+    emit("ask.created", now, {
+      askId: id,
+      ...whereOf(input),
+      data: {
+        ...(input.kind === "fyi" ? { kind: "fyi" } : {}),
+        question: input.question,
+        thing: input.thing,
+        price: made.price,
+        replaced: ids,
+      },
+    });
+    for (const old of replaced) {
+      sql.run("UPDATE asks SET state = 'superseded', replaced_by = ? WHERE id = ?", id, old.id);
+      emit("ask.superseded", now, { askId: old.id, ...whereOf(old), data: { replacedBy: id } });
+    }
+    if (made.state === "held") emit("ask.held", now, { askId: id, ...whereOf(input) });
+    return {
+      ask: askById(id, now),
+      replaced: ids,
+      warnings,
+      projectIcon: icons.status(input.project),
+    };
   }
 
   /**
@@ -763,11 +818,7 @@ export function createCore(deps: CoreDeps): Core {
    * not count against the lane's limit. One with the same thing, or named by
    * `after`, replaces the lane's unseen fyi about it.
    */
-  function postFyi(
-    input: Parsed<"ask">,
-    files: ReturnType<typeof describeFile>[],
-    now: string,
-  ): Output<"ask"> {
+  function postFyi(input: Parsed<"ask">, files: TakeFile[], now: string): Output<"ask"> {
     if (input.question.length > FYI_MAX_CHARS) {
       throw new ShowbyError(
         "invalid",
@@ -788,74 +839,27 @@ export function createCore(deps: CoreDeps): Core {
         `An fyi shows at most ${FYI_MAX_FILES} files; this one has ${files.length}.`,
       );
     }
-    const warnings: string[] = [];
-    const unseen = sql.all<AskRow>(
-      "SELECT * FROM asks WHERE project = ? AND lane = ? AND state = 'unseen' ORDER BY id",
-      input.project,
-      input.lane,
-    );
-    const replaced = unseen.filter(
-      (r) => (input.thing !== undefined && r.thing === input.thing) || r.id === input.after,
-    );
-    if (input.after !== undefined && !replaced.some((r) => r.id === input.after)) {
-      warnings.push(
-        `Ask ${input.after} is not an unseen fyi in this lane, so --after replaced nothing.`,
-      );
-    }
-    sql.run(
-      "INSERT INTO projects (name, paused, created_at) VALUES (?, 0, ?) ON CONFLICT (name) DO NOTHING",
-      input.project,
-      now,
-    );
-    const replaces = replaced.length > 0 ? Math.max(...replaced.map((r) => r.id)) : null;
-    const id = sql.all<{ id: number }>(
-      `INSERT INTO asks (kind, project, lane, question, thing, choices, state, price, created_at, queued_at, replaces)
-       VALUES ('fyi', ?, ?, ?, ?, '[]', 'unseen', 0, ?, ?, ?) RETURNING id`,
-      input.project,
-      input.lane,
-      input.question,
-      input.thing ?? null,
-      now,
-      now,
-      replaces,
-    )[0]!.id;
-    insertFiles(id, files);
-    emit("ask.created", now, {
-      askId: id,
-      ...whereOf(input),
-      data: {
-        kind: "fyi",
-        question: input.question,
-        thing: input.thing,
-        price: 0,
-        replaced: replaced.map((r) => r.id),
-      },
-    });
-    for (const old of replaced) {
-      sql.run("UPDATE asks SET state = 'superseded', replaced_by = ? WHERE id = ?", id, old.id);
-      emit("ask.superseded", now, { askId: old.id, ...whereOf(old), data: { replacedBy: id } });
-    }
-    return {
-      ask: askById(id, now),
-      replaced: replaced.map((r) => r.id),
-      warnings,
-      projectIcon: icons.status(input.project),
-    };
+    const { replaced, missed } = inLane(input, "state = 'unseen'");
+    const warnings = missed
+      ? [`Ask ${input.after} is not an unseen fyi in this lane, so --after replaced nothing.`]
+      : [];
+    const made = { state: "unseen" as const, price: 0, choices: [], snoozedUntil: null };
+    return create(input, files, made, replaced, warnings, now);
   }
 
   // ---------------------------------------------------------------- operations
 
   const handlers: Handlers = {
     me(actor) {
-      const me: Output<"me"> = {
+      const { project, lane } = actor;
+      return present({
         scopes: [...actor.scopes],
-        host: "local",
+        host: "local" as const,
         open: false,
         version: "0.0.0",
-      };
-      if (actor.project !== undefined) me.project = actor.project;
-      if (actor.lane !== undefined) me.lane = actor.lane;
-      return me;
+        project,
+        lane,
+      });
     },
 
     ask(actor, input, now) {
@@ -892,16 +896,9 @@ export function createCore(deps: CoreDeps): Core {
       }
 
       const warnings: string[] = [];
-      const unanswered = sql.all<AskRow>(
-        `SELECT * FROM asks WHERE project = ? AND lane = ? AND ${UNANSWERED} ORDER BY id`,
-        input.project,
-        input.lane,
-      );
-      const replaced = unanswered.filter(
-        (r) => (input.thing !== undefined && r.thing === input.thing) || r.id === input.after,
-      );
-      if (input.after !== undefined && !replaced.some((r) => r.id === input.after)) {
-        const found = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", input.after));
+      const { rows: unanswered, replaced, missed } = inLane(input, UNANSWERED);
+      if (missed) {
+        const found = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", input.after!));
         // An ask outside the token's lanes is as good as missing.
         const named = found && canSeeLane(actor, found) ? found : undefined;
         warnings.push(
@@ -922,7 +919,7 @@ export function createCore(deps: CoreDeps): Core {
       if (unanswered.length - replaced.length >= limit) {
         throw new ShowbyError(
           "lane_full",
-          `Lane ${input.project}/${input.lane} already has ${unanswered.length} unanswered asks (${ids(unanswered.map((r) => r.id))}), its limit of ${limit}.`,
+          `Lane ${input.project}/${input.lane} already has ${unanswered.length} unanswered asks (${unanswered.map((r) => r.id).join(", ")}), its limit of ${limit}.`,
           {
             hint:
               input.thing === undefined
@@ -935,62 +932,17 @@ export function createCore(deps: CoreDeps): Core {
       const held = settings.heldLanes.some((p) =>
         matchesPattern(p, `${input.project}/${input.lane}`),
       );
-      // A project exists from its first ask.
-      sql.run(
-        "INSERT INTO projects (name, paused, created_at) VALUES (?, 0, ?) ON CONFLICT (name) DO NOTHING",
-        input.project,
-        now,
-      );
       // A replacement keeps the "not now" given to what it replaces.
       const snoozes = replaced
         .map((r) => r.snoozed_until)
         .filter((s): s is string => s !== null && s > now)
         .toSorted();
-      const snoozedUntil = snoozes.at(-1) ?? null;
-      const replaces = replaced.length > 0 ? Math.max(...replaced.map((r) => r.id)) : null;
       // Words alone cost what a picture does: a moment to read.
       const price =
         files.length === 0 ? settings.price.picture : files.reduce((sum, f) => sum + f.price, 0);
-
-      const inserted = sql.all<{ id: number }>(
-        `INSERT INTO asks (project, lane, question, note, thing, choices, state, price, created_at, queued_at, snoozed_until, replaces)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-        input.project,
-        input.lane,
-        input.question,
-        input.note ?? null,
-        input.thing ?? null,
-        JSON.stringify(choices),
-        held ? "held" : "open",
-        price,
-        now,
-        now,
-        snoozedUntil,
-        replaces,
-      );
-      const id = inserted[0]!.id;
-      insertFiles(id, files);
-      emit("ask.created", now, {
-        askId: id,
-        ...whereOf(input),
-        data: {
-          question: input.question,
-          thing: input.thing,
-          price,
-          replaced: replaced.map((r) => r.id),
-        },
-      });
-      for (const old of replaced) {
-        sql.run("UPDATE asks SET state = 'superseded', replaced_by = ? WHERE id = ?", id, old.id);
-        emit("ask.superseded", now, { askId: old.id, ...whereOf(old), data: { replacedBy: id } });
-      }
-      if (held) emit("ask.held", now, { askId: id, ...whereOf(input) });
-      return {
-        ask: askById(id, now),
-        replaced: replaced.map((r) => r.id),
-        warnings,
-        projectIcon: icons.status(input.project),
-      };
+      const state = held ? "held" : "open";
+      const made = { state, price, choices, snoozedUntil: snoozes.at(-1) ?? null } as const;
+      return create(input, files, made, replaced, warnings, now);
     },
 
     withdraw(actor, input, now) {
@@ -1065,20 +1017,14 @@ export function createCore(deps: CoreDeps): Core {
           price += ask.price;
         }
       }
-      const held = one(
-        sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM asks WHERE state = 'held'"),
-      )!.n;
-      const fyi = one(
-        sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM asks WHERE state = 'unseen'"),
-      )!.n;
       return {
         window,
         windowPrice: view.windowPrice,
         waiting: { count, price },
         snoozed,
         paused,
-        held,
-        fyi,
+        held: countState("held"),
+        fyi: countState("unseen"),
         focus: focusNow(),
       };
     },
@@ -1187,16 +1133,7 @@ export function createCore(deps: CoreDeps): Core {
     },
 
     release(_actor, input, now) {
-      const row = askRow(input.id);
-      if (row.state !== "held") {
-        throw new ShowbyError(
-          "conflict",
-          `Ask ${row.id} cannot be released: it is ${row.state}, not held.`,
-          {
-            replacedBy: opt(row.replaced_by),
-          },
-        );
-      }
+      const row = heldRow(input.id, "released");
       const question = input.question ?? row.question;
       sql.run(
         "UPDATE asks SET state = 'open', queued_at = ?, question = ? WHERE id = ?",
@@ -1213,16 +1150,7 @@ export function createCore(deps: CoreDeps): Core {
     },
 
     return(_actor, input, now) {
-      const row = askRow(input.id);
-      if (row.state !== "held") {
-        throw new ShowbyError(
-          "conflict",
-          `Ask ${row.id} cannot be returned: it is ${row.state}, not held.`,
-          {
-            replacedBy: opt(row.replaced_by),
-          },
-        );
-      }
+      const row = heldRow(input.id, "returned");
       sql.run(
         "UPDATE asks SET state = 'returned', return_reason = ? WHERE id = ?",
         input.reason,
@@ -1263,29 +1191,18 @@ export function createCore(deps: CoreDeps): Core {
     listAsks(_actor, input, now) {
       const where: string[] = [];
       const params: SqlValue[] = [];
-      if (input?.project !== undefined) {
-        where.push("project = ?");
-        params.push(input.project);
-      }
-      if (input?.lane !== undefined) {
-        where.push("lane = ?");
-        params.push(input.lane);
-      }
-      if (input?.state !== undefined) {
-        where.push("state = ?");
-        params.push(input.state);
-      }
-      if (input?.kind !== undefined) {
-        where.push("kind = ?");
-        params.push(input.kind);
-      }
-      if (input?.thing !== undefined) {
-        where.push("thing = ?");
-        params.push(input.thing);
-      }
-      if (input?.before !== undefined) {
-        where.push("id < ?");
-        params.push(input.before);
+      for (const [key, test] of [
+        ["project", "project = ?"],
+        ["lane", "lane = ?"],
+        ["state", "state = ?"],
+        ["kind", "kind = ?"],
+        ["thing", "thing = ?"],
+        ["before", "id < ?"],
+      ] as const) {
+        const value = input?.[key];
+        if (value === undefined) continue;
+        where.push(test);
+        params.push(value);
       }
       const limit = input?.limit ?? 50;
       const rows = sql.all<AskRow>(
@@ -1670,10 +1587,13 @@ export function createCore(deps: CoreDeps): Core {
         // A token made by a device works only while nothing above it was thrown out.
         if (!row || !devices.methods.tokenLive(row.id)) return null;
         sql.run("UPDATE tokens SET last_used_at = ? WHERE id = ?", iso(), row.id);
-        const actor: Actor = { scopes: JSON.parse(row.scopes) as Scope[], tokenId: row.id };
-        if (row.project !== null) actor.project = row.project;
-        if (row.lane !== null) actor.lane = row.lane;
-        return actor;
+        const { project, lane } = row;
+        return present({
+          scopes: JSON.parse(row.scopes) as Scope[],
+          tokenId: row.id,
+          project,
+          lane,
+        });
       });
     },
 
