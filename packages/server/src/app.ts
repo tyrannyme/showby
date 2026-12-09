@@ -535,15 +535,10 @@ export function createApp(deps: AppDeps): App {
     if (name === "startPairing") devices.refuseInOpenMode();
     const call = core[name as CoreOperationName] as (actor: Actor, input: unknown) => unknown;
     // Making keys and sending need Web Crypto and fetch, so the server does those around the core.
-    if (name === "pushKey" && permits(OPERATIONS.pushKey.scope, actor.scopes)) {
-      await notifier.keys();
-    }
-    if (name === "setProjectIcon" && permits(OPERATIONS.setProjectIcon.scope, actor.scopes)) {
-      await sniffPicture(core, blobs, input, "icon");
-    }
-    if (name === "setBackdrop" && permits(OPERATIONS.setBackdrop.scope, actor.scopes)) {
-      await sniffPicture(core, blobs, input, "backdrop");
-    }
+    const allowed = permits(OPERATIONS[name].scope, actor.scopes);
+    if (allowed && name === "pushKey") await notifier.keys();
+    if (allowed && name === "setProjectIcon") await sniffPicture(core, blobs, input, "icon");
+    if (allowed && name === "setBackdrop") await sniffPicture(core, blobs, input, "backdrop");
     let output = call(actor, input);
     if (name === "subscribePush") rememberOrigin(request);
     if (name === "listPushDevices" && isRecord(output))
