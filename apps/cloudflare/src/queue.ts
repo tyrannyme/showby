@@ -50,7 +50,7 @@ export class Queue extends DurableObject<ShowbyEnv> {
       version: pkg.version,
       open: false,
       personToken: env.SHOWBY_PERSON_TOKEN,
-      // DigestStream's digest is a promise and the server's Hasher is synchronous.
+      // No sha256: DigestStream gives a promise, and the server's Hasher is synchronous.
       assets: (request) => env.ASSETS.fetch(request),
       pushContact: env.SHOWBY_PUSH_CONTACT,
       pushFetch: env.SHOWBY_PUSH_TEST_TARGET

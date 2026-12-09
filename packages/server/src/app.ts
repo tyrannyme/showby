@@ -640,7 +640,7 @@ export function createApp(deps: AppDeps): App {
     accessValid(key) {
       if (deps.open) return key === "open";
       if (closed) return false;
-      const [kind, value = ""] = splitKey(key);
+      const [kind, value = ""] = key.split(/:(.*)/s);
       if (kind === "session") return core.sessionInfo(Number(value)) !== null;
       if (kind === "token") return core.tokenLive(Number(value));
       return kind === "person" && value === personMark;
@@ -661,11 +661,6 @@ function grantOf(actor: Actor, label: string): Grant {
     label,
     parent: parentOf(actor),
   };
-}
-
-function splitKey(key: string): [string, string] {
-  const at = key.indexOf(":");
-  return at < 0 ? [key, ""] : [key.slice(0, at), key.slice(at + 1)];
 }
 
 const ENDING_OPERATIONS = new Set<OperationName>(["revokeSession", "revokeToken", "removePasskey"]);

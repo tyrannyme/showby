@@ -26,22 +26,6 @@ export type SessionVia = z.infer<typeof SessionVia>;
 export const SessionState = z.enum(["live", "left", "lapsed"]);
 export type SessionState = z.infer<typeof SessionState>;
 
-export const Session = z.object({
-  id: z.number().int(),
-  label: z.string(),
-  scopes: z.array(Scope),
-  project: z.string().optional(),
-  lane: z.string().optional(),
-  via: SessionVia,
-  state: SessionState,
-  createdAt: z.string(),
-  lastUsedAt: z.string(),
-  current: z.boolean().optional(),
-  madeBy: MadeBy,
-  descendants: z.number().int().nonnegative(),
-});
-export type Session = z.infer<typeof Session>;
-
 export const Passkey = z.object({
   id: z.number().int(),
   label: z.string(),
@@ -54,6 +38,14 @@ export const Passkey = z.object({
   descendants: z.number().int().nonnegative(),
 });
 export type Passkey = z.infer<typeof Passkey>;
+
+export const Session = Passkey.extend({
+  via: SessionVia,
+  state: SessionState,
+  lastUsedAt: z.string(),
+  current: z.boolean().optional(),
+});
+export type Session = z.infer<typeof Session>;
 
 export const PairingInput = z
   .object({

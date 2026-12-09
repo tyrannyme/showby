@@ -81,13 +81,8 @@ async function setPaused(
   return EXIT.done;
 }
 
-export function pause(argv: string[], ctx: Context): Promise<number> {
-  return setPaused("pause", argv, ctx);
-}
-
-export function resume(argv: string[], ctx: Context): Promise<number> {
-  return setPaused("resume", argv, ctx);
-}
+export const pause = (argv: string[], ctx: Context) => setPaused("pause", argv, ctx);
+export const resume = (argv: string[], ctx: Context) => setPaused("resume", argv, ctx);
 
 export async function focus(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("focus", argv, { off: { type: "boolean" } });
