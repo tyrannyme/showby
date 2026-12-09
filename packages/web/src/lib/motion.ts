@@ -1,8 +1,6 @@
-// Motion (docs/architecture.md, "Motion"): what the page needs to decide how a
-// change moves. The keyboard path is instant, so the first question is which
-// input made the change; the second is whether the person asked for reduced
-// motion. The durations and curves live once, as CSS tokens in styles.css; the
-// few animations made in script read them from there.
+// Motion (docs/architecture.md, "Motion"): which input made a change (the
+// keyboard path is instant), whether less motion was asked for, and the CSS
+// tokens in styles.css for the few animations made in script.
 
 /** What last drove the page: a key (or a screen reader, or a switch), a mouse or pen, a finger. */
 export type InputKind = "keyboard" | "pointer" | "touch";
@@ -26,47 +24,29 @@ export function inputOf(event: {
   }
 }
 
-/** Remembers the last input kind; `take` returns true when it changed. */
-export function inputTracker(first: InputKind = "keyboard") {
-  let last = first;
-  return {
-    take(event: { type: string; pointerType?: string; detail?: number }): boolean {
-      const kind = inputOf(event);
-      if (kind === null || kind === last) return false;
-      last = kind;
-      return true;
-    },
-    get last(): InputKind {
-      return last;
-    },
-  };
-}
-
 // Until the person does anything, assume the keyboard: nothing moves.
-const tracker = inputTracker();
+let lastKind: InputKind = "keyboard";
 
 /**
  * Listen, before anything else on the page, for which input drives it. The
  * kind is also written to <html data-input>, so CSS can keep pointer-only
  * motion (a press that scales) off the keyboard path.
  */
-export function watchInput(): () => void {
+export function watchInput() {
   const root = document.documentElement;
-  root.dataset.input = tracker.last;
+  root.dataset.input = lastKind;
   const take = (event: Event) => {
-    if (tracker.take(event as PointerEvent)) root.dataset.input = tracker.last;
+    const kind = inputOf(event as PointerEvent);
+    if (kind && kind !== lastKind) root.dataset.input = lastKind = kind;
   };
-  const options = { capture: true, passive: true };
-  for (const type of ["keydown", "pointerdown", "click"]) addEventListener(type, take, options);
-  return () => {
-    for (const type of ["keydown", "pointerdown", "click"])
-      removeEventListener(type, take, options);
-  };
+  for (const type of ["keydown", "pointerdown", "click"]) {
+    addEventListener(type, take, { capture: true, passive: true });
+  }
 }
 
 /** The input that drove the page last, read at the moment of a change. */
 export function lastInput(): InputKind {
-  return tracker.last;
+  return lastKind;
 }
 
 /** True when the person asked the system for less motion. */
@@ -82,9 +62,8 @@ const FALLBACK_MS: Record<Duration, number> = { fast: 120, base: 160, slow: 240 
 /** "120ms" or "0.12s" as milliseconds; null when it is neither. */
 export function parseDuration(text: string): number | null {
   const match = /^\s*(-?[\d.]+)(ms|s)\s*$/.exec(text);
-  if (!match) return null;
-  const value = Number(match[1]);
-  if (!Number.isFinite(value)) return null;
+  const value = Number(match?.[1]);
+  if (!match || !Number.isFinite(value)) return null;
   return match[2] === "s" ? value * 1000 : value;
 }
 

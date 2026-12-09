@@ -29,14 +29,15 @@ function project(name: string, more: Partial<ProjectSummary> = {}): ProjectSumma
 const empty = { window: [], paused: 0, focus: null };
 
 describe("projects on the page", () => {
-  test("an ask shows its project and lane as one path, default included", () => {
+  test("an ask's path, the focus control and the line near the waiting count name the project and what the focus keeps out", () => {
     expect(lanePath({ project: "game", lane: "art" })).toBe("game/art");
     expect(lanePath({ project: "default", lane: "ui/polish" })).toBe("default/ui/polish");
-  });
-
-  test("the control names the focus, or all projects", () => {
     expect(focusLabel(null)).toBe("All projects");
     expect(focusLabel("game")).toBe("game");
+    expect(focusLine({ focus: null, paused: 2 })).toBeNull();
+    expect(focusLine({ focus: "game", paused: 0 })).toBe("Only game.");
+    expect(focusLine({ focus: "game", paused: 1 })).toBe("Only game. 1 ask waits elsewhere.");
+    expect(focusLine({ focus: "game", paused: 4 })).toBe("Only game. 4 asks wait elsewhere.");
   });
 
   test("the list keeps its order by name, the focused project first, with counts", () => {
@@ -53,45 +54,29 @@ describe("projects on the page", () => {
     expect(rows.find((row) => row.name === "tools")!.outOfFocus).toBe(false);
   });
 
-  test("nothing in front is not 'nothing waits' when one paused project holds it", () => {
-    const words = emptyWords({ ...empty, paused: 2 }, [
+  test("an empty window says what holds asks back: one paused project, several, or a focus; otherwise the plain words", () => {
+    const one = emptyWords({ ...empty, paused: 2 }, [
       project("tools", { paused: true, open: 2 }),
       project("game"),
     ]);
-    expect(words?.title).toBe("Everything waiting is in tools, which is paused.");
-    expect(words?.body).toBe("2 asks wait in it and come in front when resumed.");
-    expect(words?.way).toEqual({ kind: "resume", project: "tools", label: "Resume tools" });
-  });
-
-  test("with several paused projects the way out is the list", () => {
-    const words = emptyWords({ ...empty, paused: 1 }, [
+    expect(one?.title).toBe("Everything waiting is in tools, which is paused.");
+    expect(one?.body).toBe("2 asks wait in it and come in front when resumed.");
+    expect(one?.way).toEqual({ kind: "resume", project: "tools", label: "Resume tools" });
+    const several = emptyWords({ ...empty, paused: 1 }, [
       project("tools", { paused: true, open: 1 }),
       project("site", { paused: true, open: 0 }),
       project("art", { paused: true, open: 3 }),
     ]);
-    expect(words?.title).toBe("Every waiting ask is paused.");
-    expect(words?.body).toBe("1 ask waits in paused projects and comes in front when resumed.");
-    expect(words?.way?.kind).toBe("projects");
-  });
-
-  test("nothing in front during a focus says so, with the count and Show all projects", () => {
-    const words = emptyWords({ ...empty, paused: 3, focus: "game" });
-    expect(words?.title).toBe("Nothing waits in game.");
-    expect(words?.body).toBe("You are focused on game. 3 asks wait in other projects.");
-    expect(words?.way).toEqual({ kind: "unfocus", label: "Show all projects" });
+    expect(several?.title).toBe("Every waiting ask is paused.");
+    expect(several?.body).toBe("1 ask waits in paused projects and comes in front when resumed.");
+    expect(several?.way?.kind).toBe("projects");
+    const focused = emptyWords({ ...empty, paused: 3, focus: "game" });
+    expect(focused?.title).toBe("Nothing waits in game.");
+    expect(focused?.body).toBe("You are focused on game. 3 asks wait in other projects.");
+    expect(focused?.way).toEqual({ kind: "unfocus", label: "Show all projects" });
     expect(emptyWords({ ...empty, focus: "game" })?.way?.kind).toBe("unfocus");
-  });
-
-  test("an empty window with nothing held back keeps the plain words", () => {
     expect(emptyWords(empty)).toBeNull();
     expect(emptyWords({ ...empty, window: [{} as never], paused: 4 })).toBeNull();
-  });
-
-  test("the line near the waiting count says what the focus keeps out", () => {
-    expect(focusLine({ focus: null, paused: 2 })).toBeNull();
-    expect(focusLine({ focus: "game", paused: 0 })).toBe("Only game.");
-    expect(focusLine({ focus: "game", paused: 1 })).toBe("Only game. 1 ask waits elsewhere.");
-    expect(focusLine({ focus: "game", paused: 4 })).toBe("Only game. 4 asks wait elsewhere.");
   });
 
   test("a record search splits a project from its lane", () => {
@@ -119,7 +104,7 @@ describe("projects on the page", () => {
 });
 
 describe("project icons", () => {
-  test("the lookup finds each project's icon by name, and none for the rest", () => {
+  test("a project's icon is found by name, else its first letter or digit, and the command to set one quotes the name when it must", () => {
     const icons = iconLookup([
       { name: "game", icon: { url: "/api/projects/game/icon?v=2", setBy: "agent", at: "x" } },
       { name: "site" },
@@ -127,18 +112,12 @@ describe("project icons", () => {
     expect(icons.get("game")).toBe("/api/projects/game/icon?v=2");
     expect(icons.has("site")).toBe(false);
     expect(iconLookup(undefined).size).toBe(0);
-  });
-
-  test("a project with no icon gets its first letter or digit", () => {
     expect(projectInitial("game")).toBe("G");
     expect(projectInitial("3d-tools")).toBe("3");
     expect(projectInitial("_ui")).toBe("U");
     expect(projectInitial("élan")).toBe("É");
     expect(projectInitial("__")).toBe("_");
     expect(projectInitial("")).toBe("?");
-  });
-
-  test("the command an agent runs names the project, quoted when it must be", () => {
     expect(iconCommand("game")).toBe("showby project icon <file> --project game");
     expect(iconCommand("my game")).toBe("showby project icon <file> --project 'my game'");
   });

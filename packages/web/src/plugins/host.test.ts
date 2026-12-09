@@ -54,16 +54,30 @@ const noop = () => {};
 const element = {} as HTMLElement;
 
 describe("loading plugins", () => {
-  test("a module that throws on load is marked failed and the others still load", async () => {
-    const { host } = hostWith({
+  test("a module that throws on load or lacks a declared control fails with the reason, and the others still load", async () => {
+    const { host, imported } = hostWith({
       broken: () => Promise.reject(new SyntaxError("Unexpected token")),
+      c: async () => ({ default: { controls: {} } }),
       good: async () => ({ default: { viewers: { doc: noop } } }),
+      named: async () => ({ viewers: { doc: noop } }),
     });
-    await host.setPlugins([installed({ id: "broken" }), installed({ id: "good" })]);
-    expect(statusesOf(host.getSnapshot())).toEqual([
-      { id: "broken", state: "failed", error: "Unexpected token" },
-      { id: "good", state: "ready" },
+    await host.setPlugins([
+      installed({ id: "broken" }),
+      installed({ id: "c", controls: [{ id: "rate", name: "Rate" }] }),
+      installed({ id: "good" }),
+      installed({ id: "named" }),
+      installed({ id: "kinds-only", entry: undefined }),
     ]);
+    const [broken, c, ...rest] = statusesOf(host.getSnapshot());
+    expect(broken).toEqual({ id: "broken", state: "failed", error: "Unexpected token" });
+    expect(c?.state).toBe("failed");
+    expect(c?.error).toContain('"rate" is declared');
+    expect(rest).toEqual([
+      { id: "good", state: "ready" },
+      { id: "named", state: "ready" },
+      { id: "kinds-only", state: "ready" },
+    ]);
+    expect(imported).toHaveLength(4);
   });
 
   test("a module that never finishes loading times out", async () => {
@@ -74,21 +88,6 @@ describe("loading plugins", () => {
     const [status] = statusesOf(host.getSnapshot());
     expect(status?.state).toBe("failed");
     expect(status?.error).toContain("did not load within");
-  });
-
-  test("a module missing a declared control fails with the reason", async () => {
-    const { host } = hostWith({ c: async () => ({ default: { controls: {} } }) });
-    await host.setPlugins([installed({ id: "c", controls: [{ id: "rate", name: "Rate" }] })]);
-    expect(host.getSnapshot()[0]?.error).toContain('"rate" is declared');
-  });
-
-  test("a default export of the plain object works, and named exports do too", async () => {
-    const { host } = hostWith({
-      a: async () => ({ default: { viewers: { doc: noop } } }),
-      b: async () => ({ viewers: { doc: noop } }),
-    });
-    await host.setPlugins([installed({ id: "a" }), installed({ id: "b" })]);
-    expect(host.getSnapshot().map((e) => e.state)).toEqual(["ready", "ready"]);
   });
 
   test("each module loads once, again on a new version, and not at all when disabled", async () => {
@@ -103,25 +102,7 @@ describe("loading plugins", () => {
     expect(host.getSnapshot()).toEqual([]);
   });
 
-  test("a plugin with no module is ready and only declares kinds", async () => {
-    const { host, imported } = hostWith({});
-    await host.setPlugins([installed({ id: "k", entry: undefined })]);
-    expect(host.getSnapshot()[0]?.state).toBe("ready");
-    expect(imported).toEqual([]);
-  });
-
-  test("a failure later keeps the first error and tells subscribers", async () => {
-    const { host } = hostWith({ p: async () => ({ default: {} }) });
-    await host.setPlugins([installed({ id: "p" })]);
-    let told = 0;
-    host.subscribe(() => told++);
-    host.fail("p", new Error("first"));
-    host.fail("p", new Error("second"));
-    expect(told).toBe(1);
-    expect(statusesOf(host.getSnapshot())).toEqual([{ id: "p", state: "failed", error: "first" }]);
-  });
-
-  test("an error is traced to the plugin whose files are in its stack", async () => {
+  test("a failure later keeps the first error and tells subscribers; an error is traced to the plugin whose files are in its stack", async () => {
     const { host } = hostWith({
       p: async () => ({ default: {} }),
       "p-two": async () => ({ default: {} }),
@@ -129,11 +110,17 @@ describe("loading plugins", () => {
     await host.setPlugins([installed({ id: "p" }), installed({ id: "p-two" })]);
     expect(host.pluginOf("at tick (http://x/plugins/p-two/index.js:3:9)")).toBe("p-two");
     expect(host.pluginOf("at main (http://x/assets/index.js:1:1)")).toBeUndefined();
+    let told = 0;
+    host.subscribe(() => told++);
+    host.fail("p", new Error("first"));
+    host.fail("p", new Error("second"));
+    expect(told).toBe(1);
+    expect(statusesOf(host.getSnapshot())[0]).toEqual({ id: "p", state: "failed", error: "first" });
   });
 });
 
 describe("mounting safely", () => {
-  test("a mount that throws is reported and leaves a harmless unmount", () => {
+  test("a mount or an unmount that throws is reported, leaving a harmless unmount that runs once", () => {
     const errors: unknown[] = [];
     const unmount = safeMount(
       () => {
@@ -145,12 +132,8 @@ describe("mounting safely", () => {
     );
     unmount();
     expect(errors.map(String)).toEqual(["Error: mount"]);
-  });
-
-  test("an unmount that throws is reported and runs once", () => {
-    const errors: unknown[] = [];
     let calls = 0;
-    const unmount = safeMount(
+    const throwing = safeMount(
       () => () => {
         calls++;
         throw new Error("unmount");
@@ -159,10 +142,10 @@ describe("mounting safely", () => {
       {},
       (e) => errors.push(e),
     );
-    unmount();
-    unmount();
+    throwing();
+    throwing();
     expect(calls).toBe(1);
-    expect(errors).toHaveLength(1);
+    expect(errors.map(String)).toEqual(["Error: mount", "Error: unmount"]);
   });
 
   test("a listener that throws later is reported, and is dropped on unmount", () => {
@@ -200,15 +183,15 @@ describe("mounting safely", () => {
   });
 });
 
-describe("what the page shows", () => {
-  const viewer = () => {};
-  const ready = (manifest: Partial<PluginManifest> & { id: string }, module: PluginModule) => ({
-    plugin: installed(manifest),
-    state: "ready" as const,
-    module,
-  });
+const viewer = () => {};
+const ready = (manifest: Partial<PluginManifest> & { id: string }, module: PluginModule) => ({
+  plugin: installed(manifest),
+  state: "ready" as const,
+  module,
+});
 
-  test("a plugin kind resolves to its viewer; other kinds fall back", () => {
+describe("what the page shows", () => {
+  test("a plugin kind resolves to its viewer, a failed plugin's to failed so the page shows the plain view, and other kinds fall back", () => {
     const entries = [
       ready(
         { id: "markdown", kinds: [{ kind: "doc", name: "Doc", match: {}, price: 30 }] },
@@ -221,10 +204,7 @@ describe("what the page shows", () => {
     expect(resolveViewer(entries, "clip")).toBeUndefined();
     expect(resolveViewer(entries, "markdown/other")).toBeUndefined();
     expect(resolveViewer(entries, "json/doc")).toBeUndefined();
-  });
-
-  test("a failed plugin's kind resolves to failed, so the page shows the plain view", () => {
-    const entries = [
+    const failed = [
       {
         plugin: installed({
           id: "markdown",
@@ -234,11 +214,11 @@ describe("what the page shows", () => {
         error: "boom",
       },
     ];
-    expect(resolveViewer(entries, "markdown/doc")?.state).toBe("failed");
-    expect(controlsFor(entries, ask("markdown/doc"))).toEqual([]);
+    expect(resolveViewer(failed, "markdown/doc")?.state).toBe("failed");
+    expect(controlsFor(failed, ask("markdown/doc"))).toEqual([]);
   });
 
-  test("controls apply when they name one of the ask's kinds or none", () => {
+  test("controls apply when they name one of the ask's kinds or none; panels are found by slot and full id, and pages are listed", () => {
     const entries = [
       ready(
         {
@@ -257,10 +237,7 @@ describe("what the page shows", () => {
       "tools/everywhere",
       "tools/moving",
     ]);
-  });
-
-  test("panels are found by slot and by full id, and pages are listed", () => {
-    const entries = [
+    const panels = [
       ready(
         {
           id: "lanes",
@@ -272,11 +249,11 @@ describe("what the page shows", () => {
         { panels: { history: viewer, board: viewer } },
       ),
     ];
-    expect(panelsFor(entries, "ask.below").map((p) => p.id)).toEqual(["lanes/history"]);
-    expect(panelsFor(entries, "queue.side")).toEqual([]);
-    expect(panelsFor(entries, "page", "lanes/board")).toHaveLength(1);
-    expect(panelsFor(entries, "page", "lanes/nope")).toEqual([]);
-    expect(pagesOf(entries)).toEqual([{ id: "lanes/board", name: "Board" }]);
+    expect(panelsFor(panels, "ask.below").map((p) => p.id)).toEqual(["lanes/history"]);
+    expect(panelsFor(panels, "queue.side")).toEqual([]);
+    expect(panelsFor(panels, "page", "lanes/board")).toHaveLength(1);
+    expect(panelsFor(panels, "page", "lanes/nope")).toEqual([]);
+    expect(pagesOf(panels)).toEqual([{ id: "lanes/board", name: "Board" }]);
   });
 
   test("a control's answer becomes a custom verdict naming the control", () => {

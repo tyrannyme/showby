@@ -1,11 +1,5 @@
 // Keeping this device's push subscription and the server's record of it the
-// same. Pure, so the rules are tested without a browser.
-//
-// Turning on subscribes at most once and registers exactly what the browser
-// then holds; nothing replaces it afterwards. On every load the page compares
-// what the browser holds with what it last registered: a different one is
-// registered and the old one removed, quietly; one the server says is gone is
-// dropped in the browser too, and the page offers to turn notifications on again.
+// same (docs/architecture.md, "Notifications"). Pure, so it is tested alone.
 
 /** What the browser holds when the person taps Turn on. */
 export interface Held {
@@ -14,19 +8,15 @@ export interface Held {
   keyMatches: boolean;
 }
 
-export interface TurnOnPlan {
-  /** Unsubscribe what the browser holds first: it cannot be used. */
-  unsubscribe: boolean;
-  /** Call pushManager.subscribe, once. */
-  subscribe: boolean;
-}
-
 /**
- * What turning on does with what the browser holds. A subscription made with
- * another key, or one the server already found gone, cannot be used again;
- * anything else is registered as it is.
+ * What turning on does with what the browser holds: unsubscribe it and
+ * subscribe again when it was made with another key or the server found it
+ * gone; anything else is registered as it is.
  */
-export function turnOnPlan(held: Held | null, serverSaysGone: boolean): TurnOnPlan {
+export function turnOnPlan(
+  held: Held | null,
+  serverSaysGone: boolean,
+): { unsubscribe: boolean; subscribe: boolean } {
   if (!held) return { unsubscribe: false, subscribe: true };
   const unusable = !held.keyMatches || serverSaysGone;
   return { unsubscribe: unusable, subscribe: unusable };

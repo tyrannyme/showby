@@ -68,36 +68,33 @@ export function isIos(userAgent: string, maxTouchPoints = 0): boolean {
   return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
 }
 
+/** The first name whose pattern the user agent matches, in order. */
+const BROWSERS: [RegExp, string][] = [
+  [/Edg(e|A|iOS)?\//, "Edge"],
+  [/OPR\/|Opera/, "Opera"],
+  [/SamsungBrowser\//, "Samsung Internet"],
+  [/Firefox\/|FxiOS\//, "Firefox"],
+  [/Chrome\/|CriOS\/|Chromium\//, "Chrome"],
+  [/Safari\//, "Safari"],
+];
+const PLATFORMS: [RegExp, string][] = [
+  [/iPhone|iPod/, "iPhone"],
+  [/iPad/, "iPad"],
+  [/Android/, "Android"],
+  [/CrOS/, "ChromeOS"],
+  [/Windows/, "Windows"],
+  [/Macintosh|Mac OS X/, "Mac"],
+  [/Linux/, "Linux"],
+];
+
+const named = (names: [RegExp, string][], userAgent: string) =>
+  names.find(([pattern]) => pattern.test(userAgent))?.[1];
+
 /** A name for this device that the person will recognise, such as "Chrome on Android". */
 export function deviceLabel(userAgent: string, maxTouchPoints = 0): string {
-  const browser = /Edg(e|A|iOS)?\//.test(userAgent)
-    ? "Edge"
-    : /OPR\/|Opera/.test(userAgent)
-      ? "Opera"
-      : /SamsungBrowser\//.test(userAgent)
-        ? "Samsung Internet"
-        : /Firefox\/|FxiOS\//.test(userAgent)
-          ? "Firefox"
-          : /Chrome\/|CriOS\/|Chromium\//.test(userAgent)
-            ? "Chrome"
-            : /Safari\//.test(userAgent)
-              ? "Safari"
-              : "A browser";
-  const platform = /iPhone|iPod/.test(userAgent)
-    ? "iPhone"
-    : /iPad/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
-      ? "iPad"
-      : /Android/.test(userAgent)
-        ? "Android"
-        : /CrOS/.test(userAgent)
-          ? "ChromeOS"
-          : /Windows/.test(userAgent)
-            ? "Windows"
-            : /Macintosh|Mac OS X/.test(userAgent)
-              ? "Mac"
-              : /Linux/.test(userAgent)
-                ? "Linux"
-                : "";
+  const browser = named(BROWSERS, userAgent) ?? "A browser";
+  const ipad = !/iPhone|iPod/.test(userAgent) && isIos(userAgent, maxTouchPoints);
+  const platform = ipad ? "iPad" : named(PLATFORMS, userAgent);
   return platform ? `${browser} on ${platform}` : browser;
 }
 
@@ -177,12 +174,10 @@ function iconOf(url: unknown): string {
 }
 
 /**
- * The notification a push message becomes, with the project's icon when the
- * message carries one. A message that cannot be read
- * still shows one: some browsers drop the subscription of a site that pushes
- * without showing anything. Each one buzzes, even when it replaces one still in
- * the tray. When a window of the app is focused it is shown silently, since the
- * person is already looking.
+ * The notification a push message becomes, with the project's icon when it
+ * carries one. One that cannot be read still shows: some browsers drop the
+ * subscription of a site that pushes silently. It buzzes, even replacing one
+ * in the tray, unless a window of the app is focused.
  */
 export function notificationFor(data: unknown, focused: boolean): ShownNotification {
   const payload = (data && typeof data === "object" ? data : {}) as Partial<

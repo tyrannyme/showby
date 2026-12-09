@@ -40,7 +40,7 @@ describe("themes", () => {
     ).toEqual({ "--background": "#000" });
   });
 
-  test("a custom theme sets its tokens; missing ones fall back to its scheme", () => {
+  test("a custom theme sets its tokens, missing ones fall back to its scheme, and a built-in theme clears them", () => {
     const root = fakeRoot();
     applyTheme(root, dusk);
     expect(root.dataset.scheme).toBe("dark");
@@ -49,11 +49,6 @@ describe("themes", () => {
     expect(root.values.has("--glow")).toBe(false);
     // Left unset, so the built-in dark theme's value in the stylesheet applies.
     expect(root.values.has("--foreground")).toBe(false);
-  });
-
-  test("switching to a built-in theme clears the custom tokens", () => {
-    const root = fakeRoot();
-    applyTheme(root, dusk);
     applyTheme(root, { id: "paper", name: "Paper", scheme: "light", tokens: {}, builtin: true });
     expect(root.dataset.scheme).toBe("light");
     expect(root.values.size).toBe(0);
@@ -68,16 +63,13 @@ describe("themes", () => {
     expect(activeTheme({ ...settings, dark: "gone" }, [dusk], true).id).toBe("room");
   });
 
-  test("a pasted theme can be JSON or CSS custom properties", () => {
+  test("a pasted theme can be JSON or CSS custom properties, and its scheme and id can be guessed", () => {
     expect(parseThemeText(JSON.stringify(dusk)).tokens.accent).toBe("#5fb3ff");
     expect(parseThemeText(JSON.stringify(dusk)).scheme).toBe("dark");
     expect(parseThemeText('{"background":"#fff"}').tokens).toEqual({ background: "#fff" });
     expect(
       parseThemeText(":root {\n  --background: #fafafa; /* paper */\n  --accent: #c00;\n}").tokens,
     ).toEqual({ background: "#fafafa", accent: "#c00" });
-  });
-
-  test("a scheme and an id can be guessed", () => {
     expect(guessScheme({ background: "#fafafa" })).toBe("light");
     expect(guessScheme({ background: "#111" })).toBe("dark");
     expect(themeId("My Night Theme!")).toBe("my-night-theme");

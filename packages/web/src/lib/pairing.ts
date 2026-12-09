@@ -1,8 +1,7 @@
-// Signing in another device from this one: the panel that shows
-// a QR code, a short code and a link, and the facts about signed-in devices
-// and passkeys the Devices settings show. Pure, so it is tested without a
-// browser.
-import { PAIRING_MINUTES, type Pairing, type ShowbyEvent } from "@showby/protocol";
+// Signing in another device from this one (the panel with a QR code, a short
+// code and a link), and the words the Devices settings use for signed-in
+// devices, passkeys and tokens. Pure, so it is tested without a browser.
+import { type MadeBy, PAIRING_MINUTES, type Pairing, type ShowbyEvent } from "@showby/protocol";
 
 export type PairingState =
   | { phase: "idle" }
@@ -65,20 +64,16 @@ export function pairedLabel(event: Pick<ShowbyEvent, "type" | "data">): string |
 }
 
 /**
- * A QR matrix as one SVG path of whole modules, offset by a quiet zone.
- * Runs of dark modules in a row become one rectangle, so it stays small.
+ * A QR matrix as one SVG path of whole modules, offset by a quiet zone. Runs
+ * of dark modules in a row become one rectangle, so it stays small.
  */
 export function qrPath(matrix: readonly (readonly boolean[])[], quiet = 4): string {
   let d = "";
   matrix.forEach((row, y) => {
-    let x = 0;
-    while (x < row.length) {
-      if (!row[x]) {
-        x++;
-        continue;
-      }
+    for (let x = 0; x < row.length; x++) {
+      if (!row[x]) continue;
       let end = x;
-      while (end < row.length && row[end]) end++;
+      while (row[end]) end++;
       d += `M${x + quiet} ${y + quiet}h${end - x}v1h${x - end}z`;
       x = end;
     }
@@ -88,39 +83,34 @@ export function qrPath(matrix: readonly (readonly boolean[])[], quiet = 4): stri
 
 // ---------------------------------------------------------------- devices and passkeys
 
-/**
- * Fields the server is adding to sessions and passkeys: how many other live
- * devices and passkeys end with this one, and where it came from. Read through
- * these helpers, which take their absence as "not known".
- */
+/** Where a device, passkey or token came from, and how many others end with it. */
 export interface Lineage {
-  descendants?: unknown;
-  madeBy?: unknown;
+  descendants?: number;
+  madeBy?: MadeBy;
 }
 
 /** How many other devices and passkeys would end with this one; 0 when not known. */
 export function descendantsOf(row: Lineage): number {
-  const n = row.descendants;
-  return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : 0;
+  return row.descendants ?? 0;
 }
 
-/** Where it came from, in a few words, such as "from Chrome on Mac"; null when not known. */
-export function madeByWords(row: Lineage): string | null {
+const named = (made: MadeBy) => made.label?.trim() && made.label;
+
+/**
+ * How a device got in and from what, in one phrase: "with the person token",
+ * "with the token orchestrator", "with the passkey Pixel", "with a code or
+ * link from Chrome on Mac, now signed out".
+ */
+export function howWords(row: Lineage & { via: string }): string {
   const made = row.madeBy;
-  if (typeof made === "string" && made.trim()) return `from ${made}`;
-  if (!made || typeof made !== "object") return null;
-  const { kind, label, name } = made as { kind?: unknown; label?: unknown; name?: unknown };
-  const named =
-    typeof label === "string" && label.trim() ? label : typeof name === "string" ? name : "";
-  if (kind === "person") return "from the person token";
-  if (kind === "token") return named ? `from the token ${named}` : "from a token";
-  if (kind === "passkey") return named ? `from the passkey ${named}` : "from a passkey";
-  if (kind === "session") {
-    const left = (made as { state?: unknown }).state;
-    const gone = left === "left" ? ", now signed out" : left === "lapsed" ? ", now lapsed" : "";
-    return named ? `from ${named}${gone}` : "from another device";
+  if (!made) return viaWords(row.via);
+  if (row.via === made.kind || (row.via === "token" && made.kind === "person")) {
+    return makerWords(made)!;
   }
-  return named ? `from ${named}` : null;
+  if (made.kind !== "session") return `${viaWords(row.via)} from ${makerWords(made)!.slice(5)}`;
+  const gone = { left: ", now signed out", lapsed: ", now lapsed", live: "" }[made.state ?? "live"];
+  const from = named(made) ? `from ${named(made)}${gone}` : "from another device";
+  return `${viaWords(row.via)} ${from}`;
 }
 
 /** "a code or link" etc.: how a device signed in. */
@@ -132,30 +122,14 @@ export function viaWords(via: string): string {
 }
 
 /**
- * How a device got in and from what, in one phrase: "with the person token",
- * "with the token orchestrator", "with the passkey Pixel", "with a code or
- * link from Chrome on Mac".
- */
-export function howWords(row: Lineage & { via: string }): string {
-  const made = row.madeBy as { kind?: unknown } | undefined;
-  if (row.via === "token" && made?.kind === "person") return "with the person token";
-  if (row.via === made?.kind) {
-    return madeByWords(row)!.replace(/^from /, "with ");
-  }
-  const from = madeByWords(row);
-  return from ? `${viaWords(row.via)} ${from}` : viaWords(row.via);
-}
-
-/**
  * Whether a listed device is still signed in. A device that signed itself
  * out ("left") or went unused for 90 days ("lapsed") stays listed while
  * devices or passkeys made from it are live. Rows without the field are live.
  */
 export type RowState = "live" | "left" | "lapsed";
 
-export function stateOf(row: object): RowState {
-  const state = (row as { state?: unknown }).state;
-  return state === "left" || state === "lapsed" ? state : "live";
+export function stateOf(row: { state?: string }): RowState {
+  return row.state === "left" || row.state === "lapsed" ? row.state : "live";
 }
 
 /** A few words for a device that is no longer signed in; null for a live one. */
@@ -175,33 +149,23 @@ export interface Below {
   tokens: number;
 }
 
-const count = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n > 0 ? n : 0);
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** "a", "a and b", "a, b and c". */
-function listed(parts: string[]): string {
-  return parts.length <= 1
-    ? (parts[0] ?? "")
-    : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-}
 
 /**
  * The others that go with something, in words: by kind when `below` adds up
  * to `n` ("2 other devices and 1 token"), otherwise all together ("3 other
  * devices, passkeys and tokens"). "other" goes on the thrown-out thing's own kind.
  */
-export function othersWords(n: number, what: ThrownKind, below?: Below, other = true): string {
+function othersWords(n: number, what: ThrownKind, below?: Below, other = true): string {
   if (below && below.devices + below.passkeys + below.tokens === n) {
-    const word = (kind: ThrownKind) => (other && kind === what ? "other " : "");
-    return listed(
-      [
-        below.devices &&
-          plural(below.devices, `${word("device")}device`, `${word("device")}devices`),
-        below.passkeys &&
-          plural(below.passkeys, `${word("passkey")}passkey`, `${word("passkey")}passkeys`),
-        below.tokens && plural(below.tokens, `${word("token")}token`, `${word("token")}tokens`),
-      ].filter((part): part is string => !!part),
-    );
+    const parts = (["device", "passkey", "token"] as const).flatMap((kind) => {
+      const count = below[`${kind}s`];
+      const word = other && kind === what ? `other ${kind}` : kind;
+      return count ? [plural(count, word, `${word}s`)] : [];
+    });
+    return parts.length <= 1
+      ? (parts[0] ?? "")
+      : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
   }
   const word = other ? "other " : "";
   return n === 1 ? `1 ${word}device, passkey or token` : `${n} ${word}devices, passkeys and tokens`;
@@ -213,7 +177,7 @@ export function othersWords(n: number, what: ThrownKind, below?: Below, other = 
  */
 export function endingQuestion(
   what: ThrownKind,
-  row: Lineage,
+  row: Lineage & { state?: string },
   takesThisDevice = false,
   below?: Below,
 ): string | null {
@@ -236,25 +200,24 @@ export function endingQuestion(
  */
 export function throwOutWords(
   what: ThrownKind,
-  result: { ended?: unknown; pluginsOff?: unknown },
+  { ended = 0, pluginsOff = 0 }: { ended?: number; pluginsOff?: number },
   below?: Below,
 ): string {
   const done = what === "device" ? "Signed out" : what === "passkey" ? "Removed" : "Revoked";
-  const ended = count(result.ended);
-  const off = count(result.pluginsOff);
-  const plugins = off > 0 ? `${plural(off, "plugin was", "plugins were")} switched off` : "";
+  const plugins =
+    pluginsOff > 0 ? `${plural(pluginsOff, "plugin was", "plugins were")} switched off` : "";
   if (ended === 0) return plugins ? `${done}, and ${plugins}.` : `${done}.`;
   const others = othersWords(ended, what, below);
   return `${done}. ${others} ended with it${plugins ? `, and ${plugins}` : ""}.`;
 }
 
+type NodeKind = "session" | "passkey" | "token";
+
 interface Linked {
   id: number;
-  madeBy?: unknown;
-  state?: unknown;
+  madeBy?: Pick<MadeBy, "kind" | "id">;
+  state?: string;
 }
-
-type NodeKind = "session" | "passkey" | "token";
 
 interface Rows {
   sessions: readonly Linked[];
@@ -262,22 +225,11 @@ interface Rows {
   tokens?: readonly Linked[];
 }
 
-function rowsOf(rows: Rows, kind: NodeKind): readonly Linked[] {
-  return kind === "session"
-    ? rows.sessions
-    : kind === "passkey"
-      ? rows.passkeys
-      : (rows.tokens ?? []);
-}
+const rowsOf = (rows: Rows, kind: NodeKind) =>
+  kind === "session" ? rows.sessions : kind === "passkey" ? rows.passkeys : (rows.tokens ?? []);
 
-function makerOf(row: Linked | undefined): { kind: NodeKind; id: number } | null {
-  const made = row?.madeBy as { kind?: unknown; id?: unknown } | undefined;
-  return made &&
-    (made.kind === "session" || made.kind === "passkey" || made.kind === "token") &&
-    typeof made.id === "number"
-    ? { kind: made.kind, id: made.id }
-    : null;
-}
+const madeFrom = (row: Linked, kind: NodeKind, id: number) =>
+  row.madeBy?.kind === kind && row.madeBy.id === id;
 
 /**
  * True when throwing out `target` would end the device `current`: `target`
@@ -289,13 +241,13 @@ export function endsDevice(
   rows: Rows,
 ): boolean {
   if (current === undefined) return false;
-  let at: { kind: NodeKind; id: number } | null = { kind: "session", id: current };
+  let at: { kind: string; id?: number } | undefined = { kind: "session", id: current };
   const seen = new Set<string>();
-  while (at && !seen.has(`${at.kind}:${at.id}`)) {
+  while (at && at.kind !== "person" && !seen.has(`${at.kind}:${at.id}`)) {
     if (at.kind === target.kind && at.id === target.id) return true;
     seen.add(`${at.kind}:${at.id}`);
-    const { kind, id } = at;
-    at = makerOf(rowsOf(rows, kind).find((row) => row.id === id));
+    const { kind, id }: { kind: string; id?: number } = at;
+    at = rowsOf(rows, kind as NodeKind).find((row) => row.id === id)?.madeBy;
   }
   return false;
 }
@@ -313,8 +265,7 @@ export function belowOf(target: { kind: NodeKind; id: number }, rows: Rows): Bel
     seen.add(`${kind}:${id}`);
     for (const each of ["session", "passkey", "token"] as const) {
       for (const row of rowsOf(rows, each)) {
-        const maker = makerOf(row);
-        if (maker?.kind !== kind || maker.id !== id) continue;
+        if (!madeFrom(row, kind, id)) continue;
         if (each === "session") below.devices += stateOf(row) === "live" ? 1 : 0;
         else if (each === "passkey") below.passkeys++;
         else below.tokens++;
@@ -332,19 +283,18 @@ export function belowOf(target: { kind: NodeKind; id: number }, rows: Rows): Bel
  * Who made a token or installed a plugin, after "made" or "installed":
  * "by Chrome on Android", "with the person token". Null when not known.
  */
-export function makerWords(madeBy: unknown): string | null {
-  if (!madeBy || typeof madeBy !== "object") return null;
-  const { kind, label, state } = madeBy as { kind?: unknown; label?: unknown; state?: unknown };
-  const named = typeof label === "string" && label.trim() ? label : "";
-  if (kind === "person") return "with the person token";
-  if (kind === "token") return named ? `with the token ${named}` : "with a token";
-  if (kind === "passkey") return named ? `with the passkey ${named}` : "with a passkey";
-  if (kind !== "session") return null;
-  if (!named) return "by a device";
-  if (state === "left") return `by ${named}, now signed out`;
-  if (state === "lapsed") return `by ${named}, now lapsed`;
-  if (state === undefined) return `by ${named}, since thrown out`;
-  return `by ${named}`;
+export function makerWords(made: unknown): string | null {
+  if (!made || typeof made !== "object") return null;
+  const madeBy = made as MadeBy;
+  const label = named(madeBy);
+  if (madeBy.kind === "person") return "with the person token";
+  if (madeBy.kind === "token") return label ? `with the token ${label}` : "with a token";
+  if (madeBy.kind === "passkey") return label ? `with the passkey ${label}` : "with a passkey";
+  if (!label) return "by a device";
+  if (madeBy.state === "left") return `by ${label}, now signed out`;
+  if (madeBy.state === "lapsed") return `by ${label}, now lapsed`;
+  if (madeBy.state === undefined) return `by ${label}, since thrown out`;
+  return `by ${label}`;
 }
 
 /**
@@ -352,12 +302,9 @@ export function makerWords(madeBy: unknown): string | null {
  * a plugin, or null. Only a device maker tells this apart: the server names
  * it and leaves out its state once it is thrown out.
  */
-export function thrownOutMaker(madeBy: unknown): string | null {
-  if (!madeBy || typeof madeBy !== "object") return null;
-  const { kind, label, state } = madeBy as { kind?: unknown; label?: unknown; state?: unknown };
-  return kind === "session" && typeof label === "string" && label.trim() && state === undefined
-    ? label
-    : null;
+export function thrownOutMaker(made: unknown): string | null {
+  const madeBy = made as MadeBy | undefined;
+  return madeBy?.kind === "session" && madeBy.state === undefined ? named(madeBy) || null : null;
 }
 
 // ---------------------------------------------------------------- what a new device may do

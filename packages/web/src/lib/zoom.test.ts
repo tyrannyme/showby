@@ -23,18 +23,18 @@ const room = { width: 1440, height: 800 };
 const board = { width: 2400, height: 1500 };
 
 describe("the full-size view", () => {
-  test("a picture starts fitted, whole and centred", () => {
+  test("a picture starts fitted, whole and centred, a small one not blown up, and the scale reads as a percent", () => {
     const t = toTransform(FIT, room, board);
     expect(t.scale).toBeCloseTo(800 / 1500);
     expect(t.y).toBe(0);
     expect(t.x).toBe(Math.round((1440 - 2400 * t.scale) / 2));
-  });
-
-  test("a small picture is not blown up to fit", () => {
     expect(fitScale(room, { width: 200, height: 100 })).toBe(1);
+    expect(percent(1)).toBe("100%");
+    expect(percent(0.5333)).toBe("53%");
+    expect(percent(0.0625)).toBe("6.3%");
   });
 
-  test("100% is one click from fit, and a second click goes back", () => {
+  test("100% is one click from fit; the steps, the wheel and the scale stay between fit and the most zoom", () => {
     const fit = fitScale(room, board);
     expect(toggleScale(fit, fit)).toBe(1);
     expect(toggleScale(1, fit)).toBe(fit);
@@ -43,9 +43,14 @@ describe("the full-size view", () => {
     expect(stepScale(fit, 1, fit)).toBe(1);
     expect(stepScale(1, -1, fit)).toBe(fit);
     expect(stepScale(16, 1, fit)).toBe(16);
+    const t = zoomAt({ scale: 1, x: 0, y: 0 }, 0.01, { x: 0, y: 0 }, room, board);
+    expect(isFit(t.scale, room, board)).toBe(true);
+    expect(zoomAt(t, 1000, { x: 0, y: 0 }, room, board).scale).toBe(16);
+    expect(wheelScale(1, -100)).toBeGreaterThan(1);
+    expect(wheelScale(1, 100)).toBeLessThan(1);
   });
 
-  test("zooming keeps the picture pixel under the pointer where it is", () => {
+  test("zooming keeps the pixel under the pointer where it is, at whole pixels at 100%", () => {
     const start = toTransform(FIT, room, board);
     const at = { x: 900, y: 300 };
     const pixel = { x: (at.x - start.x) / start.scale, y: (at.y - start.y) / start.scale };
@@ -53,12 +58,9 @@ describe("the full-size view", () => {
     expect(t.scale).toBe(1);
     expect(Math.abs(pixel.x * t.scale + t.x - at.x)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(pixel.y * t.scale + t.y - at.y)).toBeLessThanOrEqual(0.5);
-  });
-
-  test("at 100% offsets are whole pixels, so nothing is smoothed", () => {
-    const t = zoomAt(toTransform(FIT, room, board), 1, { x: 333.3, y: 211.7 }, room, board);
-    expect(Number.isInteger(t.x)).toBe(true);
-    expect(Number.isInteger(t.y)).toBe(true);
+    const odd = zoomAt(start, 1, { x: 333.3, y: 211.7 }, room, board);
+    expect(Number.isInteger(odd.x)).toBe(true);
+    expect(Number.isInteger(odd.y)).toBe(true);
   });
 
   test("panning stops at the picture's edges, and a narrow axis stays centred", () => {
@@ -71,12 +73,6 @@ describe("the full-size view", () => {
       x: 520,
       y: 0,
     });
-  });
-
-  test("scale is held between fit and the most zoom", () => {
-    const t = zoomAt({ scale: 1, x: 0, y: 0 }, 0.01, { x: 0, y: 0 }, room, board);
-    expect(isFit(t.scale, room, board)).toBe(true);
-    expect(zoomAt(t, 1000, { x: 0, y: 0 }, room, board).scale).toBe(16);
   });
 
   test("two fingers spreading zoom about their midpoint, and moving together pan", () => {
@@ -111,11 +107,6 @@ describe("the full-size view", () => {
     expect(moved).toEqual({ scale: 1, x: -450, y: -300 });
   });
 
-  test("the wheel with Ctrl zooms in for a turn up and out for a turn down", () => {
-    expect(wheelScale(1, -100)).toBeGreaterThan(1);
-    expect(wheelScale(1, 100)).toBeLessThan(1);
-  });
-
   test("the view kept between files shows the same spot of a picture of the same size", () => {
     const t = { scale: 1, x: -812, y: -433 };
     const view = toView(t, room, board);
@@ -127,24 +118,15 @@ describe("the full-size view", () => {
     expect(toView(toTransform(FIT, room, board), room, board)).toEqual(FIT);
   });
 
-  test("a sideways swipe moves a file, a short or upright one does not", () => {
+  test("a sideways swipe moves a file, a short or upright one does not; a click on the picture zooms, one on the surround closes", () => {
     expect(swipeStep(-120, 10)).toBe(1);
     expect(swipeStep(120, 10)).toBe(-1);
     expect(swipeStep(-30, 0)).toBe(0);
     expect(swipeStep(-100, 90)).toBe(0);
     expect(stepFile(3, 1, 4)).toBe(0);
     expect(stepFile(0, -1, 4)).toBe(3);
-  });
-
-  test("a click on the picture zooms, one on the surround closes", () => {
     const t = toTransform(FIT, room, board);
     expect(onPicture(t, { x: 720, y: 400 }, board)).toBe(true);
     expect(onPicture(t, { x: 5, y: 400 }, board)).toBe(false);
-  });
-
-  test("percent reads as the person expects", () => {
-    expect(percent(1)).toBe("100%");
-    expect(percent(0.5333)).toBe("53%");
-    expect(percent(0.0625)).toBe("6.3%");
   });
 });

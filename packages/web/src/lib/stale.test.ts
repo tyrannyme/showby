@@ -9,15 +9,12 @@ describe("refreshing after an event", () => {
     expect(plan.map((step) => step.key)).toContainEqual(keys.badge);
   });
 
-  test("a hidden page refetches only the badge's counts; the rest waits until it is shown", () => {
+  test("a hidden page refetches only the badge's counts, the rest waiting until shown; an event that touches no count leaves the badge alone", () => {
     const plan = refreshFor({ type: "ask.created", askId: 7 }, true);
     expect(plan.filter((step) => step.refetch).map((step) => step.key)).toEqual([keys.badge]);
     expect(plan.find((step) => step.key === keys.queue)?.refetch).toBe(false);
     expect(plan.some((step) => step.key[0] === "ask" && !step.refetch)).toBe(true);
-  });
-
-  test("an event that touches no count leaves the badge alone", () => {
-    const plan = refreshFor({ type: "theme.changed" }, true);
-    expect(plan.map((step) => step.key)).not.toContainEqual(keys.badge);
+    const quiet = refreshFor({ type: "theme.changed" }, true);
+    expect(quiet.map((step) => step.key)).not.toContainEqual(keys.badge);
   });
 });

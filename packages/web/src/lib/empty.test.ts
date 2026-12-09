@@ -52,7 +52,7 @@ describe("the empty queue", () => {
     expect(emptyRoom(null)).toBe(false);
   });
 
-  test("each kind of verdict becomes a word with its colour", () => {
+  test("each kind of verdict becomes a word with its colour, and the last answers are the newest eight, newest first", () => {
     expect(answerRow(ask(1, { kind: "choice", choice: 0 }))).toMatchObject({
       word: "Yes",
       tone: "chosen",
@@ -89,9 +89,6 @@ describe("the empty queue", () => {
       "great",
     );
     expect(answerRow(ask(10))).toBeNull();
-  });
-
-  test("the last answers are the newest eight, newest first", () => {
     const asks = Array.from({ length: 11 }, (_, i) =>
       ask(i + 1, { kind: "choice", choice: 0 }, `2026-11-28T10:${String(i).padStart(2, "0")}:00Z`),
     );

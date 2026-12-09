@@ -40,10 +40,12 @@ describe("presence on the page", () => {
     expect(last.wakeAt).toBe(90_000);
   });
 
-  test("a page that is only open, with no input, says nothing and sets no timer", () => {
+  test("with no input, or unfocused or hidden from the start, the page says nothing and sets no timer", () => {
     const step = stepPresence(initialPresence(true, true), timer, 1000, limits);
     expect(step.send).toBeUndefined();
     expect(step.wakeAt).toBeNull();
+    expect(stepPresence(initialPresence(true, false), input, 0, limits).send).toBeUndefined();
+    expect(stepPresence(initialPresence(false, true), input, 0, limits).send).toBeUndefined();
   });
 
   test("no input for two minutes says away once, then nothing: no polling from an idle page", () => {
@@ -96,11 +98,6 @@ describe("presence on the page", () => {
       [1_000, "away", 1_000],
       [201_000, "here", 0],
     ]);
-  });
-
-  test("a page that starts unfocused or hidden does not count, whatever the input", () => {
-    expect(stepPresence(initialPresence(true, false), input, 0, limits).send).toBeUndefined();
-    expect(stepPresence(initialPresence(false, true), input, 0, limits).send).toBeUndefined();
   });
 
   test("input between beats sends nothing extra; a reopened socket hears here at once", () => {

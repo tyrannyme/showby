@@ -105,12 +105,7 @@ export function startPwa() {
 
 /** The app icon's count of waiting asks. Zero clears it. */
 export function setBadge(count: number) {
-  const nav = navigator as Navigator & {
-    setAppBadge?: (count?: number) => Promise<void>;
-    clearAppBadge?: () => Promise<void>;
-  };
-  const done = count > 0 ? nav.setAppBadge?.(count) : nav.clearAppBadge?.();
-  void done?.catch(() => {});
+  void (count > 0 ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.())?.catch(() => {});
 }
 
 /** Keep the browser's bar on the active theme's surface colour. */

@@ -3,7 +3,7 @@
 import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCw, WifiOff } from "lucide-react";
-import { Component, useEffect, useState, useSyncExternalStore } from "react";
+import { Component, useEffect, useSyncExternalStore } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
 import { Rail } from "@/components/rail";
@@ -79,29 +79,19 @@ function lastReached(): string | null {
   }
 }
 
-/** How often an unreachable page tries again by itself. */
-const RETRY_MS = 30_000;
-
 /**
  * Offline, or the server is down. The installed app opens to this from its
  * kept copy of the page, and tries again every 30 s and when the
  * connection returns.
  */
 function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
-  const [online, setOnline] = useState(navigator.onLine);
+  const online = useOnline();
   const deck = useDeck();
   useEffect(() => {
-    const back = () => {
-      setOnline(true);
-      retry();
-    };
-    const gone = () => setOnline(false);
-    addEventListener("online", back);
-    addEventListener("offline", gone);
-    const timer = setInterval(retry, RETRY_MS);
+    addEventListener("online", retry);
+    const timer = setInterval(retry, 30_000);
     return () => {
-      removeEventListener("online", back);
-      removeEventListener("offline", gone);
+      removeEventListener("online", retry);
       clearInterval(timer);
     };
   }, [retry]);
@@ -159,11 +149,6 @@ function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
-/**
- * The app icon's badge, and the tab's icon and title, follow what waits for
- * this person while the page is open, shown or hidden. Its own small
- * query, so a hidden tab refreshes only this.
- */
 function useOnline(): boolean {
   return useSyncExternalStore(
     (listener) => {
@@ -178,6 +163,11 @@ function useOnline(): boolean {
   );
 }
 
+/**
+ * The app icon's badge, and the tab's icon and title, follow what waits for
+ * this person while the page is open, shown or hidden. Its own small
+ * query, so a hidden tab refreshes only this.
+ */
 function useAppBadge(answer: boolean, review: boolean) {
   const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
   // The same count a push message carries, so the badge does not jump.
@@ -235,12 +225,7 @@ function Signed({ me }: { me: Me }) {
           <Route path="/record/:id">{(params) => <RecordAskPage id={Number(params.id)} />}</Route>
         )}
         {(watch || answer || review) && (
-          <Route path="/settings">
-            <SettingsPage />
-          </Route>
-        )}
-        {(watch || answer || review) && (
-          <Route path="/settings/:part">{(params) => <SettingsPage part={params.part} />}</Route>
+          <Route path="/settings/:part?">{(params) => <SettingsPage part={params.part} />}</Route>
         )}
         <Route path="/p/:id">
           {(params) => (
@@ -287,7 +272,7 @@ function Signed({ me }: { me: Me }) {
 }
 
 /** A page with a plain top bar (the menu and a title) and a body that scrolls. */
-export function DeckPage({ title, children }: { title: string; children: React.ReactNode }) {
+function DeckPage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <>
       <PlainTop title={title} />

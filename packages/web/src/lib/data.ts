@@ -76,20 +76,21 @@ const OFFER_PASSKEY = "showby.offerPasskey";
 /** Set once this device has signed in on the page at all. */
 const SIGNED_IN_HERE = "showby.signedInHere";
 
-function store(key: string, value: string | null) {
+/** A value kept in localStorage; with storage off, nothing is kept and nothing is found. */
+export function kept(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function keep(key: string, value: string | null) {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
   } catch {
-    // Not kept; at worst an offer shows again or not at all.
-  }
-}
-
-function stored(key: string): boolean {
-  try {
-    return localStorage.getItem(key) === "1";
-  } catch {
-    return false;
+    // Not kept: at worst an offer shows again, or this device is not marked in a list.
   }
 }
 
@@ -101,8 +102,8 @@ function stored(key: string): boolean {
 export function signedIn(me: Me, via: "token" | "pairing" | "passkey") {
   queryClient.setQueryData(keys.me, me);
   signedInAgain();
-  store(SIGNED_IN_HERE, "1");
-  store(OFFER_PASSKEY, via === "passkey" ? null : "1");
+  keep(SIGNED_IN_HERE, "1");
+  keep(OFFER_PASSKEY, via === "passkey" ? null : "1");
   for (const listener of offerListeners) listener();
 }
 
@@ -115,18 +116,18 @@ export function useOfferPasskey(): boolean {
       offerListeners.add(listener);
       return () => offerListeners.delete(listener);
     },
-    () => stored(OFFER_PASSKEY),
+    () => kept(OFFER_PASSKEY) === "1",
   );
 }
 
 export function doneOfferingPasskey() {
-  store(OFFER_PASSKEY, null);
+  keep(OFFER_PASSKEY, null);
   for (const listener of offerListeners) listener();
 }
 
 /** True once this device has signed in on the page: first-run offers are slim lines, not a screen. */
 export function signedInHere(): boolean {
-  return stored(SIGNED_IN_HERE);
+  return kept(SIGNED_IN_HERE) === "1";
 }
 
 export function useMe() {

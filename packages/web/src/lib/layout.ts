@@ -1,6 +1,5 @@
-// Which layout the page uses: the desk (keyboard first, keys shown as keys) or
-// the deck (one thumb: the take on top, every answer a big row under it).
-// Pure, so the rule is tested without a browser.
+// Which layout the page uses: the desk (keyboard first) or the deck (one
+// thumb: the take on top, every answer a big row under it). Pure.
 
 export type LayoutMode = "desk" | "deck" | "deck-landscape";
 
@@ -33,11 +32,7 @@ export function layoutMode({ width, height, coarse }: ScreenFacts): LayoutMode {
 export const COLUMN_MAX = 400;
 export const COLUMN_MIN = 300;
 
-/**
- * The width of the desk's column: 400 px on a wide window, narrowing with the
- * window to 300 px, so between 768 and about 1400 px the take keeps at least
- * seven tenths of the width instead of being starved by a fixed column.
- */
+/** The desk's column: 400 px wide, narrowing with the window to 300 px, so the take keeps room. */
 export function deskColumn(width: number): number {
   return Math.round(Math.min(COLUMN_MAX, Math.max(COLUMN_MIN, width * 0.28)));
 }
@@ -54,13 +49,10 @@ export interface PaneGrid {
 }
 
 /**
- * How several files sit side by side in a stage of this size: in one row,
- * or wrapped into more (never more rows than columns), whichever gives every
- * file the largest picture, judged by the smallest of them, since each option
- * must be judged at a useful size. Two files always sit side by side. Three
- * 16:9 clips go two over one in a 1000 x 800 stage, three across in a very
- * wide one, and three tall pictures go three across almost anywhere. `label`
- * is the height each row gives its letter; `gap` the space between panes.
+ * How several files sit in a stage of this size: the rows and columns (never
+ * more rows than columns) that give the smallest file the largest picture,
+ * since each option must be judged at a useful size. `label` is the height
+ * each row gives its letter; `gap` the space between panes.
  */
 export function paneGrid(
   room: { width: number; height: number },

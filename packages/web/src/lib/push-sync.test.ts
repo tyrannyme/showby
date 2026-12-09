@@ -2,18 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { syncPlan, turnOnPlan } from "./push-sync.ts";
 
 describe("turning notifications on", () => {
-  test("with nothing held, one subscribe and nothing unsubscribed", () => {
+  test("nothing held subscribes; a usable subscription is kept; one for another key, or found gone, is replaced once", () => {
     expect(turnOnPlan(null, false)).toEqual({ unsubscribe: false, subscribe: true });
-  });
-
-  test("a usable subscription is registered as it is: no replacement", () => {
     expect(turnOnPlan({ endpoint: "a", keyMatches: true }, false)).toEqual({
       unsubscribe: false,
       subscribe: false,
     });
-  });
-
-  test("one made for another key, or found gone, is replaced once", () => {
     for (const plan of [
       turnOnPlan({ endpoint: "a", keyMatches: false }, false),
       turnOnPlan({ endpoint: "a", keyMatches: true }, true),
@@ -39,11 +33,8 @@ describe("checking the subscription on load and after turning on", () => {
     expect(syncPlan({ held: "b", sent: null, server: "unknown" })).toEqual({ register: true });
   });
 
-  test("a subscription the server found gone is dropped here too, so the page offers to turn on", () => {
+  test("one the server found gone is dropped and forgotten, one removed on purpose is dropped, so the page offers to turn on", () => {
     expect(syncPlan({ held: "a", sent: "a", server: "gone" })).toEqual({ drop: true, forget: "a" });
-  });
-
-  test("one removed from the server on purpose leaves this device off", () => {
     expect(syncPlan({ held: "a", sent: "a", server: "absent" })).toEqual({ drop: true });
   });
 

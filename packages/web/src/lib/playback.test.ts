@@ -127,8 +127,8 @@ describe("Transport", () => {
     expect(late.playing).toBe(true);
   });
 
-  test("listeners hear changes and can unsubscribe", () => {
-    const { transport } = setup();
+  test("listeners hear changes and can unsubscribe; the version stays put while playing and grows on each change, so React can read it", () => {
+    const { transport, advance } = setup();
     let heard = 0;
     const stop = transport.subscribe(() => heard++);
     transport.join(fakeMember(3));
@@ -136,13 +136,6 @@ describe("Transport", () => {
     stop();
     transport.seek(2);
     expect(heard).toBe(2);
-  });
-});
-
-describe("the transport's version", () => {
-  test("stays put while playing and grows on each change, so React can read it", () => {
-    const { transport, advance } = setup();
-    transport.join(fakeMember(4));
     transport.play();
     const playing = transport.version;
     advance(500);
@@ -152,3 +145,5 @@ describe("the transport's version", () => {
     expect(transport.version).toBeGreaterThan(playing);
   });
 });
+
+describe("the transport's version", () => {});

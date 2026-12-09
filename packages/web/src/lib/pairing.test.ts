@@ -7,7 +7,6 @@ import {
   endingQuestion,
   endsDevice,
   howWords,
-  madeByWords,
   makerWords,
   offersSettings,
   PAIRING_MS,
@@ -35,31 +34,27 @@ function waiting(now = 1000): PairingState {
 }
 
 describe("the pairing panel", () => {
-  test("starting shows the pairing and waits, ten minutes by this device's clock", () => {
+  test("a pairing waits ten minutes by this device's clock, until device.paired names who used it, or it lapses", () => {
     const state = waiting(1000);
     expect(state).toEqual({ phase: "waiting", pairing: PAIRING, deadline: 1000 + PAIRING_MS });
     expect(secondsLeft(state, 1000)).toBe(600);
     expect(countdown(secondsLeft(state, 1000))).toBe("10:00");
     expect(countdown(secondsLeft(state, 1000 + 19_500))).toBe("9:41");
-  });
-
-  test("the other device signing in turns it to used, with that device's name", () => {
+    expect(pairedLabel({ type: "device.paired", data: { label: "Chrome on Pixel" } })).toBe(
+      "Chrome on Pixel",
+    );
+    expect(pairedLabel({ type: "device.paired", data: {} })).toBe("A new device");
+    expect(pairedLabel({ type: "ask.created", data: { label: "x" } })).toBeNull();
     const used = stepPairing(waiting(), { type: "paired", label: "Safari on iPhone" });
     expect(used).toEqual({ phase: "used", label: "Safari on iPhone" });
     // A late tick does not undo it.
     expect(stepPairing(used, { type: "tick", now: Number.MAX_SAFE_INTEGER })).toBe(used);
-  });
-
-  test("ten minutes unused and it lapses; a tick before that changes nothing", () => {
-    const state = waiting(0);
-    expect(stepPairing(state, { type: "tick", now: PAIRING_MS - 1 })).toBe(state);
-    expect(stepPairing(state, { type: "tick", now: PAIRING_MS })).toEqual({ phase: "lapsed" });
+    const fresh = waiting(0);
+    expect(stepPairing(fresh, { type: "tick", now: PAIRING_MS - 1 })).toBe(fresh);
+    expect(stepPairing(fresh, { type: "tick", now: PAIRING_MS })).toEqual({ phase: "lapsed" });
     expect(stepPairing({ phase: "lapsed" }, { type: "paired", label: "x" })).toEqual({
       phase: "lapsed",
     });
-  });
-
-  test("an answer to a start that was closed is dropped; a refusal is shown", () => {
     const closed = stepPairing({ phase: "starting" }, { type: "close" });
     expect(stepPairing(closed, { type: "started", pairing: PAIRING, now: 0 })).toEqual({
       phase: "idle",
@@ -73,14 +68,6 @@ describe("the pairing panel", () => {
     expect(stepPairing({ phase: "idle" }, { type: "paired", label: "x" })).toEqual({
       phase: "idle",
     });
-  });
-
-  test("only device.paired names a device, and an unnamed one is still told", () => {
-    expect(pairedLabel({ type: "device.paired", data: { label: "Chrome on Pixel" } })).toBe(
-      "Chrome on Pixel",
-    );
-    expect(pairedLabel({ type: "device.paired", data: {} })).toBe("A new device");
-    expect(pairedLabel({ type: "ask.created", data: { label: "x" } })).toBeNull();
   });
 
   test("the QR is drawn from whole modules offset by the quiet zone", () => {
@@ -99,33 +86,14 @@ describe("the pairing panel", () => {
 });
 
 describe("devices and what goes with them", () => {
-  test("rows without the new fields read as live, with nothing below them", () => {
+  test("device lineage: state, how a device got in, and who made a token or plugin", () => {
     expect(stateOf({})).toBe("live");
     expect(stateOf({ state: "left" })).toBe("left");
     expect(stateOf({ state: "lapsed" })).toBe("lapsed");
     expect(stateOf({ state: "something new" })).toBe("live");
     expect(descendantsOf({})).toBe(0);
-    expect(descendantsOf({ descendants: "3" })).toBe(0);
-    expect(madeByWords({})).toBeNull();
     expect(stateWords("live")).toBeNull();
     expect(stateWords("left")).toBe("Signed out");
-  });
-
-  test("where a device came from, including a maker that has since left", () => {
-    expect(madeByWords({ madeBy: { kind: "person" } })).toBe("from the person token");
-    expect(madeByWords({ madeBy: { kind: "token", label: "orchestrator" } })).toBe(
-      "from the token orchestrator",
-    );
-    expect(madeByWords({ madeBy: { kind: "session", label: "Chrome on Mac" } })).toBe(
-      "from Chrome on Mac",
-    );
-    expect(
-      madeByWords({ madeBy: { kind: "session", label: "Chrome on Mac", state: "left" } }),
-    ).toBe("from Chrome on Mac, now signed out");
-    expect(madeByWords({ madeBy: { kind: "passkey" } })).toBe("from a passkey");
-  });
-
-  test("how a device got in and from what reads as one phrase", () => {
     expect(howWords({ via: "token", madeBy: { kind: "person" } })).toBe("with the person token");
     expect(howWords({ via: "token", madeBy: { kind: "token", label: "orchestrator" } })).toBe(
       "with the token orchestrator",
@@ -136,15 +104,44 @@ describe("devices and what goes with them", () => {
     expect(howWords({ via: "passkey", madeBy: { kind: "passkey", label: "Pixel" } })).toBe(
       "with the passkey Pixel",
     );
+    expect(
+      howWords({
+        via: "pairing",
+        madeBy: { kind: "session", label: "Chrome on Mac", state: "left" },
+      }),
+    ).toBe("with a code or link from Chrome on Mac, now signed out");
+    expect(howWords({ via: "pairing", madeBy: { kind: "passkey" } })).toBe(
+      "with a code or link from a passkey",
+    );
+    expect(howWords({ via: "pairing", madeBy: { kind: "person" } })).toBe(
+      "with a code or link from the person token",
+    );
     expect(howWords({ via: "pairing" })).toBe("with a code or link");
+    expect(makerWords({ kind: "session", id: 2, label: "Chrome on Android", state: "live" })).toBe(
+      "by Chrome on Android",
+    );
+    expect(makerWords({ kind: "person" })).toBe("with the person token");
+    expect(makerWords({ kind: "token", id: 1, label: "orchestrator" })).toBe(
+      "with the token orchestrator",
+    );
+    expect(makerWords({ kind: "session", id: 2, label: "Chrome on Android" })).toBe(
+      "by Chrome on Android, since thrown out",
+    );
+    expect(makerWords(undefined)).toBeNull();
+    expect(thrownOutMaker({ kind: "session", id: 2, label: "Chrome on Android" })).toBe(
+      "Chrome on Android",
+    );
+    expect(
+      thrownOutMaker({ kind: "session", id: 2, label: "Chrome on Android", state: "left" }),
+    ).toBeNull();
+    // A revoked token keeps its name, so the data cannot tell; nothing is guessed.
+    expect(thrownOutMaker({ kind: "token", id: 1, label: "orchestrator" })).toBeNull();
+    expect(thrownOutMaker({ kind: "session", id: 2 })).toBeNull();
   });
 
-  test("nothing is asked when nothing else goes with it", () => {
+  test("the question before a throw-out says how many others go, by kind when the lists agree", () => {
     expect(endingQuestion("device", { descendants: 0 })).toBeNull();
     expect(endingQuestion("passkey", {})).toBeNull();
-  });
-
-  test("before throwing out, the question says how many others go with it", () => {
     expect(endingQuestion("device", { descendants: 1 })).toBe(
       "Sign it out? 1 other device, passkey or token made from it will end too.",
     );
@@ -160,9 +157,6 @@ describe("devices and what goes with them", () => {
     expect(endingQuestion("passkey", { descendants: 1 }, true)).toBe(
       "Remove it? 1 other device, passkey or token made with it will end too. This device is one of them, so it will be signed out too.",
     );
-  });
-
-  test("the question names each kind when the page's lists add up to the server's count", () => {
     const below = { devices: 2, passkeys: 0, tokens: 1 };
     expect(endingQuestion("device", { descendants: 3 }, false, below)).toBe(
       "Sign it out? 2 other devices and 1 token made from it will end too.",
@@ -198,7 +192,7 @@ describe("devices and what goes with them", () => {
     expect(throwOutWords("passkey", {})).toBe("Removed.");
   });
 
-  test("what sits below something is counted by kind, through devices that left", () => {
+  test("what is below something is counted through devices that left, and a maker of this device ends it", () => {
     const rows = {
       sessions: [
         { id: 1, madeBy: { kind: "person" }, state: "left" },
@@ -207,7 +201,7 @@ describe("devices and what goes with them", () => {
       ],
       passkeys: [{ id: 7, madeBy: { kind: "session", id: 2 } }],
       tokens: [{ id: 9, madeBy: { kind: "session", id: 1 } }],
-    };
+    } as const;
     expect(belowOf({ kind: "session", id: 1 }, rows)).toEqual({
       devices: 2,
       passkeys: 1,
@@ -215,67 +209,35 @@ describe("devices and what goes with them", () => {
     });
     expect(belowOf({ kind: "token", id: 9 }, rows)).toEqual({ devices: 1, passkeys: 0, tokens: 0 });
     expect(endsDevice({ kind: "token", id: 9 }, 3, rows)).toBe(true);
-  });
-
-  test("who made a token or a plugin, and a device maker that was thrown out", () => {
-    expect(makerWords({ kind: "session", id: 2, label: "Chrome on Android", state: "live" })).toBe(
-      "by Chrome on Android",
-    );
-    expect(makerWords({ kind: "person" })).toBe("with the person token");
-    expect(makerWords({ kind: "token", id: 1, label: "orchestrator" })).toBe(
-      "with the token orchestrator",
-    );
-    expect(makerWords({ kind: "session", id: 2, label: "Chrome on Android" })).toBe(
-      "by Chrome on Android, since thrown out",
-    );
-    expect(makerWords(undefined)).toBeNull();
-    expect(thrownOutMaker({ kind: "session", id: 2, label: "Chrome on Android" })).toBe(
-      "Chrome on Android",
-    );
-    expect(
-      thrownOutMaker({ kind: "session", id: 2, label: "Chrome on Android", state: "left" }),
-    ).toBeNull();
-    // A revoked token keeps its name, so the data cannot tell; nothing is guessed.
-    expect(thrownOutMaker({ kind: "token", id: 1, label: "orchestrator" })).toBeNull();
-    expect(thrownOutMaker({ kind: "session", id: 2 })).toBeNull();
-  });
-
-  test("throwing out a maker of this device, however far up, ends this device", () => {
-    const rows = {
+    const chain = {
       sessions: [
         { id: 1, madeBy: { kind: "person" } },
         { id: 2, madeBy: { kind: "session", id: 1 } },
         { id: 3, madeBy: { kind: "passkey", id: 7 } },
       ],
       passkeys: [{ id: 7, madeBy: { kind: "session", id: 2 } }],
-    };
-    expect(endsDevice({ kind: "session", id: 1 }, 3, rows)).toBe(true);
-    expect(endsDevice({ kind: "passkey", id: 7 }, 3, rows)).toBe(true);
-    expect(endsDevice({ kind: "session", id: 3 }, 3, rows)).toBe(true);
-    expect(endsDevice({ kind: "session", id: 2 }, 1, rows)).toBe(false);
-    expect(endsDevice({ kind: "session", id: 1 }, undefined, rows)).toBe(false);
+    } as const;
+    expect(endsDevice({ kind: "session", id: 1 }, 3, chain)).toBe(true);
+    expect(endsDevice({ kind: "passkey", id: 7 }, 3, chain)).toBe(true);
+    expect(endsDevice({ kind: "session", id: 3 }, 3, chain)).toBe(true);
+    expect(endsDevice({ kind: "session", id: 2 }, 1, chain)).toBe(false);
+    expect(endsDevice({ kind: "session", id: 1 }, undefined, chain)).toBe(false);
   });
 });
 
 describe("what a new device may do", () => {
-  test("by default a new device gets the caller's scopes without ask and admin", () => {
+  test("a new device gets the caller's scopes without ask, and admin only when allowed and held", () => {
     expect(pairingScopes(["ask", "review", "answer", "watch", "admin"], false)).toEqual([
       "review",
       "answer",
       "watch",
     ]);
-  });
-
-  test("letting it change settings adds admin, never ask", () => {
     expect(pairingScopes(["ask", "review", "answer", "watch", "admin"], true)).toEqual([
       "review",
       "answer",
       "watch",
       "admin",
     ]);
-  });
-
-  test("the choice is offered only by a device that has admin to give", () => {
     expect(offersSettings(["review", "answer", "watch", "admin"])).toBe(true);
     expect(offersSettings(["review", "answer", "watch"])).toBe(false);
     expect(pairingScopes(["answer", "watch"], true)).toEqual(["answer", "watch"]);
