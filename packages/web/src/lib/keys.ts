@@ -1,7 +1,4 @@
-// The keyboard map. Every answer and every control has a key. The keys
-// that answer are shown beside their answers; every key is listed in the keys
-// sheet, which is built here from the same map (keySheet), so it cannot drift.
-// Pure, so it is tested without a browser.
+// The keyboard map, and the keys sheet built from it (keySheet), so the two cannot drift.
 
 export type KeyAction =
   | { type: "choice"; index: number }
@@ -36,17 +33,14 @@ export interface KeyPress {
 }
 
 export interface KeyContext {
-  /** Number of choices the ask offers. */
   choices: number;
-  /** Number of files in the take. */
   files: number;
-  /** True while a text field has focus. */
+  /** A text field has focus. */
   inText: boolean;
   /** The queue answers; the second look releases and returns. */
   mode: "queue" | "review";
 }
 
-/** What each key shows on screen. */
 export const KEYS = {
   none: "0",
   notNow: "⌫",
@@ -182,7 +176,6 @@ export type ViewAction =
   | { type: "text" };
 
 export interface ViewContext {
-  /** Number of files in the take. */
   files: number;
   /** True when the take plays: then the arrows seek, as on the page. */
   clocked: boolean;
@@ -190,12 +183,7 @@ export interface ViewContext {
   text: boolean;
 }
 
-/**
- * The view takes only the keys it needs: the one that opened it closes it, the
- * zoom keys, and the arrows, which flip files or, when the take plays, seek as
- * on the page. Everything else,
- * the answers and the file numbers included, falls through to the page.
- */
+/** The view takes only the keys it needs; the answers and file numbers fall through to the page. */
 export function viewActionFor(press: KeyPress, context: ViewContext): ViewAction | null {
   if (press.ctrlKey || press.metaKey || press.altKey) return null;
   switch (press.key) {
@@ -221,8 +209,6 @@ export function viewActionFor(press: KeyPress, context: ViewContext): ViewAction
   }
   return null;
 }
-
-// ---------------------------------------------------------------- the keys sheet
 
 /** One line of the keys sheet: the keys as shown, what they do, and the presses behind them. */
 export interface SheetRow {
@@ -251,7 +237,6 @@ export interface SheetContext {
 
 type Press = SheetRow["presses"][number];
 
-/** One press behind a row of the sheet, and the action the map should give it. */
 const press = (key: string, action: Press["action"], extra: Partial<Press> = {}): Press => ({
   press: { key },
   action,
@@ -267,11 +252,7 @@ const row = (keys: string[], what: string, presses: Press[], extra: Partial<Shee
   ...extra,
 });
 
-/**
- * Every key the page answers to here, grouped as the sheet shows them. Built
- * from KEYS and checked against actionFor and viewActionFor by the tests, so
- * a key that changes in the map changes here, or the tests fail.
- */
+/** Built from KEYS, and checked against actionFor and viewActionFor by the tests. */
 export function keySheet(context: SheetContext): SheetGroup[] {
   const groups: SheetGroup[] = [];
   const letters = Array.from({ length: Math.min(context.choices, 9) }, (_, i) => choiceKey(i));

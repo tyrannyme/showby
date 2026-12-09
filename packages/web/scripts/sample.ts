@@ -5,7 +5,7 @@
 //
 // serves it on port 4747, where `bun run --filter @showby/web dev` reaches it,
 // until stopped. The page is the one in packages/web/dist, when built.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient, type AskInput, type Verdict } from "@showby/protocol";
@@ -27,74 +27,19 @@ const MEDIA = {
 } as const;
 
 type Rest = Partial<Pick<AskInput, "note" | "thing">> & {
-  fyi?: true;
+  fyi?: "seen" | "unseen";
   choices?: string[];
   /** Each choice is shown by the file of the same index. */
   choiceFiles?: true;
-  files?: [media: keyof typeof MEDIA, name: string, label?: string][];
+  files?: (readonly [media: keyof typeof MEDIA, name: string, label?: string])[];
+  answer?: Verdict["answer"];
+  returned?: string;
 };
 
-const INTRO = "Which intro reads best on the title screen?";
 const yes = { kind: "choice", choice: 0 } as const;
-
-/** Answered before the rest arrived, the latest answer first. */
-const PAST: [string, string, Verdict["answer"], Rest][] = [
-  [
-    "game/backgrounds",
-    "Does the dusk sky read as evening, not night?",
-    yes,
-    { choices: ["Yes", "Not yet"], files: [["picture", "dusk-sky.jpg"]] },
-  ],
-  [
-    "game/ui-polish",
-    "Is the inventory open animation too slow?",
-    { kind: "choice", choice: 1, text: "Halve the ease-in." },
-    { choices: ["Ship it", "Not yet"], files: [["clip-a", "inventory-open.webm"]] },
-  ],
-  [
-    "site/landing",
-    "Which pricing table layout?",
-    { kind: "none", text: "Both bury the free plan." },
-    {
-      choices: ["A", "B"],
-      choiceFiles: true,
-      files: [
-        ["page", "pricing-a.html"],
-        ["page", "pricing-b.html"],
-      ],
-    },
-  ],
-  [
-    "game/sfx",
-    "Does the coin pickup sound too sharp?",
-    { kind: "text", text: "A little. Take 2 dB off the top end and try again." },
-    { files: [["sound", "coin.ogg"]] },
-  ],
-  [
-    "tools/export",
-    "Is the new export summary clear?",
-    yes,
-    { choices: ["Clear", "Confusing"], files: [["notes", "summary.txt"]] },
-  ],
-  [
-    "game/levels",
-    "Is the fog density in level 2 right?",
-    { kind: "text", text: "A touch thinner, so the far wall shows." },
-    { files: [["clip-b", "level2-fog.webm"]] },
-  ],
-  [
-    "game/icons",
-    "Is the map icon distinct from the quest icon?",
-    yes,
-    { choices: ["Yes", "Not yet"], files: [["picture", "map-icon.jpg"]] },
-  ],
-  [
-    "site/blog",
-    "Does the header image crop well on phones?",
-    { kind: "choice", choice: 1 },
-    { choices: ["Looks right", "Crop is off"], files: [["picture", "header.jpg"]] },
-  ],
-];
+const intro = { thing: "title-intro", choiceFiles: true } as const;
+const pages = (lane: string, count: number) =>
+  Array.from({ length: count }, (_, i) => ["page", `${lane}-${i + 1}.html`] as const);
 
 /** Starts an empty Showby on loopback; remote mode gets a person token made for it. */
 export async function startShowby(remote: boolean, port = 0) {
@@ -146,109 +91,129 @@ function device(url: string) {
 export async function startSample(mode: Sample = "open", port = 0) {
   const showby = await startShowby(mode === "remote", port);
   const { client, url } = showby;
-  const blobs = new Map<string, Promise<string>>();
-  const upload = (name: string) => {
-    const made =
-      blobs.get(name) ??
-      Bun.file(join(folder, name))
-        .bytes()
-        .then(async (bytes) => {
-          const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-          await client.putBlob(sha256, bytes);
-          return sha256;
-        });
-    blobs.set(name, made);
-    return made;
-  };
-  const ask = async (where: string, question: string, rest: Rest = {}) => {
+  const blob: Record<string, string> = {};
+  for (const name of readdirSync(folder)) {
+    const bytes = await Bun.file(join(folder, name)).bytes();
+    blob[name] = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    await client.putBlob(blob[name], bytes);
+  }
+
+  // Another of the person's devices, told about every arrival.
+  await client.subscribePush({
+    endpoint: "https://push.example/laptop",
+    keys: {
+      p256dh:
+        "BIIW4sZbCpiz0pAVA3PpqaY-g195jTgJPm-9ZBx536gYATlIguL7IpcyBDqwNFeVYbDKPzVy9mBqTrlPC_ONe1A",
+      auth: "vWLZz31vvUfImqCsACHvxQ",
+    },
+    label: "Firefox on Linux",
+  });
+  // A three-minute window, so some wait behind it.
+  await client.putSettings({ heldLanes: ["game/levels", "game/icons"], windowSeconds: 180 });
+  let seen = 0;
+  // Oldest first. Those with an answer are answered as they arrive.
+  const ask = async (where: string, question: string, rest: Rest) => {
     const [project, lane] = where.split("/") as [string, string];
-    const { fyi, choices, choiceFiles, files = [], ...more } = rest;
-    const { ask: made } = await client.ask({
+    const { fyi, choices, choiceFiles, files = [], answer, returned, ...more } = rest;
+    const { ask } = await client.ask({
       project,
       lane,
       question,
       kind: fyi ? "fyi" : "ask",
       ...more,
       choices: choices?.map((label, file) => ({ label, file: choiceFiles && file })),
-      files: await Promise.all(
-        files.map(async ([media, name, label]) => {
-          const [file, mime, kind, duration] = MEDIA[media];
-          return { name, label, mime, kind, duration, blob: await upload(file) };
-        }),
-      ),
+      files: files.map(([media, name, label]) => {
+        const [file, mime, kind, duration] = MEDIA[media];
+        return { name, label, mime, kind, duration, blob: blob[file]! };
+      }),
     });
-    return made.id;
+    if (fyi === "seen") seen = ask.id;
+    if (answer && ask.state === "held") await client.release({ id: ask.id });
+    if (answer) await client.answer({ id: ask.id, verdict: answer });
+    if (returned) await client.return({ id: ask.id, reason: returned });
   };
-
-  // Another of the person's devices, told about every arrival.
-  const key = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
-    "deriveBits",
-  ]);
-  await client.subscribePush({
-    endpoint: "https://push.example/laptop",
-    keys: {
-      p256dh: Buffer.from(await crypto.subtle.exportKey("raw", key.publicKey)).toBase64({
-        alphabet: "base64url",
-      }),
-      auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toBase64({
-        alphabet: "base64url",
-      }),
-    },
-    label: "Firefox on Linux",
+  await ask("site/blog", "Does the header image crop well on phones?", {
+    choices: ["Looks right", "Crop is off"],
+    files: [["picture", "header.jpg"]],
+    answer: { kind: "choice", choice: 1 },
   });
-
-  const past = [];
-  for (const [where, question, , rest] of PAST) past.push(await ask(where, question, rest));
-  for (let i = past.length - 1; i >= 0; i--) {
-    await client.answer({ id: past[i]!, verdict: PAST[i]![2] });
-  }
+  await ask("game/icons", "Is the map icon distinct from the quest icon?", {
+    choices: ["Yes", "Not yet"],
+    files: [["picture", "map-icon.jpg"]],
+    answer: yes,
+  });
+  await ask("game/levels", "Is the fog density in level 2 right?", {
+    files: [["clip-b", "level2-fog.webm"]],
+    answer: { kind: "text", text: "A touch thinner, so the far wall shows." },
+  });
+  await ask("tools/export", "Is the new export summary clear?", {
+    choices: ["Clear", "Confusing"],
+    files: [["notes", "summary.txt"]],
+    answer: yes,
+  });
+  await ask("game/sfx", "Does the coin pickup sound too sharp?", {
+    files: [["sound", "coin.ogg"]],
+    answer: { kind: "text", text: "A little. Take 2 dB off the top end and try again." },
+  });
+  await ask("site/landing", "Which pricing table layout?", {
+    choices: ["A", "B"],
+    choiceFiles: true,
+    files: [
+      ["page", "pricing-a.html"],
+      ["page", "pricing-b.html"],
+    ],
+    answer: { kind: "none", text: "Both bury the free plan." },
+  });
+  await ask("game/ui-polish", "Is the inventory open animation too slow?", {
+    choices: ["Ship it", "Not yet"],
+    files: [["clip-a", "inventory-open.webm"]],
+    answer: { kind: "choice", choice: 1, text: "Halve the ease-in." },
+  });
+  await ask("game/backgrounds", "Does the dusk sky read as evening, not night?", {
+    choices: ["Yes", "Not yet"],
+    files: [["picture", "dusk-sky.jpg"]],
+    answer: yes,
+  });
   await ask(
     "game/levels",
     "Level 2 lighting fixed: the cave no longer goes black past the second torch.",
-    { fyi: true },
+    { fyi: "seen" },
   );
-  const seen = await ask("game/ui-polish", "Settings screen merged: the old one is gone.", {
-    fyi: true,
-  });
-  await client.seeFyis({ through: seen });
+  await ask("game/ui-polish", "Settings screen merged: the old one is gone.", { fyi: "seen" });
   await ask("game/ui-polish", "Does the pause menu fade feel right?", {
     thing: "pause-menu-fade",
     choices: ["Yes", "Too slow"],
     files: [["clip-c", "pause-fade.webm"]],
   });
   await ask("site/deploy", "Docs deployed: production has the new install page.", {
-    fyi: true,
+    fyi: "unseen",
     thing: "docs-deploy",
   });
-  await ask("game/ui-polish", INTRO, {
-    thing: "title-intro",
+  await ask("game/ui-polish", "Which intro reads best on the title screen?", {
+    ...intro,
     choices: ["Bars", "Fractal"],
-    choiceFiles: true,
     files: [
       ["clip-a", "intro-bars.webm"],
       ["clip-b", "intro-fractal.webm"],
     ],
   });
-  // A three-minute window, so some wait behind it.
-  await client.putSettings({ heldLanes: ["game/levels", "game/icons"], windowSeconds: 180 });
-  const icon = await ask("game/icons", "Is the save icon readable at 16 px?", {
+  await ask("game/icons", "Is the save icon readable at 16 px?", {
     thing: "save-icon",
     files: [["picture", "save-16.jpg"]],
+    returned: "The icon is blurred at 16 px; export it at 1x.",
   });
-  await client.return({ id: icon, reason: "The icon is blurred at 16 px; export it at 1x." });
-  await ask("game/levels", "Merged the level 2 lighting fix into main.", { fyi: true });
+  await ask("game/levels", "Merged the level 2 lighting fix into main.", { fyi: "unseen" });
   await ask("game/levels", "Level 3 blocked out: playtesting it next.", {
-    fyi: true,
+    fyi: "unseen",
     files: [
       ["picture", "level-3.jpg"],
       ["picture", "level-3-top.jpg"],
     ],
   });
-  await ask("game/ui-polish", INTRO, {
+  await ask("game/ui-polish", "Which intro reads best on the title screen?", {
+    ...intro,
     note: "Plays once when the game starts. It should feel calm, not busy.",
-    thing: "title-intro",
     choices: ["Bars", "Fractal", "Sweep"],
-    choiceFiles: true,
     files: [
       ["clip-a", "intro-bars.webm", "Bars"],
       ["clip-b", "intro-fractal.webm", "Fractal"],
@@ -270,18 +235,19 @@ export async function startSample(mode: Sample = "open", port = 0) {
     choices: ["Looks right", "Spacing is off", "Wrong colours"],
     files: [["page", "index.html"]],
   });
-  for (const [lane, question, pages] of [
-    ["blog", "Does the new post layout read well?", 1],
-    ["docs", "Which install page is clearer?", 2],
-    ["landing", "Does the footer hold up on a phone?", 1],
-    ["blog", "Which header for the launch post?", 2],
-  ] as const) {
-    await ask(`site/${lane}`, question, {
-      choices: pages > 1 ? ["A", "B"] : undefined,
-      choiceFiles: pages > 1 || undefined,
-      files: Array.from({ length: pages }, (_, i) => ["page", `${lane}-${i + 1}.html`] as const),
-    });
-  }
+  // Behind the window, as on a busy day.
+  await ask("site/blog", "Does the new post layout read well?", { files: pages("blog", 1) });
+  await ask("site/docs", "Which install page is clearer?", {
+    choices: ["A", "B"],
+    choiceFiles: true,
+    files: pages("docs", 2),
+  });
+  await ask("site/landing", "Does the footer hold up on a phone?", { files: pages("landing", 1) });
+  await ask("site/blog", "Which header for the launch post?", {
+    choices: ["A", "B"],
+    choiceFiles: true,
+    files: pages("blog", 2),
+  });
   await ask("game/levels", "Pick the lighting for level 3", {
     note: "Both renders use the same camera path.",
     thing: "level-3-lighting",
@@ -300,14 +266,15 @@ export async function startSample(mode: Sample = "open", port = 0) {
     thing: "export-log",
     files: [["notes", "export.log"]],
   });
+  await client.seeFyis({ through: seen });
   await client.setProject({ name: "tools", paused: true });
   await client.setProjectIcon({
     project: "game",
-    blob: await upload("icon-game.svg"),
+    blob: blob["icon-game.svg"]!,
     by: "agent",
   });
-  await client.setProjectIcon({ project: "site", blob: await upload("icon-site.svg") });
-  await client.setBackdrop({ scheme: "dark", blob: await upload("backdrop.png") });
+  await client.setProjectIcon({ project: "site", blob: blob["icon-site.svg"]! });
+  await client.setBackdrop({ scheme: "dark", blob: blob["backdrop.png"]! });
   await client.putTheme({
     id: "slate",
     name: "Slate",
