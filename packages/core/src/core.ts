@@ -47,7 +47,7 @@ import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
 import { base64url, matchesPattern, parse, present } from "./util.ts";
-import { computeWindow, type Visibility, type WindowView } from "./window.ts";
+import { computeWindow, type OpenAsk, type Visibility, type WindowView } from "./window.ts";
 import { mimeFromName } from "./probe/index.ts";
 
 type Parsed<K extends OperationName> = ReturnType<(typeof OPERATIONS)[K]["input"]["parse"]>;
@@ -183,10 +183,6 @@ const UNANSWERED = "state IN ('held', 'open')";
 export const VAPID_KEY = "push.vapid";
 /** The page draws these itself; they cannot be stored or replaced. */
 const BUILTIN_THEMES: string[] = BUILTIN_THEME_LIST.map((theme) => theme.id);
-
-function one<T>(rows: T[]): T | undefined {
-  return rows[0];
-}
 
 function opt<T>(value: T | null): T | undefined {
   return value === null ? undefined : value;
@@ -393,10 +389,7 @@ export function createCore(deps: CoreDeps): Core {
   const sql: Sql = deps.sql;
   const random = deps.random ?? ((n: number) => crypto.getRandomValues(new Uint8Array(n)));
   const iso = () => deps.now().toISOString();
-
-  // ---------------------------------------------------------------- access
-
-  // ---------------------------------------------------------------- records
+  const get = <T>(query: string, ...params: SqlValue[]) => sql.all<T>(query, ...params)[0];
 
   function emit(
     type: EventType,
@@ -425,19 +418,17 @@ export function createCore(deps: CoreDeps): Core {
   }
 
   function loadSettings(): Settings {
-    const row = one(sql.all<{ value: string }>("SELECT value FROM settings WHERE id = 1"));
+    const row = get<{ value: string }>("SELECT value FROM settings WHERE id = 1");
     const stored = row ? (JSON.parse(row.value) as Partial<Settings>) : {};
     return mergeSettings(DEFAULT_SETTINGS, stored);
   }
 
   function getPrivate(key: string): string | null {
-    return (
-      one(sql.all<{ value: string }>("SELECT value FROM private WHERE key = ?", key))?.value ?? null
-    );
+    return get<{ value: string }>("SELECT value FROM private WHERE key = ?", key)?.value ?? null;
   }
 
   function pushRow(endpoint: string): PushRow | undefined {
-    return one(sql.all<PushRow>("SELECT * FROM push_devices WHERE endpoint = ?", endpoint));
+    return get<PushRow>("SELECT * FROM push_devices WHERE endpoint = ?", endpoint);
   }
 
   function pluginRows(onlyEnabled: boolean): PluginRow[] {
@@ -451,11 +442,9 @@ export function createCore(deps: CoreDeps): Core {
   }
 
   function getBlob(sha256: string): BlobRecord | null {
-    const row = one(
-      sql.all<{ sha256: string; size: number; mime: string | null; duration: number | null }>(
-        "SELECT * FROM blobs WHERE sha256 = ?",
-        sha256,
-      ),
+    const row = get<{ sha256: string; size: number; mime: string | null; duration: number | null }>(
+      "SELECT * FROM blobs WHERE sha256 = ?",
+      sha256,
     );
     return row ? present(row) : null;
   }
@@ -464,7 +453,7 @@ export function createCore(deps: CoreDeps): Core {
   const backdrops = createBackdrops({ sql, emit, getBlob });
 
   function askRow(id: number): AskRow {
-    const row = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", id));
+    const row = get<AskRow>("SELECT * FROM asks WHERE id = ?", id);
     if (!row) throw noSuchAsk(id);
     return row;
   }
@@ -487,29 +476,18 @@ export function createCore(deps: CoreDeps): Core {
 
   function verdictById(id: number | null): Verdict | undefined {
     if (id === null) return undefined;
-    const row = one(sql.all<VerdictRow>("SELECT * FROM verdicts WHERE id = ?", id));
+    const row = get<VerdictRow>("SELECT * FROM verdicts WHERE id = ?", id);
     return row ? toVerdict(row) : undefined;
   }
 
   function openAsks() {
-    return sql
-      .all<Pick<AskRow, "id" | "project" | "lane" | "price" | "queued_at" | "snoozed_until">>(
-        "SELECT id, project, lane, price, queued_at, snoozed_until FROM asks WHERE state = 'open'",
-      )
-      .map((r) => ({
-        id: r.id,
-        project: r.project,
-        lane: r.lane,
-        price: r.price,
-        queuedAt: r.queued_at,
-        snoozedUntil: r.snoozed_until,
-      }));
+    return sql.all<OpenAsk>(
+      "SELECT id, project, lane, price, queued_at AS queuedAt, snoozed_until AS snoozedUntil FROM asks WHERE state = 'open'",
+    );
   }
 
   function focusNow(): string | null {
-    return (
-      one(sql.all<{ project: string }>("SELECT project FROM focus WHERE id = 1"))?.project ?? null
-    );
+    return get<{ project: string }>("SELECT project FROM focus WHERE id = 1")?.project ?? null;
   }
 
   function visibility(): Visibility {
@@ -528,7 +506,7 @@ export function createCore(deps: CoreDeps): Core {
   }
 
   function projectRow(name: string): ProjectRow {
-    const row = one(sql.all<ProjectRow>("SELECT * FROM projects WHERE name = ?", name));
+    const row = get<ProjectRow>("SELECT * FROM projects WHERE name = ?", name);
     if (!row) {
       throw new ShowbyError(
         "not_found",
@@ -544,13 +522,14 @@ export function createCore(deps: CoreDeps): Core {
   function summarize(rows: ProjectRow[], now: string): ProjectSummary[] {
     const view = windowNow(now);
     const focus = focusNow();
-    const counts = new Map<string, { open: number; held: number; last: string | null }>();
-    for (const r of sql.all<{ project: string; open: number; held: number; last: string | null }>(
-      `SELECT project, SUM(state = 'open') AS open, SUM(state = 'held') AS held, MAX(created_at) AS last
-       FROM asks GROUP BY project`,
-    )) {
-      counts.set(r.project, { open: r.open, held: r.held, last: r.last });
-    }
+    const counts = new Map(
+      sql
+        .all<{ project: string; open: number; held: number; last: string | null }>(
+          `SELECT project, SUM(state = 'open') AS open, SUM(state = 'held') AS held, MAX(created_at) AS last
+           FROM asks GROUP BY project`,
+        )
+        .map((r) => [r.project, r]),
+    );
     const iconFields = icons.fieldsByProject();
     const inWindow = new Map<string, number>();
     for (const ask of openAsks()) {
@@ -607,15 +586,15 @@ export function createCore(deps: CoreDeps): Core {
   }
 
   function toLetter(row: LetterRow): Letter {
-    const { id, project, lane, kind, at, reason } = row;
-    const { question, thing } = askRow(row.ask_id);
+    const { id, project, lane, ask_id: askId, kind, at, reason } = row;
+    const { question, thing } = askRow(askId);
     const verdict = verdictById(row.verdict_id);
     const choiceLabel = row.choice_label;
     return present({
       id,
       project,
       lane,
-      askId: row.ask_id,
+      askId,
       question,
       kind,
       at,
@@ -627,24 +606,21 @@ export function createCore(deps: CoreDeps): Core {
   }
 
   function toPlugin(row: PluginRow): InstalledPlugin {
-    const files = sql
-      .all<PluginFile>(
-        "SELECT path, blob, size, mime FROM plugin_files WHERE plugin_id = ? ORDER BY path",
-        row.id,
-      )
-      .map((f) => ({ path: f.path, blob: f.blob, size: f.size, mime: f.mime }));
-    const plugin: InstalledPlugin = {
+    const files = sql.all<PluginFile>(
+      "SELECT path, blob, size, mime FROM plugin_files WHERE plugin_id = ? ORDER BY path",
+      row.id,
+    );
+    return present({
       manifest: JSON.parse(row.manifest) as PluginManifest,
       enabled: row.enabled === 1,
       files,
       installedAt: row.installed_at,
-    };
-    if (row.made_by !== null) plugin.madeBy = devices.madeBy(row.made_by);
-    return plugin;
+      madeBy: row.made_by === null ? null : devices.madeBy(row.made_by),
+    });
   }
 
   function pluginRow(id: string): PluginRow {
-    const row = one(sql.all<PluginRow>("SELECT * FROM plugins WHERE id = ?", id));
+    const row = get<PluginRow>("SELECT * FROM plugins WHERE id = ?", id);
     if (!row) {
       throw new ShowbyError("not_found", `There is no plugin "${id}".`, {
         hint: "See the installed plugins with: showby plugin list",
@@ -898,7 +874,7 @@ export function createCore(deps: CoreDeps): Core {
       const warnings: string[] = [];
       const { rows: unanswered, replaced, missed } = inLane(input, UNANSWERED);
       if (missed) {
-        const found = one(sql.all<AskRow>("SELECT * FROM asks WHERE id = ?", input.after!));
+        const found = get<AskRow>("SELECT * FROM asks WHERE id = ?", input.after!);
         // An ask outside the token's lanes is as good as missing.
         const named = found && canSeeLane(actor, found) ? found : undefined;
         warnings.push(
@@ -987,11 +963,9 @@ export function createCore(deps: CoreDeps): Core {
     ack(actor, input, now) {
       let acked = 0;
       for (const id of new Set(input.ids)) {
-        const row = one(
-          sql.all<{ project: string; lane: string; acked_at: string | null }>(
-            "SELECT project, lane, acked_at FROM letters WHERE id = ?",
-            id,
-          ),
+        const row = get<{ project: string; lane: string; acked_at: string | null }>(
+          "SELECT project, lane, acked_at FROM letters WHERE id = ?",
+          id,
         );
         // A letter outside the token's lanes is skipped as if it did not exist.
         if (!row || !canSeeLane(actor, row) || row.acked_at !== null) continue;
@@ -1031,10 +1005,8 @@ export function createCore(deps: CoreDeps): Core {
 
     seeFyis(_actor, input, now) {
       const rows = sql.all<AskRow>(
-        input?.through === undefined
-          ? "SELECT * FROM asks WHERE state = 'unseen' ORDER BY id"
-          : "SELECT * FROM asks WHERE state = 'unseen' AND id <= ? ORDER BY id",
-        ...(input?.through === undefined ? [] : [input.through]),
+        "SELECT * FROM asks WHERE state = 'unseen' AND id <= ? ORDER BY id",
+        input?.through ?? Number.MAX_SAFE_INTEGER,
       );
       for (const row of rows) {
         sql.run("UPDATE asks SET state = 'seen' WHERE id = ?", row.id);
@@ -1087,12 +1059,10 @@ export function createCore(deps: CoreDeps): Core {
 
     setDuration(_actor, input, now) {
       const row = askRow(input.id);
-      const file = one(
-        sql.all<FileRow>(
-          "SELECT * FROM ask_files WHERE ask_id = ? AND idx = ?",
-          row.id,
-          input.index,
-        ),
+      const file = get<FileRow>(
+        "SELECT * FROM ask_files WHERE ask_id = ? AND idx = ?",
+        row.id,
+        input.index,
       );
       if (!file) throw new ShowbyError("not_found", `Ask ${row.id} has no file ${input.index}.`);
       const price = priceOf(
@@ -1168,11 +1138,9 @@ export function createCore(deps: CoreDeps): Core {
         .map(toVerdict);
       const history = sql
         .all<EventRow>("SELECT * FROM events WHERE ask_id = ? ORDER BY seq", ask.id)
-        .map((r) => {
-          const entry: Output<"getAsk">["history"][number] = { seq: r.seq, at: r.at, type: r.type };
-          if (r.data !== null) entry.data = JSON.parse(r.data);
-          return entry;
-        });
+        .map(({ seq, at, type, data }) =>
+          present({ seq, at, type, data: data === null ? null : JSON.parse(data) }),
+        );
       const takes = [ask.id];
       const seen = new Set(takes);
       for (let back = ask.replaces; back !== undefined && !seen.has(back);) {
@@ -1212,9 +1180,8 @@ export function createCore(deps: CoreDeps): Core {
       );
       const view = windowNow(now);
       const page = rows.slice(0, limit);
-      const result: Output<"listAsks"> = { asks: page.map((r) => toAsk(r, view)) };
-      if (rows.length > limit) result.next = page.at(-1)!.id;
-      return result;
+      const next = rows.length > limit ? page.at(-1)!.id : null;
+      return present({ asks: page.map((r) => toAsk(r, view)), next });
     },
 
     events(_actor, input) {
@@ -1324,12 +1291,8 @@ export function createCore(deps: CoreDeps): Core {
           },
         );
       }
-      const theme: Theme = {
-        id: input.id,
-        name: input.name,
-        scheme: input.scheme,
-        tokens: input.tokens,
-      };
+      const { id, name, scheme, tokens } = input;
+      const theme: Theme = { id, name, scheme, tokens };
       sql.run(
         "INSERT INTO themes (id, value) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET value = excluded.value",
         theme.id,
@@ -1381,7 +1344,7 @@ export function createCore(deps: CoreDeps): Core {
           `The plugin's entry "${manifest.entry}" is not among its files.`,
         );
       }
-      const existing = one(sql.all<PluginRow>("SELECT * FROM plugins WHERE id = ?", manifest.id));
+      const existing = get<PluginRow>("SELECT * FROM plugins WHERE id = ?", manifest.id);
       sql.run(
         "INSERT INTO plugins (id, manifest, enabled, installed_at, made_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET manifest = excluded.manifest, installed_at = excluded.installed_at, made_by = excluded.made_by",
         manifest.id,
@@ -1454,7 +1417,7 @@ export function createCore(deps: CoreDeps): Core {
         now,
         placed.parent,
       )[0]!.id;
-      const row = one(sql.all<TokenRow>("SELECT * FROM tokens WHERE id = ?", id))!;
+      const row = get<TokenRow>("SELECT * FROM tokens WHERE id = ?", id)!;
       return { token: describedToken(row), secret };
     },
 
@@ -1578,11 +1541,9 @@ export function createCore(deps: CoreDeps): Core {
     authenticate(secret: string) {
       if (!secret.startsWith(TOKEN_PREFIX)) return null;
       return sql.transaction(() => {
-        const row = one(
-          sql.all<TokenRow>(
-            "SELECT * FROM tokens WHERE secret_hash = ? AND revoked_at IS NULL",
-            sha256Hex(secret),
-          ),
+        const row = get<TokenRow>(
+          "SELECT * FROM tokens WHERE secret_hash = ? AND revoked_at IS NULL",
+          sha256Hex(secret),
         );
         // A token made by a device works only while nothing above it was thrown out.
         if (!row || !devices.methods.tokenLive(row.id)) return null;
@@ -1598,10 +1559,13 @@ export function createCore(deps: CoreDeps): Core {
     },
 
     fileBlob(askId: number, index: number) {
-      const row = one(
-        sql.all<FileRow>("SELECT * FROM ask_files WHERE ask_id = ? AND idx = ?", askId, index),
+      return (
+        get<{ blob: string; mime: string; name: string; size: number }>(
+          "SELECT blob, mime, name, size FROM ask_files WHERE ask_id = ? AND idx = ?",
+          askId,
+          index,
+        ) ?? null
       );
-      return row ? { blob: row.blob, mime: row.mime, name: row.name, size: row.size } : null;
     },
 
     projectIconBlob: icons.iconFile,
@@ -1609,19 +1573,18 @@ export function createCore(deps: CoreDeps): Core {
     backdropBlob: backdrops.backdropFile,
 
     pluginBlob(pluginId: string, path: string) {
-      const row = one(
-        sql.all<{ blob: string; mime: string; size: number }>(
+      return (
+        get<{ blob: string; mime: string; size: number }>(
           `SELECT f.blob, f.mime, f.size FROM plugin_files f JOIN plugins p ON p.id = f.plugin_id
            WHERE f.plugin_id = ? AND f.path = ? AND p.enabled = 1`,
           pluginId,
           path,
-        ),
+        ) ?? null
       );
-      return row ? { blob: row.blob, mime: row.mime, size: row.size } : null;
     },
 
     lastSeq() {
-      return one(sql.all<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM events"))?.seq ?? 0;
+      return get<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM events")?.seq ?? 0;
     },
 
     getPrivate,
@@ -1690,10 +1653,8 @@ export function createCore(deps: CoreDeps): Core {
 
     nextSnoozeEnd() {
       return (
-        one(
-          sql.all<{ at: string | null }>(
-            `SELECT MIN(snoozed_until) AS at FROM asks WHERE ${UNANSWERED} AND snoozed_until IS NOT NULL`,
-          ),
+        get<{ at: string | null }>(
+          `SELECT MIN(snoozed_until) AS at FROM asks WHERE ${UNANSWERED} AND snoozed_until IS NOT NULL`,
         )?.at ?? null
       );
     },

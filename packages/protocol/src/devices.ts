@@ -1,13 +1,7 @@
 // Signing in a device: sessions, pairing a new device from one already signed
-// in, and passkeys. The shapes and operations live here, apart from the rest
-// of the protocol, and are spread into OPERATIONS.
+// in, and passkeys. The shapes live here; their operations are in OPERATIONS.
 import { z } from "zod";
-import { MadeBy, Scope, ThrowOut } from "./model.ts";
-import type { OperationScope } from "./operations.ts";
-
-function op<I extends z.ZodType, O extends z.ZodType>(scope: OperationScope, input: I, output: O) {
-  return { scope, input, output };
-}
+import { MadeBy, Scope } from "./model.ts";
 
 /** A session secret starts with this, so it is never mistaken for a token. */
 export const SESSION_PREFIX = "sbs_";
@@ -171,47 +165,6 @@ export const PasskeyAssertion = z.object({
   label: DeviceLabel.optional(),
 });
 export type PasskeyAssertion = z.infer<typeof PasskeyAssertion>;
-
-const Id = z.object({ id: z.number().int() });
-const None = z.object({}).optional();
-
-export const DEVICE_OPERATIONS = {
-  /** Every signed-in device. */
-  listSessions: op("admin", None, z.object({ sessions: z.array(Session) })),
-  /**
-   * Sign a device out. Any session may end itself: that is leaving, and what
-   * it made keeps working. Ending another, even one that has left or lapsed,
-   * needs admin: that is throwing it out, and everything it made ends too
-   * (`ended` counts those).
-   */
-  revokeSession: op(null, Id, ThrowOut.extend({ revoked: z.boolean() })),
-  /**
-   * Rename a device. Without `id`, the session that asks. A session holding
-   * answer or review may rename itself; renaming another needs admin.
-   */
-  renameSession: op(
-    null,
-    z.object({ id: z.number().int().optional(), label: DeviceLabel }),
-    Session,
-  ),
-  /**
-   * Make a link and a short code that sign in one new device, once, within
-   * PAIRING_MINUTES. It is for the person's own devices, so it needs answer
-   * or review. Grants only scopes and limits the caller holds. A new pairing
-   * from the same caller replaces its unused one.
-   */
-  startPairing: op(["answer", "review"], PairingInput, Pairing),
-  /** The options for navigator.credentials.create. Needs a person-level caller. */
-  passkeyRegisterOptions: op(["answer", "review"], None, PasskeyCreationOptions),
-  /** Store a passkey made with those options. It grants the caller's scopes, never more. */
-  passkeyRegister: op(["answer", "review"], PasskeyRegistration, Passkey),
-  listPasskeys: op("admin", None, z.object({ passkeys: z.array(Passkey) })),
-  /**
-   * Remove a passkey: it is thrown out, with every session and passkey that
-   * came from it, however deep (`ended` counts those).
-   */
-  removePasskey: op("admin", Id, ThrowOut.extend({ removed: z.boolean() })),
-} as const;
 
 /**
  * Operations the server answers itself, because they need the request's
