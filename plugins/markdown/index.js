@@ -136,8 +136,7 @@ function render(list) {
 export default {
   viewers: {
     doc(element, context) {
-      const root = h("div");
-      root.className = "sby-md";
+      const root = Object.assign(h("div"), { className: "sby-md" });
       const style = h("style", [STYLE]);
       const article = h("article", [note("Loading…")]);
       root.append(style, article);

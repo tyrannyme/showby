@@ -137,8 +137,7 @@ export class Queue extends DurableObject<ShowbyEnv> {
       ...viewingScopes(request, actor).map(viewingTag),
       accessTag(this.app.accessKey(actor)),
     ]);
-    const attachment: Attachment = { label: this.app.liveLabel(request, actor) };
-    server.serializeAttachment(attachment);
+    server.serializeAttachment({ label: this.app.liveLabel(request, actor) } satisfies Attachment);
     server.send(JSON.stringify({ seq: this.core.lastSeq() }));
     return new Response(null, { status: 101, webSocket: client });
   }

@@ -201,9 +201,7 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
             access: app.accessKey(actor),
             label: app.liveLabel(request, actor),
           };
-          if (self.upgrade(request, { data })) {
-            return undefined;
-          }
+          if (self.upgrade(request, { data })) return undefined;
           return refuse(400, "invalid", "Open /api/live as a WebSocket.");
         },
         websocket: {
