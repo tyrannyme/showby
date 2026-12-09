@@ -395,25 +395,16 @@ function Room({
   const actual = !!t && Math.abs(t.scale - 1) < 1e-6;
 
   const act = (action: ViewAction) => {
-    switch (action.type) {
-      case "close":
-        return stage.closeFull();
-      case "text":
-        return onText?.();
-      case "file":
-        return flip(stepFile(index, action.by, ask.files.length));
-      case "seek":
-        return transport.seek(transport.time + action.by);
-      case "zoom":
-        if (t && image)
-          apply(
-            zoomAt(t, stepScale(t.scale, action.by, fitScale(room, image)), centre, room, image),
-          );
-        return;
-      case "actual":
-        if (t && image)
-          apply(zoomAt(t, toggleScale(t.scale, fitScale(room, image)), centre, room, image));
-        return;
+    const { type } = action;
+    if (type === "close") stage.closeFull();
+    else if (type === "text") onText?.();
+    else if (type === "file") flip(stepFile(index, action.by, ask.files.length));
+    else if (type === "seek") transport.seek(transport.time + action.by);
+    else if (t && image) {
+      const fit = fitScale(room, image);
+      const scale =
+        type === "zoom" ? stepScale(t.scale, action.by, fit) : toggleScale(t.scale, fit);
+      apply(zoomAt(t, scale, centre, room, image));
     }
   };
 

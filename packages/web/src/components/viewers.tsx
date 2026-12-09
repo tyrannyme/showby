@@ -358,17 +358,14 @@ export function FileViewer({ file, url }: ViewerProps) {
   );
 }
 
+const VIEWERS: Record<string, (props: ViewerProps) => React.ReactNode> = {
+  clip: ClipViewer,
+  picture: PictureViewer,
+  sound: SoundViewer,
+  page: PageViewer,
+};
+
 export function BuiltinViewer(props: ViewerProps) {
-  switch (props.file.kind) {
-    case "clip":
-      return <ClipViewer {...props} />;
-    case "picture":
-      return <PictureViewer {...props} />;
-    case "sound":
-      return <SoundViewer {...props} />;
-    case "page":
-      return <PageViewer {...props} />;
-    default:
-      return <FileViewer {...props} />;
-  }
+  const Viewer = VIEWERS[props.file.kind] ?? FileViewer;
+  return <Viewer {...props} />;
 }

@@ -49,18 +49,12 @@ function historyWords(ask: Ask, type: string, told: string, asked: string): stri
 function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): string {
   const answer = verdict.answer;
   const line = "text" in answer && answer.text ? ` “${answer.text}”` : "";
-  switch (answer.kind) {
-    case "choice":
-      return `${choiceKey(answer.choice)}: ${choiceName(ask, answer.choice) || "?"}${line}`;
-    case "none":
-      return `None of these${line}`;
-    case "text":
-      return `“${answer.text}”`;
-    case "custom":
-      return `${answer.control}: ${JSON.stringify(answer.value)}${line}`;
-    case "not_now":
-      return "Not now";
-  }
+  if (answer.kind === "choice")
+    return `${choiceKey(answer.choice)}: ${choiceName(ask, answer.choice) || "?"}${line}`;
+  if (answer.kind === "none") return `None of these${line}`;
+  if (answer.kind === "text") return `“${answer.text}”`;
+  if (answer.kind === "custom") return `${answer.control}: ${JSON.stringify(answer.value)}${line}`;
+  return "Not now";
 }
 
 export function RecordPage() {

@@ -79,21 +79,15 @@ type Notice = { id: number; tone: NoticeTone; text: string; back?: number; after
 
 function verdictWords(ask: Ask, verdict: VerdictInput): string {
   const line = "text" in verdict && verdict.text ? `, “${verdict.text}”` : "";
-  switch (verdict.kind) {
-    case "choice": {
-      const letter = choiceKey(verdict.choice);
-      const name = choiceName(ask, verdict.choice);
-      return `${name && name !== letter ? `${letter}, ${name}` : letter}${line}`;
-    }
-    case "none":
-      return `none of these${line}`;
-    case "text":
-      return `“${verdict.text}”`;
-    case "custom":
-      return `${verdict.control}${line}`;
-    case "not_now":
-      return "not now";
+  if (verdict.kind === "choice") {
+    const letter = choiceKey(verdict.choice);
+    const name = choiceName(ask, verdict.choice);
+    return `${name && name !== letter ? `${letter}, ${name}` : letter}${line}`;
   }
+  if (verdict.kind === "none") return `none of these${line}`;
+  if (verdict.kind === "text") return `“${verdict.text}”`;
+  if (verdict.kind === "custom") return `${verdict.control}${line}`;
+  return "not now";
 }
 
 export function QueuePage() {
@@ -441,22 +435,14 @@ function AskScreen({
     if (inText && event.target !== input.current) return;
     event.preventDefault();
     if (stage.handle(action)) return;
-    switch (action.type) {
-      case "choice":
-        return choose(action.index);
-      case "none":
-        return ask.choices.length > 0 || text.trim() ? none() : undefined;
-      case "notNow":
-        return notNow();
-      case "text":
-        return input.current?.focus();
-      case "submitText":
-        return a.sendText();
-      case "blur":
-        return input.current?.blur();
-      case "move":
-        return onMove(action.by);
-    }
+    const { type } = action;
+    if (type === "choice") choose(action.index);
+    else if (type === "none" && (ask.choices.length > 0 || text.trim())) none();
+    else if (type === "notNow") notNow();
+    else if (type === "text") input.current?.focus();
+    else if (type === "submitText") a.sendText();
+    else if (type === "blur") input.current?.blur();
+    else if (type === "move") onMove(action.by);
   });
 
   const onDuration = (index: number, seconds: number) => {

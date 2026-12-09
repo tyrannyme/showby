@@ -240,23 +240,16 @@ function HeldAsk({
     if (inText && event.target !== field.current) return;
     event.preventDefault();
     if (stage.handle(action)) return;
-    switch (action.type) {
-      case "release":
-        return release();
-      case "reword":
-        stage.closeFull();
-        return open("reword");
-      case "return":
-        stage.closeFull();
-        return open("return");
-      case "submitText":
-        return mode === "return" ? giveBack() : release();
-      case "blur":
-        field.current?.blur();
-        return setMode("idle");
-      case "move":
-        return onMove(action.by);
-    }
+    const { type } = action;
+    if (type === "release") release();
+    else if (type === "reword" || type === "return") {
+      stage.closeFull();
+      open(type);
+    } else if (type === "submitText") (mode === "return" ? giveBack : release)();
+    else if (type === "blur") {
+      field.current?.blur();
+      setMode("idle");
+    } else if (type === "move") onMove(action.by);
   });
 
   const view = (
