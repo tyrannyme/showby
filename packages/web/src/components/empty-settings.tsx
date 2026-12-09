@@ -19,21 +19,14 @@ import { client } from "@/lib/client";
 import { Problem } from "./rows";
 import { keys, queryClient } from "@/lib/data";
 import { deskColumn, deskRail } from "@/lib/layout";
-import { sha256Hex } from "@/lib/sha256";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { subscribeWidth } from "./desk";
+import { putPicture } from "./projects";
 import { type BackdropLook, EmptyScene, personWords, useEmptyPage, useScheme } from "./empty";
 
 type SetInput = Payload<"setBackdrop">;
 
 const saved = (page: EmptyPage) => queryClient.setQueryData(keys.emptyPage, page);
-
-async function choosePicture(scheme: BackdropScheme, file: File) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const sha256 = await sha256Hex(bytes);
-  if (!(await client.hasBlob(sha256))) await client.putBlob(sha256, file);
-  return client.setBackdrop({ scheme, blob: sha256 });
-}
 
 function useEmptyArea(deck: boolean): { width: number; height: number } {
   const width = useSyncExternalStore(subscribeWidth, () => innerWidth);
@@ -202,7 +195,8 @@ export function EmptySection({ canChange }: { canChange: boolean }) {
   const falls = tab === "light" && !data?.light && !!data?.dark;
 
   const pick = useMutation({
-    mutationFn: (file: File) => choosePicture(tab, file),
+    mutationFn: async (file: File) =>
+      client.setBackdrop({ scheme: tab, blob: await putPicture(file) }),
     onSuccess: saved,
   });
   const change = useMutation({
