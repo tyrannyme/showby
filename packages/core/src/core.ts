@@ -21,6 +21,7 @@ import {
   type InstalledPlugin,
   type Letter,
   type OperationName,
+  type Input,
   type Output,
   type PluginFile,
   type PluginManifest,
@@ -39,7 +40,7 @@ import {
   themeProblems,
   BUILTIN_THEMES as BUILTIN_THEME_LIST,
 } from "@showby/protocol";
-import type { Core, CoreDeps, CoreOperationName, PushTarget, Sql, SqlValue } from "./ports.ts";
+import type { CoreDeps, CoreOperationName, PushTarget, Sql, SqlValue } from "./ports.ts";
 import { createDevices, parentOf } from "./devices.ts";
 import { createIcons } from "./icons.ts";
 import { createBackdrops, lastAnsweredIds } from "./backdrops.ts";
@@ -51,6 +52,15 @@ import { computeWindow, type OpenAsk, type Visibility, type WindowView } from ".
 import { mimeFromName } from "./probe/index.ts";
 
 type Parsed<K extends OperationName> = ReturnType<(typeof OPERATIONS)[K]["input"]["parse"]>;
+/**
+ * The rules. One synchronous method per operation; each checks the actor's
+ * scope, runs in a transaction, and throws ShowbyError to refuse. `inbox`
+ * and `events` return at once here: the server does the waiting.
+ */
+export type Core = ReturnType<typeof createCore>;
+type Operations = {
+  [K in CoreOperationName]: (actor: Actor, input: Input<K>) => Output<K>;
+};
 type Handlers = {
   [K in CoreOperationName]: (actor: Actor, input: Parsed<K>, now: string) => Output<K>;
 };
@@ -385,7 +395,7 @@ function validatePluginPath(path: string) {
   }
 }
 
-export function createCore(deps: CoreDeps): Core {
+export function createCore(deps: CoreDeps) {
   const sql: Sql = deps.sql;
   const random = deps.random ?? ((n: number) => crypto.getRandomValues(new Uint8Array(n)));
   const iso = () => deps.now().toISOString();
@@ -1517,10 +1527,12 @@ export function createCore(deps: CoreDeps): Core {
   const core = {
     ...devices.methods,
 
+    /** Create or upgrade the tables. Call once before anything else. */
     migrate() {
       migrate(sql);
     },
 
+    /** Record a blob the server has stored, so `ask` and `putPlugin` accept it. */
     registerBlob(record: BlobRecord) {
       sql.transaction(() => {
         sql.run(
@@ -1538,6 +1550,7 @@ export function createCore(deps: CoreDeps): Core {
 
     getBlob,
 
+    /** The actor for a token secret, or null. Records the token's last use. */
     authenticate(secret: string) {
       if (!secret.startsWith(TOKEN_PREFIX)) return null;
       return sql.transaction(() => {
@@ -1558,6 +1571,7 @@ export function createCore(deps: CoreDeps): Core {
       });
     },
 
+    /** The blob and type behind a take's file, for serving it. */
     fileBlob(askId: number, index: number) {
       return (
         get<{ blob: string; mime: string; name: string; size: number }>(
@@ -1569,9 +1583,9 @@ export function createCore(deps: CoreDeps): Core {
     },
 
     projectIconBlob: icons.iconFile,
-
     backdropBlob: backdrops.backdropFile,
 
+    /** The blob and type behind an enabled plugin's file. */
     pluginBlob(pluginId: string, path: string) {
       return (
         get<{ blob: string; mime: string; size: number }>(
@@ -1587,8 +1601,10 @@ export function createCore(deps: CoreDeps): Core {
       return get<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM events")?.seq ?? 0;
     },
 
+    /** A value only the server reads, such as the VAPID key pair. No operation exposes these. */
     getPrivate,
 
+    /** Store a private value; null removes it. */
     setPrivate(key: string, value: string | null) {
       sql.transaction(() => {
         if (value === null) sql.run("DELETE FROM private WHERE key = ?", key);
@@ -1602,6 +1618,7 @@ export function createCore(deps: CoreDeps): Core {
       });
     },
 
+    /** Devices that may be told about `scope`, leaving out any whose subscription is gone. */
     pushTargets(scope: "answer" | "review") {
       return (
         sql
@@ -1618,6 +1635,7 @@ export function createCore(deps: CoreDeps): Core {
       return row ? { ...toPushTarget(row), failed: row.failed_at !== null } : null;
     },
 
+    /** What the push service said: "sent" records the time, "gone" marks the device failed. */
     recordPush(id: number, outcome: "sent" | "gone") {
       sql.transaction(() => {
         const column = outcome === "sent" ? "last_sent_at" : "failed_at";
@@ -1625,6 +1643,7 @@ export function createCore(deps: CoreDeps): Core {
       });
     },
 
+    /** Add a line to the notification log, keeping the newest PUSH_LOG_KEEP. */
     logPush(entry: Omit<PushLogEntry, "id" | "at">) {
       sql.transaction(() => {
         sql.run(
@@ -1651,6 +1670,7 @@ export function createCore(deps: CoreDeps): Core {
       });
     },
 
+    /** When the earliest "not now" ends, or null when nothing is snoozed. */
     nextSnoozeEnd() {
       return (
         get<{ at: string | null }>(
@@ -1658,8 +1678,9 @@ export function createCore(deps: CoreDeps): Core {
         )?.at ?? null
       );
     },
-  } as Partial<Core> as Record<string, unknown>;
+  };
 
+  const operations: Record<string, unknown> = {};
   for (const name of Object.keys(OPERATIONS) as OperationName[]) {
     if (!Object.hasOwn(handlers, name)) continue; // the server answers it
     const operation = OPERATIONS[name];
@@ -1668,7 +1689,7 @@ export function createCore(deps: CoreDeps): Core {
       input: unknown,
       now: string,
     ) => unknown;
-    core[name] = (actor: Actor, input: unknown) => {
+    operations[name] = (actor: Actor, input: unknown) => {
       requireScope(actor, operation.scope, name);
       const parsed = parse(operation.input as Parameters<typeof parse>[0], input);
       return sql.transaction(() => {
@@ -1682,5 +1703,5 @@ export function createCore(deps: CoreDeps): Core {
     };
   }
 
-  return core as unknown as Core;
+  return Object.assign(core, operations as Operations);
 }

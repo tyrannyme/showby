@@ -1,5 +1,5 @@
 export * from "./ports.ts";
-export { createCore, VAPID_KEY } from "./core.ts";
+export { type Core, createCore, VAPID_KEY } from "./core.ts";
 export { migrate, SCHEMA_VERSION } from "./schema.ts";
 export {
   MAX_DEPTH,
