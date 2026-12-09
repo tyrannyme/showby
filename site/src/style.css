@@ -1,14 +1,12 @@
 /* The app's own type, shipped with the site: no request leaves for a font. */
 @font-face {
   font-family: "Inter Variable";
-  font-style: normal;
   font-display: swap;
   font-weight: 100 900;
   src: url(/fonts/inter.woff2) format("woff2-variations");
 }
 @font-face {
   font-family: "JetBrains Mono Variable";
-  font-style: normal;
   font-display: swap;
   font-weight: 100 800;
   src: url(/fonts/jetbrains-mono.woff2) format("woff2-variations");
@@ -72,7 +70,6 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--type-ui);
-  font-size: 1rem;
   line-height: 1.6;
   font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
@@ -115,14 +112,17 @@ pre code {
   padding: 0.1em 0.35em;
   overflow-wrap: anywhere;
 }
-kbd {
-  display: inline-block;
-  min-width: 1.6em;
-  padding: 0 0.35em;
+kbd,
+.num {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--raised);
   color: var(--accent);
+}
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 0.35em;
   text-align: center;
   line-height: 1.5;
   font-size: 0.8em;
@@ -208,13 +208,26 @@ main > .hero {
   text-wrap: pretty;
 }
 
-/* A command on one line, with its copy button beside it. */
-.command {
-  display: flex;
-  align-items: stretch;
+/* Commands, terminals, recordings and captures sit framed on the stage. */
+.command,
+.term,
+.setup pre:not(.command pre),
+.screen video,
+.shot img {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--stage);
+}
+.screen video,
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* A command on one line, with its copy button beside it. */
+.command {
+  display: flex;
 }
 .command pre {
   flex: 1;
@@ -321,21 +334,12 @@ main > .hero {
   overflow-wrap: anywhere;
 }
 .agents a {
-  color: var(--dim);
   font-family: var(--type-mono);
 }
 
 /* The real page, recorded: the desk on wide screens, the phone on narrow ones. */
-.proof {
+figure {
   margin: 0;
-}
-.screen video {
-  display: block;
-  width: 100%;
-  height: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--stage);
 }
 .screen.phone video {
   border-radius: 14px;
@@ -360,6 +364,8 @@ main > .hero {
   justify-content: space-between;
   align-items: baseline;
   gap: 16px;
+  margin-top: 10px;
+  color: var(--dim);
   font-size: 0.8125rem;
 }
 .pause {
@@ -378,31 +384,9 @@ main > .hero {
   color: var(--foreground);
 }
 
-/* The take at full size: captures as large as the screen allows. */
-.shot {
-  margin: 0;
-}
-.shot img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--stage);
-}
-figcaption {
-  margin-top: 10px;
-  color: var(--dim);
-  font-size: 0.875rem;
-}
-
 section > h2 {
   font-size: 1.75rem;
   letter-spacing: -0.02em;
-}
-.prose p,
-.prose li {
-  color: var(--foreground);
 }
 .prose > p {
   margin: 16px 0 0;
@@ -423,9 +407,6 @@ section > h2 {
   display: grid;
   gap: 20px;
 }
-.step-text {
-  max-width: var(--column);
-}
 .step-text h3 {
   display: flex;
   align-items: center;
@@ -444,18 +425,11 @@ section > h2 {
   place-items: center;
   width: 1.6em;
   height: 1.6em;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--raised);
-  color: var(--accent);
   font: 500 0.875rem var(--type-mono);
 }
 .term {
   margin: 0;
   padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--stage);
   overflow-x: auto;
   line-height: 1.6;
   font-size: 0.8125rem;
@@ -463,9 +437,6 @@ section > h2 {
 .prompt {
   color: var(--dim);
   user-select: none;
-}
-.phones {
-  display: flex;
 }
 .shot.phone {
   width: min(340px, 80vw);
@@ -487,11 +458,13 @@ section > h2 {
   display: grid;
   gap: 20px;
 }
+.step-text,
 .feature-text {
   max-width: var(--column);
 }
 .feature h3,
-.facts h3 {
+.facts h3,
+.setup h3 {
   font-size: 1.125rem;
 }
 .feature-text p,
@@ -504,7 +477,6 @@ section > h2 {
   margin: 56px 0 0;
   padding: 0;
   display: grid;
-  gap: 0;
   border-top: 1px solid var(--line);
 }
 .facts li {
@@ -538,15 +510,11 @@ section > h2 {
 }
 .setup h3 {
   margin: 36px 0 0;
-  font-size: 1.125rem;
 }
-.setup pre {
+.setup pre:not(.command pre) {
   max-width: 60rem;
   margin: 12px 0 0;
   padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--stage);
   overflow-x: auto;
   font-size: 0.8125rem;
   line-height: 1.6;
@@ -567,7 +535,6 @@ section > h2 {
   margin: 12px 0 0;
   padding-left: 14px;
   border-left: 2px solid var(--line);
-  color: var(--dim);
 }
 .install {
   max-width: 48rem;
@@ -578,18 +545,12 @@ section > h2 {
 .os {
   margin: 14px 0 6px;
   font-size: 0.8125rem;
-  color: var(--dim);
 }
 .install .command {
   max-width: 40rem;
 }
 .install .command pre {
-  max-width: none;
-  margin: 0;
-  padding: 12px 14px;
-  border: 0;
-  background: none;
-  font-size: 0.875rem;
+  line-height: 1.6;
 }
 
 .for-agents p a {
@@ -679,9 +640,6 @@ section > h2 {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
     align-items: start;
     gap: 48px;
-  }
-  .split .shot.phone {
-    justify-self: start;
   }
   .facts {
     grid-template-columns: 1fr 1fr;
