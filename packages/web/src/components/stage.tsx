@@ -2,7 +2,7 @@
 // take (its transport, layout, focus and full-size view) and the keys that
 // play and inspect it.
 import type { Ask } from "@showby/protocol";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyAction } from "@/lib/keys";
 import { stepRate, Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
@@ -171,4 +171,21 @@ export function useArriving(arrives: boolean, ms: number): boolean {
     };
   }, [arriving, ms]);
   return arriving;
+}
+
+/** A value every component that reads it shares, kept outside React. */
+export function shared<T>(value: T) {
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  };
+  return {
+    get: () => value,
+    set(next: T) {
+      value = next;
+      for (const listener of listeners) listener();
+    },
+    useValue: () => useSyncExternalStore(subscribe, () => value),
+  };
 }

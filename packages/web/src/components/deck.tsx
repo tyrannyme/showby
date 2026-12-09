@@ -24,7 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { client, mock } from "@/lib/client";
@@ -41,9 +41,8 @@ import { hasClock } from "@/lib/queue-view";
 import { hasFullView } from "@/lib/zoom";
 import { ProjectIcon } from "./project-icon";
 import { FocusWords, ProjectList } from "./projects";
-import { useKeys } from "./stage";
+import { shared, useKeys, type StageState } from "./stage";
 import { FirstRun, PasskeyOffer, useOfferWaiting } from "./this-device";
-import type { StageState } from "./stage";
 import {
   Buffering,
   FileTabs,
@@ -57,29 +56,15 @@ import { Waiting } from "./waiting";
 
 // onScreen: the ask on screen in the queue. focus: an ask the queue should show next,
 // as one brought back from the menu. keys: the desk's keys sheet is open.
-let deckState = {
+const deckState = shared({
   menu: false,
   onScreen: null as number | null,
   focus: null as number | null,
   keys: false,
-};
-type DeckState = typeof deckState;
-const deckListeners = new Set<() => void>();
-
-export function setDeck(next: Partial<DeckState>) {
-  deckState = { ...deckState, ...next };
-  for (const listener of deckListeners) listener();
-}
-
-export function useDeckState(): DeckState {
-  return useSyncExternalStore(
-    (listener) => {
-      deckListeners.add(listener);
-      return () => deckListeners.delete(listener);
-    },
-    () => deckState,
-  );
-}
+});
+export const setDeck = (next: Partial<ReturnType<typeof deckState.get>>) =>
+  deckState.set({ ...deckState.get(), ...next });
+export const useDeckState = deckState.useValue;
 
 function IconButton({
   label,

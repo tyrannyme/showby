@@ -1,10 +1,9 @@
-// Installing the app and turning on notifications for this device:
-// the "This device" part of Settings, and a one-time line on the queue.
 import { type Settings } from "@showby/protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Bell } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
+import { shared } from "./stage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -52,7 +51,6 @@ const IOS_STEPS = (
   </ol>
 );
 
-/** What notifications cannot do here, and what to do about it. */
 function stateWords(state: PushState): string | null {
   switch (state) {
     case "insecure":
@@ -279,23 +277,9 @@ function seenFirstRun(): boolean {
 }
 
 // Shared, so the queue and the first-run screen agree once it is done.
-let seenNow = seenFirstRun();
-const seenListeners = new Set<() => void>();
-function setSeen(value: boolean) {
-  seenNow = value;
-  for (const listener of seenListeners) listener();
-}
-function useSeen(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      seenListeners.add(listener);
-      return () => seenListeners.delete(listener);
-    },
-    () => seenNow,
-  );
-}
+const seen = shared(seenFirstRun());
 
-/** The first run is over for good on this device, and any offer to turn notifications on again with it. */
+/** The first run is over for good here, and any offer to turn notifications on again with it. */
 function finishFirstRun() {
   forgetLost();
   try {
@@ -303,22 +287,21 @@ function finishFirstRun() {
   } catch {
     // It comes back next time; no harm.
   }
-  setSeen(true);
+  seen.set(true);
 }
 
-/** What the first run offers on this device, once: notifications, or installing first. */
 function useFirstRun() {
-  const seen = useSeen();
+  const seenHere = seen.useValue();
   const installing = useInstall();
   const state = usePushState();
   const on = useMutation({ mutationFn: turnOn, onSuccess: () => finishFirstRun() });
   useEffect(() => {
-    if (state.data === "on") setSeen(true);
+    if (state.data === "on") seen.set(true);
   }, [state.data]);
   let offer: "notify" | "install-steps" | "install" | null = null;
   // Notifications that stopped reaching this device are offered again, once.
   if (state.data === "off" && pushLost()) offer = "notify";
-  else if (!seen && state.data) {
+  else if (!seenHere && state.data) {
     if (state.data === "off") offer = "notify";
     else if (state.data === "install-first" && installing === "ios-steps") offer = "install-steps";
     else if (installing === "prompt") offer = "install";
@@ -326,7 +309,6 @@ function useFirstRun() {
   return { offer, on, done: finishFirstRun };
 }
 
-/** True while an offer waits for this device: notifications, installing, or a passkey. */
 export function useOfferWaiting(): boolean {
   const offered = useOfferPasskey();
   const me = useMe();
@@ -338,26 +320,17 @@ export function useOfferWaiting(): boolean {
   return useFirstRun().offer !== null || passkey;
 }
 
-/**
- * True while the deck should show the first-run screen instead of the queue:
- * on a touch screen only, so a narrow desk window keeps the one-line offer.
- */
+/** The deck shows the first-run screen instead of the queue: on a touch screen only. */
 export function useFirstRunScreen(): boolean {
   const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
   // A device that just signed in gets slim lines instead, so the queue is not held up.
   return useFirstRun().offer === "notify" && touch && !signedInHere();
 }
 
-/**
- * A one-time line above the queue offering notifications, or installing
- * first where that is needed. It sits in the flow, never over the take, and
- * goes for good once dismissed or used. On the deck, notifications get a
- * screen of their own instead (FirstRunScreen).
- */
+/** A one-time line above the queue offering notifications, or installing first. */
 export function FirstRun({ deck }: { deck?: boolean }) {
   const { offer, on, done } = useFirstRun();
   const screen = useFirstRunScreen();
-  // It arrives as a notice does, and leaves in the frame it is dismissed.
   if (!offer || (deck && screen)) return null;
   return (
     <OfferLine deck={deck} onClose={done}>
@@ -401,7 +374,6 @@ export function FirstRun({ deck }: { deck?: boolean }) {
 const LINK =
   "text-foreground underline decoration-line underline-offset-2 hover:decoration-foreground";
 
-/** The line both offers sit in, with a way to close it. */
 function OfferLine({
   deck,
   warn,
@@ -436,10 +408,7 @@ function OfferLine({
   );
 }
 
-/**
- * The deck's first run, once after sign-in: why notifications help and what
- * one says. The browser's own prompt follows the tap, as it must.
- */
+/** The deck's first run: why notifications help. The browser's own prompt must follow a tap. */
 export function FirstRunScreen() {
   const { on, done } = useFirstRun();
   const me = useMe();
@@ -503,11 +472,7 @@ export function FirstRunScreen() {
   );
 }
 
-/**
- * Once, after this device signed in with a code, a link or a token: a slim
- * line offering a passkey, so next time needs no other device. It sits
- * above the queue, never over it, and goes once used or dismissed.
- */
+/** Once, after signing in with a code, a link or a token: a line offering a passkey. */
 export function PasskeyOffer({ deck }: { deck?: boolean }) {
   const offered = useOfferPasskey();
   const me = useMe();
@@ -527,7 +492,6 @@ export function PasskeyOffer({ deck }: { deck?: boolean }) {
   const answers = can(me.data?.scopes, "answer") || can(me.data?.scopes, "review");
   const visible =
     (offered || !!said) && me.data?.open === false && answers && passkeysHere() === "ok";
-  // It arrives as a notice does, and leaves in the frame it is dismissed.
   if (!visible) return null;
   const done = () => {
     doneOfferingPasskey();
