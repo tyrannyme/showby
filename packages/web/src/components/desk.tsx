@@ -17,7 +17,7 @@ import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
 import { Buffering, FileTabs, FileView, Scrubber, useShapes, useTransportState } from "./take";
 
-function subscribeWidth(listener: () => void) {
+export function subscribeWidth(listener: () => void) {
   addEventListener("resize", listener);
   return () => removeEventListener("resize", listener);
 }

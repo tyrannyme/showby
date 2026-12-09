@@ -12,7 +12,7 @@ import {
 } from "@showby/protocol";
 import { useMutation } from "@tanstack/react-query";
 import { cn } from "cn";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { client } from "@/lib/client";
@@ -21,6 +21,7 @@ import { keys, queryClient } from "@/lib/data";
 import { deskColumn, deskRail } from "@/lib/layout";
 import { sha256Hex } from "@/lib/sha256";
 import { useDeck, useSize } from "@/lib/use-layout";
+import { subscribeWidth } from "./desk";
 import { type BackdropLook, EmptyScene, personWords, useEmptyPage, useScheme } from "./empty";
 
 type SetInput = Payload<"setBackdrop">;
@@ -35,55 +36,9 @@ async function choosePicture(scheme: BackdropScheme, file: File) {
 }
 
 function useEmptyArea(deck: boolean): { width: number; height: number } {
-  const [size, setSize] = useState(() => ({ width: innerWidth, height: innerHeight }));
-  useEffect(() => {
-    const update = () => setSize({ width: innerWidth, height: innerHeight });
-    addEventListener("resize", update);
-    return () => removeEventListener("resize", update);
-  }, []);
-  return deck
-    ? size
-    : { width: size.width - deskColumn(size.width) - deskRail(size.width), height: size.height };
-}
-
-/** The empty queue as it will look, scaled down to the width there is. */
-function Preview({
-  backdrop,
-  page,
-  onLook,
-}: {
-  backdrop: Backdrop | undefined;
-  page: EmptyPage | undefined;
-  onLook: (look: BackdropLook) => void;
-}) {
-  const deck = useDeck();
-  const area = useEmptyArea(deck);
-  const frame = useRef<HTMLDivElement>(null);
-  const room = useSize(frame);
-  const scale = room.width > 0 ? room.width / area.width : 0;
-  const words = personWords(page);
-  return (
-    <div
-      ref={frame}
-      className="relative w-full max-w-xl overflow-hidden rounded-md border border-line"
-      style={{ aspectRatio: `${area.width} / ${area.height}`, maxHeight: deck ? 420 : undefined }}
-      aria-label="How the empty queue will look"
-    >
-      {scale > 0 && (
-        <div
-          className="absolute top-0 left-0 flex origin-top-left"
-          style={{ width: area.width, height: area.height, transform: `scale(${scale})` }}
-        >
-          <EmptyScene
-            backdrop={backdrop}
-            words={{ headline: words.headline, line: words.line }}
-            deck={deck}
-            onLook={onLook}
-          />
-        </div>
-      )}
-    </div>
-  );
+  const width = useSyncExternalStore(subscribeWidth, () => innerWidth);
+  const height = useSyncExternalStore(subscribeWidth, () => innerHeight);
+  return { width: deck ? width : width - deskColumn(width) - deskRail(width), height };
 }
 
 const ANCHOR_NAMES: Record<BackdropAnchor, string> = {
@@ -260,6 +215,11 @@ export function EmptySection({ canChange }: { canChange: boolean }) {
     onSuccess: saved,
   });
   const busy = pick.isPending || change.isPending || remove.isPending;
+  const deck = useDeck();
+  const area = useEmptyArea(deck);
+  const frame = useRef<HTMLDivElement>(null);
+  const room = useSize(frame);
+  const scale = room.width > 0 ? room.width / area.width : 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -285,7 +245,21 @@ export function EmptySection({ canChange }: { canChange: boolean }) {
           </button>
         ))}
       </div>
-      <Preview backdrop={shown} page={data} onLook={setLook} />
+      <div
+        ref={frame}
+        className="relative w-full max-w-xl overflow-hidden rounded-md border border-line"
+        style={{ aspectRatio: `${area.width} / ${area.height}`, maxHeight: deck ? 420 : undefined }}
+        aria-label="How the empty queue will look"
+      >
+        {scale > 0 && (
+          <div
+            className="absolute top-0 left-0 flex origin-top-left"
+            style={{ width: area.width, height: area.height, transform: `scale(${scale})` }}
+          >
+            <EmptyScene backdrop={shown} words={personWords(data)} deck={deck} onLook={setLook} />
+          </div>
+        )}
+      </div>
       {tab !== current && (
         <p className="text-xs text-dim">
           Shown in the theme in use now. The {tab} theme lays its own colour under the words.
