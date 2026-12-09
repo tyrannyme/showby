@@ -228,86 +228,60 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
   } catch {
     // The link is shown as it came.
   }
-  const code = (
-    <div className="flex flex-col gap-1">
-      <span className={small(deck)}>
-        Or open <span className="font-mono text-foreground">{host}</span> there and type
-      </span>
-      <div className="flex items-center gap-3">
-        <span
-          className={cn(
-            "font-mono font-medium tracking-[0.08em] tabular",
-            deck ? "text-[34px] leading-tight" : "text-3xl",
-          )}
-        >
-          {pairing.code}
-        </span>
-        <CopyButton text={pairing.code} label="Copy the code" deck={deck} />
-      </div>
-    </div>
-  );
-  const link = (
-    <div className="flex min-w-0 items-center gap-2">
-      <code
-        className={cn(
-          "min-w-0 flex-1 truncate rounded-sm bg-stage px-2 py-1.5 font-mono text-dim",
-          deck ? "text-[13px]" : "text-xs",
-        )}
-      >
-        {pairing.url}
-      </code>
-      <CopyButton text={pairing.url} label="Copy the link" deck={deck} />
-    </div>
-  );
-  const footer = (
-    <div className={cn("flex items-center gap-3", small(deck))}>
-      <span role="timer" aria-live="off">
-        Works once · <span className="font-mono text-foreground tabular">{countdown(left)}</span>{" "}
-        left
-      </span>
-      <button
-        type="button"
-        className={cn("ml-auto hover:text-foreground", deck && "min-h-11 px-2")}
-        onClick={() => dispatch({ type: "close" })}
-      >
-        Cancel
-      </button>
-    </div>
-  );
-
-  const qr = (
-    <div className={cn("flex flex-col items-center", deck ? "gap-2" : "gap-1.5")}>
-      <QrCode text={pairing.url} size={deck ? 232 : 184} />
-      <span className={small(deck)}>
-        {deck ? "Point the other device's camera here" : "Point its camera here"}
-      </span>
-    </div>
-  );
-  if (deck) {
-    return (
-      <Unfold>
-        <div className="flex flex-col gap-4">
-          {qr}
-          {code}
-          {link}
-          {choice}
-          {footer}
-        </div>
-      </Unfold>
-    );
-  }
   return (
     <Unfold>
-      <div className="flex flex-wrap items-start gap-5">
-        {qr}
-        <div className="flex min-w-0 flex-1 basis-64 flex-col gap-4">
-          {code}
+      <div className={deck ? "flex flex-col gap-4" : "flex flex-wrap items-start gap-5"}>
+        <div className={cn("flex flex-col items-center", deck ? "gap-2" : "gap-1.5")}>
+          <QrCode text={pairing.url} size={deck ? 232 : 184} />
+          <span className={small(deck)}>
+            {deck ? "Point the other device's camera here" : "Point its camera here"}
+          </span>
+        </div>
+        <div className={deck ? "contents" : "flex min-w-0 flex-1 basis-64 flex-col gap-4"}>
           <div className="flex flex-col gap-1">
-            <span className="text-xs text-dim">Or send it the link</span>
-            {link}
+            <span className={small(deck)}>
+              Or open <span className="font-mono text-foreground">{host}</span> there and type
+            </span>
+            <div className="flex items-center gap-3">
+              <span
+                className={cn(
+                  "font-mono font-medium tracking-[0.08em] tabular",
+                  deck ? "text-[34px] leading-tight" : "text-3xl",
+                )}
+              >
+                {pairing.code}
+              </span>
+              <CopyButton text={pairing.code} label="Copy the code" deck={deck} />
+            </div>
+          </div>
+          <div className={deck ? "contents" : "flex flex-col gap-1"}>
+            {!deck && <span className="text-xs text-dim">Or send it the link</span>}
+            <div className="flex min-w-0 items-center gap-2">
+              <code
+                className={cn(
+                  "min-w-0 flex-1 truncate rounded-sm bg-stage px-2 py-1.5 font-mono text-dim",
+                  deck ? "text-[13px]" : "text-xs",
+                )}
+              >
+                {pairing.url}
+              </code>
+              <CopyButton text={pairing.url} label="Copy the link" deck={deck} />
+            </div>
           </div>
           {choice}
-          {footer}
+          <div className={cn("flex items-center gap-3", small(deck))}>
+            <span role="timer" aria-live="off">
+              Works once ·{" "}
+              <span className="font-mono text-foreground tabular">{countdown(left)}</span> left
+            </span>
+            <button
+              type="button"
+              className={cn("ml-auto hover:text-foreground", deck && "min-h-11 px-2")}
+              onClick={() => dispatch({ type: "close" })}
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       </div>
     </Unfold>
