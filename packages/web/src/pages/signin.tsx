@@ -37,69 +37,6 @@ function Logo() {
   );
 }
 
-/** Sends itself when whole. */
-function CodeField({
-  deck,
-  busy,
-  onCode,
-}: {
-  deck: boolean;
-  busy: boolean;
-  onCode: (code: string) => void;
-}) {
-  const [text, setText] = useState("");
-  const [hint, setHint] = useState<string | null>(null);
-  const typed = readCode(text);
-  // What was typed is kept tidy: upper case, the dash in place, refused look-alikes left out.
-  const take = (value: string) => {
-    const read = readCode(value);
-    setText(read.tooLong ? value : formatCode(read.code));
-    setHint(codeHint(read));
-  };
-  // Each whole code is sent once by itself; a refused one waits for a change.
-  const sent = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isWholeCode(typed) || busy || sent.current === typed.code) return;
-    sent.current = typed.code;
-    onCode(typed.code);
-  }, [typed, busy, onCode]);
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor="code" className="text-sm font-medium">
-        Enter a code
-      </label>
-      <input
-        id="code"
-        value={text}
-        onChange={(event) => take(event.target.value)}
-        disabled={busy}
-        inputMode="text"
-        autoCapitalize="characters"
-        autoComplete="one-time-code"
-        autoCorrect="off"
-        spellCheck={false}
-        enterKeyHint="go"
-        maxLength={40}
-        placeholder="XXXX-XXXX"
-        aria-describedby="code-how"
-        className={cn(
-          "w-full rounded-lg border border-line bg-raised text-center font-mono tracking-[0.18em] uppercase tabular outline-none placeholder:text-dim/60 focus:border-key disabled:opacity-60",
-          deck ? "h-16 text-[28px]" : "h-14 text-2xl",
-        )}
-      />
-      {hint && (
-        <p className="error-in text-sm text-danger" role="status">
-          {hint}
-        </p>
-      )}
-      <p id="code-how" className={cn("text-dim", deck ? "text-[13px] leading-normal" : "text-xs")}>
-        On a device that is signed in: Settings, Devices, Sign in another device. Or run{" "}
-        <code className="font-mono text-foreground">showby signin</code> in a terminal.
-      </p>
-    </div>
-  );
-}
-
 function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }) {
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState("");
@@ -192,65 +129,23 @@ function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }
   );
 }
 
-function PasskeyButton({
-  deck,
-  busy,
-  onBusy,
-}: {
-  deck: boolean;
-  busy: boolean;
-  onBusy: (busy: boolean) => void;
-}) {
-  const [said, setSaid] = useState<{ text: string; quiet: boolean } | null>(null);
-  const [working, setWorking] = useState(false);
-  const run = async () => {
-    setWorking(true);
-    onBusy(true);
-    setSaid(null);
-    try {
-      signedIn(await signInWithPasskey(), "passkey");
-    } catch (error) {
-      const problem = passkeyProblem(error, "sign-in");
-      setSaid({
-        text: problem.message,
-        quiet: problem.kind === "cancelled" || problem.kind === "none-here",
-      });
-    } finally {
-      setWorking(false);
-      onBusy(false);
-    }
-  };
-  return (
-    <div className="flex flex-col gap-2">
-      <Button
-        className={cn(
-          "gap-2 rounded-lg bg-key text-key-foreground hover:bg-key/90",
-          deck ? "h-14 text-[17px]" : "h-12 text-base",
-        )}
-        disabled={busy}
-        onClick={() => void run()}
-      >
-        <Fingerprint className="size-5" />
-        {working ? "Waiting for the passkey…" : "Sign in with a passkey"}
-      </Button>
-      {said && (
-        <p
-          role="status"
-          className={cn("error-in text-sm", said.quiet ? "text-dim" : "text-danger")}
-        >
-          {said.text}
-        </p>
-      )}
-    </div>
-  );
-}
-
 export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
   const deck = useDeck();
   const [busy, setBusy] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeySaid, setPasskeySaid] = useState<{ text: string; quiet: boolean } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [hint, setHint] = useState<string | null>(null);
   const passkeys = passkeysHere() === "ok";
+  const waiting = busy || passkeyBusy;
+  const typed = readCode(text);
+  // What was typed is kept tidy: upper case, the dash in place, refused look-alikes left out.
+  const take = (value: string) => {
+    const read = readCode(value);
+    setText(read.tooLong ? value : formatCode(read.code));
+    setHint(codeHint(read));
+  };
   const sendCode = async (code: string) => {
     setBusy(true);
     setProblem(null);
@@ -267,6 +162,28 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
       setBusy(false);
     }
   };
+  // Each whole code is sent once by itself; a refused one waits for a change.
+  const sent = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isWholeCode(typed) || waiting || sent.current === typed.code) return;
+    sent.current = typed.code;
+    void sendCode(typed.code);
+  });
+  const withPasskey = async () => {
+    setPasskeyBusy(true);
+    setPasskeySaid(null);
+    try {
+      signedIn(await signInWithPasskey(), "passkey");
+    } catch (error) {
+      const failed = passkeyProblem(error, "sign-in");
+      setPasskeySaid({
+        text: failed.message,
+        quiet: failed.kind === "cancelled" || failed.kind === "none-here",
+      });
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
 
   const body = (
     <>
@@ -277,7 +194,27 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
       )}
       {passkeys && (
         <>
-          <PasskeyButton deck={deck} busy={busy || passkeyBusy} onBusy={setPasskeyBusy} />
+          <div className="flex flex-col gap-2">
+            <Button
+              className={cn(
+                "gap-2 rounded-lg bg-key text-key-foreground hover:bg-key/90",
+                deck ? "h-14 text-[17px]" : "h-12 text-base",
+              )}
+              disabled={waiting}
+              onClick={() => void withPasskey()}
+            >
+              <Fingerprint className="size-5" />
+              {passkeyBusy ? "Waiting for the passkey…" : "Sign in with a passkey"}
+            </Button>
+            {passkeySaid && (
+              <p
+                role="status"
+                className={cn("error-in text-sm", passkeySaid.quiet ? "text-dim" : "text-danger")}
+              >
+                {passkeySaid.text}
+              </p>
+            )}
+          </div>
           <div className="flex items-center gap-3 text-xs text-dim">
             <span className="h-px flex-1 bg-line" />
             or
@@ -285,7 +222,42 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
           </div>
         </>
       )}
-      <CodeField deck={deck} busy={busy || passkeyBusy} onCode={(code) => void sendCode(code)} />
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="code" className="text-sm font-medium">
+          Enter a code
+        </label>
+        <input
+          id="code"
+          value={text}
+          onChange={(event) => take(event.target.value)}
+          disabled={waiting}
+          inputMode="text"
+          autoCapitalize="characters"
+          autoComplete="one-time-code"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="go"
+          maxLength={40}
+          placeholder="XXXX-XXXX"
+          aria-describedby="code-how"
+          className={cn(
+            "w-full rounded-lg border border-line bg-raised text-center font-mono tracking-[0.18em] uppercase tabular outline-none placeholder:text-dim/60 focus:border-key disabled:opacity-60",
+            deck ? "h-16 text-[28px]" : "h-14 text-2xl",
+          )}
+        />
+        {hint && (
+          <p className="error-in text-sm text-danger" role="status">
+            {hint}
+          </p>
+        )}
+        <p
+          id="code-how"
+          className={cn("text-dim", deck ? "text-[13px] leading-normal" : "text-xs")}
+        >
+          On a device that is signed in: Settings, Devices, Sign in another device. Or run{" "}
+          <code className="font-mono text-foreground">showby signin</code> in a terminal.
+        </p>
+      </div>
       {busy && <p className="text-sm text-dim">Signing in…</p>}
       {problem && (
         <p className="error-in text-sm text-danger" role="alert">
