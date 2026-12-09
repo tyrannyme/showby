@@ -7,10 +7,7 @@ export interface AppDeps {
   blobs: Blobs;
   host: "local" | "cloudflare";
   version: string;
-  /**
-   * Open mode: every request is the person, but only a loopback Host header
-   * is served, so a proxy or a rebinding page cannot reach it.
-   */
+  /** Open mode: every request is the person, and only a loopback Host is served, against proxies and rebinding. */
   open: boolean;
   /** Remote mode's person secret. Missing, short or a placeholder: every request is `closed`. */
   personToken?: string;
@@ -19,16 +16,9 @@ export interface AppDeps {
   assets?: (request: Request) => Promise<Response | null>;
   /** VAPID's `sub`, a mailto: or https: URL; without it, the page's address when https. */
   pushContact?: string;
-  /**
-   * The devices whose page is in use now (presence.ts), one per socket. While
-   * one shows a scope, no notification of that kind is sent. Defaults to nobody.
-   */
+  /** The devices whose page is in use now, one per socket; no notification of a scope they show is sent. */
   lookers?: () => readonly Looking[];
-  /**
-   * Called inside the request after a change: `nextTick()` may now be sooner.
-   * The host runs `tick()` then from something its runtime guarantees to run
-   * (a timer, the Durable Object's alarm), never from work left after the response.
-   */
+  /** Called inside the request after a change. The host runs `tick()` from a timer or alarm, never from work left after the response. */
   schedule?: () => void;
   pushFetch?: (request: Request) => Promise<Response>;
   /** How long a push service has to answer before the try counts as failed. Tests shorten it. */
@@ -36,10 +26,7 @@ export interface AppDeps {
   /** How the notifier waits between quick tries to a brand-new subscription. Tests pass one that does not sleep. */
   pushWait?: (ms: number) => Promise<void>;
   now?: () => Date;
-  /**
-   * SHOWBY_ORIGIN, such as "https://showby.example": the only origin passkeys
-   * work at and the one sign-in links name. Unset, the Host header is used.
-   */
+  /** SHOWBY_ORIGIN: the only origin passkeys work at and the one sign-in links name. Unset, the Host header is used. */
   publicOrigin?: string;
 }
 
@@ -57,10 +44,7 @@ export interface App {
   heard(scopes: readonly WatchScope[], beat: LiveBeat): void;
   /** A live socket that may have been in use closed: the notifier decides again if it held anything back. */
   lookingChanged(): void;
-  /**
-   * What gave an actor access, as a short string a host keeps with each live
-   * socket: "session:<id>", "token:<id>", "person:<mark>" or "open".
-   */
+  /** What gave an actor access: "session:<id>", "token:<id>", "person:<mark>" or "open". */
   accessKey(actor: Actor): string;
   /** True while that access still works. A host closes a socket whose access does not. */
   accessValid(key: string): boolean;
@@ -68,12 +52,7 @@ export interface App {
   onAccessEnded(listener: () => void): () => void;
 }
 
-/**
- * The scopes a live socket shows the person looking at: those of its actor's
- * "answer" and "review", if it was opened by a browser. A browser always sends
- * Origin on a WebSocket; the waker and other programs do not, so they never
- * hold notifications back.
- */
+/** A browser always sends Origin on a WebSocket; the waker does not, so it never holds notifications back. */
 export function viewingScopes(
   request: Request,
   actor: { scopes: readonly string[] },

@@ -20,10 +20,7 @@ import type { Sql } from "./ports.ts";
 import { sha256Hex } from "./sha256.ts";
 import { base64url, present } from "./util.ts";
 
-/**
- * The tables. They are migrations in schema.ts; DEVICE_TABLES has shipped, so
- * it never changes, and later changes are further migrations below it.
- */
+/** Migrations in schema.ts. DEVICE_TABLES has shipped, so it never changes. */
 export const DEVICE_TABLES: string[] = [
   `CREATE TABLE sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,20 +74,13 @@ export const DEVICE_TABLES: string[] = [
   )`,
 ];
 
-/**
- * Leaving keeps the tree: a session that leaves is marked "left", one thrown
- * out "thrown". Sessions ended before this change are marked thrown, which is
- * safe: those that left had already moved what they made up a level.
- */
+/** Sessions ended before this are marked thrown: those that left had already moved what they made up a level. */
 export const DEVICE_TABLES_ENDED: string[] = [
   `ALTER TABLE sessions ADD COLUMN ended TEXT`,
   `UPDATE sessions SET ended = 'thrown' WHERE revoked_at IS NOT NULL`,
 ];
 
-/**
- * Tokens join the tree, and push subscriptions and plugins remember who made
- * them. Tokens made before this have the person as their maker.
- */
+/** Tokens made before this have the person as their maker. */
 export const DEVICE_TABLES_TREE: string[] = [
   `ALTER TABLE tokens ADD COLUMN parent TEXT NOT NULL DEFAULT 'person'`,
   `CREATE INDEX tokens_parent ON tokens (parent)`,
@@ -104,10 +94,7 @@ export const CODE_FAILURE_LIMIT = 8;
 export const MAX_PER_MAKER = 20;
 /** How many devices, passkeys and tokens deep a chain may grow below the person token. */
 export const MAX_DEPTH = 6;
-/**
- * Live sessions in the whole copy, not counting those made with the person
- * token or a passkey, so the person can always sign in.
- */
+/** Live sessions in the whole copy, leaving out those made by the person token or a passkey, so the person can always sign in. */
 export const MAX_SESSIONS = 200;
 export const MAX_PASSKEYS = 50;
 /** Live tokens in the whole copy, not counting those the person token made. */
@@ -123,10 +110,7 @@ const USER_ID_KEY = "passkey.user";
 const PERSON_MARK_KEY = "person.mark";
 const CHALLENGE_KEY = "passkey.challenge-key";
 
-/**
- * Who made something: "person" (the person token), "token:<id>",
- * "session:<id>" or "passkey:<id>".
- */
+/** "person" (the person token), "token:<id>", "session:<id>" or "passkey:<id>". */
 export type Parent = string;
 
 interface SessionRow {
@@ -284,11 +268,7 @@ function noLongerWorks(): never {
 const SIGN_OUT_HINT =
   "Signing in with the person token still works. Throw out devices you do not know or no longer use (Settings → Devices, or showby devices revoke <id>); that also ends everything they made.";
 
-/**
- * Makers whose sessions only the holder of that same credential can make: the
- * person token and a passkey. They are never refused at the copy's limits; at
- * their own limit, their own least recently used session gives way.
- */
+/** Makers only the holder of that credential can use: never refused at the copy's limits; at their own, their least recently used session gives way. */
 function renews(maker: Parent): boolean {
   return maker === "person" || maker.startsWith("passkey:");
 }
@@ -318,11 +298,7 @@ export function createDevices(deps: DeviceDeps) {
     )[0];
   }
 
-  /**
-   * Nothing on the way up from `parent` has been thrown out. A session that
-   * left or lapsed is still a link in the chain; a missing row counts as
-   * thrown out.
-   */
+  /** Nothing above `parent` was thrown out. A session that left or lapsed still links the chain; a missing row counts as thrown out. */
   function notThrown(parent: Parent): boolean {
     for (let step = 0; step <= MAX_DEPTH + 2; step++) {
       if (split(parent)[0] === "person") return true;
@@ -371,12 +347,7 @@ export function createDevices(deps: DeviceDeps) {
     );
   }
 
-  /**
-   * A maker that renews (the person token, a passkey) makes room by letting
-   * its own least recently used session go. Only the holder of that same
-   * credential can cause this. One with nothing below it is deleted outright,
-   * so signing in again and again leaves no rows behind.
-   */
+  /** Only the holder of that credential can cause this. A session with nothing below it is deleted, so signing in again and again leaves no rows. */
   function renewRoom(maker: Parent, now: string) {
     for (;;) {
       if (directCount(maker, now) < MAX_PER_MAKER) return;
@@ -534,11 +505,7 @@ export function createDevices(deps: DeviceDeps) {
 
   let switchedOff = 0;
 
-  /**
-   * What `maker` left outside the tree: its push subscriptions are removed,
-   * and, when it is thrown out, the plugins it installed or changed are
-   * switched off (never deleted), with an event saying so.
-   */
+  /** Push subscriptions go; when thrown out, the plugins it installed or changed are switched off (never deleted). */
   function clearOutside(maker: Parent, now: string, thrown: boolean) {
     sql.run("DELETE FROM push_devices WHERE made_by = ?", maker);
     if (!thrown) return;
@@ -575,10 +542,7 @@ export function createDevices(deps: DeviceDeps) {
     for (const child of children(parent)) throwOut(child, now);
   }
 
-  /**
-   * Throw out a session (whatever its state), a passkey or a token, with
-   * everything below it. A passkey is deleted; it makes nothing outside the tree.
-   */
+  /** A passkey is deleted; it makes nothing outside the tree. */
   function throwOut(maker: Parent, now: string) {
     const [kind, id] = split(maker);
     if (kind === "passkey") sql.run("DELETE FROM passkeys WHERE id = ?", id);
@@ -683,8 +647,7 @@ export function createDevices(deps: DeviceDeps) {
 
   const handlers: DeviceHandlers = {
     listSessions(actor, _input, now) {
-      // Live devices, and devices that left or lapsed while anything live
-      // still hangs from them, so they can be thrown out with what they made.
+      // Also those that left or lapsed while anything live hangs from them, so they can be thrown out.
       const rows = sql
         .all<SessionRow>("SELECT * FROM sessions WHERE ended IS NULL OR ended = 'left' ORDER BY id")
         .filter((row) => notThrown(row.parent))
@@ -742,9 +705,7 @@ export function createDevices(deps: DeviceDeps) {
     },
 
     startPairing(actor, input, now) {
-      // By default a new device gets the caller's scopes without ask and
-      // without admin: a phone rarely needs to make tokens or install
-      // plugins, and a stolen one is worse with them. Admin must be asked for.
+      // By default without ask and admin: a stolen phone is worse with them. Admin must be asked for.
       const scopes = input?.scopes
         ? [...new Set(input.scopes)]
         : actor.scopes.filter((scope) => scope !== "ask" && scope !== "admin");
@@ -837,10 +798,7 @@ export function createDevices(deps: DeviceDeps) {
       return notThrown(`token:${id}`);
     },
 
-    /**
-     * Refuse with `unauthorized` unless the session or token the actor came
-     * from still works. Every operation calls it inside its transaction.
-     */
+    /** Every operation calls this inside its transaction. */
     requireLive(actor: Actor) {
       if (actor.sessionId !== undefined) {
         if (!workingSession(actor.sessionId, iso())) noLongerWorks();
@@ -869,8 +827,7 @@ export function createDevices(deps: DeviceDeps) {
           )[0];
           if (!row) return null;
         } else {
-          // Every wrong code is hashed and looked up the same way, so a wrong,
-          // spent, expired or voided code takes the same path and answer.
+          // A wrong, spent, expired or voided code takes the same path and answer.
           const code = normalizeCode(request.code ?? "");
           row = sql.all<PairingRow>(
             "SELECT * FROM pairings WHERE code_hash = ?",
@@ -886,8 +843,7 @@ export function createDevices(deps: DeviceDeps) {
         // A pairing whose maker no longer works is worth nothing.
         if (!works(row.parent, now)) return null;
         const scopes = JSON.parse(row.scopes) as Scope[];
-        // The name the maker chose (showby signin --label) wins over the one
-        // the new device guesses for itself.
+        // The name the maker chose (showby signin --label) wins over the device's guess.
         const name = cleanLabel(row.label ?? label ?? fallback);
         const made = createSession({
           scopes,
@@ -961,8 +917,7 @@ export function createDevices(deps: DeviceDeps) {
           throw new ShowbyError("conflict", "That passkey is already added.");
         }
         checkRoom(parent, "passkey", now);
-        // A passkey's sign-ins sit one level below it; one that could never
-        // sign in is refused here instead.
+        // A passkey's sign-ins sit one level below it; one that could never sign in is refused here.
         if (depthBelow(parent) + 2 > MAX_DEPTH) {
           refuseLimit(
             `A passkey added here could never sign in: its sign-ins would be more than ${MAX_DEPTH} steps from the person token.`,
@@ -1015,10 +970,7 @@ export function createDevices(deps: DeviceDeps) {
       });
     },
 
-    /**
-     * The server's person token, by a hash of it. When it differs from the last
-     * one seen, everything made from the old one is thrown out. Called once at start.
-     */
+    /** When the person token's hash differs from the last one seen, everything made from the old one is thrown out. */
     adoptPersonToken(mark: string) {
       sql.transaction(() => {
         const stored = sql.all<{ value: string }>(

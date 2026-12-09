@@ -153,11 +153,7 @@ const MAC_BYTES = 32;
 export function mountDevices(app: Hono, ctx: DeviceContext) {
   const { core } = ctx;
 
-  /**
-   * The page's origin. SHOWBY_ORIGIN when it is set. Otherwise the Host
-   * header, never X-Forwarded-Host, with the scheme from the browser's Origin
-   * header when that names the same host, or else as for the cookie.
-   */
+  /** SHOWBY_ORIGIN when set; else the Host header (never X-Forwarded-Host), with the scheme from Origin when it names the same host. */
   function origin(request: Request): string {
     if (ctx.publicOrigin) return ctx.publicOrigin;
     const host = (request.headers.get("host") ?? safeUrl(request.url)?.host ?? "").toLowerCase();
@@ -173,9 +169,8 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
     });
   }
 
-  // Challenges are stateless: a nonce and an expiry, signed with a key kept
-  // in the core. Making one writes nothing, so nobody can flush them; a used
-  // one is remembered only when a verify call spends it.
+  // Stateless: a nonce and an expiry, signed with a key in the core. Making one writes nothing,
+  // so nobody can flush them; a nonce is remembered only when a verify call spends it.
   let hmacKey: Promise<CryptoKey> | undefined;
   function key(): Promise<CryptoKey> {
     hmacKey ??= crypto.subtle.importKey(
@@ -223,8 +218,7 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
     };
   }
 
-  // A sign-in link's secret or a short code. Needs no sign-in, so every
-  // failure is answered alike and a wrong code counts against all codes.
+  // Needs no sign-in, so every failure is answered alike and a wrong code counts against all codes.
   app.post("/api/pair", async (c) => {
     refuseInOpenMode(ctx.open);
     const request = c.req.raw;
@@ -273,9 +267,8 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
       // SHOWBY_ORIGIN is set, only there), whatever the request's headers say.
       const expected = stored?.origin ?? origin(request);
       const challenge = readClientData(clientDataJSON, "webauthn.get", expected);
-      // The challenge's signature is checked for every caller alike, but it is
-      // marked spent, which writes a row, only for a credential that exists:
-      // a stranger's guesses write nothing.
+      // Every caller's challenge is checked alike, but only a real credential marks it spent (a
+      // written row), so a stranger's guesses write nothing.
       const read = await readChallenge(challenge, "get", "");
       if (!read || !stored) throw unusablePasskey();
       if (!core.spendChallenge(read.nonce, read.expires)) throw unusablePasskey();
@@ -323,14 +316,7 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
     };
   }
 
-  /**
-   * The browser's public key is taken as it says, which is safe here: the
-   * browser registering it is already signed in with at least the scopes the
-   * passkey will grant, and no attestation is asked for, so nothing more
-   * could be learned from the attestation object. The origin it is added at
-   * is the person's real one for the same reason, and the passkey is bound to
-   * it.
-   */
+  /** The browser's key is taken as it says: it is already signed in with at least the scopes the passkey grants, and no attestation is asked for. */
   async function passkeyRegister(actor: Actor, input: unknown, request: Request) {
     const body = OPERATIONS.passkeyRegister.input.parse(input) as PasskeyRegistration;
     const pageOrigin = origin(request);

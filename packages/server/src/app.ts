@@ -53,17 +53,12 @@ export function createApp(deps: AppDeps): App {
   // A new person token ends the sessions and passkeys made from the old one.
   if (personMark) core.adoptPersonToken(personMark);
   const upgraded = new WeakMap<Request, Actor>();
-  /**
-   * Old token cookies spent in the last minute, by a hash of the token, so the
-   * same cookie arriving again before the browser stores the new one gets the
-   * same session, not another.
-   */
+  /** Old token cookies spent in the last minute, so a repeat before the browser stores the new one gets the same session. */
   const recentUpgrades = new Map<string, { made: SignedIn; at: number }>();
   const accessListeners = new Set<() => void>();
 
   const accessEnded = () => callEach(accessListeners, "An access listener failed:");
 
-  // The change bus: listeners from the host, and requests held open by `wait`.
   const listeners = new Set<(seq: number) => void>();
   const waiters = new Set<() => void>();
   let seen = core.lastSeq();
@@ -83,8 +78,7 @@ export function createApp(deps: AppDeps): App {
     if (seq <= seen) return;
     seen = seq;
     if (notify) {
-      // Decided here, inside the request, and sent from the host's tick: the
-      // send never depends on work the runtime may drop after the response.
+      // Decided inside the request and sent from the host's tick, never from work the runtime may drop.
       try {
         notifier.decide();
       } catch (error) {
@@ -128,10 +122,7 @@ export function createApp(deps: AppDeps): App {
     return upgraded.get(request) ?? core.authenticateSession(cookie);
   }
 
-  /**
-   * A cookie from before sessions holds a token. It works once more: it is
-   * spent on a session, and the response replaces the cookie.
-   */
+  /** A cookie from before sessions holds a token: it is spent once on a session, and the cookie replaced. */
   function upgradeOldCookie(request: Request): string | null {
     if (deps.open || readBearer(request)) return null;
     const old = readCookie(request, SESSION_COOKIE);
@@ -148,8 +139,7 @@ export function createApp(deps: AppDeps): App {
       try {
         made = core.createSession(grantOf(actor, deviceLabel(request.headers.get("user-agent"))));
       } catch (error) {
-        // An old cookie that cannot be exchanged, as at a limit, is signed
-        // out: the request goes on without it and the cookie is cleared.
+        // One that cannot be exchanged, as at a limit, is signed out and the request goes on without it.
         if (error instanceof ShowbyError) return clearedCookie(isHttps(request));
         throw error;
       }
@@ -179,7 +169,6 @@ export function createApp(deps: AppDeps): App {
     return actor;
   }
 
-  /** Over https, directly or (in remote mode) behind a proxy that says so. */
   function isHttps(request: Request): boolean {
     if (new URL(request.url).protocol === "https:") return true;
     if (deps.open) return false;
@@ -247,8 +236,7 @@ export function createApp(deps: AppDeps): App {
     now,
   });
 
-  // Pasting a token: the first sign-in, and the fallback. The cookie
-  // holds a new session's secret, never the token.
+  // Pasting a token. The cookie holds a new session's secret, never the token.
   app.post("/api/session", async (c) => {
     const request = c.req.raw;
     const body = await readJson(request);
@@ -286,10 +274,8 @@ export function createApp(deps: AppDeps): App {
     });
   });
 
-  // Hono routes HEAD as GET; a real GET of a blob is not offered.
-  // `?part` marks a piece of a larger upload: it is stored and checked against
-  // its name like any blob, but not probed or registered, because nobody asks
-  // about a part. HEAD with `?part` looks in storage instead of the record.
+  // Hono routes HEAD as GET; a real GET of a blob is not offered. A `?part` is stored and
+  // checked like any blob but not probed or registered; HEAD with `?part` looks in storage.
   app.on(["GET", "PUT"], "/api/blobs/:sha256", async (c) => {
     if (c.req.method === "GET")
       throw new ShowbyError("not_found", "Blobs are read through /api/files.");
@@ -310,9 +296,7 @@ export function createApp(deps: AppDeps): App {
     return Response.json(await storeBlob(sha256, body, options));
   });
 
-  // Join parts uploaded with `?part` into one blob, in order. Nothing is kept
-  // between calls, so an interrupted upload resumes by uploading the parts
-  // that are missing and joining again.
+  // Nothing is kept between calls, so an interrupted upload resumes by sending the missing parts.
   app.post("/api/blobs/:sha256/join", async (c) => {
     requireActor(c.req.raw, ["ask", "answer", "admin"]);
     const sha256 = blobName(c.req.param("sha256"));
@@ -451,10 +435,8 @@ export function createApp(deps: AppDeps): App {
         ? core.fileBlob(askId, index)
         : null;
     if (!file) throw new ShowbyError("not_found", "There is no such file.");
-    // A take is someone else's bytes. Only inert types are served as
-    // themselves; every response is sandboxed, only HTML may run script (in
-    // its own opaque origin, as the page's iframe expects), and a take is
-    // never shown as a whole page at Showby's address.
+    // A take is someone else's bytes: only inert types go as themselves, every response is
+    // sandboxed, only HTML may run script (in its opaque origin), and never as a whole page here.
     const served = fileType(file.mime);
     const headers = new Headers({
       "Content-Type": served.type,
@@ -474,8 +456,7 @@ export function createApp(deps: AppDeps): App {
       return new Response(null, { status: 416, headers });
     }
     const { offset, length } = range ?? { offset: 0, length: file.size };
-    // A page shown in the page's frame gets quiet scrollbars; a download, a
-    // range and the stored bytes stay exactly as they were sent.
+    // A download, a range and the stored bytes stay exactly as they were sent.
     const framed = !range && served.type === "text/html" && isFrameRequest(c.req.raw, file.mime);
     headers.set("Content-Length", String(framed ? length + FRAME_STYLE.length : length));
     if (range) headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${file.size}`);
@@ -492,10 +473,8 @@ export function createApp(deps: AppDeps): App {
     const file = core.pluginBlob(c.req.param("id"), c.req.param("path"));
     if (!file) throw new ShowbyError("not_found", "There is no such plugin file.");
     const etag = `"${file.blob}"`;
-    // An admin installed these, and the page imports them as modules and
-    // styles, so they keep their types. The sandbox header does nothing to a
-    // module or a style, but stops any of them running as a document in the
-    // Showby origin, and a navigation to one is a download.
+    // They keep their types, as the page imports them as modules and styles; the sandbox stops
+    // any running as a document at Showby's origin, and a navigation to one is a download.
     const headers = new Headers({
       "Content-Type": parseType(file.mime)?.essence ?? "application/octet-stream",
       "Content-Security-Policy": "sandbox",
@@ -537,9 +516,8 @@ export function createApp(deps: AppDeps): App {
       throw new ShowbyError("not_found", `There is no operation called "${name}".`);
     }
     const operation = name as OperationName;
-    // Checked before the body is read, so a stranger cannot make the server
-    // read one, and again after it has arrived, so a body sent slowly cannot
-    // outlast a sign-out. The core checks once more inside its transaction.
+    // Checked before the body is read, so a stranger cannot make the server read one, and again
+    // after, so a slow body cannot outlast a sign-out. The core checks once more in its transaction.
     requireActor(c.req.raw, null);
     const input = await readJson(c.req.raw);
     const actor = requireActor(c.req.raw, null);
@@ -556,8 +534,7 @@ export function createApp(deps: AppDeps): App {
     }
     if (name === "startPairing") devices.refuseInOpenMode();
     const call = core[name as CoreOperationName] as (actor: Actor, input: unknown) => unknown;
-    // The core stores and lists; making keys and sending need Web Crypto and
-    // fetch, so the server does those around the core's call.
+    // Making keys and sending need Web Crypto and fetch, so the server does those around the core.
     if (name === "pushKey" && permits(OPERATIONS.pushKey.scope, actor.scopes)) {
       await notifier.keys();
     }
@@ -594,7 +571,6 @@ export function createApp(deps: AppDeps): App {
     return output;
   }
 
-  /** The page's address as its browser sees it, for VAPID's `sub` when no contact is set. */
   function rememberOrigin(request: Request) {
     const origin = request.headers.get("origin") ?? new URL(request.url).origin;
     const page = !deps.open && isHttps(request) ? origin.replace(/^http:/, "https:") : origin;
@@ -876,10 +852,7 @@ function declaredType(request: Request): string | undefined {
 
 const TYPE_TOKEN = /^[a-z0-9!#$&^_.+-]+$/;
 
-/**
- * A stored type, read strictly: one type, lower-cased, with only a charset
- * kept from its parameters. Null for anything else, a list included.
- */
+/** One type, lower-cased, keeping only a charset. Null for anything else, a list included. */
 function parseType(stored: string): { essence: string; charset?: string } | null {
   const value = stored.trim().toLowerCase();
   if (value.includes(",")) return null;
@@ -894,12 +867,7 @@ function parseType(stored: string): { essence: string; charset?: string } | null
   return { essence, charset };
 }
 
-/**
- * How a take is served. Pictures (but not SVG, which is a document), clips,
- * sounds and plain text go as themselves; HTML and SVG go as themselves only
- * because every file response is sandboxed and never a top-level page;
- * everything else is bytes to download.
- */
+/** HTML and SVG go as themselves only because every file response is sandboxed and never a top-level page. */
 export function fileType(stored: string): { type: string; scripts: boolean } {
   const parsed = parseType(stored);
   if (!parsed) return { type: "application/octet-stream", scripts: false };
@@ -915,13 +883,7 @@ export function fileType(stored: string): { type: string; scripts: boolean } {
   return { type: "application/octet-stream", scripts: false };
 }
 
-/**
- * What a page take shown in the page's frame gets after its own bytes: thin
- * scrollbars in a grey that sits on a light page or a dark one, over no track,
- * so the frame's chrome matches the page around it instead of the browser's
- * default. At zero specificity, so any scrollbar the page styles itself wins.
- * Appended rather than put first, so it can never come before a doctype.
- */
+/** Thin scrollbars at zero specificity, so a page's own styles win; appended, so never before a doctype. */
 export const FRAME_STYLE = new TextEncoder().encode(
   "\n<style data-showby-frame>:where(*){scrollbar-width:thin}" +
     ":where(:root){scrollbar-color:rgb(128 128 128 / 0.5) transparent}</style>\n",
