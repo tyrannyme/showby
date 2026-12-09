@@ -65,15 +65,7 @@ export function createApp(deps: AppDeps): App {
   const accessListeners = new Set<() => void>();
 
   /** Some access may have ended: the host checks its live sockets. */
-  function accessEnded() {
-    for (const listener of accessListeners) {
-      try {
-        listener();
-      } catch (error) {
-        console.error("An access listener failed:", error);
-      }
-    }
-  }
+  const accessEnded = () => callEach(accessListeners, "An access listener failed:");
 
   // The change bus: listeners from the host, and requests held open by `wait`.
   const listeners = new Set<(seq: number) => void>();
@@ -82,7 +74,7 @@ export function createApp(deps: AppDeps): App {
 
   const notifier = createNotifier({
     core,
-    now: deps.now ?? (() => new Date()),
+    now,
     fetch: deps.pushFetch ?? ((request) => fetch(request)),
     lookers: deps.lookers ?? (() => []),
     contact: deps.pushContact,
@@ -116,13 +108,7 @@ export function createApp(deps: AppDeps): App {
       seen = Math.max(seen, core.lastSeq());
     }
     for (const wake of waiters) wake();
-    for (const listener of listeners) {
-      try {
-        listener(seen);
-      } catch (error) {
-        console.error("A change listener failed:", error);
-      }
-    }
+    callEach(listeners, "A change listener failed:", seen);
   }
 
   /** Resolves on the next change, after `ms`, or when `signal` aborts. */
@@ -209,7 +195,7 @@ export function createApp(deps: AppDeps): App {
 
   /** Over https, directly or (in remote mode) behind a proxy that says so. */
   function isHttps(request: Request): boolean {
-    if (urlOf(request)?.protocol === "https:") return true;
+    if (new URL(request.url).protocol === "https:") return true;
     if (deps.open) return false;
     const forwarded = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
     return forwarded?.toLowerCase() === "https";
@@ -254,7 +240,7 @@ export function createApp(deps: AppDeps): App {
         hint: "Call it from its own page, or send a token as `Authorization: Bearer <token>`.",
       });
     }
-    const signingIn = SIGN_IN_PATHS.has(urlOf(request)?.pathname ?? "");
+    const signingIn = SIGN_IN_PATHS.has(new URL(request.url).pathname);
     const replaced = signingIn ? null : upgradeOldCookie(request);
     await next();
     if (replaced) {
@@ -636,8 +622,7 @@ export function createApp(deps: AppDeps): App {
 
   /** The page's address as its browser sees it, for VAPID's `sub` when no contact is set. */
   function rememberOrigin(request: Request) {
-    const origin = request.headers.get("origin") ?? urlOf(request)?.origin;
-    if (!origin) return;
+    const origin = request.headers.get("origin") ?? new URL(request.url).origin;
     const page = !deps.open && isHttps(request) ? origin.replace(/^http:/, "https:") : origin;
     if (core.getPrivate(ORIGIN_KEY) !== page) core.setPrivate(ORIGIN_KEY, page);
   }
@@ -690,8 +675,7 @@ export function createApp(deps: AppDeps): App {
     },
     heard(scopes, beat) {
       try {
-        const at = (deps.now ?? (() => new Date()))().getTime();
-        notifier.heard(scopes, new Date(at - beat.idle));
+        notifier.heard(scopes, new Date(now().getTime() - beat.idle));
         if (beat.type === "away") lookingChanged();
       } catch (error) {
         console.error("The notifier failed:", error);
@@ -794,13 +778,7 @@ async function readJson(request: Request): Promise<unknown> {
     }
     chunks.push(value);
   }
-  const whole = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    whole.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  const text = new TextDecoder().decode(whole);
+  const text = await new Blob(chunks).text();
   if (text.trim() === "") return undefined;
   try {
     return JSON.parse(text);
@@ -813,6 +791,17 @@ function bodyTooLarge(): ShowbyError {
   return new ShowbyError("invalid", `The body is larger than ${MAX_JSON_BYTES} bytes.`, {
     hint: "Send the bytes of a file to PUT /api/blobs/<sha256>, and only their names in JSON.",
   });
+}
+
+/** Call each listener, logging rather than passing on what one throws. */
+function callEach<T>(listeners: Set<(value: T) => void>, failed: string, value?: T) {
+  for (const listener of listeners) {
+    try {
+      listener(value as T);
+    } catch (error) {
+      console.error(failed, error);
+    }
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -861,16 +850,8 @@ function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
-function urlOf(request: Request): URL | null {
-  try {
-    return new URL(request.url);
-  } catch {
-    return null;
-  }
-}
-
 function requestHost(request: Request): string {
-  return (request.headers.get("host") ?? urlOf(request)?.host ?? "").toLowerCase();
+  return (request.headers.get("host") ?? new URL(request.url).host).toLowerCase();
 }
 
 function isLoopbackHost(request: Request): boolean {
