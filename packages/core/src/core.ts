@@ -445,13 +445,8 @@ export function createCore(deps: CoreDeps) {
   function heldRow(id: number, doing: string): AskRow {
     const row = askRow(id);
     if (row.state === "held") return row;
-    throw new ShowbyError(
-      "conflict",
-      `Ask ${row.id} cannot be ${doing}: it is ${row.state}, not held.`,
-      {
-        replacedBy: opt(row.replaced_by),
-      },
-    );
+    const why = `Ask ${row.id} cannot be ${doing}: it is ${row.state}, not held.`;
+    throw new ShowbyError("conflict", why, { replacedBy: opt(row.replaced_by) });
   }
 
   function verdictById(id: number | null): Verdict | undefined {
