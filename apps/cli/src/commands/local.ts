@@ -1,10 +1,11 @@
 // Commands about this machine: serve, waker, login, open.
 import { join, resolve } from "node:path";
+import { ShowbyError } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { normalizeUrl, resolveServer, saveLogin, stateDir, tokenFor } from "../config.ts";
 import { EXIT, Exit, line, type Context } from "../context.ts";
 import { count } from "../print.ts";
-import { connect, describeError, isShowbyError } from "../session.ts";
+import { connect, describeError } from "../session.ts";
 import { runWaker } from "../waker/run.ts";
 import pkg from "../../package.json" with { type: "json" };
 
@@ -114,7 +115,7 @@ export async function login(argv: string[], ctx: Context): Promise<number> {
         : `this token has the scopes ${me.scopes.join(", ") || "(none)"}${limits(me)}`;
       line(ctx.stdout, `checked: Showby answers there, ${where}; ${may}`);
     } catch (error) {
-      const why = isShowbyError(error) ? describeError(error) : String(error);
+      const why = error instanceof ShowbyError ? describeError(error) : String(error);
       line(ctx.stderr, `warning: the login is saved, but checking it failed: ${why}`);
     }
   }

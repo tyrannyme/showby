@@ -6,19 +6,14 @@ import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { count, formatLetter, letterSummary } from "../print.ts";
 import { connect } from "../session.ts";
 
-export function lettersJson(letters: Letter[]) {
-  return letters.map((letter) => ({ ...letter, summary: letterSummary(letter) }));
-}
-
-/** Prints letters for a person or an agent. Nothing is acked here. */
-export function printLetters(ctx: Context, letters: Letter[], asJson: boolean): void {
-  if (asJson) return json(ctx.stdout, { letters: lettersJson(letters) });
-  if (letters.length === 0) return line(ctx.stdout, "no answers yet");
-  line(ctx.stdout, letters.map(formatLetter).join("\n\n"));
+/** Prints letters as JSON, each with its summary in words, beside `extra`. */
+function printJson(ctx: Context, letters: Letter[], extra?: object): void {
+  const each = letters.map((letter) => ({ ...letter, summary: letterSummary(letter) }));
+  json(ctx.stdout, { ...extra, letters: each });
 }
 
 /** The letters are printed before they are acked, so a crash in between repeats them. */
-export async function ackPrinted(client: ShowbyClient, letters: Letter[]): Promise<void> {
+async function ackPrinted(client: ShowbyClient, letters: Letter[]): Promise<void> {
   if (letters.length > 0) await client.ack({ ids: letters.map((letter) => letter.id) });
 }
 
@@ -32,25 +27,18 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   const at = resolveWhere(ctx, values);
   const { client } = await connect(ctx);
   const { letters } = await client.inbox(at);
-  printLetters(ctx, letters, values.json ?? false);
+  if (values.json) printJson(ctx, letters);
+  else if (letters.length === 0) line(ctx.stdout, "no answers yet");
+  else line(ctx.stdout, letters.map(formatLetter).join("\n\n"));
   if (!values.peek) await ackPrinted(client, letters);
   return EXIT.done;
-}
-
-export function parseTimeout(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const seconds = Number(value);
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    throw new Exit(EXIT.error, `--timeout takes a number of seconds, such as 600; got "${value}".`);
-  }
-  return seconds;
 }
 
 /**
  * Long-polls the inbox until a letter arrives or the timeout passes.
  * Returns the letters, or an empty list on timeout. Prints nothing.
  */
-export async function waitForLetters(
+async function waitForLetters(
   ctx: Context,
   client: ShowbyClient,
   options: Where & { ask?: number; timeout?: number },
@@ -58,13 +46,12 @@ export async function waitForLetters(
   const deadline = options.timeout === undefined ? Infinity : Date.now() + options.timeout * 1000;
   for (;;) {
     const remaining = (deadline - Date.now()) / 1000;
-    const hold = Math.max(0, Math.min(55, remaining));
     const started = Date.now();
     const { letters } = await client.inbox({
       project: options.project,
       lane: options.lane,
       ask: options.ask,
-      wait: hold,
+      wait: Math.max(0, Math.min(55, remaining)),
     });
     if (letters.length > 0) return letters;
     if (Date.now() >= deadline || ctx.signal?.aborted) return [];
@@ -85,7 +72,13 @@ export async function wait(argv: string[], ctx: Context): Promise<number> {
   if (askId !== undefined && !Number.isInteger(askId)) {
     throw new Exit(EXIT.error, `--ask takes an ask id, such as 12; got "${values.ask}".`);
   }
-  const timeout = parseTimeout(values.timeout);
+  const timeout = values.timeout === undefined ? undefined : Number(values.timeout);
+  if (timeout !== undefined && !(Number.isFinite(timeout) && timeout >= 0)) {
+    throw new Exit(
+      EXIT.error,
+      `--timeout takes a number of seconds, such as 600; got "${values.timeout}".`,
+    );
+  }
   const { client } = await connect(ctx);
   const named = Boolean(
     values.project?.trim() ||
@@ -112,11 +105,8 @@ export async function finishWait(
   options: Where & { ask?: number; timeout?: number; json: boolean; extra?: object },
 ): Promise<number> {
   const letters = await waitForLetters(ctx, client, options);
-  if (options.json) {
-    json(ctx.stdout, { ...options.extra, letters: lettersJson(letters) });
-  } else if (letters.length > 0) {
-    line(ctx.stdout, letters.map(formatLetter).join("\n\n"));
-  }
+  if (options.json) printJson(ctx, letters, options.extra);
+  else if (letters.length > 0) line(ctx.stdout, letters.map(formatLetter).join("\n\n"));
   if (letters.length === 0) {
     const what = options.ask === undefined ? `lane ${where(options)}` : `ask ${options.ask}`;
     line(

@@ -33,10 +33,13 @@ export class Exit extends Error {
 
 export const EXIT = { done: 0, error: 1, refused: 2, timedOut: 3 } as const;
 
-export function line(out: Out, text = ""): void {
-  out.write(`${text}\n`);
+/** Writes each text as a line; with none, an empty line. */
+export function line(out: Out, ...texts: string[]): void {
+  out.write(`${(texts.length > 0 ? texts : [""]).join("\n")}\n`);
 }
 
-export function json(out: Out, value: unknown): void {
+/** Prints a value as JSON; returns the exit code for done, so a command can end with it. */
+export function json(out: Out, value: unknown): number {
   out.write(`${JSON.stringify(value, null, 2)}\n`);
+  return EXIT.done;
 }

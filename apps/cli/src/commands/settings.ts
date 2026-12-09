@@ -1,25 +1,25 @@
 // Settings: hold and unhold lanes for a second look, print the settings, set the pace numbers.
-import { Settings } from "@showby/protocol";
+import { Settings, type ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
-import { connect, isShowbyError } from "../session.ts";
+import { connect, ifForbidden } from "../session.ts";
 import { logLine } from "./notify-log.ts";
 
 /** Changing settings needs the admin scope; say so plainly instead of naming an operation. */
-async function asAdmin<T>(
+const asAdmin = (command: string, does = "changes the settings") =>
+  ifForbidden(
+    `showby ${command} ${does}, so it needs a token with the "admin" scope, such as the person's token.`,
+  );
+
+/** Reads the settings and saves `change(current)`, both refused in plain words without admin. */
+async function change(
+  client: ShowbyClient,
   command: string,
-  work: () => Promise<T>,
-  does = "changes the settings",
-): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (!isShowbyError(error) || error.code !== "forbidden") throw error;
-    throw new Exit(
-      EXIT.refused,
-      `showby ${command} ${does}, so it needs a token with the "admin" scope, such as the person's token.`,
-    );
-  }
+  next: (current: Settings) => Partial<Settings>,
+): Promise<{ current: Settings; saved: Settings }> {
+  const current = await client.getSettings().catch(asAdmin(command));
+  const saved = await client.putSettings(next(current)).catch(asAdmin(command));
+  return { current, saved };
 }
 
 function pattern(command: string, positionals: string[]): string {
@@ -43,12 +43,12 @@ export async function hold(argv: string[], ctx: Context): Promise<number> {
     );
   }
   const { client } = await connect(ctx);
-  const current = await asAdmin("hold", () => client.getSettings());
+  const current = await client.getSettings().catch(asAdmin("hold"));
   if (current.heldLanes.includes(lanes)) {
     line(ctx.stdout, `lanes matching "${lanes}" are already held for a second look`);
     return EXIT.done;
   }
-  await asAdmin("hold", () => client.putSettings({ heldLanes: [...current.heldLanes, lanes] }));
+  await client.putSettings({ heldLanes: [...current.heldLanes, lanes] }).catch(asAdmin("hold"));
   line(
     ctx.stdout,
     `holding lanes matching "${lanes}": their new asks wait for a second look in "showby held"`,
@@ -60,13 +60,13 @@ export async function unhold(argv: string[], ctx: Context): Promise<number> {
   const { positionals } = parse("unhold", argv, {});
   const lanes = pattern("unhold", positionals);
   const { client } = await connect(ctx);
-  const current = await asAdmin("unhold", () => client.getSettings());
-  if (!current.heldLanes.includes(lanes)) {
-    const held = current.heldLanes.map((each) => `"${each}"`).join(", ") || "none";
-    throw new Exit(EXIT.error, `"${lanes}" is not a held lane pattern. Held now: ${held}.`);
-  }
-  const heldLanes = current.heldLanes.filter((each) => each !== lanes);
-  await asAdmin("unhold", () => client.putSettings({ heldLanes }));
+  await change(client, "unhold", (current) => {
+    if (!current.heldLanes.includes(lanes)) {
+      const held = current.heldLanes.map((each) => `"${each}"`).join(", ") || "none";
+      throw new Exit(EXIT.error, `"${lanes}" is not a held lane pattern. Held now: ${held}.`);
+    }
+    return { heldLanes: current.heldLanes.filter((each) => each !== lanes) };
+  });
   line(
     ctx.stdout,
     `no longer holding lanes matching "${lanes}"; asks already held stay held until released or returned`,
@@ -92,21 +92,6 @@ const NUMBER_KEYS = [
   ...Object.keys(Settings.shape.price.shape).map((key) => `price.${key}`),
 ];
 
-function rows(current: Settings): [string, string][] {
-  return [
-    ...Object.entries(numbers(current)).map(([key, value]): [string, string] => [
-      key,
-      String(value),
-    ]),
-    ["heldLanes", current.heldLanes.join(", ") || "(none)"],
-    ["theme.follow", current.theme.follow],
-    ["theme.light", current.theme.light],
-    ["theme.dark", current.theme.dark],
-    ["notify.enabled", String(current.notify.enabled)],
-    ["notify.minGapMinutes", String(current.notify.minGapMinutes)],
-  ];
-}
-
 export async function settings(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("settings", argv, { json: { type: "boolean" } });
   if (positionals.length === 0) {
@@ -114,9 +99,17 @@ export async function settings(argv: string[], ctx: Context): Promise<number> {
     const current = await client.getSettings();
     if (values.json) json(ctx.stdout, current);
     else {
-      const all = rows(current);
-      const width = Math.max(...all.map(([key]) => key.length));
-      for (const [key, value] of all) line(ctx.stdout, `${key.padEnd(width)}  ${value}`);
+      const rows = [
+        ...Object.entries(numbers(current)),
+        ["heldLanes", current.heldLanes.join(", ") || "(none)"],
+        ["theme.follow", current.theme.follow],
+        ["theme.light", current.theme.light],
+        ["theme.dark", current.theme.dark],
+        ["notify.enabled", current.notify.enabled],
+        ["notify.minGapMinutes", current.notify.minGapMinutes],
+      ] as const;
+      const width = Math.max(...rows.map(([key]) => key.length));
+      for (const [key, value] of rows) line(ctx.stdout, `${key.padEnd(width)}  ${value}`);
     }
     return EXIT.done;
   }
@@ -147,13 +140,10 @@ export async function settings(argv: string[], ctx: Context): Promise<number> {
     );
   }
   const { client } = await connect(ctx);
-  const current = await asAdmin("settings set", () => client.getSettings());
-  const before = numbers(current)[key];
-  const change: Partial<Settings> = sub
-    ? { price: { ...current.price, [sub]: value } }
-    : { [top]: value };
-  const saved = await asAdmin("settings set", () => client.putSettings(change));
-  line(ctx.stdout, `${key} is now ${numbers(saved)[key]} (it was ${before})`);
+  const { current, saved } = await change(client, "settings set", (now) =>
+    sub ? { price: { ...now.price, [sub]: value } } : { [top]: value },
+  );
+  line(ctx.stdout, `${key} is now ${numbers(saved)[key]} (it was ${numbers(current)[key]})`);
   return EXIT.done;
 }
 
@@ -162,16 +152,15 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("notify", argv, { json: { type: "boolean" } });
   const [verb, value] = positionals;
   const { client } = await connect(ctx);
+  const setNotify = (command: string, to: Partial<Settings["notify"]>) =>
+    change(client, `notify ${command}`, (now) => ({ notify: { ...now.notify, ...to } }));
 
   if (verb === undefined) {
     const [current, { devices, looking = [] }] = await Promise.all([
       client.getSettings(),
       client.listPushDevices(),
     ]);
-    if (values.json) {
-      json(ctx.stdout, { ...current.notify, devices, looking });
-      return EXIT.done;
-    }
+    if (values.json) return json(ctx.stdout, { ...current.notify, devices, looking });
     line(
       ctx.stdout,
       `notifications are ${current.notify.enabled ? "on" : "off"}, at most one of each kind every ${current.notify.minGapMinutes} min`,
@@ -201,19 +190,13 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
   }
 
   if ((verb === "on" || verb === "off") && value === undefined) {
-    const current = await asAdmin(`notify ${verb}`, () => client.getSettings());
-    await asAdmin(`notify ${verb}`, () =>
-      client.putSettings({ notify: { ...current.notify, enabled: verb === "on" } }),
-    );
+    await setNotify(verb, { enabled: verb === "on" });
     line(ctx.stdout, `notifications are now ${verb}`);
     return EXIT.done;
   }
 
   if (verb === "held" && (value === "on" || value === "off") && positionals.length === 2) {
-    const current = await asAdmin("notify held", () => client.getSettings());
-    await asAdmin("notify held", () =>
-      client.putSettings({ notify: { ...current.notify, held: value === "on" } }),
-    );
+    await setNotify("held", { held: value === "on" });
     line(
       ctx.stdout,
       value === "on"
@@ -228,24 +211,16 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
     if (value.trim() === "" || !Number.isFinite(minutes) || minutes < 0 || minutes > 1440) {
       throw new Exit(EXIT.error, `The gap takes minutes from 0 to 1440; got "${value}".`);
     }
-    const current = await asAdmin("notify gap", () => client.getSettings());
-    await asAdmin("notify gap", () =>
-      client.putSettings({ notify: { ...current.notify, minGapMinutes: minutes } }),
-    );
+    await setNotify("gap", { minGapMinutes: minutes });
     line(ctx.stdout, `at most one notification of each kind every ${minutes} min`);
     return EXIT.done;
   }
 
   if (verb === "log" && value === undefined) {
-    const { entries } = await asAdmin(
-      "notify log",
-      () => client.pushLog({}),
-      "reads the notification log",
-    );
-    if (values.json) {
-      json(ctx.stdout, { entries });
-      return EXIT.done;
-    }
+    const { entries } = await client
+      .pushLog({})
+      .catch(asAdmin("notify log", "reads the notification log"));
+    if (values.json) return json(ctx.stdout, { entries });
     if (entries.length === 0) line(ctx.stdout, "nothing has been sent or held back yet");
     for (const entry of entries) line(ctx.stdout, logLine(entry));
     return EXIT.done;

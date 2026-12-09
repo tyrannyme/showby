@@ -13,10 +13,11 @@ import {
   type Scheme,
   type Settings,
   type ShowbyClient,
+  ShowbyError,
 } from "@showby/protocol";
-import { parse } from "../args.ts";
+import { parse, zodMessage } from "../args.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
-import { connect, isShowbyError } from "../session.ts";
+import { connect, ifForbidden } from "../session.ts";
 
 /** What `showby theme --help` says first: the recipe and the rules that make a theme work. */
 export const THEME_HELP = [
@@ -48,12 +49,6 @@ export const THEME_HELP = [
 ].join("\n");
 
 const VERBS = ["tokens", "new", "check", "add", "use", "list", "show", "preview", "remove"];
-
-function zodMessage(error: unknown): string {
-  const issues = (error as { issues?: { path: PropertyKey[]; message: string }[] }).issues;
-  if (!issues) return error instanceof Error ? error.message : String(error);
-  return issues.map((issue) => `${issue.path.join(".") || "(top)"}: ${issue.message}`).join("; ");
-}
 
 function scheme(value: string | undefined, why: string): Scheme {
   if (value === "light" || value === "dark") return value;
@@ -150,29 +145,18 @@ function refuseProblems(made: Theme): void {
   );
 }
 
-function printWarnings(out: Out, made: Theme): number {
+function printWarnings(out: Out, made: Theme): void {
   const warnings = contrastWarnings(made.scheme, made.tokens);
-  if (warnings.length === 0) return 0;
-  line(
-    out,
-    `Warning: ${warnings.length === 1 ? "one pair" : `${warnings.length} pairs`} may be hard to read:`,
-  );
-  for (const warning of warnings) line(out, `  ${warning}`);
-  return warnings.length;
+  if (warnings.length === 0) return;
+  const pairs = warnings.length === 1 ? "one pair" : `${warnings.length} pairs`;
+  line(out, `Warning: ${pairs} may be hard to read:`, ...warnings.map((each) => `  ${each}`));
 }
 
 /** Adding, choosing and removing themes needs the admin scope; say so plainly. */
-async function asAdmin<T>(what: string, work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (!isShowbyError(error) || error.code !== "forbidden") throw error;
-    throw new Exit(
-      EXIT.refused,
-      `showby theme ${what} changes the person's page, so it needs a token with the "admin" scope, such as the person's own. Ask the person to run it, or to give you such a token.`,
-    );
-  }
-}
+const asAdmin = (what: string) =>
+  ifForbidden(
+    `showby theme ${what} changes the person's page, so it needs a token with the "admin" scope, such as the person's own. Ask the person to run it, or to give you such a token.`,
+  );
 
 /** Every theme the page can use: the built-ins first, then the person's. */
 async function allThemes(client: ShowbyClient): Promise<Theme[]> {
@@ -279,31 +263,25 @@ export async function theme(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("theme", rest, SCHEME_FLAGS);
 
   if (verb === "tokens") {
-    if (values.json) {
-      json(ctx.stdout, { tokens: THEME_TOKENS });
-      return EXIT.done;
-    }
+    if (values.json) return json(ctx.stdout, { tokens: THEME_TOKENS });
     line(
       ctx.stdout,
       "Every token a theme may set (without the leading --). A theme may set only some;",
-    );
-    line(
-      ctx.stdout,
       "the rest come from the built-in theme of its scheme: room (dark) or paper (light).",
     );
     for (const token of THEME_TOKENS) {
-      line(ctx.stdout);
-      line(ctx.stdout, `${token.name}  (${token.kind})  ${token.about}`);
-      if (token.room === token.paper) line(ctx.stdout, `  room and paper: ${token.room}`);
-      else line(ctx.stdout, `  room: ${token.room}   paper: ${token.paper}`);
+      const both = token.room === token.paper;
+      line(
+        ctx.stdout,
+        "",
+        `${token.name}  (${token.kind})  ${token.about}`,
+        both ? `  room and paper: ${token.room}` : `  room: ${token.room}   paper: ${token.paper}`,
+      );
     }
-    line(ctx.stdout);
     line(
       ctx.stdout,
+      "",
       "Colours: hex, rgb(), hsl(), oklch(), oklab() or a common name. Lengths: a number and a unit, such as 0.5rem.",
-    );
-    line(
-      ctx.stdout,
       'Font families: a CSS font list. End it with the shipped font and a generic family, such as "Inter Variable", sans-serif.',
     );
     return EXIT.done;
@@ -346,9 +324,9 @@ export async function theme(argv: string[], ctx: Context): Promise<number> {
     line(
       ctx.stdout,
       `Wrote ${target}: theme ${themeId} for the ${chosen} scheme, every token at ${BUILTIN_THEME_IDS[chosen]}'s value.`,
+      "Next: change the values you want (see showby theme tokens), then:",
+      `  showby theme add ${target} && showby theme use ${themeId}`,
     );
-    line(ctx.stdout, "Next: change the values you want (see showby theme tokens), then:");
-    line(ctx.stdout, `  showby theme add ${target} && showby theme use ${themeId}`);
     return EXIT.done;
   }
 
@@ -370,26 +348,22 @@ export async function theme(argv: string[], ctx: Context): Promise<number> {
     }
     const { client } = await connect(ctx);
     const existed = (await client.listThemes()).themes.some((each) => each.id === made.id);
-    let saved: Theme;
-    try {
-      saved = await asAdmin("add", () => client.putTheme(made));
-    } catch (error) {
-      if (isShowbyError(error) && error.code === "invalid")
+    const saved = await client.putTheme(made).catch((error: unknown) => {
+      if (error instanceof ShowbyError && error.code === "invalid") {
         throw new Exit(EXIT.refused, error.message);
-      throw error;
-    }
-    if (values.json) {
-      json(ctx.stdout, saved);
-      return EXIT.done;
-    }
+      }
+      return asAdmin("add")(error);
+    });
+    if (values.json) return json(ctx.stdout, saved);
     line(ctx.stdout, `${existed ? "Replaced" : "Added"} theme ${saved.id} (${saved.scheme}).`);
     printWarnings(ctx.stdout, saved);
     const settings = await client.getSettings();
-    if (settings.theme[saved.scheme] === saved.id) {
-      line(ctx.stdout, "It is already in use, so the page has changed.");
-    } else {
-      line(ctx.stdout, `Switch the page to it with: showby theme use ${saved.id}`);
-    }
+    line(
+      ctx.stdout,
+      settings.theme[saved.scheme] === saved.id
+        ? "It is already in use, so the page has changed."
+        : `Switch the page to it with: showby theme use ${saved.id}`,
+    );
     return EXIT.done;
   }
 
@@ -398,10 +372,7 @@ export async function theme(argv: string[], ctx: Context): Promise<number> {
 
   if (verb === "list") {
     const settings = await client.getSettings();
-    if (values.json) {
-      json(ctx.stdout, { themes, using: settings.theme });
-      return EXIT.done;
-    }
+    if (values.json) return json(ctx.stdout, { themes, using: settings.theme });
     for (const each of themes) {
       const using = settings.theme[each.scheme] === each.id ? `  (in use for ${each.scheme})` : "";
       const builtin = each.builtin ? "  built-in" : "";
@@ -413,10 +384,7 @@ export async function theme(argv: string[], ctx: Context): Promise<number> {
   const chosen = findTheme(themes, positionals[0], verb);
 
   if (verb === "show") {
-    if (values.json) {
-      json(ctx.stdout, chosen);
-      return EXIT.done;
-    }
+    if (values.json) return json(ctx.stdout, chosen);
     const base = builtinTokens(chosen.scheme);
     line(
       ctx.stdout,
@@ -439,17 +407,17 @@ export async function theme(argv: string[], ctx: Context): Promise<number> {
   const settings = await client.getSettings();
 
   if (verb === "use") {
-    await asAdmin("use", () =>
-      client.putSettings({ theme: { ...settings.theme, [chosen.scheme]: chosen.id } }),
-    );
+    await client
+      .putSettings({ theme: { ...settings.theme, [chosen.scheme]: chosen.id } })
+      .catch(asAdmin("use"));
     line(
       ctx.stdout,
       `Using ${chosen.id} for the ${chosen.scheme} scheme. ${whenShown(settings.theme, chosen.scheme)}`,
     );
     if (!chosen.builtin) {
-      line(ctx.stdout, `Go back with: showby theme use ${BUILTIN_THEME_IDS[chosen.scheme]}`);
       line(
         ctx.stdout,
+        `Go back with: showby theme use ${BUILTIN_THEME_IDS[chosen.scheme]}`,
         `To show the person: showby theme preview ${chosen.id}, then ask about the page it writes.`,
       );
     }
@@ -460,12 +428,12 @@ export async function theme(argv: string[], ctx: Context): Promise<number> {
   if (chosen.builtin) throw new Exit(EXIT.error, `${chosen.id} is built in and cannot be removed.`);
   if (settings.theme[chosen.scheme] === chosen.id) {
     const back = BUILTIN_THEME_IDS[chosen.scheme];
-    await asAdmin("remove", () =>
-      client.putSettings({ theme: { ...settings.theme, [chosen.scheme]: back } }),
-    );
+    await client
+      .putSettings({ theme: { ...settings.theme, [chosen.scheme]: back } })
+      .catch(asAdmin("remove"));
     line(ctx.stdout, `${chosen.id} was in use, so the ${chosen.scheme} scheme is back to ${back}.`);
   }
-  await asAdmin("remove", () => client.deleteTheme({ id: chosen.id }));
+  await client.deleteTheme({ id: chosen.id }).catch(asAdmin("remove"));
   line(ctx.stdout, `Removed theme ${chosen.id}.`);
   return EXIT.done;
 }
@@ -477,9 +445,9 @@ function writePreview(made: Theme, out: string | undefined, ctx: Context): numbe
     return EXIT.done;
   }
   writeFileSync(resolve(ctx.cwd, target), previewPage(made));
-  line(ctx.stdout, `Wrote ${target}, a page that shows ${made.id} as the queue would use it.`);
   line(
     ctx.stdout,
+    `Wrote ${target}, a page that shows ${made.id} as the queue would use it.`,
     `Ask the person about it: showby ask "Keep the ${made.name} theme?" ${target} --thing theme --choice Keep --choice Adjust --choice "Go back"`,
   );
   return EXIT.done;

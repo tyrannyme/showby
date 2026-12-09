@@ -1,23 +1,16 @@
 // Projects: list them, pause and resume one, and focus on one.
-import type { ProjectSummary, ShowbyClient } from "@showby/protocol";
+import type { ProjectSummary } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { count } from "../print.ts";
-import { connect, isShowbyError } from "../session.ts";
+import { connect, ifForbidden } from "../session.ts";
 import { iconCommand } from "./icon.ts";
 
 /** Pausing and focusing need the answer scope; say so plainly. */
-async function asPerson<T>(command: string, work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (!isShowbyError(error) || error.code !== "forbidden") throw error;
-    throw new Exit(
-      EXIT.refused,
-      `showby ${command} changes what the person sees, so it needs a token with the "answer" scope, such as the person's token.`,
-    );
-  }
-}
+const asPerson = (command: string) =>
+  ifForbidden(
+    `showby ${command} changes what the person sees, so it needs a token with the "answer" scope, such as the person's token.`,
+  );
 
 function projectName(command: string, positionals: string[]): string {
   const name = positionals[0]?.trim();
@@ -48,10 +41,7 @@ export async function projects(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("projects", argv, { json: { type: "boolean" } });
   const { client } = await connect(ctx);
   const listed = (await client.listProjects()).projects;
-  if (values.json) {
-    json(ctx.stdout, { projects: listed });
-    return EXIT.done;
-  }
+  if (values.json) return json(ctx.stdout, { projects: listed });
   if (listed.length === 0) {
     line(ctx.stdout, "no projects yet; a project starts with its first ask");
     return EXIT.done;
@@ -70,8 +60,15 @@ async function setPaused(
   const { positionals } = parse(command, argv, {});
   const name = projectName(command, positionals);
   const { client } = await connect(ctx);
-  const focused = command === "pause" ? await currentFocus(client) : null;
-  const p = await asPerson(command, () => client.setProject({ name, paused: command === "pause" }));
+  // The focus, if this token may read the queue.
+  const focused =
+    command === "pause"
+      ? await client.queue().then(
+          (queue) => queue.focus,
+          () => null,
+        )
+      : null;
+  const p = await client.setProject({ name, paused: command === "pause" }).catch(asPerson(command));
   if (command === "pause") {
     line(
       ctx.stdout,
@@ -85,14 +82,6 @@ async function setPaused(
     );
   }
   return EXIT.done;
-}
-
-/** The focus, if this token may read the queue; null otherwise. */
-async function currentFocus(client: ShowbyClient): Promise<string | null> {
-  return client.queue().then(
-    (queue) => queue.focus,
-    () => null,
-  );
 }
 
 export function pause(argv: string[], ctx: Context): Promise<number> {
@@ -113,13 +102,13 @@ export async function focus(argv: string[], ctx: Context): Promise<number> {
       );
     }
     const { client } = await connect(ctx);
-    await asPerson("focus", () => client.setFocus({ project: null }));
+    await client.setFocus({ project: null }).catch(asPerson("focus"));
     line(ctx.stdout, "no focus: every project's asks may enter the window");
     return EXIT.done;
   }
   const name = projectName("focus", positionals);
   const { client } = await connect(ctx);
-  const result = await asPerson("focus", () => client.setFocus({ project: name }));
+  const result = await client.setFocus({ project: name }).catch(asPerson("focus"));
   line(
     ctx.stdout,
     `focused on ${result.focus}: only its asks enter the window until you run: showby focus --off`,

@@ -31,3 +31,10 @@ export function id(command: string, value: string | undefined, what = "an ask id
   }
   return n;
 }
+
+/** A schema's complaint in one line: "path: message; path: message". */
+export function zodMessage(error: unknown): string {
+  const issues = (error as { issues?: { path: PropertyKey[]; message: string }[] }).issues;
+  if (!issues) return error instanceof Error ? error.message : String(error);
+  return issues.map((issue) => `${issue.path.join(".") || "(top)"}: ${issue.message}`).join("; ");
+}

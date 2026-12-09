@@ -1,7 +1,7 @@
 // Connecting to a server: resolve it, build a client, start the local one if needed.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ShowbyClient } from "@showby/protocol";
+import { ShowbyError, type ShowbyClient } from "@showby/protocol";
 import { DEFAULT_PORT, resolveServer, stateDir, type Server } from "./config.ts";
 import { EXIT, Exit, line, type Context } from "./context.ts";
 
@@ -80,28 +80,24 @@ function tail(path: string, lines = 5): string[] {
  * something answers but refuses: with no token, a Showby on this machine
  * answers `me`, so that is another program or a Showby that wants a token.
  */
-async function probe(client: ShowbyClient): Promise<"up" | "down" | ShowbyErrorLike> {
+async function probe(client: ShowbyClient): Promise<"up" | "down" | ShowbyError> {
   try {
     await client.me();
     return "up";
   } catch (error) {
-    if (isShowbyError(error) && error.code !== "unreachable") return error;
+    if (error instanceof ShowbyError && error.code !== "unreachable") return error;
     return "down";
   }
 }
 
-export interface ShowbyErrorLike extends Error {
-  code: string;
-  hint?: string;
-  replacedBy?: number;
-}
-
-export function isShowbyError(error: unknown): error is ShowbyErrorLike {
-  return (
-    error instanceof Error &&
-    error.name === "ShowbyError" &&
-    typeof (error as { code?: unknown }).code === "string"
-  );
+/** A catch handler that turns a "forbidden" refusal into `message` with exit 2. */
+export function ifForbidden(message: string) {
+  return (error: unknown): never => {
+    if (error instanceof ShowbyError && error.code === "forbidden") {
+      throw new Exit(EXIT.refused, message);
+    }
+    throw error;
+  };
 }
 
 /** Codes where the server understood and said no. Everything else is an error. */
@@ -115,11 +111,11 @@ const REFUSALS = new Set([
   "closed",
 ]);
 
-export function exitCodeFor(error: ShowbyErrorLike): number {
+export function exitCodeFor(error: ShowbyError): number {
   return REFUSALS.has(error.code) ? EXIT.refused : EXIT.error;
 }
 
-export function describeError(error: ShowbyErrorLike): string {
+export function describeError(error: ShowbyError): string {
   const lines = [error.message];
   if (error.replacedBy !== undefined) lines.push(`It was replaced by ask ${error.replacedBy}.`);
   if (error.hint) lines.push(error.hint);

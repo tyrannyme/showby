@@ -90,10 +90,7 @@ export async function signin(argv: string[], ctx: Context): Promise<number> {
   const scopes =
     values.admin && base && !base.includes("admin") ? [...base, "admin" as Scope] : base;
   const pairing = await client.startPairing({ scopes, label: values.label });
-  if (values.json) {
-    json(ctx.stdout, pairing);
-    return EXIT.done;
-  }
+  if (values.json) return json(ctx.stdout, pairing);
   const minutes = Math.max(1, Math.round((Date.parse(pairing.expiresAt) - Date.now()) / 60_000));
   const granted = scopes ?? me.scopes.filter((scope) => scope !== "ask" && scope !== "admin");
   line(ctx.stdout, "On the new device, open this link or scan the picture:");
@@ -156,10 +153,7 @@ export async function devices(argv: string[], ctx: Context): Promise<number> {
     client.listSessions(),
     client.listPasskeys(),
   ]);
-  if (values.json) {
-    json(ctx.stdout, { sessions, passkeys });
-    return EXIT.done;
-  }
+  if (values.json) return json(ctx.stdout, { sessions, passkeys });
   if (sessions.length === 0) {
     line(ctx.stdout, "no devices are signed in; sign one in with: showby signin");
   } else {

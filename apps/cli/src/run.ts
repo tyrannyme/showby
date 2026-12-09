@@ -1,7 +1,7 @@
 // The command table, help text, and the one place errors become exit codes.
-import { FYI_MAX_CHARS } from "@showby/protocol";
+import { FYI_MAX_CHARS, ShowbyError } from "@showby/protocol";
 import { EXIT, Exit, line, type Context } from "./context.ts";
-import { describeError, exitCodeFor, isShowbyError } from "./session.ts";
+import { describeError, exitCodeFor } from "./session.ts";
 import { ask, fyi } from "./commands/ask.ts";
 import { answers, wait } from "./commands/letters.ts";
 import { files, held, release, returnAsk, show, status, withdraw } from "./commands/asks.ts";
@@ -396,7 +396,7 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
       line(ctx.stderr, error.message);
       return error.code;
     }
-    if (isShowbyError(error)) {
+    if (error instanceof ShowbyError) {
       line(ctx.stderr, describeError(error));
       return exitCodeFor(error);
     }
