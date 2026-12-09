@@ -1,5 +1,6 @@
 // The fyis (F3): what the agents did, one line each, newest first. Looking at
 // the list marks them seen; the ones that were new keep their dot for this visit.
+// F4: grouped by day and by runs of one lane, so each row is only its time and line.
 import type { Ask } from "@showby/protocol";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { cn } from "cn";
@@ -10,8 +11,7 @@ import { ProjectIcon } from "@/components/project-icon";
 import { Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
 import { can, describe, keys, useMe } from "@/lib/data";
-import { relative } from "@/lib/format";
-import { newestUnseen, shownFyis } from "@/lib/fyi";
+import { type FyiRun, groupFyis, headline, newestUnseen, shownFyis, timeOfDay } from "@/lib/fyi";
 import { lanePath } from "@/lib/projects";
 
 export function FyiPage() {
@@ -56,11 +56,16 @@ export function FyiPage() {
               </p>
             </div>
           )}
-          <ul>
-            {fyis.map((ask) => (
-              <FyiRow key={ask.id} ask={ask} fresh={fresh.current.has(ask.id)} />
-            ))}
-          </ul>
+          {groupFyis(fyis).map((day) => (
+            <section key={day.date}>
+              <h2 className="sticky top-0 z-10 border-b border-line bg-background/95 px-4 py-2 text-xs font-medium tracking-wide text-dim uppercase backdrop-blur">
+                {day.label}
+              </h2>
+              {day.runs.map((run) => (
+                <Run key={run.asks[0]!.id} run={run} fresh={fresh.current} />
+              ))}
+            </section>
+          ))}
           {list.hasNextPage && (
             <button
               type="button"
@@ -77,24 +82,40 @@ export function FyiPage() {
   );
 }
 
+function Run({ run, fresh }: { run: FyiRun; fresh: Set<number> }) {
+  return (
+    <div className="border-b border-line">
+      <h3 className="flex items-center gap-1.5 px-4 pt-3 pb-1 pl-[34px] font-mono text-xs text-dim">
+        <ProjectIcon project={run.project} size={14} />
+        <span className="truncate">{lanePath(run)}</span>
+      </h3>
+      <ul>
+        {run.asks.map((ask) => (
+          <FyiRow key={ask.id} ask={ask} fresh={fresh.has(ask.id)} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function FyiRow({ ask, fresh }: { ask: Ask; fresh: boolean }) {
+  const { head, rest } = headline(ask.question);
   return (
     <li>
       <Link
         href={`/record/${ask.id}`}
-        className="flex gap-3 border-b border-line px-4 py-3 hover:bg-raised/60 active:bg-surface"
+        className="flex gap-3 px-4 py-2 hover:bg-raised/60 active:bg-surface"
       >
         <span
           aria-label={fresh ? "New" : undefined}
           className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", fresh && "bg-foreground")}
         />
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5 font-mono text-xs text-dim">
-            <ProjectIcon project={ask.project} size={14} />
-            <span className="truncate">{lanePath(ask)}</span>
-            <span className="ml-auto shrink-0 pl-2">{relative(ask.createdAt)}</span>
+          <span className="block text-[15px] leading-snug break-words">
+            {head && <span className="font-semibold">{head}</span>}
+            {head && <span className="text-dim">: </span>}
+            <span className={cn(head && "text-dim")}>{rest}</span>
           </span>
-          <span className="mt-1 block text-[15px] leading-snug break-words">{ask.question}</span>
           {ask.files.length > 0 && (
             <span className="mt-2 flex flex-wrap gap-2">
               {ask.files.map((file) => (
@@ -102,6 +123,9 @@ function FyiRow({ ask, fresh }: { ask: Ask; fresh: boolean }) {
               ))}
             </span>
           )}
+        </span>
+        <span className="shrink-0 pt-[3px] font-mono text-xs text-dim">
+          {timeOfDay(ask.createdAt)}
         </span>
       </Link>
     </li>

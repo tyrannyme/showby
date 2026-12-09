@@ -268,7 +268,7 @@ export async function fyi(argv: string[], ctx: Context): Promise<number> {
   if (!text?.trim()) {
     throw new Exit(
       EXIT.error,
-      'showby fyi needs one short line, such as: showby fyi "Merged the new title screen"',
+      'showby fyi needs one short line, such as: showby fyi "Title screen merged: loads in 0.4 s"',
     );
   }
   if (text.trim().length > FYI_MAX_CHARS) {
