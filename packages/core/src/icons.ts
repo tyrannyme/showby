@@ -13,6 +13,7 @@ import {
   type ProjectIcon,
   ShowbyError,
 } from "@showby/protocol";
+import { backdropType } from "./backdrops.ts";
 import type { Sql } from "./ports.ts";
 import { matchesPattern } from "./util.ts";
 
@@ -40,20 +41,13 @@ const SVG_ROOT = /^(?:\s+|<\?xml[^>]*\?>|<!--[\s\S]*?-->|<!doctype\s+svg[^>[]*>)
 
 /** A project icon's type from its bytes alone, or undefined when it is not one Showby accepts. */
 export function iconType(bytes: Uint8Array): IconType | undefined {
-  const is = (offset: number, ...values: number[]) =>
-    values.every((value, i) => bytes[offset + i] === value);
-  if (is(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
-  if (is(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
-  if (is(0, 0x52, 0x49, 0x46, 0x46) && is(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  const raster = backdropType(bytes);
+  if (raster === "image/png" || raster === "image/jpeg" || raster === "image/webp") return raster;
   let text: string;
   try {
     // Streaming, so a character cut off at the end of the slice is not an error.
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
-      bytes.subarray(0, 4096),
-      {
-        stream: true,
-      },
-    );
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+    text = decoder.decode(bytes.subarray(0, 4096), { stream: true });
   } catch {
     return undefined;
   }
