@@ -1,6 +1,4 @@
-// The deck: the phone layout. The take full width on top at its own shape, every
-// answer a big row under the thumb.
-import type { Ask, Me, QueueView } from "@showby/protocol";
+import type { Ask, Me } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import {
@@ -32,7 +30,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { client, mock } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient } from "@/lib/data";
 import { clock, playhead, relative, rough } from "@/lib/format";
-import { actionFor, choiceKey } from "@/lib/keys";
+import { actionFor } from "@/lib/keys";
 import { stageHeight } from "@/lib/layout";
 import { useDeck } from "@/lib/use-layout";
 import type { Transport } from "@/lib/playback";
@@ -57,20 +55,15 @@ import {
 } from "./take";
 import { Waiting } from "./waiting";
 
-// ---------------------------------------------------------------- shared state
-
-interface DeckState {
-  /** The menu sheet is open. */
-  menu: boolean;
-  /** The ask on screen in the queue, for the menu to name. */
-  onScreen: number | null;
-  /** An ask the queue should show next, as one brought back from the menu. */
-  focus: number | null;
-  /** The desk's sheet of every key is open. */
-  keys: boolean;
-}
-
-let deckState: DeckState = { menu: false, onScreen: null, focus: null, keys: false };
+// onScreen: the ask on screen in the queue. focus: an ask the queue should show next,
+// as one brought back from the menu. keys: the desk's keys sheet is open.
+let deckState = {
+  menu: false,
+  onScreen: null as number | null,
+  focus: null as number | null,
+  keys: false,
+};
+type DeckState = typeof deckState;
 const deckListeners = new Set<() => void>();
 
 export function setDeck(next: Partial<DeckState>) {
@@ -88,9 +81,7 @@ export function useDeckState(): DeckState {
   );
 }
 
-// ---------------------------------------------------------------- small parts
-
-export function IconButton({
+function IconButton({
   label,
   className,
   children,
@@ -125,18 +116,9 @@ export function MenuButton({ dot, small }: { dot?: boolean; small?: boolean }) {
   );
 }
 
-/** The top bar: 48 px, the menu first. */
-export function DeckTop({
-  children,
-  className,
-  style,
-}: {
-  children?: React.ReactNode;
-  className?: string;
-  style?: React.CSSProperties;
-}) {
+export function DeckTop({ children, className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div className={cn("flex h-12 shrink-0 items-center px-1", className)} style={style}>
+    <div className={cn("flex h-12 shrink-0 items-center px-1", className)} {...props}>
       <MenuButton />
       {children}
     </div>
@@ -187,7 +169,6 @@ export function Along({
   );
 }
 
-/** A count on the right of the top bar: "4 more waiting · about 6 min". */
 export function TopCount({ n, words, more }: { n: number; words: string; more?: string }) {
   return (
     <span className="ml-auto truncate pr-3 pl-2 text-xs text-dim">
@@ -197,7 +178,6 @@ export function TopCount({ n, words, more }: { n: number; words: string; more?: 
   );
 }
 
-/** A plain top bar for a page: the menu (or a way back), a title, something on the right. */
 export function PlainTop({
   title,
   back,
@@ -240,10 +220,6 @@ export function PlainTop({
   );
 }
 
-/**
- * While a focus is set, a slim line under the top bar says so, with the one
- * tap that shows every project again.
- */
 export function FocusBar({ focus, paused }: { focus: string | null; paused: number }) {
   const [problem, setProblem] = useState<string | null>(null);
   if (!focus) return null;
@@ -270,11 +246,7 @@ export function FocusBar({ focus, paused }: { focus: string | null; paused: numb
   );
 }
 
-/**
- * A slim line at the top saying what just happened, with what can be done about it.
- * plain: done as asked (a tick). news: something changed that the person did not do,
- * such as an agent sending a new version (a refresh mark, in full colour). warn: it failed.
- */
+// plain: done as asked. news: changed by someone else, as an agent's new version. warn: it failed.
 export type NoticeTone = "plain" | "news" | "warn";
 
 export function DeckNotice({
@@ -341,7 +313,6 @@ export function DeckNotice({
   );
 }
 
-/** The ask's line of facts: id, lane, price, when; and what it replaces. */
 export function Meta({ ask, ago = true }: { ask: Ask; ago?: boolean }) {
   return (
     <div className="flex gap-2.5 overflow-hidden font-mono text-xs whitespace-nowrap text-dim">
@@ -359,15 +330,12 @@ export function Meta({ ask, ago = true }: { ask: Ask; ago?: boolean }) {
   );
 }
 
-/** The question under the take. */
 export function Question({
   ask,
-  note = true,
   oneLine,
   className,
 }: {
   ask: Ask;
-  note?: boolean;
   oneLine?: boolean;
   className?: string;
 }) {
@@ -382,7 +350,7 @@ export function Question({
       >
         {ask.question}
       </h1>
-      {note && !oneLine && ask.note && (
+      {!oneLine && ask.note && (
         <p className="mt-[3px] text-sm leading-[1.4] text-dim">{ask.note}</p>
       )}
     </div>
@@ -390,22 +358,14 @@ export function Question({
 }
 
 /** The bottom panel that holds the answers, padded clear of the home indicator. */
-export function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
+export function Panel({ children }: { children: React.ReactNode }) {
   return (
-    <div
-      className={cn(
-        "flex shrink-0 flex-col gap-2 border-t border-line bg-surface px-4 pt-3 pb-[calc(0.5rem+var(--deck-bottom))]",
-        className,
-      )}
-    >
+    <div className="flex shrink-0 flex-col gap-2 border-t border-line bg-surface px-4 pt-3 pb-[calc(0.5rem+var(--deck-bottom))]">
       {children}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- thumbnails
-
-/** A small picture of one file: a frame of a clip, the picture, or an icon. */
 export function Thumb({ ask, index, className }: { ask: Ask; index: number; className?: string }) {
   const kind = ask.files[index]?.kind;
   const url = client.fileUrl(ask.id, index);
@@ -437,9 +397,6 @@ export function Thumb({ ask, index, className }: { ask: Ask; index: number; clas
   );
 }
 
-// ---------------------------------------------------------------- the stage
-
-/** The default shape of a file until its own is known. */
 export function defaultAspect(kind: string, pageWidth: number = DESK_PAGE): number {
   if (kind === "picture") return 16 / 10;
   if (kind === "page") return pageWidth === PHONE_PAGE ? 390 / 693 : 1280 / 800;
@@ -454,7 +411,6 @@ const TABS = 48;
 /** A sound's waveform is this tall, whatever the width. */
 const SOUND = 260;
 
-/** Play, the scrubber, the playhead and loop, in one 44 px row. */
 function DeckTransport({ transport }: { transport: Transport }) {
   useTransportState(transport);
   const { playing, time, duration, loop } = transport;
@@ -481,11 +437,7 @@ function DeckTransport({ transport }: { transport: Transport }) {
   );
 }
 
-/**
- * The take at full width and at its own shape, with what plays and inspects it
- * under it: the transport, the file's facts, and a tab per option. Holding a
- * tab shows that option while held; a tap flips to it. Both keep the playhead.
- */
+/** The take at full width and its own shape, with its transport, facts and file tabs under it. */
 export function DeckStage(props: Parameters<typeof DeckStageFiles>[0]) {
   if (props.stage.ask.files.length === 0) {
     return (
@@ -536,7 +488,6 @@ function DeckStageFiles({
     return defaultAspect(each.kind, pageWidth);
   };
 
-  // The room left for the take once the rows under it are counted.
   const below = bare
     ? 0
     : (clocked ? TRANSPORT : 0) + (hasFullView(file.kind) ? INFO : 0) + (several ? TABS : 0);
@@ -678,15 +629,6 @@ function DeckStageFiles({
   );
 }
 
-/** The letter a file goes by: its choice's, or its number. */
-export function tabLetter(ask: Ask, index: number): string {
-  const choice = ask.choices.findIndex((each) => each.file === index);
-  return choice >= 0 ? choiceKey(choice) : String(index + 1);
-}
-
-// ---------------------------------------------------------------- put back
-
-/** The asks put back with "not now", soonest back first. */
 export function useSnoozed(enabled = true) {
   return useQuery({
     queryKey: [...keys.asks, "snoozed"],
@@ -701,7 +643,6 @@ export function useSnoozed(enabled = true) {
   });
 }
 
-/** Bring a put-back ask in front again, and show it in the queue. */
 export async function bringBack(id: number) {
   await client.unsnooze({ id });
   await queryClient.invalidateQueries({ queryKey: keys.queue });
@@ -709,7 +650,6 @@ export async function bringBack(id: number) {
   setDeck({ focus: id });
 }
 
-/** Put-back asks as rows a thumb can reach, each with Bring back. */
 export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
   const asks = useSnoozed();
   const [busy, setBusy] = useState<number | null>(null);
@@ -763,51 +703,7 @@ export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
   );
 }
 
-// ---------------------------------------------------------------- the menu
-
-function MenuItem({
-  href,
-  icon,
-  name,
-  right,
-  on,
-  onPick,
-}: {
-  href: string;
-  icon: React.ReactNode;
-  name: string;
-  right?: React.ReactNode;
-  on: boolean;
-  onPick: () => void;
-}) {
-  return (
-    <Link
-      href={href}
-      onClick={onPick}
-      aria-current={on ? "page" : undefined}
-      className={cn(
-        "flex min-h-14 items-center gap-3.5 px-5 [&>svg]:size-5",
-        on ? "bg-raised [&>svg]:text-foreground" : "[&>svg]:text-dim",
-      )}
-    >
-      {icon}
-      <span className="flex-1 text-base">{name}</span>
-      {right ?? <ChevronRight className="size-[18px] text-dim" />}
-    </Link>
-  );
-}
-
-export interface Place {
-  href: string;
-  icon: React.ReactNode;
-  name: string;
-  on: boolean;
-  /** Asks in front, held asks or unseen fyis; nothing when there are none. */
-  count?: number;
-}
-
-/** The places of Showby this person may go, in menu order, with their counts. */
-export function usePlaces(me: Me, pages: { id: string; name: string }[]): Place[] {
+export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
   const [location] = useLocation();
   const answer = can(me.scopes, "answer");
   const review = can(me.scopes, "review");
@@ -820,7 +716,13 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]): Place[
   });
   const view = queue.data;
   const on = (href: string) => (href === "/" ? location === "/" : location.startsWith(href));
-  const places: Place[] = [];
+  const places: {
+    href: string;
+    icon: React.ReactNode;
+    name: string;
+    on: boolean;
+    count?: number;
+  }[] = [];
   const add = (href: string, icon: React.ReactNode, name: string, count?: number) =>
     places.push({ href, icon, name, on: on(href), count: count || undefined });
   if (answer) add("/", <ListVideo />, "Queue", view?.window.length);
@@ -832,7 +734,6 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]): Place[
   return places;
 }
 
-/** True when the menu holds something new for the person: an offer or a new version. */
 export function useMenuNotice(): boolean {
   // Both hooks run on every render: `a() || b()` would skip b's hooks once an update is ready.
   const update = useUpdateReady();
@@ -840,11 +741,7 @@ export function useMenuNotice(): boolean {
   return update || offer;
 }
 
-/**
- * The menu, opened by the menu button or "-": the counts, the projects and the
- * places. From the bottom on the deck; from the right on the desk, where it also
- * lists the window's asks and the notices that no longer sit above a take.
- */
+/** The menu: from the bottom on the deck; from the right on the desk, with what is in front. */
 export function MenuSheet({
   me,
   pages,
@@ -985,15 +882,46 @@ export function MenuSheet({
           </Collapsible.Panel>
         </Collapsible.Root>
         {desk && view && view.window.length > 0 && (
-          <WindowList
-            view={view}
-            onScreen={location === "/" ? onScreen : null}
-            onPick={(id) => {
-              if (location !== "/") navigate("/");
-              setDeck({ focus: id });
-              close();
-            }}
-          />
+          <section aria-label="In front" className="border-b border-line pb-1.5">
+            <h2 className="flex items-baseline gap-2 px-5 pt-3 pb-1.5 text-xs font-semibold tracking-[0.08em] text-dim uppercase">
+              In front
+              <span className="ml-auto font-mono text-[13px] font-normal tracking-normal normal-case tabular">
+                {view.window.length} · {clock(view.windowPrice)}
+              </span>
+            </h2>
+            <ul className="flex flex-col">
+              {view.window.map((ask) => {
+                const on = location === "/" && ask.id === onScreen;
+                return (
+                  <li key={ask.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (location !== "/") navigate("/");
+                        setDeck({ focus: ask.id });
+                        close();
+                      }}
+                      aria-current={on ? "true" : undefined}
+                      title={ask.question}
+                      className={cn(
+                        "flex min-h-10 w-full items-center gap-2.5 px-5 text-left text-sm",
+                        on ? "bg-raised text-foreground" : "hover:bg-raised/60",
+                      )}
+                    >
+                      <span className="w-9 shrink-0 font-mono text-xs text-dim tabular">
+                        #{ask.id}
+                      </span>
+                      <ProjectIcon project={ask.project} size={16} />
+                      <span className="min-w-0 flex-1 truncate">{ask.question}</span>
+                      <span className="shrink-0 font-mono text-xs text-dim tabular">
+                        {clock(ask.price)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         )}
         {watch && (
           <section aria-label="Projects" className="border-b border-line pb-1">
@@ -1014,25 +942,29 @@ export function MenuSheet({
         {!desk && (
           <nav className="flex flex-col pt-1.5">
             {places.map((place) => (
-              <MenuItem
+              <Link
                 key={place.href}
                 href={place.href}
-                icon={place.icon}
-                name={place.name}
-                on={place.on}
-                onPick={close}
-                right={
-                  place.href === "/" ? (
-                    onScreen !== null && place.on ? (
+                onClick={close}
+                aria-current={place.on ? "page" : undefined}
+                className={cn(
+                  "flex min-h-14 items-center gap-3.5 px-5 [&>svg]:size-5",
+                  place.on ? "bg-raised [&>svg]:text-foreground" : "[&>svg]:text-dim",
+                )}
+              >
+                {place.icon}
+                <span className="flex-1 text-base">{place.name}</span>
+                {(place.href === "/"
+                  ? onScreen !== null &&
+                    place.on && (
                       <span className="font-mono text-[13px] text-dim">#{onScreen} on screen</span>
-                    ) : undefined
-                  ) : place.count ? (
-                    <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
-                      {place.count}
-                    </span>
-                  ) : undefined
-                }
-              />
+                    )
+                  : !!place.count && (
+                      <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
+                        {place.count}
+                      </span>
+                    )) || <ChevronRight className="size-[18px] text-dim" />}
+              </Link>
             ))}
           </nav>
         )}
@@ -1069,51 +1001,6 @@ export function MenuSheet({
         </div>
       </SheetContent>
     </Sheet>
-  );
-}
-
-/** The desk menu's list of the asks in front, to jump to one. */
-function WindowList({
-  view,
-  onScreen,
-  onPick,
-}: {
-  view: QueueView;
-  onScreen: number | null;
-  onPick: (id: number) => void;
-}) {
-  return (
-    <section aria-label="In front" className="border-b border-line pb-1.5">
-      <h2 className="flex items-baseline gap-2 px-5 pt-3 pb-1.5 text-xs font-semibold tracking-[0.08em] text-dim uppercase">
-        In front
-        <span className="ml-auto font-mono text-[13px] font-normal tracking-normal normal-case tabular">
-          {view.window.length} · {clock(view.windowPrice)}
-        </span>
-      </h2>
-      <ul className="flex flex-col">
-        {view.window.map((ask) => (
-          <li key={ask.id}>
-            <button
-              type="button"
-              onClick={() => onPick(ask.id)}
-              aria-current={ask.id === onScreen ? "true" : undefined}
-              title={ask.question}
-              className={cn(
-                "flex min-h-10 w-full items-center gap-2.5 px-5 text-left text-sm",
-                ask.id === onScreen ? "bg-raised text-foreground" : "hover:bg-raised/60",
-              )}
-            >
-              <span className="w-9 shrink-0 font-mono text-xs text-dim tabular">#{ask.id}</span>
-              <ProjectIcon project={ask.project} size={16} />
-              <span className="min-w-0 flex-1 truncate">{ask.question}</span>
-              <span className="shrink-0 font-mono text-xs text-dim tabular">
-                {clock(ask.price)}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

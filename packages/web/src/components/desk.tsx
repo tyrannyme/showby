@@ -1,12 +1,9 @@
-// The desk: the take on the left on the dark stage, one column on the right with
-// the ask and every answer as a row. Only answer keys are drawn as keys; "? all
-// keys" opens a sheet of the rest.
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { playhead, relative } from "@/lib/format";
-import { actionFor, keySheet, KEYS, type SheetContext } from "@/lib/keys";
+import { actionFor, choiceKey, keySheet, KEYS, type SheetContext } from "@/lib/keys";
 import { deskColumn, paneGrid } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
 import { lanePath } from "@/lib/projects";
@@ -14,20 +11,17 @@ import { hasClock } from "@/lib/queue-view";
 import { useSize } from "@/lib/use-layout";
 import { motionMs } from "@/lib/motion";
 import { useChangedBy, usePresence } from "@/lib/use-motion";
-import { defaultAspect, setDeck, tabLetter, useDeckState } from "./deck";
+import { defaultAspect, setDeck, useDeckState } from "./deck";
 import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
 import { Buffering, FileTabs, FileView, Scrubber, useShapes, useTransportState } from "./take";
-
-// ---------------------------------------------------------------- the frame
 
 function subscribeWidth(listener: () => void) {
   addEventListener("resize", listener);
   return () => removeEventListener("resize", listener);
 }
 
-/** The column's width for this window now (deskColumn). */
 export function useColumnWidth(): number {
   return useSyncExternalStore(
     subscribeWidth,
@@ -36,7 +30,6 @@ export function useColumnWidth(): number {
   );
 }
 
-/** The take on the left, the column on the right. */
 export function DeskFrame({ take, column }: { take: React.ReactNode; column: React.ReactNode }) {
   const width = useColumnWidth();
   return (
@@ -55,7 +48,6 @@ export function DeskFrame({ take, column }: { take: React.ReactNode; column: Rea
   );
 }
 
-/** The column's top: where the ask stands, and a count on the right. The rail holds the menu. */
 export function ColumnTop({
   children,
   right,
@@ -73,14 +65,12 @@ export function ColumnTop({
   );
 }
 
-/** Where the ask comes from and when, in the mono face, then its question and note. */
 export function ColumnQuestion({
   ask,
   id,
   children,
 }: {
   ask: Ask;
-  /** Name the ask by its number too, as the record does. */
   id?: boolean;
   children?: React.ReactNode;
 }) {
@@ -117,14 +107,11 @@ export function DeskRow({
   children: React.ReactNode;
   onClick: () => void;
   disabled?: boolean;
-  /** A mark after the key, such as Not now's clock. */
   icon?: React.ReactNode;
   /** The key in the accent: what the keyboard does next. */
   next?: boolean;
-  /** As tall as a choice. */
   tall?: boolean;
   className?: string;
-  /** The answer or action just taken, by key or by pointer: it looks pressed at once. */
   pressed?: boolean;
 }) {
   return (
@@ -149,12 +136,7 @@ export function DeskRow({
   );
 }
 
-// ---------------------------------------------------------------- the keys sheet
-
-/**
- * "? all keys" at the foot of the column, and the sheet it opens. `instead`
- * takes the line's place, at the same height, while it is given.
- */
+/** "? all keys" and the sheet it opens. `instead` takes the line's place, at the same height. */
 export function KeysFoot({
   context,
   instead,
@@ -212,10 +194,6 @@ export function KeysFoot({
   );
 }
 
-/**
- * Every key, grouped and readable, beside the column at the foot of the take.
- * It covers no answer, and closes with Escape, "?" or a click elsewhere.
- */
 function KeysSheet({
   context,
   instant,
@@ -280,16 +258,15 @@ function KeysSheet({
   );
 }
 
-// ---------------------------------------------------------------- the take
+/** The letter a file goes by: its choice's, or its number. */
+function tabLetter(ask: Ask, index: number): string {
+  const choice = ask.choices.findIndex((each) => each.file === index);
+  return choice >= 0 ? choiceKey(choice) : String(index + 1);
+}
 
-/** Space for each pane's letter above it, and between panes. */
 const LABEL = 26;
 const GAP = 10;
 
-/**
- * The take on the left. Side by side, files sit in the grid that gives each the
- * largest picture (paneGrid); by default, tabs show one at a time in one spot.
- */
 export function DeskTake(props: {
   stage: StageState;
   onDuration?: (index: number, seconds: number) => void;
@@ -298,7 +275,6 @@ export function DeskTake(props: {
   return <DeskTakeFiles {...props} />;
 }
 
-/** An ask with no files, or an fyi with none: its words stand where a take would be. */
 function NoFiles({ ask }: { ask: Ask }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-stage px-10 text-center">
@@ -422,7 +398,6 @@ function DeskTakeFiles({
   );
 }
 
-/** Play with Space, the playhead, the time and loop. The rest is in the keys sheet. */
 function DeskTransport({ transport }: { transport: Transport }) {
   useTransportState(transport);
   const { playing, time, duration, loop } = transport;
