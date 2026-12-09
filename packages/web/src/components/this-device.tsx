@@ -76,6 +76,17 @@ export function ThisDevice({ admin }: { admin: boolean }) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: pushKeys.devices }),
   });
   const words = state.data ? stateWords(state.data) : null;
+  const settings = useSettings(admin);
+  const saved = settings.data?.notify;
+  const [gap, setGap] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (notify: Settings["notify"]) => client.putSettings({ notify }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(keys.settings, next);
+      setGap(null);
+    },
+  });
+  const minutes = gap ?? String(saved?.minGapMinutes);
 
   return (
     <section className="flex flex-col gap-3">
@@ -186,80 +197,64 @@ export function ThisDevice({ admin }: { admin: boolean }) {
       )}
       <Problem error={devices.error ?? remove.error} />
 
-      {admin && <NotifySettings />}
+      {admin && saved && (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm">For every device</h3>
+          <label className="flex items-center gap-3">
+            <Switch
+              checked={saved.enabled}
+              disabled={save.isPending}
+              onCheckedChange={(enabled) => save.mutate({ ...saved, enabled })}
+            />
+            <span>Send notifications</span>
+          </label>
+          <label className="flex items-center gap-3">
+            <Switch
+              checked={saved.held}
+              disabled={save.isPending || !saved.enabled}
+              onCheckedChange={(held) => save.mutate({ ...saved, held })}
+            />
+            <span className="flex min-w-0 flex-col">
+              <span>Notify about held asks</span>
+              <span className="text-xs text-dim">asks waiting for a second look</span>
+            </span>
+          </label>
+          <form
+            className="flex items-center gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const value = Number(minutes);
+              if (Number.isFinite(value) && value >= 0)
+                save.mutate({ ...saved, minGapMinutes: value });
+            }}
+          >
+            <span className="flex min-w-0 flex-1 flex-col sm:flex-none">
+              <span>Quiet gap</span>
+              <span className="text-xs text-dim">least minutes between two notifications</span>
+            </span>
+            <Input
+              type="number"
+              min={0}
+              max={1440}
+              step="any"
+              value={minutes}
+              onChange={(event) => setGap(event.target.value)}
+              className="h-9 w-24 text-right font-mono tabular"
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              className="h-9"
+              disabled={gap === null || save.isPending}
+            >
+              Save
+            </Button>
+          </form>
+          <Problem error={save.error} />
+        </div>
+      )}
       {admin && <RecentNotifications />}
     </section>
-  );
-}
-
-/** For everyone: whether Showby sends notifications at all, and how often. */
-function NotifySettings() {
-  const settings = useSettings();
-  const saved = settings.data?.notify;
-  const [gap, setGap] = useState<string | null>(null);
-  const save = useMutation({
-    mutationFn: (notify: Settings["notify"]) => client.putSettings({ notify }),
-    onSuccess: (next) => {
-      queryClient.setQueryData(keys.settings, next);
-      setGap(null);
-    },
-  });
-  if (!saved) return null;
-  const minutes = gap ?? String(saved.minGapMinutes);
-  return (
-    <div className="flex flex-col gap-2">
-      <h3 className="text-sm">For every device</h3>
-      <label className="flex items-center gap-3">
-        <Switch
-          checked={saved.enabled}
-          disabled={save.isPending}
-          onCheckedChange={(enabled) => save.mutate({ ...saved, enabled })}
-        />
-        <span>Send notifications</span>
-      </label>
-      <label className="flex items-center gap-3">
-        <Switch
-          checked={saved.held}
-          disabled={save.isPending || !saved.enabled}
-          onCheckedChange={(held) => save.mutate({ ...saved, held })}
-        />
-        <span className="flex min-w-0 flex-col">
-          <span>Notify about held asks</span>
-          <span className="text-xs text-dim">asks waiting for a second look</span>
-        </span>
-      </label>
-      <form
-        className="flex items-center gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const value = Number(minutes);
-          if (Number.isFinite(value) && value >= 0) save.mutate({ ...saved, minGapMinutes: value });
-        }}
-      >
-        <span className="flex min-w-0 flex-1 flex-col sm:flex-none">
-          <span>Quiet gap</span>
-          <span className="text-xs text-dim">least minutes between two notifications</span>
-        </span>
-        <Input
-          type="number"
-          min={0}
-          max={1440}
-          step="any"
-          value={minutes}
-          onChange={(event) => setGap(event.target.value)}
-          className="h-9 w-24 text-right font-mono tabular"
-        />
-        <Button
-          type="submit"
-          variant="outline"
-          className="h-9"
-          disabled={gap === null || save.isPending}
-        >
-          Save
-        </Button>
-      </form>
-      <Problem error={save.error} />
-    </div>
   );
 }
 
