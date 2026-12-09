@@ -1,6 +1,6 @@
 // Passkeys on the page: the server's options as the browser wants them, the
-// browser's answer as the server wants it (buffers as unpadded base64url), and
-// what to say when it fails. Pure, so it is tested without a browser.
+// browser's answer as the server wants it (unpadded base64url), and what to
+// say when it fails.
 import {
   type PasskeyAssertion,
   type PasskeyCreationOptions,
@@ -8,6 +8,7 @@ import {
   type PasskeyRequestOptions,
   ShowbyError,
 } from "@showby/protocol";
+import { base64UrlToBytes } from "./device.ts";
 
 type Bytes = ArrayBuffer | ArrayBufferView;
 
@@ -26,11 +27,7 @@ export function toBase64url(bytes: Bytes): string {
 export function fromBase64url(text: string): Uint8Array<ArrayBuffer> {
   if (!/^[A-Za-z0-9_-]*$/.test(text))
     throw new Error("The server sent a value that is not base64url.");
-  const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
-  const binary = atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4));
-  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
+  return base64UrlToBytes(text);
 }
 
 type Listed = PasskeyRequestOptions["allowCredentials"];
@@ -42,33 +39,21 @@ const credentials = (list: Listed): PublicKeyCredentialDescriptor[] =>
     ...(each.transports ? { transports: each.transports as AuthenticatorTransport[] } : {}),
   }));
 
-/** The server's options for adding a passkey, ready for navigator.credentials.create. */
 export function creationOptions(
   options: PasskeyCreationOptions,
 ): PublicKeyCredentialCreationOptions {
   return {
+    ...options,
     challenge: fromBase64url(options.challenge),
-    rp: { id: options.rp.id, name: options.rp.name },
-    user: {
-      id: fromBase64url(options.user.id),
-      name: options.user.name,
-      displayName: options.user.displayName,
-    },
-    pubKeyCredParams: options.pubKeyCredParams.map(({ type, alg }) => ({ type, alg })),
-    timeout: options.timeout,
-    attestation: options.attestation,
-    authenticatorSelection: { ...options.authenticatorSelection },
+    user: { ...options.user, id: fromBase64url(options.user.id) },
     excludeCredentials: credentials(options.excludeCredentials),
   };
 }
 
-/** The server's options for signing in, ready for navigator.credentials.get. */
 export function requestOptions(options: PasskeyRequestOptions): PublicKeyCredentialRequestOptions {
   return {
+    ...options,
     challenge: fromBase64url(options.challenge),
-    rpId: options.rpId,
-    timeout: options.timeout,
-    userVerification: options.userVerification,
     allowCredentials: credentials(options.allowCredentials),
   };
 }
@@ -187,11 +172,7 @@ export class PasskeyFailure extends Error {
 export const NO_PASSKEY_HERE =
   "No passkey for this address yet: use a code from a device that is signed in.";
 
-/**
- * What to say when signing in or adding a passkey fails. The browser answers
- * NotAllowedError both when the person cancels and when it holds no passkey
- * for the address, so that one is told quietly, with the way forward.
- */
+/** The browser answers NotAllowedError both when the person cancels and when it holds no passkey here. */
 export function passkeyProblem(
   error: unknown,
   during: "sign-in" | "add",

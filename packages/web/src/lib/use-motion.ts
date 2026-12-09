@@ -3,11 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { delayedFlag, lastInput, WAIT_MS, type InputKind } from "./motion.ts";
 
-/**
- * The input that last changed `value`, read at the moment it changed. The one
- * way the page asks "key or pointer?": a change made by the keyboard (or a
- * screen reader, or a switch) takes the instant path.
- */
+/** The input that last changed `value`: a change made by the keyboard takes the instant path. */
 export function useChangedBy<T>(value: T): InputKind {
   const [seen, setSeen] = useState(() => ({ value, by: lastInput() }));
   if (!Object.is(seen.value, value)) {
@@ -30,11 +26,7 @@ export function useDelayed(active: boolean, ms = WAIT_MS): boolean {
   return active && on;
 }
 
-/**
- * Keeps something rendered for `exitMs` after `show` goes false, so it can
- * leave; `leaving` is true meanwhile. Shown again while leaving, it comes back
- * from where it is.
- */
+/** Keeps something rendered for `exitMs` after `show` goes false, so it can leave. */
 export function usePresence(show: boolean, exitMs: number): { mounted: boolean; leaving: boolean } {
   const [kept, setKept] = useState(show);
   if (show && !kept) setKept(true);
@@ -47,11 +39,8 @@ export function usePresence(show: boolean, exitMs: number): { mounted: boolean; 
 }
 
 /**
- * A slim line saying what happened: it arrives, later lines keep its place and
- * change only their words. It leaves in the frame it is dismissed, so nothing
- * under it waits to move. `steady` says the line was already on screen (so a
- * line drawn afresh, under a new ask, does not arrive again); `sameWords` says
- * its words did not change either.
+ * A slim line saying what happened; later lines change only its words. `steady`:
+ * already on screen, so it does not arrive again; `sameWords`: same words too.
  */
 export function useLine<T extends { id: number }>(shown: T | null) {
   const before = useRef<{ id: number | null; visible: boolean }>({ id: null, visible: false });

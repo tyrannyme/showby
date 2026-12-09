@@ -1,6 +1,4 @@
-// The notification log in plain words: what was sent, and why anything
-// was not. The same meaning as `showby notify log`, worded for the page. Pure,
-// so it is tested without a browser.
+// The notification log in plain words, as `showby notify log` means it.
 import type { PushLogEntry } from "@showby/protocol";
 
 export type LogLine = {

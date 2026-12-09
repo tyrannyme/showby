@@ -1,9 +1,7 @@
-// The /pair page, reached by opening a sign-in link or scanning its QR code
-//. The link is `<origin>/pair#<secret>`. The secret is read from the
-// fragment once, and the address is replaced with plain /pair before any
-// request is made or anything is drawn, so it never stays in the address bar,
-// the history, a bookmark or a screenshot. It is kept only in memory, sent
-// only in a POST body, and dropped once sent.
+// The /pair page of a sign-in link, `<origin>/pair#<secret>`. The address is
+// replaced with plain /pair before any request or drawing, so the secret never
+// stays in the address bar, the history or a screenshot; it is kept only in
+// memory, sent only in a POST body, and dropped once sent.
 
 export interface PairLocation {
   readonly pathname: string;
@@ -19,10 +17,7 @@ export const PAIR_PATH = "/pair";
 /** A secret is base64url; anything else in the fragment is ignored. */
 const SECRET = /^[A-Za-z0-9_-]{16,200}$/;
 
-/**
- * On /pair: clears the address and returns the secret it held, or null.
- * Elsewhere: touches nothing and returns null.
- */
+/** On /pair, clears the address and returns its secret; elsewhere touches nothing. */
 export function takeSecret(location: PairLocation, history: PairHistory): string | null {
   if (location.pathname !== PAIR_PATH) return null;
   const hash = location.hash;
@@ -52,11 +47,7 @@ export function pairStart(facts: {
   return facts.framed ? "confirm" : "send";
 }
 
-/**
- * Holds the secret in memory and sends it at most once. `send` gets it and
- * the secret is forgotten straight away; a second call (React runs effects
- * twice in development) gets the same promise, not a second request.
- */
+/** Sends the secret at most once: a second call (React runs effects twice in development) gets the same promise. */
 export function createPairOnce(secret: string | null) {
   let held = secret;
   let sent: Promise<unknown> | null = null;

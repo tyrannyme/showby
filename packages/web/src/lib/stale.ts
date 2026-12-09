@@ -51,12 +51,7 @@ export function staleFor(event: Pick<ShowbyEvent, "type" | "askId">): (readonly 
   return touched;
 }
 
-/**
- * What to do after a feed event: every key it makes stale is marked, but a
- * hidden page refetches only the badge's counts. Everything else waits until
- * the page is shown again (refetchOnWindowFocus), so a background tab never
- * pulls asks, takes or media nobody is looking at.
- */
+/** A hidden page refetches only the badge's counts, so a background tab pulls no asks or media. */
 export function refreshFor(
   event: Pick<ShowbyEvent, "type" | "askId">,
   hidden: boolean,

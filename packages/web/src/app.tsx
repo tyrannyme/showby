@@ -11,7 +11,7 @@ import { DeckScreen, Plain } from "@/components/screens";
 import { Button } from "@/components/ui/button";
 import { PluginPanels, usePluginPages } from "@/plugins";
 import { client } from "@/lib/client";
-import { can, describe, keys, useLive, useMe, useSignedOut } from "@/lib/data";
+import { can, describe, keep, kept, keys, useLive, useMe, useSignedOut } from "@/lib/data";
 import { PAIR_PATH } from "@/lib/pair-route";
 import { PairPage, SignIn } from "@/pages/signin";
 import { setBadge } from "@/lib/pwa";
@@ -56,17 +56,9 @@ export function App() {
 /** When the page last reached Showby, and how many asks were in front then. */
 const LAST_REACHED = "showby.lastReached";
 
-function rememberReached(front: number) {
-  try {
-    localStorage.setItem(LAST_REACHED, JSON.stringify({ at: Date.now(), front }));
-  } catch {
-    // Not remembered; the offline screen says less.
-  }
-}
-
 function lastReached(): string | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(LAST_REACHED) ?? "null") as {
+    const saved = JSON.parse(kept(LAST_REACHED) ?? "null") as {
       at?: unknown;
       front?: unknown;
     } | null;
@@ -79,11 +71,7 @@ function lastReached(): string | null {
   }
 }
 
-/**
- * Offline, or the server is down. The installed app opens to this from its
- * kept copy of the page, and tries again every 30 s and when the
- * connection returns.
- */
+/** The installed app opens to this from its kept copy of the page when offline. */
 function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
   const online = useOnline();
   const deck = useDeck();
@@ -163,11 +151,7 @@ function useOnline(): boolean {
   );
 }
 
-/**
- * The app icon's badge, and the tab's icon and title, follow what waits for
- * this person while the page is open, shown or hidden. Its own small
- * query, so a hidden tab refreshes only this.
- */
+/** The app icon's badge and the tab's: their own small query, so a hidden tab refreshes only this. */
 function useAppBadge(answer: boolean, review: boolean) {
   const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
   // The same count a push message carries, so the badge does not jump.
@@ -198,7 +182,7 @@ function useAppBadge(answer: boolean, review: boolean) {
   useEffect(() => () => showTabBadge(null), []);
   const front = queue.data?.window.length;
   useEffect(() => {
-    if (front !== undefined) rememberReached(front);
+    if (front !== undefined) keep(LAST_REACHED, JSON.stringify({ at: Date.now(), front }));
   }, [front, queue.dataUpdatedAt]);
 }
 
@@ -248,9 +232,8 @@ function Signed({ me }: { me: Me }) {
   );
 
   if (deck) {
-    // The deck fills what is visible (the visual viewport, above any keyboard)
-    // and keeps clear of the notch; the bottom of each screen pads itself for
-    // the home indicator, so its surface runs to the edge.
+    // The visual viewport, above any keyboard; each screen pads its own bottom
+    // for the home indicator, so its surface runs to the edge.
     return (
       <div className="fixed inset-x-0 top-[var(--vv-top,0px)] flex h-[var(--vv-height,100dvh)] flex-col overflow-hidden overscroll-none bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         <main className="flex min-h-0 flex-1 flex-col">{routes}</main>
@@ -261,8 +244,7 @@ function Signed({ me }: { me: Me }) {
 
   return (
     // The installed app draws under the notch and the home indicator
-    // (viewport-fit=cover), so the frame keeps clear of them. No bar runs
-    // across the top: the rail down the left holds the places and the menu.
+    // (viewport-fit=cover), so the frame keeps clear of them.
     <div className="flex h-full overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
       <Rail me={me} pages={pages} />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">{routes}</main>

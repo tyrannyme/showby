@@ -15,10 +15,8 @@ export interface TypedCode {
 }
 
 /**
- * What a person typed or pasted, read as a code: any case, with or without
- * the dash or spaces. Look-alikes the alphabet leaves out are not guessed at,
- * since both of each pair (0 and O, 1, I and L) are left out; they are
- * reported so the page can say so.
+ * Any case, with or without the dash or spaces. Look-alikes are not guessed at,
+ * since the alphabet leaves out both of each pair (0 and O, 1, I and L).
  */
 export function readCode(text: string): TypedCode {
   let code = "";

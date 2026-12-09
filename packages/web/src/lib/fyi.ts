@@ -18,10 +18,7 @@ export function newestUnseen(asks: readonly Ask[]): number | undefined {
 /** The longest lead a line may have before its colon and still count as a headline. */
 const HEAD_MAX = 60;
 
-/**
- * A line's headline: what comes before its first ": ", when that is short, as in
- * "Twilight landed: dusk only darkens". A line without one is all rest.
- */
+/** What comes before the first ": ", when that is short: "Twilight landed: dusk only darkens". */
 export function headline(line: string): { head?: string; rest: string } {
   const at = line.indexOf(": ");
   if (at <= 0 || at > HEAD_MAX) return { rest: line };
@@ -73,11 +70,7 @@ export function timeOfDay(iso: string): string {
   return `${String(then.getHours()).padStart(2, "0")}:${String(then.getMinutes()).padStart(2, "0")}`;
 }
 
-/**
- * The list in days, and each day in runs of one lane, keeping the order given
- * (newest first). A lane that comes back after another starts a new run, so
- * nothing moves out of time order.
- */
+/** Days, each in runs of one lane; a lane that comes back starts a new run, so nothing moves. */
 export function groupFyis(asks: readonly Ask[], now: number = Date.now()): FyiDay[] {
   const days: FyiDay[] = [];
   for (const ask of asks) {

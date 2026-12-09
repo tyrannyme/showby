@@ -1,5 +1,4 @@
-// Which layout the page uses: the desk (keyboard first) or the deck (one
-// thumb: the take on top, every answer a big row under it). Pure.
+// Which layout the page uses: the desk (keyboard first) or the deck (one thumb).
 
 export type LayoutMode = "desk" | "deck" | "deck-landscape";
 
@@ -28,11 +27,9 @@ export function layoutMode({ width, height, coarse }: ScreenFacts): LayoutMode {
   return width > height && width >= SIDEWAYS_WIDTH ? "deck-landscape" : "deck";
 }
 
-/** The desk's column at its widest and narrowest, in CSS pixels. */
 export const COLUMN_MAX = 400;
 export const COLUMN_MIN = 300;
 
-/** The desk's column: 400 px wide, narrowing with the window to 300 px, so the take keeps room. */
 export function deskColumn(width: number): number {
   return Math.round(Math.min(COLUMN_MAX, Math.max(COLUMN_MIN, width * 0.28)));
 }
@@ -48,12 +45,7 @@ export interface PaneGrid {
   rows: number;
 }
 
-/**
- * How several files sit in a stage of this size: the rows and columns (never
- * more rows than columns) that give the smallest file the largest picture,
- * since each option must be judged at a useful size. `label` is the height
- * each row gives its letter; `gap` the space between panes.
- */
+/** The grid that gives the smallest file the largest picture; `label` is each row's letter height. */
 export function paneGrid(
   room: { width: number; height: number },
   aspects: readonly number[],
@@ -84,13 +76,12 @@ export function paneGrid(
   return { cols: best.cols, rows: best.rows };
 }
 
-/** The height the stage gives a take of this shape at this width, capped. */
 export function stageHeight(width: number, aspect: number, cap: number): number {
   const fit = aspect > 0 && Number.isFinite(aspect) ? width / aspect : (width * 9) / 16;
   return Math.max(0, Math.round(Math.min(fit, cap)));
 }
 
-/** The width of a take that fills `height`, leaving `rest` for the answers. */
+/** Leaves `rest` for the answers. */
 export function sidewaysWidth(width: number, height: number, aspect: number, rest: number) {
   const fit = aspect > 0 && Number.isFinite(aspect) ? height * aspect : (height * 16) / 9;
   return Math.max(0, Math.round(Math.min(fit, width - rest)));

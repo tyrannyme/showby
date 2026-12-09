@@ -74,11 +74,7 @@ export class PluginHost {
     return () => this.listeners.delete(listener);
   };
 
-  /**
-   * Takes the list from `listPlugins`. Loads each enabled plugin not already
-   * loaded at this version, once, and forgets the ones no longer enabled.
-   * Resolves when every load it started has finished, failed or timed out.
-   */
+  /** Loads each enabled plugin not loaded at this version, once; resolves when every load settles. */
   setPlugins(plugins: readonly InstalledPlugin[]): Promise<void> {
     const next = new Map<string, Entry & { key: string }>();
     const starts: [InstalledPlugin, string][] = [];
@@ -113,10 +109,7 @@ export class PluginHost {
     this.publish();
   }
 
-  /**
-   * Finds the plugin whose files appear in an error's source URL or stack, for
-   * errors thrown later from a plugin's own timers and handlers.
-   */
+  /** For errors thrown later from a plugin's own timers and handlers. */
   pluginOf(
     text: string | undefined,
     resolve: (url: string) => string = (u) => u,

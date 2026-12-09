@@ -1,7 +1,5 @@
-// Whether the person is actually at this page: visible, focused, and used
-// within the idle limit, since an open tab is not someone looking. While that
-// holds it says "here" on the live socket, at once and every beat; when it
-// stops it says "away" once and then nothing, so an idle page never wakes the server.
+// Whether the person is at this page: visible, focused, and used lately. It
+// says "here" every beat, then "away" once, so an idle page never wakes the server.
 import { type LiveBeat, PRESENCE } from "@showby/protocol";
 
 export interface PresenceLimits {

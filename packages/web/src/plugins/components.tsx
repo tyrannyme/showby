@@ -28,10 +28,7 @@ class Boundary extends Component<
   }
 }
 
-/**
- * Gives a plugin its own element inside a React-owned box, so the plugin may
- * do what it likes to it. Mounts once; the caller remounts by changing `key`.
- */
+/** A plugin's own element inside a React-owned box. Mounts once; remount by changing `key`. */
 function Host(props: { className?: string; mount: (element: HTMLElement) => () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const mount = useRef(props.mount);
