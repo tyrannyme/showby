@@ -25,7 +25,7 @@ export function inputOf(event: {
 }
 
 // Until the person does anything, assume the keyboard: nothing moves.
-let last: InputKind = "keyboard";
+let lastKind: InputKind = "keyboard";
 
 /**
  * Listen, before anything else on the page, for which input drives it. The
@@ -34,10 +34,10 @@ let last: InputKind = "keyboard";
  */
 export function watchInput() {
   const root = document.documentElement;
-  root.dataset.input = last;
+  root.dataset.input = lastKind;
   const take = (event: Event) => {
     const kind = inputOf(event as PointerEvent);
-    if (kind && kind !== last) root.dataset.input = last = kind;
+    if (kind && kind !== lastKind) root.dataset.input = lastKind = kind;
   };
   for (const type of ["keydown", "pointerdown", "click"]) {
     addEventListener(type, take, { capture: true, passive: true });
@@ -46,7 +46,7 @@ export function watchInput() {
 
 /** The input that drove the page last, read at the moment of a change. */
 export function lastInput(): InputKind {
-  return last;
+  return lastKind;
 }
 
 /** True when the person asked the system for less motion. */
