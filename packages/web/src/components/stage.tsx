@@ -23,32 +23,10 @@ function rememberLayout(shape: string, layout: Layout) {
   }
 }
 
-export interface StageState {
-  ask: Ask;
-  transport: Transport;
-  layout: Layout;
-  focus: number;
-  setFocus: (index: number) => void;
-  /** The file shown in the full-size view, or null while it is closed. */
-  full: number | null;
-  /** Open the full-size view on a file, when its kind has one. */
-  openFull: (index: number) => void;
-  closeFull: () => void;
-  /**
-   * Set by the open full-size view: called as it is about to close, while it is
-   * still on screen, so it can measure where its picture is and go back from there.
-   */
-  beforeClose: React.RefObject<(() => void) | null>;
-  /** The zoom and spot of the full-size view, kept while moving between files. */
-  view: View;
-  setView: (view: View) => void;
-  toggleLayout: () => void;
-  /** Handle the keys that play and inspect; false when the action is not one of them. */
-  handle: (action: KeyAction) => boolean;
-}
+export type StageState = ReturnType<typeof useStage>;
 
 /** Render the component that calls this with `key={ask.id}`, so a new ask starts fresh. */
-export function useStage(ask: Ask): StageState {
+export function useStage(ask: Ask) {
   // One transport per ask, disposed when the ask leaves the screen.
   const transport = useMemo(() => new Transport(), [ask.id]);
   useEffect(() => () => transport.dispose(), [transport]);
@@ -77,6 +55,8 @@ export function useStage(ask: Ask): StageState {
     },
     [ask, full],
   );
+  // Set by the open full-size view, and called while it is still on screen, so it can
+  // measure where its picture is and go back from there.
   const beforeClose = useRef<(() => void) | null>(null);
   const closeFull = useCallback(() => {
     beforeClose.current?.();

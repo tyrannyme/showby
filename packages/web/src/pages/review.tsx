@@ -167,7 +167,6 @@ function HeldAsk({
   ask: Ask;
   onDone: (text: string, by: InputKind) => Promise<void>;
   onMove: (by: number) => void;
-  /** How the ask before it was dealt with: after a pointer, its words come up in place. */
   arrivedBy?: InputKind;
   /** Where this ask stands among the held ones. */
   along: { index: number; count: number };
@@ -265,6 +264,21 @@ function HeldAsk({
   );
 
   const giving = mode === "return";
+  const problem = error && <p className="error-in text-sm text-danger">{error}</p>;
+  const onSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (giving) giveBack();
+    else release();
+  };
+  const fieldProps = {
+    ref: field,
+    value: giving ? reason : question,
+    onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) =>
+      (giving ? setReason : setQuestion)(event.target.value),
+    maxLength: 2000,
+    disabled: busy,
+    placeholder: giving ? "What is wrong, and what to do about it" : "",
+  };
   if (desk === undefined) {
     // On a phone the keyboard opens only for a focus inside the tap.
     const openHere = (next: Mode) => {
@@ -302,24 +316,12 @@ function HeldAsk({
               )}
             </div>
             <Panel>
-              {error && <p className="error-in text-sm text-danger">{error}</p>}
-              <form
-                className="flex flex-col gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (giving) giveBack();
-                  else release();
-                }}
-              >
+              {problem}
+              <form className="flex flex-col gap-2" onSubmit={onSubmit}>
                 <textarea
-                  ref={field}
-                  value={giving ? reason : question}
-                  onChange={(event) => (giving ? setReason : setQuestion)(event.target.value)}
-                  maxLength={2000}
-                  disabled={busy}
+                  {...fieldProps}
                   enterKeyHint={giving ? "send" : "done"}
                   aria-label={giving ? "Reason" : "Question"}
-                  placeholder={giving ? "What is wrong, and what to do about it" : ""}
                   className="field-open min-h-[76px] resize-none rounded-lg border px-3.5 py-3 text-base leading-[1.4] outline-none placeholder:text-dim placeholder:italic"
                 />
                 <button
@@ -366,7 +368,7 @@ function HeldAsk({
             </div>
             <div ref={panel} className="arrive shrink-0" data-waiting={waiting ? "" : undefined}>
               <Panel>
-                {error && <p className="error-in text-sm text-danger">{error}</p>}
+                {problem}
                 <button
                   type="button"
                   onClick={release}
@@ -405,8 +407,6 @@ function HeldAsk({
     );
   }
 
-  // The desk: the take on the left; the column holds the ask's facts and
-  // Release, Reword and Return as rows.
   return (
     <>
       {view}
@@ -429,7 +429,7 @@ function HeldAsk({
                 data-waiting={waiting ? "" : undefined}
                 className="arrive flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3"
               >
-                {error && <p className="error-in text-sm text-danger">{error}</p>}
+                {problem}
                 {mode === "idle" ? (
                   <>
                     <DeskRow
@@ -450,23 +450,11 @@ function HeldAsk({
                     </DeskRow>
                   </>
                 ) : (
-                  <form
-                    className="flex flex-col gap-2"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (giving) giveBack();
-                      else release();
-                    }}
-                  >
+                  <form className="flex flex-col gap-2" onSubmit={onSubmit}>
                     <label className="flex flex-col gap-1 text-xs text-dim">
                       {giving ? `The reason, sent to ${lanePath(ask)}` : "The question, reworded"}
                       <textarea
-                        ref={field}
-                        value={giving ? reason : question}
-                        onChange={(event) => (giving ? setReason : setQuestion)(event.target.value)}
-                        maxLength={2000}
-                        disabled={busy}
-                        placeholder={giving ? "What is wrong, and what to do about it" : ""}
+                        {...fieldProps}
                         className="field-open min-h-[76px] resize-none rounded-lg border px-3 py-2.5 text-[15px] leading-[1.4] text-foreground outline-none placeholder:text-dim placeholder:italic"
                       />
                     </label>
