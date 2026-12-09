@@ -44,13 +44,6 @@ export function useInstall(): InstallState {
   return installState({ standalone: isStandalone(), prompt: !!prompt, ios: isIosDevice() });
 }
 
-const IOS_STEPS = (
-  <ol className="flex flex-col gap-0.5 text-dim">
-    <li>1. Tap Share in the browser's toolbar.</li>
-    <li>2. Tap Add to Home Screen, then open Showby from there.</li>
-  </ol>
-);
-
 function stateWords(state: PushState): string | null {
   if (state === "insecure")
     return `Notifications need a secure address: HTTPS, or localhost on the machine running Showby. This page is on plain http at ${location.host}. Serve Showby over HTTPS, such as with tailscale serve, and open it there.`;
@@ -109,7 +102,10 @@ export function ThisDevice({ admin }: { admin: boolean }) {
       {installing === "ios-steps" && (
         <div className="flex flex-col gap-1">
           <p>Install Showby on this {/iPad/.test(label()) ? "iPad" : "iPhone"}:</p>
-          {IOS_STEPS}
+          <ol className="flex flex-col gap-0.5 text-dim">
+            <li>1. Tap Share in the browser's toolbar.</li>
+            <li>2. Tap Add to Home Screen, then open Showby from there.</li>
+          </ol>
         </div>
       )}
 
@@ -319,7 +315,6 @@ export function useFirstRunScreen(): boolean {
   return useFirstRun().offer === "notify" && touch && !signedInHere();
 }
 
-/** A one-time line above the queue offering notifications, or installing first. */
 export function FirstRun({ deck }: { deck?: boolean }) {
   const { offer, on, done } = useFirstRun();
   const screen = useFirstRunScreen();

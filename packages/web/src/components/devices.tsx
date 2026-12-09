@@ -91,7 +91,6 @@ const refresh = () => {
 };
 
 type TreeRows = ReturnType<typeof useDevices>["rows"];
-// What sits under a device's name: dim, and larger on the deck.
 const small = (deck: boolean) => cn("text-dim", deck ? "text-[13px]" : "text-xs");
 
 export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Scope[] }) {
@@ -288,7 +287,6 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
   );
 }
 
-/** Opens to its height as it appears: a fold with nothing to click. */
 function Unfold({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(true), []);

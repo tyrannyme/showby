@@ -112,7 +112,6 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
       setTokenBusy(false);
     }
   };
-  // A token is long: it is pasted, not typed.
   const paste = async () => {
     try {
       const pasted = (await navigator.clipboard.readText()).trim();

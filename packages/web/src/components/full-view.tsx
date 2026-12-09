@@ -137,10 +137,8 @@ interface Ghost {
 
 const holds = new WeakMap<HTMLElement, number>();
 
-/**
- * Hides the stage's picture while its copy moves over it, until every hold on
- * it is let go: a view closed while still opening hands its hold to the ghost.
- */
+// Hides the stage's picture while its copy moves over it, until every hold on it is let go:
+// a view closed while still opening hands its hold to the ghost.
 function holdHidden(element: HTMLElement): () => void {
   holds.set(element, (holds.get(element) ?? 0) + 1);
   element.style.visibility = "hidden";
@@ -686,7 +684,6 @@ function ZoomPicture({
           }
           return;
         }
-        // A tap or a click.
         if (!onPicture(t, at, image)) return onClose();
         const previous = lastTap.current;
         const double =

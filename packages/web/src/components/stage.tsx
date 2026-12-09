@@ -27,7 +27,6 @@ export type StageState = ReturnType<typeof useStage>;
 
 /** Render the component that calls this with `key={ask.id}`, so a new ask starts fresh. */
 export function useStage(ask: Ask) {
-  // One transport per ask, disposed when the ask leaves the screen.
   const transport = useMemo(() => new Transport(), [ask.id]);
   useEffect(() => () => transport.dispose(), [transport]);
   const shape = askShape(ask);

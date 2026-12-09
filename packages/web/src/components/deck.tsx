@@ -349,7 +349,6 @@ export function Question({
   );
 }
 
-/** The bottom panel that holds the answers, padded clear of the home indicator. */
 export function Panel({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex shrink-0 flex-col gap-2 border-t border-line bg-surface px-4 pt-3 pb-[calc(0.5rem+var(--deck-bottom))]">

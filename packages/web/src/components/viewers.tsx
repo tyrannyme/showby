@@ -264,13 +264,9 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
   );
 }
 
-/**
- * A page's frame. Chrome draws the page's scrollbar track over the frame's own
- * background, not the page's, so that is the stage's neutral grey, under the
- * thin grey thumb the server gives the page (FRAME_STYLE). The frame is dark
- * so a page that sets no background still shows on white, as in a tab: a page
- * whose colour scheme differs from its frame's is drawn on its own canvas.
- */
+// Chrome draws a page's scrollbar track in the frame's background: the stage's grey, under the
+// thumb the server gives the page (FRAME_STYLE). Dark, so a page that sets no background shows
+// on white, as in a tab: a page whose scheme differs from its frame's gets its own canvas.
 const FRAME = "border-0 bg-stage [color-scheme:dark]";
 
 /** A page take in a sandbox. Keys go to it once clicked into; the pointer leaving gives them back. */

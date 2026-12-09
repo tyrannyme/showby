@@ -252,7 +252,6 @@ export function QueuePage() {
   if (queue.isError) return <Failed error={queue.error} />;
 
   if (deck && firstRun) return <FirstRunScreen />;
-  // The line saying what just happened: at the top of the deck, at the top of the desk's column.
   const said = line.line && (
     <DeckNotice
       tone={line.line.tone}
@@ -902,7 +901,6 @@ function LineField({
   );
 }
 
-/** Keeps the field focused while a button under the thumb is pressed. */
 const keepFocus = (event: React.PointerEvent | React.MouseEvent) => event.preventDefault();
 
 const SIDE_COLUMN = 216;

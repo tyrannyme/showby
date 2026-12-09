@@ -12,11 +12,9 @@ import type { Transport } from "@/lib/playback";
 import { Key } from "./key";
 import { BuiltinViewer } from "./viewers";
 
-/**
- * Re-render on every change of the transport. The snapshot is its version, not
- * its time: the time moves on its own while playing, and a snapshot that
- * changes between two reads makes React re-render forever.
- */
+// Re-renders on every change of the transport. The snapshot is its version, not its time: the
+// time moves on its own while playing, and a snapshot that changes between two reads makes
+// React re-render forever.
 export function useTransportState(transport: Transport) {
   return useSyncExternalStore(
     (listener) => transport.subscribe(listener),
