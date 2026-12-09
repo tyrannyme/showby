@@ -28,11 +28,7 @@ export function iconHint(project: string): string {
   return `${project} has no icon in the person's queue yet. Add one with: ${iconCommand(project)}`;
 }
 
-/**
- * After a successful ask: one line on stderr when the project has no icon and
- * the person has not removed one, at most once a day per project and server on
- * this machine. Never on stdout, so --json output stays clean.
- */
+/** After an ask in a project with no icon, a line on stderr at most daily; never stdout, for --json. */
 export function maybeHintIcon(
   ctx: Context,
   server: string,
