@@ -83,11 +83,7 @@ const CredentialDescriptor = z.object({
   transports: z.array(z.string()).optional(),
 });
 
-/**
- * PublicKeyCredentialCreationOptions with every buffer as base64url. Decode
- * `challenge`, `user.id` and each `excludeCredentials[].id` before passing it
- * to navigator.credentials.create({ publicKey }).
- */
+/** Every buffer as base64url: decode `challenge`, `user.id` and `excludeCredentials[].id` before create(). */
 export const PasskeyCreationOptions = z.object({
   challenge: z.string(),
   rp: z.object({ id: z.string(), name: z.string() }),
@@ -118,10 +114,7 @@ export const PasskeyRegistration = z.object({
 });
 export type PasskeyRegistration = z.infer<typeof PasskeyRegistration>;
 
-/**
- * PublicKeyCredentialRequestOptions with the challenge as base64url. An empty
- * `allowCredentials` lets the browser offer any passkey it holds for the site.
- */
+/** An empty `allowCredentials` lets the browser offer any passkey it holds for the site. */
 export const PasskeyRequestOptions = z.object({
   challenge: z.string(),
   rpId: z.string(),
@@ -141,10 +134,7 @@ export const PasskeyAssertion = z.object({
 });
 export type PasskeyAssertion = z.infer<typeof PasskeyAssertion>;
 
-/**
- * Operations the server answers itself, because they need the request's
- * address or Web Crypto. The core implements every other operation.
- */
+/** They need the request's address or Web Crypto, so the server answers them. */
 export const SERVER_OPERATIONS = ["passkeyRegisterOptions", "passkeyRegister"] as const;
 export type ServerOperationName = (typeof SERVER_OPERATIONS)[number];
 

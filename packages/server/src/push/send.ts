@@ -18,11 +18,7 @@ export type PushOutcome =
   | { kind: "retry"; after?: number; status?: number; error?: string }
   | { kind: "refused"; status: number };
 
-/**
- * How long to wait for a push service to answer. One that holds the request
- * open must not hold back every notification after it, nor make a message
- * look sent long after it was due.
- */
+/** A service that holds the request must not hold back every notification after it. */
 export const PUSH_TIMEOUT_MS = 15_000;
 
 /** How long a push service keeps a message for a device that is offline. */
@@ -108,11 +104,7 @@ function words(error: unknown): string {
   );
 }
 
-/**
- * For testing on one machine only: every push goes to `base` (such as
- * http://127.0.0.1:8790) with the device's path, instead of to its push
- * service. Hosts read it from SHOWBY_PUSH_TEST_TARGET; no operation can set it.
- */
+/** For testing on one machine only (SHOWBY_PUSH_TEST_TARGET); no operation can set it. */
 export function redirectedPush(base: string, send: PushFetch = (r) => fetch(r)): PushFetch {
   const target = new URL(base);
   return async (request) => {

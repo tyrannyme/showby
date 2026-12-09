@@ -37,11 +37,7 @@ export interface LocalHost {
 }
 
 const LIVE_TOPIC = "live";
-/**
- * Remote mode closes a connection that sends and receives nothing for this
- * long, so one that never signs in cannot sit open. It is well past `wait`'s
- * 55 seconds, and an upload or a download is never idle.
- */
+/** Remote mode drops a silent connection after this, well past `wait`'s 55 seconds. */
 const REMOTE_IDLE_SECONDS = 120;
 /** setTimeout's longest wait; a later tick is simply rescheduled. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -110,8 +106,7 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
 
   try {
     const dbPath = join(options.dataDir, "showby.db");
-    // Made owner-only before SQLite opens it, which gives its -wal and -shm
-    // files the same mode. An older copy is tightened too.
+    // Owner-only before SQLite opens it, which gives -wal and -shm the same mode.
     closeSync(openSync(dbPath, "a", 0o600));
     for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) ownerOnly(path);
     const sql = openSql(dbPath);
@@ -186,8 +181,7 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
         hostname: options.hostname,
         // Clips can be hundreds of megabytes.
         maxRequestBodySize: 64 * 1024 ** 3,
-        // `wait` holds a request open for up to 55 seconds. Open mode is this
-        // machine only, so it never times out.
+        // `wait` holds a request up to 55 seconds; open mode is this machine only.
         idleTimeout: options.remote ? REMOTE_IDLE_SECONDS : 0,
         // Never Bun's developer error page: it shows paths and source.
         development: false,

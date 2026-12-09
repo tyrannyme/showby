@@ -396,13 +396,8 @@ class Link {
     }
   }
 
-  /**
-   * Looks up the ask of each waiting wake. A withdrawn ask's wake is dropped;
-   * a superseded ask's wake follows the ask that replaced it, because the
-   * agent asked again about the same thing; and an answered ask's wake is
-   * dropped once its answer has been read, as by `showby wait`. Needs the
-   * watch scope; without it this does nothing.
-   */
+  /** A withdrawn ask's wake is dropped, a superseded one's follows its replacement, and an answered
+   * one's is dropped once its answer was read. Needs the watch scope; without it does nothing. */
   async tidy(): Promise<void> {
     try {
       await this.tidyEach();
@@ -522,9 +517,8 @@ export function shellArgv(
   platform: NodeJS.Platform = process.platform,
   env: Record<string, string | undefined> = process.env,
 ): string[] {
-  // With /s, cmd removes the first and last quote of what follows /c, so the
-  // command is wrapped whole; a command like `"C:\x y\agent.exe" go` keeps its own.
-  // It must be passed verbatim (windowsVerbatimArguments).
+  // With /s, cmd strips the first and last quote after /c, so the command is wrapped whole and
+  // passed verbatim (windowsVerbatimArguments); `"C:\x y\agent.exe" go` keeps its own quotes.
   if (platform === "win32") return [env.ComSpec || "cmd.exe", "/d", "/s", "/c", `"${command}"`];
   return ["sh", "-c", command];
 }

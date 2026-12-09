@@ -1,5 +1,4 @@
-// RFC 8292 VAPID: the server proves to a push service which key it holds, with
-// an ES256 JWT signed by Web Crypto.
+// RFC 8292 VAPID: an ES256 JWT signed by Web Crypto.
 import { concat, fromBase64url, toBase64url, utf8 } from "./bytes.ts";
 import { type Jwk, subtle } from "./webcrypto.ts";
 import { pointToJwk } from "./encrypt.ts";
@@ -22,10 +21,7 @@ export async function generateVapidKeys(): Promise<VapidKeys> {
   return { publicKey: toBase64url(publicKey), privateJwk };
 }
 
-/**
- * The Authorization header for one push service. `aud` is the endpoint's
- * origin; `sub`, when given, must be a mailto: or https: URL.
- */
+/** `sub`, when given, must be a mailto: or https: URL. */
 export async function vapidAuthorization(
   endpoint: string,
   keys: VapidKeys,

@@ -211,10 +211,7 @@ function requireScope(actor: Actor, scope: OperationScope, name: string) {
   );
 }
 
-/**
- * A push endpoint is an https address on a public name. The server sends to
- * it, so an address on this machine or a bare IP is refused.
- */
+/** The server sends to it, so an address on this machine or a bare IP is refused. */
 function checkEndpoint(endpoint: string) {
   let url: URL | undefined;
   try {
@@ -1195,8 +1192,7 @@ export function createCore(deps: CoreDeps) {
       if ((row.paused === 1) !== input.paused) {
         sql.run("UPDATE projects SET paused = ? WHERE name = ?", input.paused ? 1 : 0, row.name);
         emit(input.paused ? "project.paused" : "project.resumed", now, { project: row.name });
-        // Pausing the focused project lifts the focus, so the window never
-        // empties because both were set: the last thing the person did wins.
+        // So the window never empties because both were set: the last thing done wins.
         if (input.paused && focusNow() === row.name) {
           sql.run("DELETE FROM focus WHERE id = 1");
           emit("focus.changed", now, { data: { focus: null, was: row.name } });
@@ -1473,8 +1469,7 @@ export function createCore(deps: CoreDeps) {
       return { entries: rows.map(toPushLogEntry) };
     },
 
-    // The core cannot send. It says whether there is a live device to send
-    // to; the server sends and answers with what the push service said.
+    // The core cannot send: it says whether a live device exists, and the server sends.
     testPush(_actor, input) {
       if (input?.endpoint === undefined) {
         const live = sql.all("SELECT id FROM push_devices WHERE failed_at IS NULL").length;
@@ -1659,8 +1654,7 @@ export function createCore(deps: CoreDeps) {
       requireScope(actor, operation.scope, name);
       const parsed = parse(operation.input as Parameters<typeof parse>[0], input);
       return sql.transaction(() => {
-        // The session or token is checked again here, atomic with the write,
-        // so nothing it held open can outlive its being signed out or revoked.
+        // Checked again atomically with the write, so nothing outlives a sign-out or revocation.
         devices.methods.requireLive(actor);
         const now = iso();
         wakeSnoozed(now);

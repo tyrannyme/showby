@@ -30,12 +30,7 @@ const KINDS = {
   },
 };
 
-/**
- * Before the core sets an icon or a backdrop: sniff the blob's bytes, refuse
- * anything that is not a picture of that kind whatever it was declared as,
- * and make the record's type the sniffed one, which is all the core trusts.
- * A missing or oversized blob is left for the core to refuse.
- */
+/** The record's type becomes the sniffed one, which is all the core trusts. A missing or oversized blob is left for the core. */
 export async function sniffPicture(
   core: Core,
   blobs: Blobs,
@@ -62,13 +57,7 @@ export async function sniffPicture(
   if (record.mime !== type) core.registerBlob({ ...record, mime: type });
 }
 
-/**
- * An uploaded picture, served only as a picture: its sniffed type, never
- * sniffed again by the browser, sandboxed, and a download when opened as a
- * page. The address names its version, so the current one may be kept for
- * good; an old address still answers, with the current picture, but is checked
- * again.
- */
+/** Never sniffed again by the browser, sandboxed, and a download as a page. An old version's address answers with the current picture. */
 export async function servePicture(
   request: Request,
   blobs: Blobs,
@@ -106,10 +95,7 @@ export async function servePicture(
   return new Response(stored.body, { headers });
 }
 
-/**
- * A browser opening the address as a page, rather than a page embedding or
- * fetching it. Without Fetch Metadata, a request that asks for HTML.
- */
+/** Without Fetch Metadata, a request that asks for HTML. */
 export function isDocumentRequest(request: Request): boolean {
   const dest = request.headers.get("sec-fetch-dest");
   if (dest !== null) return dest.toLowerCase() === "document";

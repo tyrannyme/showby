@@ -31,8 +31,7 @@ export function diskBlobs(root: string): Blobs {
       const path = pathOf(sha256);
       const dir = join(root, sha256.slice(0, 2));
       await mkdir(dir, { recursive: true, mode: 0o700 });
-      // The temp file sits beside the final one, so the rename stays on one
-      // disk and is atomic.
+      // Beside the final file, so the rename stays on one disk and is atomic.
       const temp = join(dir, `.${sha256}.${crypto.randomUUID()}.part`);
       const sink = Bun.file(temp).writer();
       let size = 0;
@@ -50,8 +49,7 @@ export function diskBlobs(root: string): Blobs {
         try {
           await rename(temp, path);
         } catch (error) {
-          // Windows will not replace a file that is open for reading. The
-          // bytes are named by their hash, so an existing copy is the same.
+          // Windows will not replace a file open for reading; a copy named by the hash is the same.
           if ((await sizeOf(path)) !== size) throw error;
           await rm(temp, { force: true });
         }

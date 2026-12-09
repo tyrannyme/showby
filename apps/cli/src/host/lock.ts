@@ -1,11 +1,7 @@
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 
-/**
- * Hold an exclusive SQLite lock on <dataDir>/showby.lock for as long as this
- * process serves. The operating system drops the lock if the process dies, so
- * there is never a stale lock to clean up, on any platform.
- */
+/** The operating system drops the lock if the process dies, so it is never stale. */
 export function acquireLock(dataDir: string): { release(): void } {
   const db = new Database(join(dataDir, "showby.lock"), { create: true });
   try {

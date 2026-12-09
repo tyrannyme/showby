@@ -50,17 +50,15 @@ export class Queue extends DurableObject<ShowbyEnv> {
       version: pkg.version,
       open: false,
       personToken: env.SHOWBY_PERSON_TOKEN,
-      // crypto.DigestStream only gives its digest as a promise, and the
-      // server's Hasher is synchronous, so the default hasher is used.
+      // DigestStream's digest is a promise and the server's Hasher is synchronous.
       assets: (request) => env.ASSETS.fetch(request),
       pushContact: env.SHOWBY_PUSH_CONTACT,
       pushFetch: env.SHOWBY_PUSH_TEST_TARGET
         ? redirectedPush(env.SHOWBY_PUSH_TEST_TARGET)
         : undefined,
       publicOrigin: env.SHOWBY_ORIGIN || undefined,
-      // A hibernating socket is still open, and its attachment, which holds
-      // its presence, survives hibernation; getWebSockets leaves out closed
-      // ones. One whose sign-in has ended does not count, even before it is closed.
+      // A hibernating socket and its attachment survive; getWebSockets leaves out closed ones.
+      // One whose sign-in has ended does not count, even before it is closed.
       lookers: () => {
         this.closeEnded();
         return lookers(
@@ -72,9 +70,8 @@ export class Queue extends DurableObject<ShowbyEnv> {
           limits,
         );
       },
-      // Inside the request: the alarm write is held to the response like any
-      // storage write, so a notification decided on is never lost. The alarm
-      // sends it, and retries it, whatever happens to this request.
+      // The alarm write is held to the response like any storage write, so a decided
+      // notification is never lost; the alarm sends and retries it.
       schedule: () => ctx.waitUntil(this.schedule()),
     });
     this.app.onChange((seq) => this.broadcast(seq));
@@ -98,15 +95,9 @@ export class Queue extends DurableObject<ShowbyEnv> {
     }
   }
 
-  /**
-   * Set the one alarm for whatever the notifier next has due (a message owed,
-   * a retry, the end of a gap, the end of a "not now"), or clear it. It is
-   * always worked out from the stored state, so setting it for one reason
-   * never loses another.
-   */
+  /** Worked out from the stored state every time, so setting it for one reason never loses another. */
   private schedule(): Promise<void> {
-    // Issued at once, with nothing awaited first, so a request's response
-    // waits for it like any other storage write.
+    // Issued with nothing awaited first, so the response waits for it like any storage write.
     const at = this.app.nextTick();
     return at ? this.ctx.storage.setAlarm(at) : this.ctx.storage.deleteAlarm();
   }
@@ -165,11 +156,7 @@ export class Queue extends DurableObject<ShowbyEnv> {
     }
   }
 
-  /**
-   * The page's only message: a beat saying whether the person is at it.
-   * Each one wakes this object, so the page sends them only while someone is
-   * actually there, about every 30 seconds, and stops when they leave.
-   */
+  /** Each beat wakes this object, so the page sends them only while someone is there. */
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const heard = takeBeat(socket, message, (each) => this.ctx.getTags(each), Date.now());
     if (heard) this.app.heard(heard.scopes, heard.beat);

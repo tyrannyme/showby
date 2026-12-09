@@ -48,12 +48,8 @@ function isPageRoute(path: string): boolean {
   return !last.includes(".");
 }
 
-/**
- * How long a file may be cached. The page itself, the service worker (a stale
- * one keeps the installed app on an old build) and the manifest are checked on
- * every load. The build's hashed files, such as /assets/index-B3xk9_aZ.js, never
- * change. Files from public/ keep their names across builds, so are kept briefly.
- */
+/** The page, service worker and manifest are checked on every load (a stale worker pins an old
+ * build); hashed build files never change; files from public/ are kept briefly. */
 function cacheControl(path: string): string {
   if (path === "/index.html" || path === "/sw.js" || path === "/manifest.webmanifest") {
     return "no-cache";
@@ -100,11 +96,7 @@ export function createAssets(source: AssetSource | null) {
   };
 }
 
-/**
- * Where the page comes from: the files embedded in the binary (inside one made
- * by `bun build --compile`), else packages/web/dist next to this source, else
- * null (the "not built" note).
- */
+/** The files embedded by `bun build --compile`, else packages/web/dist, else null. */
 export async function pageSource(): Promise<AssetSource | null> {
   if (import.meta.url.includes("$bunfs") || import.meta.url.includes("~BUN")) {
     try {

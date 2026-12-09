@@ -34,11 +34,7 @@ export function viewingOf(tags: readonly string[]): WatchScope[] {
   return (["answer", "review"] as const).filter((scope) => tags.includes(viewingTag(scope)));
 }
 
-/**
- * What a socket keeps across hibernation besides its tags: its device's name,
- * and its presence while the person is at that page. It lives in memory with
- * the socket (serializeAttachment), never in storage.
- */
+/** Kept in memory with the socket (serializeAttachment) across hibernation, never in storage. */
 export interface Attachment {
   label: string;
   presence?: Presence | null;
@@ -54,11 +50,7 @@ export function attachmentOf(socket: Attached): Attachment {
   return { label: typeof value?.label === "string" ? value.label : "", presence: value?.presence };
 }
 
-/**
- * A message from a socket: when it is a beat from a browser that shows the
- * person something, its presence is stored on the socket and the beat is
- * returned with the scopes, for the app's `heard`. Anything else is ignored.
- */
+/** A beat from a browser that shows the person something is stored on its socket; anything else is ignored. */
 export function takeBeat<S extends Attached>(
   socket: S,
   message: unknown,

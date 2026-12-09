@@ -5,12 +5,8 @@ export interface LocalSql extends Sql {
   close(): void;
 }
 
-/**
- * Open (or create) the database at `path`. WAL lets readers run beside a
- * writer; the busy timeout makes a second process wait for the lock instead
- * of failing; every outer transaction starts with BEGIN IMMEDIATE so a
- * read-then-write cannot interleave with another process.
- */
+/** WAL lets readers run beside a writer; the busy timeout waits for the lock; BEGIN IMMEDIATE
+ * keeps a read-then-write from interleaving with another process. */
 export function openSql(path: string, busyTimeoutMs = 10_000): LocalSql {
   const db = new Database(path, { create: true });
   db.run(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(busyTimeoutMs))}`);
@@ -29,9 +25,7 @@ export function openSql(path: string, busyTimeoutMs = 10_000): LocalSql {
     run(query: string, ...params: SqlValue[]): void {
       prepare(query).run(...params);
     },
-    // The outer call is a real transaction; nested calls are savepoints inside
-    // it, so an inner failure the caller catches undoes only the inner work,
-    // and an outer failure undoes everything.
+    // Nested calls are savepoints, so an inner failure the caller catches undoes only the inner work.
     transaction<T>(fn: () => T): T {
       const level = depth;
       const savepoint = `showby_${level}`;

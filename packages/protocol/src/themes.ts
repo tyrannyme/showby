@@ -1,6 +1,4 @@
-// The theme tokens: the one list of what a theme may set. Validation,
-// the command line and the docs all come from it, and a test holds it to the
-// built-in themes in packages/web/src/styles.css.
+// Validation, the command line and the docs come from this list; a test holds it to styles.css.
 import { contrastRatio, over, parseColour } from "./colour.ts";
 
 export type ThemeTokenKind = "colour" | "font family" | "length";
@@ -98,10 +96,7 @@ export function themeToken(name: string): ThemeTokenInfo | undefined {
   return BY_NAME.get(name);
 }
 
-/**
- * Names people reach for from other systems, and the token that does that job
- * here. The plugin names the page sets from the tokens are among them.
- */
+/** Names people reach for from other systems, and the token that does that job here. */
 const LIKELY: Record<string, string> = Object.fromEntries(
   Object.entries({
     background: ["bg", "background-color", "page"],

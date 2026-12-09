@@ -8,10 +8,7 @@ import {
   type ShowbyClient,
 } from "./operations.ts";
 
-/**
- * Bytes per part of a large upload. Far under Cloudflare's 100 MB request
- * limit, and small enough that one part is cheap to hold and to hash.
- */
+/** Far under Cloudflare's 100 MB request limit, and cheap to hold and hash. */
 const PART_SIZE = 32 * 1024 * 1024;
 
 type Sized = Blob | ArrayBuffer | Uint8Array;
@@ -75,11 +72,7 @@ export function createClient(options: ClientOptions): ShowbyClient {
     return json<BlobRecord>(response);
   }
 
-  /**
-   * Each part is read and hashed as it is sliced, sent under its own SHA-256
-   * unless the server already has it, and then all are joined. Only one part
-   * is in memory at a time.
-   */
+  // Only one part is in memory at a time.
   async function putInParts(sha256: string, body: Sized, partSize: number, upload: PutBlobOptions) {
     const total = sizeOf(body);
     const parts: string[] = [];
@@ -126,8 +119,7 @@ export function createClient(options: ClientOptions): ShowbyClient {
       try {
         return await putInParts(sha256, body, partSize, upload);
       } catch (error) {
-        // Another upload of the same parts may have joined and removed them
-        // just now. One more pass sends what is missing, or finds it done.
+        // Another upload may have just joined and removed the same parts; one more pass settles it.
         if (!(error instanceof ShowbyError && error.code === "missing_blob")) throw error;
         return await putInParts(sha256, body, partSize, upload);
       }

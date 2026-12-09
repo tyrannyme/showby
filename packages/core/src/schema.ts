@@ -6,23 +6,13 @@ import type { Sql } from "./ports.ts";
 
 type Step = string | ((sql: Sql) => void);
 
-/**
- * The SQL that splits a column holding "<project>/<lane>" at its first slash.
- * Only a value with a usable project before the slash (1 to 100 characters, no
- * "*") and something after it is split; anything else stays a lane of the
- * default project.
- */
+/** Splits "<project>/<lane>" at its first slash when a usable project comes before it; else it stays a lane of default. */
 const SPLITS = (column: string) =>
   `instr(${column}, '/') > 1 AND instr(${column}, '/') <= 101 AND instr(${column}, '/') < length(${column}) AND instr(substr(${column}, 1, instr(${column}, '/') - 1), '*') = 0 AND trim(substr(${column}, 1, instr(${column}, '/') - 1)) = substr(${column}, 1, instr(${column}, '/') - 1)`;
 const PROJECT_OF = (column: string) => `substr(${column}, 1, instr(${column}, '/') - 1)`;
 const LANE_OF = (column: string) => `substr(${column}, instr(${column}, '/') + 1)`;
 
-/**
- * Old held-lane patterns matched the whole lane, which was "<project>/<lane>"
- * by habit; they are now matched against that same string, so a pattern with a
- * slash keeps its meaning. One without a slash matched asks that now belong to
- * the default project, so it gains "default/" in front.
- */
+/** A held-lane pattern without a slash matched asks that now belong to default, so it gains "default/". */
 function migrateHeldLanes(sql: Sql) {
   const row = sql.all<{ value: string }>("SELECT value FROM settings WHERE id = 1")[0];
   if (!row) return;
@@ -167,8 +157,7 @@ const MIGRATIONS: Step[][] = [
       value TEXT NOT NULL
     )`,
   ],
-  // Projects: every lane belongs to one. Existing lanes split at
-  // their first slash, as "showby/main" was the habit for "<repository>/<branch>".
+  // Projects. Existing lanes split at their first slash, as "showby/main" was the habit.
   [
     `CREATE TABLE projects (
       name TEXT PRIMARY KEY,
@@ -190,10 +179,8 @@ const MIGRATIONS: Step[][] = [
     `ALTER TABLE events ADD COLUMN project TEXT`,
     `UPDATE events SET project = ${PROJECT_OF("lane")}, lane = ${LANE_OF("lane")} WHERE lane IS NOT NULL AND ${SPLITS("lane")}`,
     `UPDATE events SET project = 'default' WHERE lane IS NOT NULL AND project IS NULL`,
-    // A token's lane pattern with a slash becomes a project pattern and a lane
-    // pattern; "repo/*" needs no lane pattern at all. One without a slash keeps
-    // to the default project, so no token can do more than it could before,
-    // except a pattern of only "*", which matched everything and still does.
+    // A token's lane pattern with a slash splits; one without keeps to default, so no token gains
+    // access, except "*", which matched everything and still does.
     `ALTER TABLE tokens ADD COLUMN project TEXT`,
     `UPDATE tokens SET project = ${PROJECT_OF("lane")}, lane = NULLIF(${LANE_OF("lane")}, '*') WHERE lane IS NOT NULL AND instr(lane, '/') > 1`,
     `UPDATE tokens SET project = 'default' WHERE lane IS NOT NULL AND project IS NULL AND trim(lane, '*') <> ''`,
@@ -231,8 +218,7 @@ const MIGRATIONS: Step[][] = [
   ICON_TABLES,
   // The empty queue: backdrops and the person's words, every change a row.
   BACKDROP_TABLES,
-  // A lane's asks all compete for the window; its one limit is what its front
-  // and its waiting allowed together.
+  // A lane's one limit is what its front and its waiting allowed together.
   [migrateLaneLimit],
   // Fyis: an ask is a question to answer or an fyi to look at.
   [

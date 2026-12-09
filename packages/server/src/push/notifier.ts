@@ -1,9 +1,5 @@
-// `decide` runs inside the request that made a change and only records in the
-// core what is owed, so nothing can be dropped after the response. `deliver`
-// runs from the host's timer or alarm and looks at the queue again, so a late
-// or retried message is never stale. While someone is at a page (presence.ts)
-// nothing is sent; what arrived then is held, and is due again if they leave
-// without having used the page since.
+// `decide` runs inside the request and only records what is owed, so nothing is dropped after the
+// response; `deliver` runs from the host's timer and looks at the queue again, so nothing is stale.
 import { type Core, type PushTarget, VAPID_KEY } from "@showby/core";
 import {
   type Actor,
@@ -25,9 +21,8 @@ const KINDS = ["queue", "held"] as const;
 type Kind = (typeof KINDS)[number];
 const SCOPE_OF: Record<Kind, WatchScope> = { queue: "answer", held: "review" };
 const MAX_ATTEMPTS = 5;
-// A push service can answer 410 for a subscription made seconds ago (FCM does
-// after Chrome subscribes), so a device that never took a message is tried
-// again after these waits before it counts as gone.
+// FCM can answer 410 for a subscription made seconds ago, so a device that never took a
+// message is tried again after these waits before it counts as gone.
 const NEW_SUBSCRIPTION_WAITS_MS = [2_000, 4_000, 8_000];
 
 interface Owed {
@@ -180,8 +175,7 @@ export function createNotifier(deps: NotifierDeps) {
         continue;
       }
 
-      // Nobody is there. What was held for them is due again, and an ask that
-      // left is forgotten, so it notifies again if it comes back.
+      // Nobody is there: what was held is due again, and an ask that left is forgotten.
       const seen = state.seen.filter((id) => told(id) && !held.some((each) => each.id === id));
       const fresh = ids.filter((id) => !seen.includes(id));
       const gapEnd = state.lastAt ? Date.parse(state.lastAt) + notify.minGapMinutes * 60_000 : 0;
@@ -236,8 +230,7 @@ export function createNotifier(deps: NotifierDeps) {
         continue;
       }
 
-      // Saved before sending: if the host stops mid-send, the next try comes
-      // at the backoff time, rather than at once on every restart, or never.
+      // Saved first: if the host stops mid-send, the next try comes at the backoff time.
       const last = owed.attempt >= MAX_ATTEMPTS;
       const pending = { ...owed, attempt: owed.attempt + 1, at: retryAfter(owed.attempt, 0, now) };
       save(kind, { ...state, owed: last ? undefined : pending });

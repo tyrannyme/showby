@@ -67,11 +67,7 @@ function readWake(path: string): Wake | undefined {
   }
 }
 
-/**
- * A wake written before projects names only a lane such as "game/main". It is
- * split at its first slash as the server's data was; with no slash, the lane
- * belongs to the default project.
- */
+/** A wake from before projects names a lane like "game/main": split at its first slash, or default. */
 export function splitLane(lane: string): { project: string; lane: string } {
   const slash = lane.indexOf("/");
   const project = slash > 0 ? lane.slice(0, slash) : "";
@@ -147,10 +143,7 @@ export function claim(stateDir: string, key: string): Claim | undefined {
   return { key, path, wake };
 }
 
-/**
- * Moves a claimed wake to done, failed, dropped, or back to waiting, with its
- * updated record. `key` re-keys it, for a wake that now follows another ask.
- */
+/** `key` re-keys it, for a wake that now follows another ask. */
 export function settle(
   stateDir: string,
   held: Claim,

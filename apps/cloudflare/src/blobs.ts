@@ -1,9 +1,5 @@
-// R2 needs to know the length of a plain stream before it stores it, and the
-// server hands over a stream of unknown length. So a blob is read in parts:
-// one that fits in a single part is stored with one `put`; a larger one goes
-// up as a multipart upload, which is completed only when the whole stream has
-// been read without error and aborted otherwise. Either way a failed upload
-// leaves nothing behind.
+// R2 needs a plain stream's length, which the server does not know, so a large blob goes up
+// as a multipart upload, completed only when the stream ends cleanly; a failure leaves nothing.
 import type { Blobs } from "@showby/core";
 
 /** R2 wants every part but the last to be the same size, and at least 5 MiB. */

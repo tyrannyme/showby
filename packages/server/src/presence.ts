@@ -14,12 +14,7 @@ function seconds(value: string | undefined): number | null {
   return value && Number.isFinite(n) && n > 0 ? n * 1000 : null;
 }
 
-/**
- * The limits, from the host's environment for tests: `beatSeconds` is the
- * page's beat interval (a beat is believed for two and a half of them) and
- * `idleSeconds` the idle limit. Anything missing or not a positive number
- * leaves the default.
- */
+/** For tests. A beat is believed for two and a half beat intervals; anything not a positive number leaves the default. */
 export function presenceLimits(env: {
   beatSeconds?: string;
   idleSeconds?: string;
@@ -47,10 +42,7 @@ export interface Looking {
   until: number;
 }
 
-/**
- * The socket's device, if it is in use now: it shows the person some scope,
- * has said "here", and neither that beat nor the input it reported is too old.
- */
+/** In use: shows the person some scope, said "here", and neither that beat nor its input is too old. */
 export function lookingNow(
   socket: { label: string; viewing: readonly WatchScope[]; presence?: Presence | null },
   now: number,

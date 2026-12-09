@@ -110,15 +110,9 @@ export async function importPublicKey(spki: Uint8Array<ArrayBuffer>, algorithm: 
   }
 }
 
-/**
- * An ECDSA signature as WebAuthn sends it, in the fixed r||s form Web Crypto
- * verifies, each half `size` bytes. Only canonical DER is taken: a SEQUENCE
- * of two positive INTEGERs in minimal form, short lengths, nothing after.
- * Low S is not required, as WebAuthn does not require it.
- */
+/** Only canonical DER becomes the r||s form Web Crypto verifies. Low S is not required, as WebAuthn does not. */
 export function derToRaw(der: Uint8Array, size = 32): Uint8Array<ArrayBuffer> {
-  // Two integers of at most size + 1 bytes each, with their headers, fit a
-  // short-form length for P-256; a long form is never canonical here.
+  // For P-256 two such integers fit a short-form length; a long form is never canonical here.
   if (der.length < 8 || der[0] !== 0x30 || der[1] !== der.length - 2 || der[1]! >= 0x80) {
     fail("signature is not a canonical DER sequence");
   }

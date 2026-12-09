@@ -1,6 +1,4 @@
-// The slice of Web Crypto that Web Push uses, typed once. Bun's and
-// Cloudflare's type definitions of `crypto.subtle` differ in detail, and the
-// same code must check against both, so it goes through this.
+// Bun's and Cloudflare's types of `crypto.subtle` differ, and the code must check against both.
 
 export interface Jwk {
   kty?: string;

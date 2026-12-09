@@ -216,11 +216,7 @@ export function createIcons(deps: {
       return row.set_by;
     },
 
-    /**
-     * The bytes behind a project's icon, for anyone who may read the project's
-     * name: every scope but "ask" reads every name, and "ask" reads the names
-     * of the projects it may ask in. Null otherwise, as if there were none.
-     */
+    /** Every scope but "ask" reads every project's name; "ask" those it may ask in. Null otherwise, as if none. */
     iconFile(
       actor: Actor,
       project: string,

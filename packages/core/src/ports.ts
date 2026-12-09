@@ -2,10 +2,7 @@ import type { Actor, OperationName, ServerOperationName } from "@showby/protocol
 
 export type SqlValue = string | number | null;
 
-/**
- * A synchronous SQLite connection. Both hosts have one, which lets every rule
- * run inside one transaction with no awaits in the middle.
- */
+/** Synchronous, so every rule runs inside one transaction with no awaits in the middle. */
 export interface Sql {
   all<T = Record<string, SqlValue>>(query: string, ...params: SqlValue[]): T[];
   /** Run a statement for its effect. One statement per call. */
@@ -23,11 +20,7 @@ export interface Blobs {
     sha256: string,
     range?: { offset: number; length?: number },
   ): Promise<{ body: ReadableStream<Uint8Array>; size: number } | null>;
-  /**
-   * Remove a blob, if the host can. Optional: the server only uses it to drop
-   * the parts of an upload once they are joined. Removing a missing blob is
-   * not an error.
-   */
+  /** Optional; only used to drop an upload's parts once joined. Removing a missing blob is not an error. */
   delete?(sha256: string): Promise<void>;
 }
 

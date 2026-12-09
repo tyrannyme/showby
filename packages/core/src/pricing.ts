@@ -1,5 +1,4 @@
-// What a file is and what it costs. A plugin's kinds are declared as data in
-// its manifest, so a file is priced without running any plugin code.
+// A plugin's kinds are data in its manifest, so a file is priced without running plugin code.
 import type { BlobRecord, FileInput, PluginManifest, Settings, TakeFile } from "@showby/protocol";
 import { mimeFromName } from "./probe/index.ts";
 import { extensionOf, mimeMatches } from "./util.ts";

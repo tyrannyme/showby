@@ -34,10 +34,7 @@ export const BackdropOptions = z.object({
   fit: z.enum(["cover", "contain"]),
   anchor: z.enum(BACKDROP_ANCHORS),
   pixels: z.enum(["auto", "crisp", "smooth"]),
-  /**
-   * How strongly the room's stage colour is laid under the words, from 0 to 1.
-   * Null lets the page work it out from the picture, so the words read at 4.5:1.
-   */
+  /** From 0 to 1; null lets the page work it out so the words read at 4.5:1. */
   scrim: z.number().min(0).max(1).nullable(),
 });
 export type BackdropOptions = z.infer<typeof BackdropOptions>;
@@ -141,11 +138,7 @@ export function placeImage(
 const PIXEL_ART_SIDE = 800;
 const PIXEL_ART_SCALE = 2;
 
-/**
- * Whether a picture is drawn with crisp pixels or smoothly when the person has
- * not said: a small picture blown up to fill a much larger area is probably
- * pixel art, and smoothing would blur it.
- */
+/** A small picture blown up to fill a much larger area is probably pixel art, which smoothing blurs. */
 export function pixelsDefault(
   natural: Size,
   area: Size,
@@ -178,13 +171,8 @@ export function wordsContrast(
   return worst === Infinity ? 21 : worst;
 }
 
-/**
- * The least scrim, from 0 to 1, under which `text` reaches `target` over every
- * pixel given. Along the way from a pixel to the scrim colour the brightness
- * only moves one way, so the scrims that work are one range ending at 1, and a
- * search finds where it starts. 1 when even a full scrim falls short, as with
- * a theme whose text is too close to its stage colour.
- */
+/** Brightness moves one way from a pixel to the scrim colour, so the scrims that work are one
+ * range ending at 1 and a search finds its start. 1 when even a full scrim falls short. */
 export function scrimNeeded(
   text: Rgba,
   scrim: Rgba,
