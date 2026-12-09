@@ -39,59 +39,62 @@ function fakeStorage() {
 }
 
 describe("the Durable Object Sql adapter", () => {
-  test("runs statements and returns rows", () => {
-    const sql = createSql(fakeStorage());
-    sql.run("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)");
-    sql.run("INSERT INTO t (name) VALUES (?)", "a");
-    sql.run("INSERT INTO t (name) VALUES (?)", null);
-    expect(sql.all("SELECT id, name FROM t ORDER BY id")).toEqual([
-      { id: 1, name: "a" },
-      { id: 2, name: null },
-    ]);
-  });
-
-  test("a transaction rolls back when it throws", () => {
-    const sql = createSql(fakeStorage());
-    sql.run("CREATE TABLE t (n INTEGER)");
-    expect(() =>
-      sql.transaction(() => {
-        sql.run("INSERT INTO t VALUES (1)");
-        throw new Error("stop");
-      }),
-    ).toThrow("stop");
-    expect(sql.all("SELECT n FROM t")).toEqual([]);
-  });
-
-  test("nested transactions join the outer one", () => {
-    const storage = fakeStorage();
-    const sql = createSql(storage);
-    sql.run("CREATE TABLE t (n INTEGER)");
-    const result = sql.transaction(() => {
-      sql.run("INSERT INTO t VALUES (1)");
-      return sql.transaction(() => {
-        sql.run("INSERT INTO t VALUES (2)");
-        return sql.all<{ n: number }>("SELECT n FROM t").length;
-      });
-    });
-    expect(result).toBe(2);
-    expect(storage.transactions).toBe(1);
-  });
-
-  test("an inner failure undoes the whole outer transaction", () => {
-    const sql = createSql(fakeStorage());
-    sql.run("CREATE TABLE t (n INTEGER)");
-    expect(() =>
-      sql.transaction(() => {
-        sql.run("INSERT INTO t VALUES (1)");
+  test("it runs statements, returns rows, and rolls back a transaction, nested ones joining the outer", () => {
+    {
+      // runs statements and returns rows
+      const sql = createSql(fakeStorage());
+      sql.run("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)");
+      sql.run("INSERT INTO t (name) VALUES (?)", "a");
+      sql.run("INSERT INTO t (name) VALUES (?)", null);
+      expect(sql.all("SELECT id, name FROM t ORDER BY id")).toEqual([
+        { id: 1, name: "a" },
+        { id: 2, name: null },
+      ]);
+    }
+    {
+      // a transaction rolls back when it throws
+      const sql = createSql(fakeStorage());
+      sql.run("CREATE TABLE t (n INTEGER)");
+      expect(() =>
         sql.transaction(() => {
-          throw new Error("inner");
+          sql.run("INSERT INTO t VALUES (1)");
+          throw new Error("stop");
+        }),
+      ).toThrow("stop");
+      expect(sql.all("SELECT n FROM t")).toEqual([]);
+    }
+    {
+      // nested transactions join the outer one
+      const storage = fakeStorage();
+      const sql = createSql(storage);
+      sql.run("CREATE TABLE t (n INTEGER)");
+      const result = sql.transaction(() => {
+        sql.run("INSERT INTO t VALUES (1)");
+        return sql.transaction(() => {
+          sql.run("INSERT INTO t VALUES (2)");
+          return sql.all<{ n: number }>("SELECT n FROM t").length;
         });
-      }),
-    ).toThrow("inner");
-    expect(sql.all("SELECT n FROM t")).toEqual([]);
-    // And the adapter is usable again afterwards.
-    sql.transaction(() => sql.run("INSERT INTO t VALUES (3)"));
-    expect(sql.all("SELECT n FROM t")).toEqual([{ n: 3 }]);
+      });
+      expect(result).toBe(2);
+      expect(storage.transactions).toBe(1);
+    }
+    {
+      // an inner failure undoes the whole outer transaction
+      const sql = createSql(fakeStorage());
+      sql.run("CREATE TABLE t (n INTEGER)");
+      expect(() =>
+        sql.transaction(() => {
+          sql.run("INSERT INTO t VALUES (1)");
+          sql.transaction(() => {
+            throw new Error("inner");
+          });
+        }),
+      ).toThrow("inner");
+      expect(sql.all("SELECT n FROM t")).toEqual([]);
+      // And the adapter is usable again afterwards.
+      sql.transaction(() => sql.run("INSERT INTO t VALUES (3)"));
+      expect(sql.all("SELECT n FROM t")).toEqual([{ n: 3 }]);
+    }
   });
 
   test("the migration to projects runs through the adapter, one statement at a time, with no PRAGMA", () => {

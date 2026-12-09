@@ -47,71 +47,77 @@ describe("live sockets on Cloudflare", () => {
   const waker = fakeSocket([accessTag("token:2")]);
   const old = fakeSocket([viewingTag("answer")]);
 
-  test("a socket remembers the access that opened it", () => {
-    expect(accessOf(phone.tags)).toBe("session:4");
-    expect(accessOf(old.tags)).toBeNull();
+  test("a socket remembers the access that opened it, and once that ends it is closed and no longer counts as looking", () => {
+    {
+      // a socket remembers the access that opened it
+      expect(accessOf(phone.tags)).toBe("session:4");
+      expect(accessOf(old.tags)).toBeNull();
+    }
+    {
+      // sockets whose session or token ended are the ones closed, with any that recorded no access
+      expect(endedSockets([phone, laptop, waker, old], tagsOf, notEnded)).toEqual([
+        phone,
+        waker,
+        old,
+      ]);
+    }
+    {
+      // a signed-out browser's socket no longer counts as the person looking
+      const here = fakeSocket([viewingTag("answer"), accessTag("session:4")]);
+      takeBeat(here, '{"type":"here","idle":0}', tagsOf, T);
+      expect(lookers([here], tagsOf, isOpen, () => true, T, limits)).toHaveLength(1);
+      expect(lookers([here], tagsOf, isOpen, (key) => key !== "session:4", T, limits)).toEqual([]);
+      const closed = { ...here, open: false };
+      expect(lookers([closed], tagsOf, isOpen, () => true, T, limits)).toEqual([]);
+      const untagged = fakeSocket([viewingTag("answer")]);
+      takeBeat(untagged, '{"type":"here","idle":0}', tagsOf, T);
+      expect(lookers([untagged], tagsOf, isOpen, () => true, T, limits)).toEqual([]);
+    }
   });
 
-  test("sockets whose session or token ended are the ones closed, with any that recorded no access", () => {
-    expect(endedSockets([phone, laptop, waker, old], tagsOf, notEnded)).toEqual([
-      phone,
-      waker,
-      old,
-    ]);
-  });
+  test("a socket looks only while its beats, kept across hibernation, are recent and report recent input, and nothing else on it changes that", () => {
+    {
+      // an open browser socket that sends no beats is not looking
+      const quiet = fakeSocket([viewingTag("answer"), accessTag("session:5")]);
+      expect(lookers([quiet], tagsOf, isOpen, () => true, T, limits)).toEqual([]);
+    }
+    {
+      // a beat is kept in the socket's attachment, so it survives hibernation, and lapses after 75 seconds
+      const tab = fakeSocket([viewingTag("answer"), viewingTag("review"), accessTag("session:5")]);
+      const heard = takeBeat(tab, '{"type":"here","idle":1000}', tagsOf, T);
+      expect(heard).toEqual({ scopes: ["answer", "review"], beat: { type: "here", idle: 1000 } });
+      expect(attachmentOf(tab)).toEqual({
+        label: "Chrome on Linux",
+        presence: { beatAt: T, inputAt: T - 1000 },
+      });
+      // Woken from hibernation: a fresh object over the same attachment.
+      const woken = { ...tab };
+      expect(lookers([woken], tagsOf, isOpen, () => true, T + 74_999, limits)).toEqual([
+        { label: "Chrome on Linux", scopes: ["answer", "review"], until: T + 75_000 },
+      ]);
+      expect(lookers([woken], tagsOf, isOpen, () => true, T + 75_000, limits)).toEqual([]);
+    }
+    {
+      // "away" ends presence at once; idle input past two minutes does too
+      const tab = fakeSocket([viewingTag("answer"), accessTag("session:5")]);
+      takeBeat(tab, '{"type":"here","idle":0}', tagsOf, T);
+      takeBeat(tab, '{"type":"away","idle":4000}', tagsOf, T + 1000);
+      expect(attachmentOf(tab).presence).toBeNull();
+      expect(lookers([tab], tagsOf, isOpen, () => true, T + 1000, limits)).toEqual([]);
 
-  test("a signed-out browser's socket no longer counts as the person looking", () => {
-    const here = fakeSocket([viewingTag("answer"), accessTag("session:4")]);
-    takeBeat(here, '{"type":"here","idle":0}', tagsOf, T);
-    expect(lookers([here], tagsOf, isOpen, () => true, T, limits)).toHaveLength(1);
-    expect(lookers([here], tagsOf, isOpen, (key) => key !== "session:4", T, limits)).toEqual([]);
-    const closed = { ...here, open: false };
-    expect(lookers([closed], tagsOf, isOpen, () => true, T, limits)).toEqual([]);
-    const untagged = fakeSocket([viewingTag("answer")]);
-    takeBeat(untagged, '{"type":"here","idle":0}', tagsOf, T);
-    expect(lookers([untagged], tagsOf, isOpen, () => true, T, limits)).toEqual([]);
-  });
-
-  test("an open browser socket that sends no beats is not looking", () => {
-    const quiet = fakeSocket([viewingTag("answer"), accessTag("session:5")]);
-    expect(lookers([quiet], tagsOf, isOpen, () => true, T, limits)).toEqual([]);
-  });
-
-  test("a beat is kept in the socket's attachment, so it survives hibernation, and lapses after 75 seconds", () => {
-    const tab = fakeSocket([viewingTag("answer"), viewingTag("review"), accessTag("session:5")]);
-    const heard = takeBeat(tab, '{"type":"here","idle":1000}', tagsOf, T);
-    expect(heard).toEqual({ scopes: ["answer", "review"], beat: { type: "here", idle: 1000 } });
-    expect(attachmentOf(tab)).toEqual({
-      label: "Chrome on Linux",
-      presence: { beatAt: T, inputAt: T - 1000 },
-    });
-    // Woken from hibernation: a fresh object over the same attachment.
-    const woken = { ...tab };
-    expect(lookers([woken], tagsOf, isOpen, () => true, T + 74_999, limits)).toEqual([
-      { label: "Chrome on Linux", scopes: ["answer", "review"], until: T + 75_000 },
-    ]);
-    expect(lookers([woken], tagsOf, isOpen, () => true, T + 75_000, limits)).toEqual([]);
-  });
-
-  test('"away" ends presence at once; idle input past two minutes does too', () => {
-    const tab = fakeSocket([viewingTag("answer"), accessTag("session:5")]);
-    takeBeat(tab, '{"type":"here","idle":0}', tagsOf, T);
-    takeBeat(tab, '{"type":"away","idle":4000}', tagsOf, T + 1000);
-    expect(attachmentOf(tab).presence).toBeNull();
-    expect(lookers([tab], tagsOf, isOpen, () => true, T + 1000, limits)).toEqual([]);
-
-    takeBeat(tab, '{"type":"here","idle":119000}', tagsOf, T);
-    expect(lookers([tab], tagsOf, isOpen, () => true, T + 999, limits)).toHaveLength(1);
-    expect(lookers([tab], tagsOf, isOpen, () => true, T + 1000, limits)).toEqual([]);
-  });
-
-  test("the waker's socket and anything that is not a beat change nothing", () => {
-    const bot = fakeSocket([accessTag("token:7")]);
-    expect(takeBeat(bot, '{"type":"here","idle":0}', tagsOf, T)).toBeNull();
-    expect(attachmentOf(bot).presence).toBeUndefined();
-    const tab = fakeSocket([viewingTag("answer"), accessTag("session:5")]);
-    expect(takeBeat(tab, "hello", tagsOf, T)).toBeNull();
-    expect(takeBeat(tab, new ArrayBuffer(8), tagsOf, T)).toBeNull();
-    expect(attachmentOf(tab).presence).toBeUndefined();
+      takeBeat(tab, '{"type":"here","idle":119000}', tagsOf, T);
+      expect(lookers([tab], tagsOf, isOpen, () => true, T + 999, limits)).toHaveLength(1);
+      expect(lookers([tab], tagsOf, isOpen, () => true, T + 1000, limits)).toEqual([]);
+    }
+    {
+      // the waker's socket and anything that is not a beat change nothing
+      const bot = fakeSocket([accessTag("token:7")]);
+      expect(takeBeat(bot, '{"type":"here","idle":0}', tagsOf, T)).toBeNull();
+      expect(attachmentOf(bot).presence).toBeUndefined();
+      const tab = fakeSocket([viewingTag("answer"), accessTag("session:5")]);
+      expect(takeBeat(tab, "hello", tagsOf, T)).toBeNull();
+      expect(takeBeat(tab, new ArrayBuffer(8), tagsOf, T)).toBeNull();
+      expect(attachmentOf(tab).presence).toBeUndefined();
+    }
   });
 });

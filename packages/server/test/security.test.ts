@@ -94,30 +94,33 @@ describe("plugin files", () => {
     return ctx;
   }
 
-  test("keep their types for modules, styles and fetches, but are never a page", async () => {
-    for (const [path, mime] of [
-      ["index.js", "text/javascript"],
-      ["view.css", "text/css"],
-      ["icon.svg", "image/svg+xml"],
-      ["help.html", "text/html"],
-    ] as const) {
-      const { app } = await withPluginFile(path, mime);
-      for (const dest of ["script", "style", "image", "empty"]) {
-        const response = await get(app, `/plugins/p/${path}`, { "Sec-Fetch-Dest": dest });
-        expect(response.headers.get("content-type")).toBe(mime);
-        expect(response.headers.get("content-security-policy")).toBe("sandbox");
-        expect(response.headers.get("content-disposition")).toBeNull();
+  test("plugin files keep their types for modules, styles and fetches, are never a page, and a malformed type is served as bytes", async () => {
+    {
+      // keep their types for modules, styles and fetches, but are never a page
+      for (const [path, mime] of [
+        ["index.js", "text/javascript"],
+        ["view.css", "text/css"],
+        ["icon.svg", "image/svg+xml"],
+        ["help.html", "text/html"],
+      ] as const) {
+        const { app } = await withPluginFile(path, mime);
+        for (const dest of ["script", "style", "image", "empty"]) {
+          const response = await get(app, `/plugins/p/${path}`, { "Sec-Fetch-Dest": dest });
+          expect(response.headers.get("content-type")).toBe(mime);
+          expect(response.headers.get("content-security-policy")).toBe("sandbox");
+          expect(response.headers.get("content-disposition")).toBeNull();
+        }
+        const page = await get(app, `/plugins/p/${path}`, DESTINATIONS.document);
+        expect(page.headers.get("content-security-policy")).toBe("sandbox");
+        expect(page.headers.get("content-disposition")).toStartWith("attachment;");
       }
-      const page = await get(app, `/plugins/p/${path}`, DESTINATIONS.document);
-      expect(page.headers.get("content-security-policy")).toBe("sandbox");
-      expect(page.headers.get("content-disposition")).toStartWith("attachment;");
     }
-  });
-
-  test("a malformed type is served as bytes", async () => {
-    const { app } = await withPluginFile("x.xsl", "text/plain,text/xsl");
-    const response = await get(app, "/plugins/p/x.xsl");
-    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    {
+      // a malformed type is served as bytes
+      const { app } = await withPluginFile("x.xsl", "text/plain,text/xsl");
+      const response = await get(app, "/plugins/p/x.xsl");
+      expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    }
   });
 });
 
@@ -137,56 +140,59 @@ function endless() {
 describe("request bodies", () => {
   const remote = { open: false, personToken: PERSON_TOKEN };
 
-  test("a JSON body over the cap is refused by its Content-Length before sign-in", async () => {
-    const { app } = setup(remote);
-    const stream = endless();
-    const response = await app.fetch(
-      new Request(`${ORIGIN}/api/session`, {
-        method: "POST",
-        headers: { "Content-Length": String(800 * 1024 * 1024) },
-        body: stream.body,
-      }),
-    );
-    expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: { message: string } };
-    expect(body.error.message).toContain(String(MAX_JSON_BYTES));
-    expect(stream.pulled()).toBeLessThanOrEqual(64 * 1024);
-  });
-
-  test("a streamed JSON body stops being read at the cap", async () => {
-    const { app } = setup(remote);
-    const stream = endless();
-    const response = await app.fetch(
-      new Request(`${ORIGIN}/api/session`, {
-        method: "POST",
-        body: stream.body,
-      }),
-    );
-    expect(response.status).toBe(400);
-    expect(stream.pulled()).toBeLessThanOrEqual(MAX_JSON_BYTES + 3 * 64 * 1024);
-  });
-
-  test("a body at the cap is still read", async () => {
-    const { app } = setup(remote);
-    const padded = JSON.stringify({ token: PERSON_TOKEN }).padEnd(MAX_JSON_BYTES, " ");
-    const response = await app.fetch(
-      new Request(`${ORIGIN}/api/session`, { method: "POST", body: padded }),
-    );
-    expect(response.status).toBe(200);
-  });
-
-  test("routes that need a token refuse before reading the body", async () => {
-    const { app } = setup(remote);
-    for (const path of ["/api/queue", `/api/blobs/${"a".repeat(64)}/join`]) {
+  test("a JSON body is capped, by its Content-Length before sign-in or while it streams, a body at the cap is read, and routes that need a token refuse before reading", async () => {
+    {
+      // a JSON body over the cap is refused by its Content-Length before sign-in
+      const { app } = setup(remote);
       const stream = endless();
       const response = await app.fetch(
-        new Request(ORIGIN + path, {
+        new Request(`${ORIGIN}/api/session`, {
+          method: "POST",
+          headers: { "Content-Length": String(800 * 1024 * 1024) },
+          body: stream.body,
+        }),
+      );
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as { error: { message: string } };
+      expect(body.error.message).toContain(String(MAX_JSON_BYTES));
+      expect(stream.pulled()).toBeLessThanOrEqual(64 * 1024);
+    }
+    {
+      // a streamed JSON body stops being read at the cap
+      const { app } = setup(remote);
+      const stream = endless();
+      const response = await app.fetch(
+        new Request(`${ORIGIN}/api/session`, {
           method: "POST",
           body: stream.body,
         }),
       );
-      expect(response.status).toBe(401);
-      expect(stream.pulled()).toBeLessThanOrEqual(2 * 64 * 1024);
+      expect(response.status).toBe(400);
+      expect(stream.pulled()).toBeLessThanOrEqual(MAX_JSON_BYTES + 3 * 64 * 1024);
+    }
+    {
+      // a body at the cap is still read
+      const { app } = setup(remote);
+      const padded = JSON.stringify({ token: PERSON_TOKEN }).padEnd(MAX_JSON_BYTES, " ");
+      const response = await app.fetch(
+        new Request(`${ORIGIN}/api/session`, { method: "POST", body: padded }),
+      );
+      expect(response.status).toBe(200);
+    }
+    {
+      // routes that need a token refuse before reading the body
+      const { app } = setup(remote);
+      for (const path of ["/api/queue", `/api/blobs/${"a".repeat(64)}/join`]) {
+        const stream = endless();
+        const response = await app.fetch(
+          new Request(ORIGIN + path, {
+            method: "POST",
+            body: stream.body,
+          }),
+        );
+        expect(response.status).toBe(401);
+        expect(stream.pulled()).toBeLessThanOrEqual(2 * 64 * 1024);
+      }
     }
   });
 });
@@ -194,33 +200,36 @@ describe("request bodies", () => {
 describe("the closed state", () => {
   const closed = { open: false, personToken: undefined, assets: async () => new Response("page") };
 
-  test("a browser opening the page gets a page that says how to set the token", async () => {
-    const { app } = setup(closed);
-    const navigations: Record<string, string>[] = [
-      { "Sec-Fetch-Dest": "document" },
-      { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
-    ];
-    for (const headers of navigations) {
-      const response = await get(app, "/", headers);
-      expect(response.status).toBe(503);
-      expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
-      const html = await response.text();
-      expect(html).toContain("SHOWBY_PERSON_TOKEN");
-      expect(html).toContain("openssl rand -base64 32");
-      expect(html).not.toMatch(/<script|<link|src=/i);
+  test("a closed Showby gives a browser a page that says how to set the token, and an API request the JSON error", async () => {
+    {
+      // a browser opening the page gets a page that says how to set the token
+      const { app } = setup(closed);
+      const navigations: Record<string, string>[] = [
+        { "Sec-Fetch-Dest": "document" },
+        { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
+      ];
+      for (const headers of navigations) {
+        const response = await get(app, "/", headers);
+        expect(response.status).toBe(503);
+        expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+        const html = await response.text();
+        expect(html).toContain("SHOWBY_PERSON_TOKEN");
+        expect(html).toContain("openssl rand -base64 32");
+        expect(html).not.toMatch(/<script|<link|src=/i);
+      }
     }
-  });
-
-  test("API requests still get the JSON error", async () => {
-    const { app } = setup(closed);
-    const response = await app.fetch(
-      new Request(`${ORIGIN}/api/me`, {
-        method: "POST",
-        headers: { "Sec-Fetch-Dest": "empty", Accept: "*/*" },
-      }),
-    );
-    expect(response.status).toBe(503);
-    expect(((await response.json()) as { error: { code: string } }).error.code).toBe("closed");
+    {
+      // API requests still get the JSON error
+      const { app } = setup(closed);
+      const response = await app.fetch(
+        new Request(`${ORIGIN}/api/me`, {
+          method: "POST",
+          headers: { "Sec-Fetch-Dest": "empty", Accept: "*/*" },
+        }),
+      );
+      expect(response.status).toBe(503);
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("closed");
+    }
   });
 });
 
@@ -236,18 +245,21 @@ describe("the session cookie", () => {
     return response.headers.get("set-cookie") ?? "";
   }
 
-  test("is Secure behind a proxy that says the request came over https, in remote mode", async () => {
-    const { app } = setup({ open: false, personToken: PERSON_TOKEN });
-    expect(await signIn(app, { "X-Forwarded-Proto": "https" })).toContain("; Secure");
-    expect(await signIn(app, { "X-Forwarded-Proto": "https, http" })).toContain("; Secure");
-    expect(await signIn(app, { "X-Forwarded-Proto": "http" })).not.toContain("Secure");
-    expect(await signIn(app, {})).toContain(`${SESSION_COOKIE}=`);
-    expect(await signIn(app, {})).not.toContain("Secure");
-  });
-
-  test("ignores X-Forwarded-Proto in open mode", async () => {
-    const { app } = setup();
-    expect(await signIn(app, { "X-Forwarded-Proto": "https" })).not.toContain("Secure");
+  test("the cookie is Secure behind a proxy that says https in remote mode, never in open mode", async () => {
+    {
+      // is Secure behind a proxy that says the request came over https, in remote mode
+      const { app } = setup({ open: false, personToken: PERSON_TOKEN });
+      expect(await signIn(app, { "X-Forwarded-Proto": "https" })).toContain("; Secure");
+      expect(await signIn(app, { "X-Forwarded-Proto": "https, http" })).toContain("; Secure");
+      expect(await signIn(app, { "X-Forwarded-Proto": "http" })).not.toContain("Secure");
+      expect(await signIn(app, {})).toContain(`${SESSION_COOKIE}=`);
+      expect(await signIn(app, {})).not.toContain("Secure");
+    }
+    {
+      // ignores X-Forwarded-Proto in open mode
+      const { app } = setup();
+      expect(await signIn(app, { "X-Forwarded-Proto": "https" })).not.toContain("Secure");
+    }
   });
 });
 
@@ -263,37 +275,40 @@ describe("a page take in the page's frame", () => {
   const PAGE = "<!doctype html><title>t</title><p>long</p>";
   const style = new TextDecoder().decode(FRAME_STYLE);
 
-  test("gets thin, neutral scrollbars after its own bytes, which its own styles override", async () => {
-    const { app } = await withPage(PAGE);
-    const response = await get(app, "/api/files/1/0", DESTINATIONS.iframe);
-    const text = await response.text();
-    expect(text).toBe(PAGE + style);
-    expect(text.startsWith("<!doctype html>")).toBe(true);
-    expect(style).toContain(":where(");
-    expect(response.headers.get("content-length")).toBe(String(text.length));
-    expect(response.headers.get("content-security-policy")).toBe("sandbox allow-scripts");
-  });
-
-  test("a download, a fetch, a range and anything but a page are served exactly as stored", async () => {
-    const { app } = await withPage(PAGE);
-    for (const dest of ["document", "fetch", "image"] as const) {
-      expect(await (await get(app, "/api/files/1/0", DESTINATIONS[dest])).text()).toBe(PAGE);
+  test("a page take in the frame gets thin scrollbars after its bytes, with HEAD giving that length; anything else is served exactly as stored", async () => {
+    {
+      // gets thin, neutral scrollbars after its own bytes, which its own styles override
+      const { app } = await withPage(PAGE);
+      const response = await get(app, "/api/files/1/0", DESTINATIONS.iframe);
+      const text = await response.text();
+      expect(text).toBe(PAGE + style);
+      expect(text.startsWith("<!doctype html>")).toBe(true);
+      expect(style).toContain(":where(");
+      expect(response.headers.get("content-length")).toBe(String(text.length));
+      expect(response.headers.get("content-security-policy")).toBe("sandbox allow-scripts");
     }
-    const part = await get(app, "/api/files/1/0", { ...DESTINATIONS.iframe, Range: "bytes=0-4" });
-    expect(await part.text()).toBe(PAGE.slice(0, 5));
-    const plain = await withPage("hello", "text/plain");
-    expect(await (await get(plain.app, "/api/files/1/0", DESTINATIONS.iframe)).text()).toBe(
-      "hello",
-    );
-    const wide = await withPage(PAGE, "text/html; charset=utf-16");
-    expect(await (await get(wide.app, "/api/files/1/0", DESTINATIONS.iframe)).text()).toBe(PAGE);
-  });
-
-  test("HEAD gives the length the frame will get", async () => {
-    const { app } = await withPage(PAGE);
-    const head = await app.fetch(
-      new Request(`${ORIGIN}/api/files/1/0`, { method: "HEAD", headers: DESTINATIONS.iframe }),
-    );
-    expect(head.headers.get("content-length")).toBe(String(PAGE.length + FRAME_STYLE.length));
+    {
+      // a download, a fetch, a range and anything but a page are served exactly as stored
+      const { app } = await withPage(PAGE);
+      for (const dest of ["document", "fetch", "image"] as const) {
+        expect(await (await get(app, "/api/files/1/0", DESTINATIONS[dest])).text()).toBe(PAGE);
+      }
+      const part = await get(app, "/api/files/1/0", { ...DESTINATIONS.iframe, Range: "bytes=0-4" });
+      expect(await part.text()).toBe(PAGE.slice(0, 5));
+      const plain = await withPage("hello", "text/plain");
+      expect(await (await get(plain.app, "/api/files/1/0", DESTINATIONS.iframe)).text()).toBe(
+        "hello",
+      );
+      const wide = await withPage(PAGE, "text/html; charset=utf-16");
+      expect(await (await get(wide.app, "/api/files/1/0", DESTINATIONS.iframe)).text()).toBe(PAGE);
+    }
+    {
+      // HEAD gives the length the frame will get
+      const { app } = await withPage(PAGE);
+      const head = await app.fetch(
+        new Request(`${ORIGIN}/api/files/1/0`, { method: "HEAD", headers: DESTINATIONS.iframe }),
+      );
+      expect(head.headers.get("content-length")).toBe(String(PAGE.length + FRAME_STYLE.length));
+    }
   });
 });

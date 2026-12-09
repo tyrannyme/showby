@@ -75,60 +75,66 @@ const bytes = (length: number, seed = 1) => Uint8Array.from({ length }, (_, i) =
 const SHA = "a".repeat(64);
 
 describe("the R2 Blobs adapter", () => {
-  test("a small blob is stored with one put", async () => {
-    const bucket = fakeBucket(16);
-    const blobs = createBlobs(bucket, 16);
-    expect(await blobs.put(SHA, streamOf([bytes(5), bytes(4)]))).toEqual({ size: 9 });
-    expect(await blobs.head(SHA)).toEqual({ size: 9 });
-    expect(bucket.open.size).toBe(0);
-  });
-
-  test("a large blob goes up in equal parts and reads back whole and in ranges", async () => {
-    const bucket = fakeBucket(16);
-    const blobs = createBlobs(bucket, 16);
-    const data = bytes(70, 7);
-    const chunks = [data.slice(0, 3), data.slice(3, 40), data.slice(40, 41), data.slice(41)];
-    expect(await blobs.put(SHA, streamOf(chunks))).toEqual({ size: 70 });
-    const whole = await blobs.get(SHA);
-    expect(new Uint8Array(await new Response(whole!.body).arrayBuffer())).toEqual(data);
-    const part = await blobs.get(SHA, { offset: 10, length: 5 });
-    expect(part!.size).toBe(70);
-    expect(new Uint8Array(await new Response(part!.body).arrayBuffer())).toEqual(
-      data.slice(10, 15),
-    );
-    expect(bucket.open.size).toBe(0);
-  });
-
-  test("a blob of exactly whole parts completes without an empty last part", async () => {
-    const bucket = fakeBucket(16);
-    const blobs = createBlobs(bucket, 16);
-    expect(await blobs.put(SHA, streamOf([bytes(32)]))).toEqual({ size: 32 });
-    expect(bucket.objects.get(`blobs/${SHA}`)!.byteLength).toBe(32);
-  });
-
-  test("a stream that fails leaves nothing behind", async () => {
-    for (const failAfter of [1, 3]) {
+  test("a small blob goes up with one put and a large one in equal parts, with no empty last part, and reads back whole and in ranges", async () => {
+    {
+      // a small blob is stored with one put
       const bucket = fakeBucket(16);
       const blobs = createBlobs(bucket, 16);
-      const chunks = [bytes(10), bytes(10), bytes(10), bytes(10)];
-      await expect(blobs.put(SHA, streamOf(chunks, failAfter))).rejects.toThrow("cut off");
-      expect(await blobs.head(SHA)).toBeNull();
+      expect(await blobs.put(SHA, streamOf([bytes(5), bytes(4)]))).toEqual({ size: 9 });
+      expect(await blobs.head(SHA)).toEqual({ size: 9 });
       expect(bucket.open.size).toBe(0);
+    }
+    {
+      // a large blob goes up in equal parts and reads back whole and in ranges
+      const bucket = fakeBucket(16);
+      const blobs = createBlobs(bucket, 16);
+      const data = bytes(70, 7);
+      const chunks = [data.slice(0, 3), data.slice(3, 40), data.slice(40, 41), data.slice(41)];
+      expect(await blobs.put(SHA, streamOf(chunks))).toEqual({ size: 70 });
+      const whole = await blobs.get(SHA);
+      expect(new Uint8Array(await new Response(whole!.body).arrayBuffer())).toEqual(data);
+      const part = await blobs.get(SHA, { offset: 10, length: 5 });
+      expect(part!.size).toBe(70);
+      expect(new Uint8Array(await new Response(part!.body).arrayBuffer())).toEqual(
+        data.slice(10, 15),
+      );
+      expect(bucket.open.size).toBe(0);
+    }
+    {
+      // a blob of exactly whole parts completes without an empty last part
+      const bucket = fakeBucket(16);
+      const blobs = createBlobs(bucket, 16);
+      expect(await blobs.put(SHA, streamOf([bytes(32)]))).toEqual({ size: 32 });
+      expect(bucket.objects.get(`blobs/${SHA}`)!.byteLength).toBe(32);
     }
   });
 
-  test("a blob can be deleted, and deleting a missing one is fine", async () => {
-    const bucket = fakeBucket(16);
-    const blobs = createBlobs(bucket, 16);
-    await blobs.put(SHA, streamOf([bytes(5)]));
-    await blobs.delete!(SHA);
-    expect(await blobs.head(SHA)).toBeNull();
-    await blobs.delete!(SHA);
-  });
-
-  test("a missing blob reads as null", async () => {
-    const blobs = createBlobs(fakeBucket(16), 16);
-    expect(await blobs.get(SHA)).toBeNull();
-    expect(await blobs.head(SHA)).toBeNull();
+  test("a stream that fails leaves nothing behind, deleting is fine whether or not the blob is there, and a missing one reads as null", async () => {
+    {
+      // a stream that fails leaves nothing behind
+      for (const failAfter of [1, 3]) {
+        const bucket = fakeBucket(16);
+        const blobs = createBlobs(bucket, 16);
+        const chunks = [bytes(10), bytes(10), bytes(10), bytes(10)];
+        await expect(blobs.put(SHA, streamOf(chunks, failAfter))).rejects.toThrow("cut off");
+        expect(await blobs.head(SHA)).toBeNull();
+        expect(bucket.open.size).toBe(0);
+      }
+    }
+    {
+      // a blob can be deleted, and deleting a missing one is fine
+      const bucket = fakeBucket(16);
+      const blobs = createBlobs(bucket, 16);
+      await blobs.put(SHA, streamOf([bytes(5)]));
+      await blobs.delete!(SHA);
+      expect(await blobs.head(SHA)).toBeNull();
+      await blobs.delete!(SHA);
+    }
+    {
+      // a missing blob reads as null
+      const blobs = createBlobs(fakeBucket(16), 16);
+      expect(await blobs.get(SHA)).toBeNull();
+      expect(await blobs.head(SHA)).toBeNull();
+    }
   });
 });
