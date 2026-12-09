@@ -26,7 +26,7 @@ function fyiClient(kind: "ask" | "fyi" = "fyi") {
 }
 
 describe("fyi", () => {
-  test("showby fyi sends one line as an fyi, with no file needed", async () => {
+  test("showby fyi sends one line as an fyi, with no file needed, or with files", async () => {
     const client = fyiClient();
     const h = harness(client);
     expect(await h.run(["fyi", "Merged the title screen", "--thing", "title"])).toBe(0);
@@ -39,37 +39,30 @@ describe("fyi", () => {
     });
     expect(h.out()).toContain("fyi 7 is posted");
     expect(h.err()).toBe("");
-  });
 
-  test("showby fyi takes files, such as a screenshot", async () => {
-    const cwd = tempDir();
-    writeFileSync(join(cwd, "shot.png"), "png");
-    const client = fyiClient();
-    const h = harness(client, { cwd });
+    // It takes files too, such as a screenshot.
+    writeFileSync(join(h.ctx.cwd, "shot.png"), "png");
     expect(await h.run(["fyi", "Level 3 is blocked out", "shot.png"])).toBe(0);
-    const input = client.calls.find((c) => c.method === "ask")?.args[0] as AskInput;
-    expect(input.files.map((file) => file.name)).toEqual(["shot.png"]);
+    const shot = client.calls.findLast((c) => c.method === "ask")?.args[0] as AskInput;
+    expect(shot.files.map((file) => file.name)).toEqual(["shot.png"]);
   });
 
-  test("a line over 280 characters is refused before anything is sent", async () => {
+  test("a line over 280 characters is refused before anything is sent, and a Showby too old for fyis gets it taken back", async () => {
     const client = fyiClient();
     const h = harness(client);
     expect(await h.run(["fyi", "x".repeat(281)])).toBe(2);
     expect(h.err()).toContain("at most 280");
     expect(client.calls).toEqual([]);
-  });
-
-  test("a Showby too old for fyis gets the ask taken back, and says so", async () => {
-    const client = fyiClient("ask");
-    const h = harness(client);
-    expect(await h.run(["fyi", "Deployed"])).toBe(2);
-    expect(client.calls.map((c) => c.method)).toContain("withdraw");
-    expect(h.err()).toContain("too old to take an fyi");
+    const old = fyiClient("ask");
+    const o = harness(old);
+    expect(await o.run(["fyi", "Deployed"])).toBe(2);
+    expect(old.calls.map((c) => c.method)).toContain("withdraw");
+    expect(o.err()).toContain("too old to take an fyi");
   });
 });
 
 describe("asking advice", () => {
-  test("an ask in words needs choices, and goes without files when it has them", async () => {
+  test("an ask in words needs choices, goes without files when it has them, and is advised on", async () => {
     const client = fyiClient("ask");
     const h = harness(client);
     expect(await h.run(["ask", "Ship it today?"])).toBe(1);
@@ -77,22 +70,19 @@ describe("asking advice", () => {
     expect(await h.run(["ask", "Ship it today?", "--choice", "Yes", "--choice", "No"])).toBe(0);
     const input = client.calls.find((c) => c.method === "ask")?.args[0] as AskInput;
     expect(input.files).toEqual([]);
-  });
 
-  test("warns about a long question and about an ask with no choices", () => {
+    // Advice comes before sending: a long question, or one with no choices.
     expect(askAdvice("Which?", 2)).toEqual([]);
     const advice = askAdvice("x".repeat(141), 0);
     expect(advice[0]).toContain("141 characters");
     expect(advice[1]).toContain("--choice Yes --choice No");
-  });
-
-  test("choices are quoted, so a label with a comma reads as one", () => {
+    // Quoted, so a label with a comma reads as one.
     expect(choiceList([{ label: "Yes, relay it" }, { label: "No" }])).toBe('"Yes, relay it", "No"');
   });
 });
 
 describe("files", () => {
-  test("showby files saves each file of an ask as it was sent", async () => {
+  test("showby files saves each file of an ask as it was sent, under a safe name", async () => {
     const out = tempDir();
     const client = fakeClient({
       getAsk: () => ({
@@ -130,9 +120,7 @@ describe("files", () => {
     expect(readFileSync(join(out, "0-a.png"), "utf8")).toBe("bytes 0");
     expect(readFileSync(join(out, "1-a.png"), "utf8")).toBe("bytes 1");
     expect(h.out()).toContain("saved 2 files of ask 12");
-  });
-
-  test("saved names keep the sent name, safe on disk", () => {
+    // Names keep the sent name, made safe on disk.
     expect(savedNames(["a.png", "b.png"])).toEqual(["a.png", "b.png"]);
     expect(savedNames(["x/../y.png", "..hidden"])).toEqual(["x_.._y.png", "_hidden"]);
   });

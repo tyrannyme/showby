@@ -55,61 +55,40 @@ async function raw(request: string): Promise<string> {
 }
 
 describe("local host", () => {
-  for (const [name, request] of [
-    ["an unclosed IPv6 Host", "GET /api/me HTTP/1.1\r\nHost: [::1\r\nConnection: close\r\n\r\n"],
-    ["a Host with @ in it", "GET / HTTP/1.1\r\nHost: a@b:1\r\nConnection: close\r\n\r\n"],
-    ["HTTP/1.0 with no Host", "GET /api/me HTTP/1.0\r\n\r\n"],
-  ]) {
-    test(`a request with ${name} gets a plain answer that shows no source`, async () => {
-      const answer = await raw(request!);
+  test("a request with a broken Host gets a plain answer that shows no source", async () => {
+    for (const request of [
+      "GET /api/me HTTP/1.1\r\nHost: [::1\r\nConnection: close\r\n\r\n",
+      "GET / HTTP/1.1\r\nHost: a@b:1\r\nConnection: close\r\n\r\n",
+      "GET /api/me HTTP/1.0\r\n\r\n",
+    ]) {
+      const answer = await raw(request);
       expect(answer).toMatch(/^HTTP\/1\.[01] [2-5]\d\d/);
       expect(answer).not.toContain(process.cwd());
       expect(answer).not.toMatch(/\.ts\b|node_modules|at .*:\d+:\d+|\/src\//);
-    });
-  }
+    }
+  });
 
   test.skipIf(process.platform === "win32")("the record is readable by the owner only", () => {
     expect(statSync(join(dir, "showby.db")).mode & 0o777).toBe(0o600);
     expect(statSync(dir).mode & 0o077).toBe(0);
   });
 
-  test("answers /api/me as the person in open mode", async () => {
-    const response = await post("me");
-    expect(response.status).toBe(200);
-    const me = (await response.json()) as { scopes: string[] };
+  test("serves the API as the person in open mode, and the page for page routes", async () => {
+    const me = (await (await post("me")).json()) as { scopes: string[] };
     expect(me.scopes).toContain("admin");
-  });
-
-  test("refuses to start open on a non-loopback hostname", async () => {
-    const other = mkdtempSync(join(tmpdir(), "showby-host-"));
-    try {
-      await expect(
-        startLocalHost({
-          port: 0,
-          hostname: "0.0.0.0",
-          remote: false,
-          dataDir: other,
-          version: "x",
-        }),
-      ).rejects.toThrow(/--remote/);
-    } finally {
-      rmSync(other, { recursive: true, force: true });
-    }
-  });
-
-  test("refuses a second host on the same data directory", async () => {
-    await expect(
-      startLocalHost({ port: 0, hostname: "127.0.0.1", remote: false, dataDir: dir, version: "x" }),
-    ).rejects.toThrow(/already serving/);
-  });
-
-  test("serves the page or the not-built note for page routes", async () => {
     const response = await fetch(`${host.url}/held`);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
   });
 
-  test("the live socket sends the current seq on connect and after a change", async () => {
+  test("refuses to start open on a non-loopback hostname, or beside a host on its data directory", async () => {
+    const start = (hostname: string) =>
+      startLocalHost({ port: 0, hostname, remote: false, dataDir: dir, version: "x" });
+    await expect(start("0.0.0.0")).rejects.toThrow(/--remote/);
+    await expect(start("127.0.0.1")).rejects.toThrow(/already serving/);
+  });
+
+  test("the live socket sends the current seq on connect and after a change, and refuses a Host that is not loopback", async () => {
     const ws = new WebSocket(`${host.url.replace("http", "ws")}/api/live`);
     const messages: { seq: number }[] = [];
     const next = () =>
@@ -132,9 +111,6 @@ describe("local host", () => {
     expect((await post("putSettings", { windowSeconds: 600 })).status).toBe(200);
     expect((await changed).seq).toBeGreaterThan(first.seq);
     ws.close();
-  });
-
-  test("the live socket refuses a request whose Host is not loopback", async () => {
     const url = new URL(host.url);
     const response = await fetch(`${host.url}/api/live`, {
       headers: { host: `evil.example:${url.port}`, upgrade: "websocket", connection: "Upgrade" },

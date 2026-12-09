@@ -1,6 +1,6 @@
 // The local host tells the notifier when the person is looking: a browser's
 // live socket that says the person is at the page holds notifications back;
-// an open page with nobody at it, and the waker's socket, do not.
+// the waker's socket does not. The rules themselves are tested in the server.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,8 +14,8 @@ const sent: string[] = [];
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "showby-push-"));
-  // Shortened, as a test build of the page would: a beat is believed for 0.5 s.
-  process.env.SHOWBY_TEST_BEAT_SECONDS = "0.2";
+  // Shortened, as a test build of the page would: a beat is believed for 0.3 s.
+  process.env.SHOWBY_TEST_BEAT_SECONDS = "0.12";
   process.env.SHOWBY_TEST_IDLE_SECONDS = "3";
   host = await startLocalHost({
     port: 0,
@@ -30,7 +30,14 @@ beforeAll(async () => {
   });
   delete process.env.SHOWBY_TEST_BEAT_SECONDS;
   delete process.env.SHOWBY_TEST_IDLE_SECONDS;
-  await subscribe();
+  const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
+    "deriveBits",
+  ]);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
+  const p256dh = Buffer.from(raw).toString("base64url");
+  const auth = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
+  await post("subscribePush", { endpoint: "https://push.example.net/1", keys: { p256dh, auth } });
+  await post("putSettings", { notify: { enabled: true, minGapMinutes: 0, held: true } });
 });
 
 afterAll(async () => {
@@ -38,7 +45,7 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function post(op: string, body: unknown = {}) {
+async function post(op: string, body: unknown = {}): Promise<any> {
   const response = await fetch(`${host.url}/api/${op}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -48,11 +55,9 @@ async function post(op: string, body: unknown = {}) {
   return response.json();
 }
 
-function base64url(bytes: Uint8Array): string {
-  return Buffer.from(bytes).toString("base64url");
-}
-
-async function ask(lane: string) {
+let lanes = 0;
+async function ask() {
+  const lane = `lane-${++lanes}`;
   const bytes = new TextEncoder().encode(lane);
   const sha = createHash("sha256").update(bytes).digest("hex");
   await fetch(`${host.url}/api/blobs/${sha}`, { method: "PUT", body: bytes });
@@ -73,130 +78,53 @@ async function openSocket(headers: Record<string, string>): Promise<WebSocket> {
   return ws;
 }
 
-/** Give the background notifier time to finish. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
-
-const CHROME_ON_LINUX =
-  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
-
-async function subscribe() {
-  const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
-    "deriveBits",
-  ]);
-  const p256dh = base64url(new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey)));
-  const auth = base64url(crypto.getRandomValues(new Uint8Array(16)));
-  await post("subscribePush", { endpoint: "https://push.example.net/1", keys: { p256dh, auth } });
-  await post("putSettings", { notify: { enabled: true, minGapMinutes: 0, held: true } });
-}
-
-/** Answer everything, so the next ask is new in the window, and forget what was sent. */
-async function fresh() {
-  for (;;) {
-    const { window } = (await post("queue")) as { window: { id: number }[] };
-    if (window.length === 0) break;
-    for (const each of window) await post("answer", { id: each.id, verdict: { kind: "none" } });
+async function until(done: () => boolean | Promise<boolean>, ms = 2000): Promise<void> {
+  for (const end = Date.now() + ms; !(await done()); await Bun.sleep(10)) {
+    if (Date.now() > end) throw new Error("timed out waiting");
   }
-  await settle();
-  sent.length = 0;
 }
 
-const page = () => openSocket({ origin: host.url, "user-agent": CHROME_ON_LINUX });
-const beat = (ws: WebSocket, type: "here" | "away", idle = 0) =>
-  ws.send(JSON.stringify({ type, idle }));
+const here = (ws: WebSocket) => ws.send(JSON.stringify({ type: "here", idle: 0 }));
+const looking = async () => (await post("listPushDevices")).looking as unknown[];
+const lastLog = async () => (await post("pushLog")).entries[0];
 
-async function lastLog(): Promise<{ outcome: string; viewer?: string }> {
-  const { entries } = (await post("pushLog")) as {
-    entries: { outcome: string; viewer?: string }[];
-  };
-  return entries[0]!;
-}
-
-let lane = 0;
-const next = () => ask(`lane-${++lane}`);
-
-test("a page in use holds the queue's notification back, and the log names its device", async () => {
-  await fresh();
-  const ws = await page();
-  beat(ws, "here");
-  await settle();
-  await next();
-  await settle();
-  expect(sent).toEqual([]);
+test("a page in use holds the notification back, names its device, and lets it go when its beats stop", async () => {
+  const page = await openSocket({
+    origin: host.url,
+    "user-agent":
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+  });
+  expect(await looking()).toEqual([]);
+  here(page);
+  await until(async () => (await looking()).length > 0);
+  expect(await looking()).toEqual([{ label: "Chrome on Linux", scopes: ["answer", "review"] }]);
+  await ask();
+  await until(async () => (await lastLog())?.outcome === "looking");
   expect(await lastLog()).toMatchObject({ outcome: "looking", viewer: "Chrome on Linux" });
-  // The person keeps using it, then closes it: what they saw is not sent.
-  await Bun.sleep(5);
-  beat(ws, "here");
-  await settle();
-  ws.close();
-  await Bun.sleep(700);
   expect(sent).toEqual([]);
-});
-
-test("an open page that sends no beats is not looking", async () => {
-  await fresh();
-  const ws = await page();
-  await next();
-  await settle();
+  // No more beats: the presence lapses, nobody used the page since, and the host's timer sends it.
+  await until(() => sent.length > 0);
   expect(sent).toEqual(["https://push.example.net/1"]);
-  ws.close();
-});
-
-test("a page whose last input is past the idle limit is not looking", async () => {
-  await fresh();
-  const ws = await page();
-  beat(ws, "here", 3_500);
-  await settle();
-  await next();
-  await settle();
-  expect(sent).toEqual(["https://push.example.net/1"]);
-  ws.close();
-});
-
-test('"away" (the window lost focus or the page was hidden) ends presence at once', async () => {
-  await fresh();
-  const ws = await page();
-  beat(ws, "here");
-  beat(ws, "away");
-  await settle();
-  await next();
-  await settle();
-  expect(sent).toEqual(["https://push.example.net/1"]);
-  ws.close();
-});
-
-test("an ask held back for a page whose beats stop is sent when the presence lapses", async () => {
-  await fresh();
-  const ws = await page();
-  beat(ws, "here");
-  await settle();
-  await next();
-  await settle();
-  expect(sent).toEqual([]);
-  // No more beats: 0.5 s after the last one, nobody is there, and nobody used the page since.
-  await Bun.sleep(700);
-  expect(sent).toEqual(["https://push.example.net/1"]);
-  ws.close();
+  page.close();
 });
 
 test("the waker's socket never holds a notification back, even if it beats", async () => {
-  await fresh();
+  const { window } = await post("queue");
+  for (const each of window) await post("answer", { id: each.id, verdict: { kind: "none" } });
+  sent.length = 0;
   const waker = await openSocket({});
-  beat(waker, "here");
-  await settle();
-  await next();
-  await settle();
+  here(waker);
+  await Bun.sleep(20);
+  await ask();
+  await until(() => sent.length > 0);
   expect(sent).toEqual(["https://push.example.net/1"]);
-  waker.close();
-});
-
-test("the device list says which devices are in use", async () => {
-  await fresh();
-  const ws = await page();
-  expect(((await post("listPushDevices")) as { looking: unknown[] }).looking).toEqual([]);
-  beat(ws, "here");
-  await settle();
-  expect(((await post("listPushDevices")) as { looking: unknown[] }).looking).toEqual([
-    { label: "Chrome on Linux", scopes: ["answer", "review"] },
+  expect(await looking()).toEqual([]);
+  // Sent at once: nothing was held back for it.
+  const { entries } = await post("pushLog");
+  expect(entries.map((each: { outcome: string }) => each.outcome)).toEqual([
+    "sent",
+    "sent",
+    "looking",
   ]);
-  ws.close();
+  waker.close();
 });

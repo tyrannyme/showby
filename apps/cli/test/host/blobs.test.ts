@@ -44,6 +44,17 @@ describe("Blobs adapter", () => {
     // Storing it again is harmless.
     expect(await blobs.put(id, streamOf(bytes))).toEqual({ size: 20 });
     expect(allFiles()).toEqual([id]);
+    // Ranges, and a blob that is missing.
+    const part = await blobs.get(id, { offset: 5, length: 4 });
+    expect(part?.size).toBe(20);
+    expect(await new Response(part!.body).text()).toBe("5678");
+    const tail = await blobs.get(id, { offset: 16 });
+    expect(await new Response(tail!.body).text()).toBe("ghij");
+    const over = await blobs.get(id, { offset: 18, length: 100 });
+    expect(await new Response(over!.body).text()).toBe("ij");
+    const missing = "a".repeat(64);
+    expect(await blobs.head(missing)).toBeNull();
+    expect(await blobs.get(missing, { offset: 0, length: 1 })).toBeNull();
   });
 
   test.skipIf(process.platform === "win32")(
@@ -57,7 +68,7 @@ describe("Blobs adapter", () => {
     },
   );
 
-  test("deletes a blob, and deleting a missing one is fine", async () => {
+  test("deletes a blob, and only by a real SHA-256", async () => {
     const blobs = setup();
     const id = sha(bytes);
     await blobs.put(id, streamOf(bytes));
@@ -65,30 +76,10 @@ describe("Blobs adapter", () => {
     expect(await blobs.head(id)).toBeNull();
     await blobs.delete!(id);
     await expect(blobs.delete!("../x")).rejects.toThrow();
+    expect(() => blobs.head("../../etc/passwd")).toThrow();
   });
 
-  test("reads a range", async () => {
-    const blobs = setup();
-    const id = sha(bytes);
-    await blobs.put(id, streamOf(bytes));
-    const part = await blobs.get(id, { offset: 5, length: 4 });
-    expect(part?.size).toBe(20);
-    expect(await new Response(part!.body).text()).toBe("5678");
-    const tail = await blobs.get(id, { offset: 16 });
-    expect(await new Response(tail!.body).text()).toBe("ghij");
-    const over = await blobs.get(id, { offset: 18, length: 100 });
-    expect(await new Response(over!.body).text()).toBe("ij");
-  });
-
-  test("a missing blob is null", async () => {
-    const blobs = setup();
-    const id = "a".repeat(64);
-    expect(await blobs.head(id)).toBeNull();
-    expect(await blobs.get(id)).toBeNull();
-    expect(await blobs.get(id, { offset: 0, length: 1 })).toBeNull();
-  });
-
-  test("a stream that fails leaves nothing behind", async () => {
+  test("a stream that fails, midway or at its end, leaves nothing behind", async () => {
     const blobs = setup();
     const id = sha(bytes);
     let sent = false;
@@ -102,11 +93,7 @@ describe("Blobs adapter", () => {
     await expect(blobs.put(id, failing)).rejects.toThrow("connection dropped");
     expect(allFiles()).toEqual([]);
     expect(await blobs.head(id)).toBeNull();
-  });
-
-  test("a stream that fails at its end (a hash mismatch) leaves nothing behind", async () => {
-    const blobs = setup();
-    const id = sha(bytes);
+    // Or at its end, as a hash mismatch does.
     const check = new TransformStream<Uint8Array, Uint8Array>({
       flush(controller) {
         controller.error(new Error("hash mismatch"));
@@ -114,10 +101,5 @@ describe("Blobs adapter", () => {
     });
     await expect(blobs.put(id, streamOf(bytes).pipeThrough(check))).rejects.toThrow();
     expect(allFiles()).toEqual([]);
-  });
-
-  test("refuses a name that is not a SHA-256", async () => {
-    const blobs = setup();
-    expect(() => blobs.head("../../etc/passwd")).toThrow();
   });
 });

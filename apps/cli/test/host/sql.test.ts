@@ -21,15 +21,17 @@ afterEach(() => {
 const values = () => sql.all<{ v: string }>("SELECT v FROM t ORDER BY rowid").map((r) => r.v);
 
 describe("Sql adapter", () => {
-  test("runs, reads and sets the pragmas", () => {
+  test("runs, reads, sets the pragmas and enforces foreign keys", () => {
     setup();
     sql.run("INSERT INTO t (v) VALUES (?)", "a");
     expect(values()).toEqual(["a"]);
     expect(sql.all("PRAGMA journal_mode")).toEqual([{ journal_mode: "wal" }]);
-    expect(sql.all("PRAGMA foreign_keys")).toEqual([{ foreign_keys: 1 }]);
+    sql.run("CREATE TABLE p (id INTEGER PRIMARY KEY)");
+    sql.run("CREATE TABLE c (p INTEGER NOT NULL REFERENCES p(id))");
+    expect(() => sql.run("INSERT INTO c (p) VALUES (1)")).toThrow();
   });
 
-  test("nested transactions roll back together when the outer one fails", () => {
+  test("nested transactions: an outer failure undoes them all, a caught inner one only itself", () => {
     setup();
     expect(() =>
       sql.transaction(() => {
@@ -39,10 +41,8 @@ describe("Sql adapter", () => {
       }),
     ).toThrow("boom");
     expect(values()).toEqual([]);
-  });
 
-  test("a failed inner transaction that is caught undoes only its own work", () => {
-    setup();
+    // A failed inner transaction that is caught undoes only its own work.
     const result = sql.transaction(() => {
       sql.run("INSERT INTO t (v) VALUES ('outer')");
       try {
@@ -61,13 +61,6 @@ describe("Sql adapter", () => {
     // The adapter is usable afterwards.
     sql.transaction(() => sql.run("INSERT INTO t (v) VALUES ('after')"));
     expect(values()).toEqual(["outer", "again", "after"]);
-  });
-
-  test("foreign keys are enforced", () => {
-    setup();
-    sql.run("CREATE TABLE p (id INTEGER PRIMARY KEY)");
-    sql.run("CREATE TABLE c (p INTEGER NOT NULL REFERENCES p(id))");
-    expect(() => sql.run("INSERT INTO c (p) VALUES (1)")).toThrow();
   });
 
   test("two processes do not lose an update", async () => {

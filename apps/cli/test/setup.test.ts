@@ -21,6 +21,8 @@ describe("the paragraph", () => {
   test("SETUP.md gives the canonical paragraph from recipes/README.md word for word", () => {
     expect(canonical).toStartWith("When you have made something a person must judge");
     expect(quotes(read("SETUP.md"))[0]).toBe(canonical);
+    // Short enough to be read whole.
+    expect(read("SETUP.md").split("\n").length).toBeLessThan(130);
   });
 
   for (const [tool, file] of [
@@ -34,8 +36,4 @@ describe("the paragraph", () => {
       expect(quotes(read("SETUP.md"))).toContain(wake);
     });
   }
-
-  test("SETUP.md stays short enough to be read whole", () => {
-    expect(read("SETUP.md").split("\n").length).toBeLessThan(130);
-  });
 });
