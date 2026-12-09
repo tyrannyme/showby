@@ -328,18 +328,14 @@ function HeldAsk({
                   type="submit"
                   disabled={busy || (giving && !reason.trim())}
                   className={cn(
-                    "press flex min-h-12 items-center justify-center gap-2 rounded-lg border text-[15px] font-semibold disabled:cursor-progress",
+                    "press flex min-h-12 items-center justify-center gap-2 rounded-lg border text-[15px] font-semibold disabled:cursor-progress [&_svg]:size-[17px]",
                     !busy && "disabled:border-dashed disabled:opacity-40",
                     giving
                       ? "border-danger/70 bg-transparent text-danger"
                       : "border-key bg-key text-key-foreground",
                   )}
                 >
-                  {giving ? (
-                    <CornerUpLeft className="size-[17px]" />
-                  ) : (
-                    <Check className="size-[17px]" />
-                  )}
+                  {giving ? <CornerUpLeft /> : <Check />}
                   {giving ? "Return with this reason" : "Release with this question"}
                 </button>
               </form>
@@ -380,24 +376,23 @@ function HeldAsk({
                   Release to the queue
                 </button>
                 <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openHere("reword")}
-                    disabled={busy}
-                    className="answer press flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-lg border border-line bg-raised text-[15px] disabled:cursor-progress"
-                  >
-                    <Pencil className="size-[17px]" />
-                    Reword
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openHere("return")}
-                    disabled={busy}
-                    className="answer press flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-lg border border-danger/70 text-[15px] text-danger disabled:cursor-progress"
-                  >
-                    <CornerUpLeft className="size-[17px]" />
-                    Return
-                  </button>
+                  {(["reword", "return"] as const).map((next) => (
+                    <button
+                      key={next}
+                      type="button"
+                      onClick={() => openHere(next)}
+                      disabled={busy}
+                      className={cn(
+                        "answer press flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-lg border text-[15px] disabled:cursor-progress [&_svg]:size-[17px]",
+                        next === "reword"
+                          ? "border-line bg-raised"
+                          : "border-danger/70 text-danger",
+                      )}
+                    >
+                      {next === "reword" ? <Pencil /> : <CornerUpLeft />}
+                      {next === "reword" ? "Reword" : "Return"}
+                    </button>
+                  ))}
                 </div>
               </Panel>
             </div>

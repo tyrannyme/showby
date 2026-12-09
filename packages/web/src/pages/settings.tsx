@@ -46,7 +46,6 @@ import { setPreviewTheme } from "@/lib/use-theme";
 import { usePluginStatus } from "@/plugins";
 import { EmptySection } from "@/components/empty-settings";
 
-/** The parts of Settings the deck opens as pages of their own. */
 const PARTS = {
   devices: "Devices",
   device: "Notifications",
@@ -175,11 +174,10 @@ function PaceSection({ admin }: { admin: boolean }) {
     },
   });
   if (!value) return null;
-  const change = setDraft;
   const addLane = () => {
     const pattern = lane.trim();
     if (!pattern || value.heldLanes.includes(pattern)) return;
-    change({ ...value, heldLanes: [...value.heldLanes, pattern] });
+    setDraft({ ...value, heldLanes: [...value.heldLanes, pattern] });
     setLane("");
   };
 
@@ -205,7 +203,7 @@ function PaceSection({ admin }: { admin: boolean }) {
                   }
                   onChange={(event) => {
                     const v = Number(event.target.value);
-                    change(
+                    setDraft(
                       priced
                         ? { ...value, price: { ...value.price, [key]: v } }
                         : { ...value, [key]: v },
@@ -232,7 +230,7 @@ function PaceSection({ admin }: { admin: boolean }) {
                   type="button"
                   className="text-xs text-dim hover:text-foreground"
                   onClick={() =>
-                    change({ ...value, heldLanes: value.heldLanes.filter((p) => p !== pattern) })
+                    setDraft({ ...value, heldLanes: value.heldLanes.filter((p) => p !== pattern) })
                   }
                 >
                   Remove
@@ -284,6 +282,12 @@ function PaceSection({ admin }: { admin: boolean }) {
   );
 }
 
+const FOLLOW = [
+  { id: "system", name: "the system", scheme: "" },
+  { id: "light", name: "always light", scheme: "" },
+  { id: "dark", name: "always dark", scheme: "" },
+];
+
 function ThemesSection({ admin }: { admin: boolean }) {
   const settings = useSettings();
   const themes = useThemes();
@@ -302,37 +306,19 @@ function ThemesSection({ admin }: { admin: boolean }) {
     <Section title="Themes" note="Colours, type and spacing. A theme never changes the layout.">
       {choice && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <label className="flex flex-col gap-1 text-xs text-dim">
-            Follow
-            <select
-              disabled={!admin}
-              value={choice.follow}
-              onChange={(event) =>
-                setChoice.mutate({
-                  ...choice,
-                  follow: event.target.value as Settings["theme"]["follow"],
-                })
-              }
-              className="h-9 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
-            >
-              <option value="system">the system</option>
-              <option value="light">always light</option>
-              <option value="dark">always dark</option>
-            </select>
-          </label>
-          {(["light", "dark"] as const).map((scheme) => (
-            <label key={scheme} className="flex flex-col gap-1 text-xs text-dim">
-              {scheme === "light" ? "Light theme" : "Dark theme"}
+          {(["follow", "light", "dark"] as const).map((key) => (
+            <label key={key} className="flex flex-col gap-1 text-xs text-dim">
+              {key === "follow" ? "Follow" : key === "light" ? "Light theme" : "Dark theme"}
               <select
                 disabled={!admin}
-                value={choice[scheme]}
-                onChange={(event) => setChoice.mutate({ ...choice, [scheme]: event.target.value })}
+                value={choice[key]}
+                onChange={(event) => setChoice.mutate({ ...choice, [key]: event.target.value })}
                 className="h-9 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
               >
-                {all.map((theme) => (
+                {(key === "follow" ? FOLLOW : all).map((theme) => (
                   <option key={theme.id} value={theme.id}>
                     {theme.name}
-                    {theme.scheme !== scheme ? ` (${theme.scheme})` : ""}
+                    {key !== "follow" && theme.scheme !== key ? ` (${theme.scheme})` : ""}
                   </option>
                 ))}
               </select>
@@ -675,7 +661,6 @@ function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
   );
 }
 
-/** Where a token may ask: its project and lane patterns, or everywhere. */
 function TokenLimits({ token }: { token: Token }) {
   const limits = limitsOf(token);
   if (limits) return <span className="font-mono text-xs text-dim">{limits}</span>;
@@ -787,7 +772,6 @@ function PluginMaker({ enabled, madeBy }: { enabled: boolean; madeBy: unknown })
   return maker ? <span className="text-xs text-dim">installed or changed {maker}</span> : null;
 }
 
-/** Short words for where notifications stand, when they cannot simply be switched. */
 const STATE_HINT: Record<string, string> = {
   insecure: "Need a secure (HTTPS) address",
   "install-first": "Install Showby first",
@@ -795,7 +779,6 @@ const STATE_HINT: Record<string, string> = {
   blocked: "Blocked in this browser",
 };
 
-/** Settings on a phone: grouped rows, this device first; each part opens its own page. */
 function DeckSettings() {
   const me = useMe();
   const admin = can(me.data?.scopes, "admin");
@@ -943,7 +926,6 @@ function DeckSettings() {
   );
 }
 
-/** The deck's way into Devices: this device, signing in another, passkeys, every device. */
 function DeckSigningIn({ me, admin }: { me: Me; admin: boolean }) {
   const sessions = useSessions(admin);
   const passkeys = usePasskeys(admin);

@@ -98,6 +98,22 @@ export function RecordPage() {
   const names = (projects.data ?? []).map((project) => project.name).toSorted();
   // A project named in the address but not (yet) listed still shows as chosen.
   if (filters.project && !names.includes(filters.project)) names.push(filters.project);
+  const pickState = (event: React.ChangeEvent<HTMLSelectElement>) =>
+    apply({ state: (event.target.value || undefined) as Ask["state"] | undefined });
+  const older = list.hasNextPage && (
+    <button
+      type="button"
+      onClick={() => void list.fetchNextPage()}
+      disabled={list.isFetchingNextPage}
+      className={
+        deck
+          ? "m-4 min-h-11 rounded-lg border border-line bg-raised px-4"
+          : "self-start rounded-md border border-line bg-raised px-3 py-1.5 hover:border-dim"
+      }
+    >
+      {list.isFetchingNextPage ? "Loading…" : "Older asks"}
+    </button>
+  );
 
   if (deck) {
     const searched =
@@ -152,9 +168,7 @@ export function RecordPage() {
             <select
               aria-label="State"
               value={filters.state ?? ""}
-              onChange={(event) =>
-                apply({ state: (event.target.value || undefined) as Ask["state"] | undefined })
-              }
+              onChange={pickState}
               className="absolute inset-0 opacity-0"
             >
               <option value="">any</option>
@@ -191,16 +205,7 @@ export function RecordPage() {
               </li>
             ))}
           </ul>
-          {list.hasNextPage && (
-            <button
-              type="button"
-              onClick={() => void list.fetchNextPage()}
-              disabled={list.isFetchingNextPage}
-              className="m-4 min-h-11 rounded-lg border border-line bg-raised px-4"
-            >
-              {list.isFetchingNextPage ? "Loading…" : "Older asks"}
-            </button>
-          )}
+          {older}
         </div>
       </>
     );
@@ -252,9 +257,7 @@ export function RecordPage() {
               State
               <select
                 value={filters.state ?? ""}
-                onChange={(event) =>
-                  apply({ state: (event.target.value || undefined) as Ask["state"] | undefined })
-                }
+                onChange={pickState}
                 className="h-9 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
               >
                 <option value="">any</option>
@@ -328,16 +331,7 @@ export function RecordPage() {
             </tbody>
           </table>
           {list.isSuccess && asks.length === 0 && <p className="text-dim">No asks match.</p>}
-          {list.hasNextPage && (
-            <button
-              type="button"
-              onClick={() => void list.fetchNextPage()}
-              disabled={list.isFetchingNextPage}
-              className="self-start rounded-md border border-line bg-raised px-3 py-1.5 hover:border-dim"
-            >
-              {list.isFetchingNextPage ? "Loading…" : "Older asks"}
-            </button>
-          )}
+          {older}
         </div>
       </div>
     </>
