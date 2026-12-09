@@ -1,15 +1,7 @@
-// The browser tab shows what waits for the person: the icon gets a dot
-// and the title a count, "(3) Showby", from the same count as the app icon's
-// badge and notifications (badgeCount), so they never disagree.
-//
-// Why a dot and not a number: a browser draws the tab icon at 16 CSS pixels
-// whatever sizes the page offers, and when the icon links change at run time it
-// picks one of them (Chrome takes the SVG) rather than one per screen density.
-// A digit in a 16 pixel square is unreadable, so the icon says "something is
-// waiting" and the title says how many; pinned and narrow tabs show the dot,
-// wide ones and screen readers get the number.
-//
-// The pure part (what to show) is tested; `showTabBadge` puts it on the page.
+// The browser tab shows what waits: a dot on the icon and a count in the
+// title, "(3) Showby", from the same count as the app badge (badgeCount).
+// A dot, not a digit: a tab icon is drawn at 16 CSS pixels whatever sizes are
+// offered, where a digit is unreadable; the title says how many.
 
 export const TITLE = "Showby";
 
@@ -29,10 +21,8 @@ export function tabIcon(count: number | null): TabIcon {
 const ICON = `<rect width="512" height="512" fill="#181818"/><rect x="64" y="64" width="384" height="384" rx="64" fill="#f0b429"/><g fill="#181818"><rect x="160" y="128" width="64" height="64"/><rect x="224" y="128" width="64" height="224"/><rect x="160" y="320" width="192" height="64"/></g>`;
 
 /**
- * The dot: red, which neither the amber key nor a dark or light tab strip is,
- * with a one pixel dark ring at 16 px so it separates from the amber it sits
- * on. Its centre is on a pixel corner, so at 16 px it covers whole pixels: a
- * 6 pixel red disc in an 8 pixel dark one, in the top right corner.
+ * The dot: red, unlike the amber key or any tab strip, in a one pixel dark
+ * ring, centred on a pixel corner so at 16 px it covers whole pixels.
  */
 export const DOT_COLOUR = "#ef4444";
 const DOT = `<circle cx="384" cy="128" r="128" fill="#181818"/><circle cx="384" cy="128" r="96" fill="${DOT_COLOUR}"/>`;
@@ -42,17 +32,10 @@ export function tabIconSvg(icon: TabIcon): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${ICON}${icon === "dot" ? DOT : ""}</svg>`;
 }
 
-export function svgDataUrl(svg: string): string {
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
 let shown: TabIcon = "plain";
 let plainHrefs: Map<HTMLLinkElement, string> | undefined;
 
-/**
- * Show the count on the tab: null when it cannot be known (signed out,
- * closed, offline, or not loaded), which shows the plain icon and title.
- */
+/** Show the count on the tab; null when it is not known shows the plain icon and title. */
 export function showTabBadge(count: number | null) {
   if (typeof document === "undefined") return;
   const title = tabTitle(count);
@@ -66,8 +49,7 @@ export function showTabBadge(count: number | null) {
     for (const [link, href] of plainHrefs) link.href = href;
     return;
   }
-  const svg = tabIconSvg(icon);
-  const url = svgDataUrl(svg);
+  const url = `data:image/svg+xml,${encodeURIComponent(tabIconSvg(icon))}`;
   for (const link of links) {
     if (link.type === "image/svg+xml") link.href = url;
   }

@@ -1,11 +1,7 @@
-// Whether the person is actually at this page. An open tab, or a window
-// visible on another monitor, is not someone looking at the queue: the page
-// counts only while it is visible, its window has focus, and the person used
-// it (a pointer move, a key, a touch, a scroll or a click) within the idle
-// limit. While that holds it says "here" on the live socket, at once and then
-// every beat; when it stops holding it says "away" once and then nothing, so
-// an idle page never wakes the server. The live socket itself stays open while
-// the page is visible (live.ts); only this changes.
+// Whether the person is actually at this page: visible, focused, and used
+// within the idle limit, since an open tab is not someone looking. While that
+// holds it says "here" on the live socket, at once and every beat; when it
+// stops it says "away" once and then nothing, so an idle page never wakes the server.
 import { type LiveBeat, PRESENCE } from "@showby/protocol";
 
 export interface PresenceLimits {

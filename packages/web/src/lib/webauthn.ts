@@ -1,7 +1,6 @@
-// Passkeys on the page: the server's options as the browser wants them,
-// the browser's answer as the server wants it, and what to say when it fails.
-// Every buffer travels as base64url without padding. Pure, apart from the
-// facts it is handed, so it is tested without a browser.
+// Passkeys on the page: the server's options as the browser wants them, the
+// browser's answer as the server wants it (buffers as unpadded base64url), and
+// what to say when it fails. Pure, so it is tested without a browser.
 import {
   type PasskeyAssertion,
   type PasskeyCreationOptions,
@@ -34,6 +33,15 @@ export function fromBase64url(text: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+type Listed = PasskeyRequestOptions["allowCredentials"];
+
+const credentials = (list: Listed): PublicKeyCredentialDescriptor[] =>
+  list.map((each) => ({
+    type: each.type,
+    id: fromBase64url(each.id),
+    ...(each.transports ? { transports: each.transports as AuthenticatorTransport[] } : {}),
+  }));
+
 /** The server's options for adding a passkey, ready for navigator.credentials.create. */
 export function creationOptions(
   options: PasskeyCreationOptions,
@@ -46,18 +54,11 @@ export function creationOptions(
       name: options.user.name,
       displayName: options.user.displayName,
     },
-    pubKeyCredParams: options.pubKeyCredParams.map((param) => ({
-      type: param.type,
-      alg: param.alg,
-    })),
+    pubKeyCredParams: options.pubKeyCredParams.map(({ type, alg }) => ({ type, alg })),
     timeout: options.timeout,
     attestation: options.attestation,
     authenticatorSelection: { ...options.authenticatorSelection },
-    excludeCredentials: options.excludeCredentials.map((each) => ({
-      type: each.type,
-      id: fromBase64url(each.id),
-      ...(each.transports ? { transports: each.transports as AuthenticatorTransport[] } : {}),
-    })),
+    excludeCredentials: credentials(options.excludeCredentials),
   };
 }
 
@@ -68,11 +69,7 @@ export function requestOptions(options: PasskeyRequestOptions): PublicKeyCredent
     rpId: options.rpId,
     timeout: options.timeout,
     userVerification: options.userVerification,
-    allowCredentials: options.allowCredentials.map((each) => ({
-      type: each.type,
-      id: fromBase64url(each.id),
-      ...(each.transports ? { transports: each.transports as AuthenticatorTransport[] } : {}),
-    })),
+    allowCredentials: credentials(options.allowCredentials),
   };
 }
 

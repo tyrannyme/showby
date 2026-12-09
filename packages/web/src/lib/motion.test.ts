@@ -4,7 +4,7 @@ import {
   dragOffset,
   FRICTION,
   inputOf,
-  inputTracker,
+  lastInput,
   parseDuration,
   releaseSpeed,
   shouldDismiss,
@@ -29,23 +29,8 @@ describe("which input drove a change", () => {
     expect(inputOf({ type: "keyup" })).toBeNull();
   });
 
-  test("the tracker starts on the keyboard, so nothing moves before the person does anything", () => {
-    const tracker = inputTracker();
-    expect(tracker.last).toBe("keyboard");
-  });
-
-  test("the tracker keeps the last kind and says when it changed", () => {
-    const tracker = inputTracker();
-    expect(tracker.take({ type: "pointerdown", pointerType: "touch" })).toBe(true);
-    expect(tracker.last).toBe("touch");
-    // The click that follows a tap says nothing new.
-    expect(tracker.take({ type: "click", detail: 1 })).toBe(false);
-    expect(tracker.last).toBe("touch");
-    expect(tracker.take({ type: "keydown" })).toBe(true);
-    expect(tracker.take({ type: "keydown" })).toBe(false);
-    expect(tracker.last).toBe("keyboard");
-    tracker.take({ type: "pointerdown", pointerType: "mouse" });
-    expect(tracker.last).toBe("pointer");
+  test("before the person does anything, the keyboard: nothing moves", () => {
+    expect(lastInput()).toBe("keyboard");
   });
 });
 

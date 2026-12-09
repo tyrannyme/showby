@@ -1,15 +1,9 @@
-// The service worker, built to /sw.js by vite.config.ts. It keeps the app
-// shell for offline use, shows push notifications, opens the page a
-// notification points at, and keeps the app icon's badge.
-//
-// It never answers /api or /plugins: the queue must always be live, and takes
-// can be private and large.
-//
-// Updates: a new build's worker takes over at once (skipWaiting, then
-// clients.claim). Every precached file is hashed except index.html, which is
-// fetched from the network first, so an open page keeps working on the files
-// it loaded while the next navigation gets the new build. The page sees the
-// change of controller and reloads itself when that loses nothing (lib/pwa.ts).
+// The service worker, built to /sw.js by vite.config.ts: the app shell for
+// offline use, push notifications and the app badge. It never answers /api or
+// /plugins: the queue must be live, and takes can be private and large.
+// A new build's worker takes over at once; index.html comes from the network
+// first and every other kept file is hashed, so an open page keeps its files
+// and reloads itself when that loses nothing (lib/pwa.ts).
 /// <reference lib="webworker" />
 import {
   base64UrlToBytes,
@@ -92,7 +86,7 @@ self.addEventListener("push", (event) => {
       try {
         data = event.data?.json();
       } catch {
-        data = undefined;
+        // Unreadable: the notification still shows (notificationFor).
       }
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const focused = windows.some((client) => client.focused);
@@ -111,16 +105,10 @@ self.addEventListener("push", (event) => {
 });
 
 async function setBadge(count: number) {
-  const nav = self.navigator as WorkerNavigator & {
-    setAppBadge?: (count?: number) => Promise<void>;
-    clearAppBadge?: () => Promise<void>;
-  };
-  try {
-    if (count > 0) await nav.setAppBadge?.(count);
-    else await nav.clearAppBadge?.();
-  } catch {
-    // Not allowed here; the page sets it when it opens.
-  }
+  // Refused here, the page sets it when it opens.
+  await (count > 0 ? self.navigator.setAppBadge?.(count) : self.navigator.clearAppBadge?.())?.catch(
+    () => {},
+  );
 }
 
 self.addEventListener("notificationclick", (event) => {

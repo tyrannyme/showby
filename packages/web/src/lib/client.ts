@@ -1,11 +1,7 @@
-// The page's one way to the data: the same client every program uses, plus the
-// feed of events, woken by the /api/live socket, which is held while the page
-// is open, shown or hidden (live.ts), and which carries this page's "here" beats while
-// the person is actually at it (presence.ts). With `?mock` in the address
-// the page runs on sample data instead (for demos and screenshots):
-// `?mock` on the person's own machine, `?mock=remote` signed in on a remote
-// Showby, `?mock=signed-out` at the sign-in screen, `?mock=empty` with
-// nothing in front, to show the empty queue and its backdrop.
+// The page's one way to the data: the client every program uses, plus the feed
+// of events, woken by the /api/live socket (live.ts), which also carries this
+// page's "here" beats (presence.ts). `?mock[=remote|signed-out|empty]` runs the
+// page on sample data instead (mock.ts), for demos and screenshots.
 import { createClient, PATHS, type ShowbyClient, type ShowbyEvent } from "@showby/protocol";
 import { createAccessWatch } from "./access.ts";
 import { type LivePhase, type LiveSignal, stepLive } from "./live.ts";
@@ -19,7 +15,7 @@ import {
   stepPresence,
 } from "./presence.ts";
 
-/** The beat and idle limit; a test build shortens them with VITE_SHOWBY_BEAT_MS and VITE_SHOWBY_IDLE_MS. */
+/** A test build shortens these with VITE_SHOWBY_BEAT_MS and VITE_SHOWBY_IDLE_MS. */
 const presenceLimits: PresenceLimits = {
   beatMs: Number(import.meta.env.VITE_SHOWBY_BEAT_MS) || PRESENCE_LIMITS.beatMs,
   idleMs: Number(import.meta.env.VITE_SHOWBY_IDLE_MS) || PRESENCE_LIMITS.idleMs,

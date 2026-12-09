@@ -6,7 +6,7 @@
 import { ShowbyError, type PushDevice } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { client, mock } from "./client.ts";
-import { queryClient } from "./data.ts";
+import { keep, kept, queryClient } from "./data.ts";
 import {
   base64UrlToBytes,
   deviceLabel,
@@ -39,60 +39,23 @@ const LOST_KEY = mock ? "showby.mock.pushLost" : "showby.pushLost";
 
 /** The id the server gave this device's subscription, to mark it in the list. */
 export function thisDeviceId(): number | undefined {
-  try {
-    const id = Number(localStorage.getItem(DEVICE_KEY));
-    return id > 0 ? id : undefined;
-  } catch {
-    return undefined;
-  }
+  const id = Number(kept(DEVICE_KEY));
+  return id > 0 ? id : undefined;
 }
 
 function rememberDevice(device: { id: number; endpoint: string } | null) {
-  try {
-    if (device === null) {
-      localStorage.removeItem(DEVICE_KEY);
-      localStorage.removeItem(ENDPOINT_KEY);
-    } else {
-      localStorage.setItem(DEVICE_KEY, String(device.id));
-      localStorage.setItem(ENDPOINT_KEY, device.endpoint);
-    }
-  } catch {
-    // Storage is off; the list just cannot say which one is this.
-  }
-}
-
-function sentEndpoint(): string | null {
-  try {
-    return localStorage.getItem(ENDPOINT_KEY);
-  } catch {
-    return null;
-  }
+  keep(DEVICE_KEY, device && String(device.id));
+  keep(ENDPOINT_KEY, device && device.endpoint);
 }
 
 /** True when notifications stopped reaching this device and it should offer to turn them on again. */
 export function pushLost(): boolean {
-  try {
-    return localStorage.getItem(LOST_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return kept(LOST_KEY) === "1";
 }
 
 /** Forget that notifications were lost here: turned on again, off, or dismissed. */
 export function forgetLost() {
-  try {
-    localStorage.removeItem(LOST_KEY);
-  } catch {
-    // Nothing kept.
-  }
-}
-
-function markLost() {
-  try {
-    localStorage.setItem(LOST_KEY, "1");
-  } catch {
-    // The page just says "off" without the reason.
-  }
+  keep(LOST_KEY, null);
 }
 
 export function label(): string {
@@ -133,7 +96,7 @@ async function register(held: PushSubscription): Promise<PushDevice> {
  */
 async function sync(): Promise<void> {
   const held = await subscription().catch(() => null);
-  const sent = sentEndpoint();
+  const sent = kept(ENDPOINT_KEY);
   if (!held && !sent) return;
   const plan = syncPlan({
     held: held?.endpoint ?? null,
@@ -143,7 +106,7 @@ async function sync(): Promise<void> {
   if (plan.drop) {
     await held?.unsubscribe().catch(() => false);
     rememberDevice(null);
-    markLost();
+    keep(LOST_KEY, "1");
   }
   if (plan.register && held) await register(held);
   if (plan.forget) {
@@ -203,21 +166,6 @@ function refresh() {
   void queryClient.invalidateQueries({ queryKey: ["push"] });
 }
 
-function within<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) =>
-      setTimeout(
-        () =>
-          reject(
-            new ShowbyError("unreachable", message, { hint: "Reload the page and try again." }),
-          ),
-        ms,
-      ),
-    ),
-  ]);
-}
-
 /**
  * Ask for permission, subscribe with the server's key, and tell the server.
  * Call it straight from a tap: browsers allow the permission prompt only then.
@@ -247,11 +195,13 @@ export async function turnOn(): Promise<PushDevice> {
       forgetLost();
       return device;
     }
-    const registration = await within(
-      navigator.serviceWorker.ready,
-      10_000,
-      "The page's service worker did not start.",
-    );
+    const stalled = new Promise<never>((_, reject) => {
+      const error = new ShowbyError("unreachable", "The page's service worker did not start.", {
+        hint: "Reload the page and try again.",
+      });
+      setTimeout(() => reject(error), 10_000);
+    });
+    const registration = await Promise.race([navigator.serviceWorker.ready, stalled]);
     const key = base64UrlToBytes((await client.pushKey()).publicKey);
     let current = await registration.pushManager.getSubscription();
     // One made for another key (the server's changed), or one the server
@@ -259,7 +209,9 @@ export async function turnOn(): Promise<PushDevice> {
     const old = current?.options.applicationServerKey;
     const plan = turnOnPlan(
       current ? { endpoint: current.endpoint, keyMatches: !old || sameBytes(old, key) } : null,
-      current !== null && current.endpoint === sentEndpoint() && (await serverRecord()) === "gone",
+      current !== null &&
+        current.endpoint === kept(ENDPOINT_KEY) &&
+        (await serverRecord()) === "gone",
     );
     if (current && plan.unsubscribe) await current.unsubscribe();
     if (!current || plan.subscribe) {
