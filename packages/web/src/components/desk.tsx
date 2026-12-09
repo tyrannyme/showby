@@ -11,7 +11,7 @@ import { hasClock } from "@/lib/queue-view";
 import { useSize } from "@/lib/use-layout";
 import { motionMs } from "@/lib/motion";
 import { useChangedBy, usePresence } from "@/lib/use-motion";
-import { defaultAspect, setDeck, useDeckState } from "./deck";
+import { defaultAspect, noFiles, setDeck, useDeckState } from "./deck";
 import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
@@ -267,26 +267,7 @@ function tabLetter(ask: Ask, index: number): string {
 const LABEL = 26;
 const GAP = 10;
 
-export function DeskTake(props: {
-  stage: StageState;
-  onDuration?: (index: number, seconds: number) => void;
-}) {
-  if (props.stage.ask.files.length === 0) return <NoFiles ask={props.stage.ask} />;
-  return <DeskTakeFiles {...props} />;
-}
-
-function NoFiles({ ask }: { ask: Ask }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-stage px-10 text-center">
-      <p className="max-w-[36ch] text-2xl leading-snug text-balance">{ask.question}</p>
-      <p className="text-sm text-dim">
-        {ask.kind === "fyi" ? "Nothing to answer." : "No files: answer from the words alone."}
-      </p>
-    </div>
-  );
-}
-
-function DeskTakeFiles({
+export function DeskTake({
   stage,
   onDuration,
 }: {
@@ -297,6 +278,14 @@ function DeskTakeFiles({
   const room = useRef<HTMLDivElement>(null);
   const size = useSize(room);
   const [shapes, onShape] = useShapes(ask);
+  if (ask.files.length === 0) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-stage px-10 text-center">
+        <p className="max-w-[36ch] text-2xl leading-snug text-balance">{ask.question}</p>
+        <p className="text-sm text-dim">{noFiles(ask)}</p>
+      </div>
+    );
+  }
   const n = ask.files.length;
   const several = n > 1;
   const side = several && stage.layout === "side";

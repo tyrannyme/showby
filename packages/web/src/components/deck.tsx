@@ -430,20 +430,10 @@ function DeckTransport({ transport }: { transport: Transport }) {
 }
 
 /** The take at full width and its own shape, with its transport, facts and file tabs under it. */
-export function DeckStage(props: Parameters<typeof DeckStageFiles>[0]) {
-  if (props.stage.ask.files.length === 0) {
-    return (
-      <div className="flex min-h-16 shrink-0 items-center justify-center bg-stage px-4 text-[13px] text-dim">
-        {props.stage.ask.kind === "fyi"
-          ? "Nothing to answer."
-          : "No files: answer from the words alone."}
-      </div>
-    );
-  }
-  return <DeckStageFiles {...props} />;
-}
+export const noFiles = (ask: Ask) =>
+  ask.kind === "fyi" ? "Nothing to answer." : "No files: answer from the words alone.";
 
-function DeckStageFiles({
+export function DeckStage({
   stage,
   limit,
   sideways,
@@ -464,6 +454,13 @@ function DeckStageFiles({
   const [shapes, onShape] = useShapes(ask);
   const [held, setHeld] = useState<number | null>(null);
   const [pageWidth, setPageWidth] = useState(DESK_PAGE);
+  if (ask.files.length === 0) {
+    return (
+      <div className="flex min-h-16 shrink-0 items-center justify-center bg-stage px-4 text-[13px] text-dim">
+        {noFiles(ask)}
+      </div>
+    );
+  }
   const several = ask.files.length > 1;
   const side = several && stage.layout === "side";
   const shown = held ?? stage.focus;
