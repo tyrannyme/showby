@@ -48,7 +48,6 @@ function subscribeRoot(listener: () => void) {
   return () => observer.disconnect();
 }
 
-/** The scheme the page is in now, and a key that changes with any theme change. */
 function rootKey(): string {
   const root = document.documentElement;
   return `${root.dataset.scheme ?? "dark"}|${root.dataset.theme ?? ""}|${root.getAttribute("style") ?? ""}`;
@@ -130,12 +129,8 @@ function samplePixels(
 
 export type BackdropLook = ReturnType<typeof useBackdropLook>;
 
-/**
- * How a backdrop is drawn in an area: crisp or smooth pixels, and the scrim that
- * keeps the words readable. Until the picture is read, the scrim that works over any picture.
- */
+/** Until the picture is read, the scrim is one that works over any picture. */
 function useBackdropLook(backdrop: Backdrop | undefined, area: Size, box: Box | null) {
-  // Drawn again on any change of theme, not only of the scheme.
   const scheme = useScheme();
   const style = getComputedStyle(document.documentElement);
   const read = (name: string, fallback: string): Rgba =>
@@ -203,14 +198,12 @@ function useBackdropLook(backdrop: Backdrop | undefined, area: Size, box: Box | 
   return { natural, rendering, scrim, needed, contrast };
 }
 
-// action: a way out, as for a paused project, under the line.
 export type SceneWords = { headline: string; line: React.ReactNode; action?: React.ReactNode };
 
 export function personWords(page: EmptyPage | undefined) {
   return { headline: page?.headline ?? EMPTY_HEADLINE, line: page?.line ?? EMPTY_LINE };
 }
 
-/** Where a take would be, when nothing waits: the backdrop edge to edge, the scrim, the words. */
 export function EmptyScene({
   backdrop,
   words,
@@ -225,13 +218,11 @@ export function EmptyScene({
   backdrop: Backdrop | undefined;
   words: SceneWords;
   deck?: boolean;
-  /** The words rise into place as the queue's empty room appears. */
   rise?: boolean;
   below?: React.ReactNode;
   className?: string;
   /** Space kept clear at the bottom, as for the deck's list peeking up: a CSS length. */
   footer?: number | string;
-  /** What scrolls up over the picture after the words, with the words and the scrim. */
   after?: React.ReactNode;
   onLook?: (look: BackdropLook) => void;
 }) {
@@ -249,7 +240,6 @@ export function EmptyScene({
         }
       : null;
   const look = useBackdropLook(backdrop, area, box);
-  // The backdrop fades in once it has loaded, rather than popping in late.
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const lookKey = `${look.scrim}|${look.contrast}|${look.rendering}|${look.needed}`;
   useEffect(() => {

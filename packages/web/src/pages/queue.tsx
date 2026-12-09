@@ -334,7 +334,6 @@ function useEmptyWords(screen: QueueScreen) {
   );
 }
 
-/** What both sets of answers work with: the ask, the line being written, and the ways to answer. */
 function useAnswers(
   ask: Ask,
   draft: string,
@@ -420,12 +419,10 @@ function AskScreen({
   arrivedBy?: InputKind;
   /** It arrived into the empty room: the whole screen comes up. */
   fromEmpty: boolean;
-  /** The desk's column: the focus and the last thing said, under its top. */
   top: React.ReactNode;
 }) {
   const a = useAnswers(ask, draft, onDraft, onAnswer);
   const { stage, input, text, choose, none, notNow } = a;
-  // How it came: decided once, as it arrives.
   const [entry] = useState(() =>
     fromEmpty ? "room" : arrivedBy && arrivedBy !== "keyboard" ? "pointer" : null,
   );
@@ -530,10 +527,6 @@ function AskScreen({
   );
 }
 
-/**
- * A full-width row per choice: the letter in the accent (on the desk, as a key
- * cap), the name, and, with several files, the file it names.
- */
 function Choices({ a, desk, compact }: { a: Answers; desk?: boolean; compact?: boolean }) {
   const { ask, stage } = a;
   return ask.choices.map((choice, index) => {
@@ -589,11 +582,7 @@ function Choices({ a, desk, compact }: { a: Answers; desk?: boolean; compact?: b
   });
 }
 
-/**
- * The answer's field: one line, as a line reads, until the text breaks or
- * wraps, then a box that grows with it up to `lines` and scrolls past that.
- * Enter sends (the page's keys); Shift+Enter breaks the line.
- */
+/** One line until the text breaks or wraps, then a box growing up to `lines`. Shift+Enter breaks the line. */
 function LineField({
   a,
   lines,
@@ -648,7 +637,6 @@ function LineField({
 /** Keeps the field focused while a button under the thumb is pressed. */
 const keepFocus = (event: React.PointerEvent | React.MouseEvent) => event.preventDefault();
 
-/** The desk's answers, at the foot of the column, with "? all keys" under them. */
 function DeskAnswers({ a }: { a: Answers }) {
   const { ask, busy, typing, tapped, pressed } = a;
   const choices = ask.choices.length > 0;
@@ -744,9 +732,6 @@ function DeskAnswers({ a }: { a: Answers }) {
   );
 }
 
-// ---------------------------------------------------------------- the deck (phones)
-
-/** One ask on the deck: the take on top, the question, the answers under the thumb. */
 function DeckAsk({
   a,
   screen,
@@ -773,7 +758,6 @@ function DeckAsk({
   );
 
   if (sideways) {
-    // The take on the left, filling the height; the answers in a column on the right.
     return (
       <div ref={root} className="flex min-h-0 flex-1 pb-[var(--deck-bottom)]">
         <DeckStage
@@ -808,8 +792,6 @@ function DeckAsk({
     );
   }
 
-  // What the stage may take: everything but the top bar, the answers, and
-  // enough for the question's first line.
   const stageRoom = Math.max(0, room.height - 48 - panelSize.height - (typing ? 52 : 76));
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
@@ -843,14 +825,9 @@ function DeckAsk({
   );
 }
 
-/** The width the answers keep on a phone on its side. */
 const SIDE_COLUMN = 216;
 
-/**
- * The answers under the thumb. While writing, the choices sit beside the field,
- * so a line can go with a choice. The field stays mounted throughout, so a tap
- * that focuses it opens the keyboard at once.
- */
+/** The field stays mounted throughout, so a tap that focuses it opens the keyboard at once. */
 function DeckAnswers({ a, compact }: { a: Answers; compact: boolean }) {
   const { ask, busy, typing, tapped, pressed } = a;
   const choices = ask.choices.length > 0;
@@ -981,7 +958,6 @@ function DeckAnswers({ a, compact }: { a: Answers; compact: boolean }) {
 /** How much of the deck's lists shows under the empty queue's words, as a hint to scroll. */
 const PEEK = 76;
 
-/** Nothing in front: the person's own backdrop and words, and the lists beside them. */
 function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNode }) {
   const me = useMe();
   const review = can(me.data?.scopes, "review");
@@ -1096,8 +1072,6 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
     </>
   );
   if (desk) {
-    // The desk: the backdrop and words where a take would be; the column holds
-    // the notices that no longer sit above a take, and the lists.
     return (
       <DeskFrame
         take={<EmptyScene backdrop={shown} words={words} below={<EmptyPanels />} rise />}
@@ -1119,8 +1093,6 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
       />
     );
   }
-  // The phone: the backdrop fills the screen behind the top bar, the words sit
-  // above the lists, which peek up from the bottom and scroll up over the picture.
   const clear = `calc(${PEEK}px + var(--deck-bottom, 0px))`;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
