@@ -46,7 +46,7 @@ bun install --frozen-lockfile
 bun run fmt:check   # oxfmt
 bun run lint        # oxlint
 bun run check       # tsc
-bun test
+bun run test
 ```
 
 Tests run on Linux, macOS and Windows; formatting, lint and types on Linux. `bun run fmt` fixes formatting.

@@ -13,7 +13,7 @@
     "lint": "oxlint && oxlint --react-plugin -A all -D react-hooks/rules-of-hooks",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "test": "bun test",
+    "test": "bun test --parallel",
     "dev": "bun run --filter showby dev",
     "build": "bun run --filter @showby/web build",
     "build:binary": "bun run build && bun run --filter showby build",

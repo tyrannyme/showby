@@ -27,7 +27,7 @@ bun install
 bun run fmt:check   # oxfmt
 bun run lint        # oxlint
 bun run check       # tsc
-bun test
+bun run test
 ```
 
 ## Rules
