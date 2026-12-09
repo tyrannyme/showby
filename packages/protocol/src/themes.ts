@@ -92,10 +92,6 @@ export function builtinTokens(scheme: Scheme): Record<string, string> {
 
 const BY_NAME = new Map(THEME_TOKENS.map((token) => [token.name, token]));
 
-export function themeToken(name: string): ThemeTokenInfo | undefined {
-  return BY_NAME.get(name);
-}
-
 /** Names people reach for from other systems, and the token that does that job here. */
 const LIKELY: Record<string, string> = Object.fromEntries(
   Object.entries({
@@ -131,21 +127,15 @@ function distance(a: string, b: string): number {
 
 export function nearestToken(name: string): string | undefined {
   const plain = name.replace(/^--/, "").toLowerCase();
-  if (BY_NAME.has(plain)) return plain;
-  if (LIKELY[plain]) return LIKELY[plain];
   const stripped = plain.replace(/^(color|colour|font|theme)-/, "");
-  if (BY_NAME.has(stripped)) return stripped;
-  if (LIKELY[stripped]) return LIKELY[stripped];
-  let best: string | undefined;
-  let bestDistance = Infinity;
-  for (const token of THEME_TOKENS) {
-    const d = distance(stripped, token.name);
-    if (d < bestDistance) {
-      best = token.name;
-      bestDistance = d;
-    }
+  for (const each of [plain, stripped]) {
+    if (BY_NAME.has(each)) return each;
+    if (LIKELY[each]) return LIKELY[each];
   }
-  return bestDistance <= Math.max(2, Math.floor(stripped.length / 3)) ? best : undefined;
+  const best = THEME_TOKENS.map(({ name }) => ({ name, d: distance(stripped, name) })).reduce(
+    (a, b) => (b.d < a.d ? b : a),
+  );
+  return best.d <= Math.max(2, Math.floor(stripped.length / 3)) ? best.name : undefined;
 }
 
 const LENGTH = /^(0|-?(\d+\.?\d*|\.\d+)(px|rem|em|ch|ex|vw|vh|vmin|vmax|pt|pc|cm|mm|in|q|%))$/i;
