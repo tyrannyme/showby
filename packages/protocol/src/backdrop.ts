@@ -1,13 +1,7 @@
-// The empty queue made the person's own: a backdrop picture for each
-// scheme, their own words, and the rules that keep the words readable over it.
-// The backdrop shows only when nothing waits; a take is always judged against
-// the neutral room. Pure, so the page, the command line and the tests share it.
 import { z } from "zod";
 import { contrastRatio, over, type Rgba } from "./colour.ts";
 
-/** The largest backdrop, in bytes. */
 export const BACKDROP_MAX_BYTES = 8 * 1024 * 1024;
-/** The types a backdrop may be, always decided by sniffing its bytes. No SVG. */
 export const BACKDROP_TYPES = [
   "image/png",
   "image/jpeg",
@@ -15,10 +9,8 @@ export const BACKDROP_TYPES = [
   "image/avif",
   "image/gif",
 ] as const;
-/** The limits, said the same way wherever a backdrop is refused. */
 export const BACKDROP_LIMITS = "A backdrop is a PNG, JPEG, WebP, AVIF or GIF file of at most 8 MB.";
 
-/** Where a cropped or contained picture is held: the centre, an edge or a corner. */
 export const BACKDROP_ANCHORS = [
   "center",
   "top",
@@ -38,7 +30,6 @@ export type BackdropPixels = "auto" | "crisp" | "smooth";
 export const BackdropScheme = z.enum(["dark", "light"]);
 export type BackdropScheme = z.infer<typeof BackdropScheme>;
 
-/** How a backdrop is shown. Choosing a file is enough: every option has a default. */
 export const BackdropOptions = z.object({
   fit: z.enum(["cover", "contain"]),
   anchor: z.enum(BACKDROP_ANCHORS),
@@ -67,13 +58,11 @@ export const Backdrop = BackdropOptions.extend({
 });
 export type Backdrop = z.infer<typeof Backdrop>;
 
-/** The words on the empty queue when the person has set none. */
 export const EMPTY_HEADLINE = "Nothing waits for you.";
 export const EMPTY_LINE = "New asks appear here as agents send them.";
 export const EMPTY_HEADLINE_MAX = 80;
 export const EMPTY_LINE_MAX = 160;
 
-/** One line of plain text, or null (or empty) for the built-in words. */
 const Words = (max: number) =>
   z
     .string()
@@ -87,7 +76,6 @@ export const EmptyWordsInput = z.object({
   line: Words(EMPTY_LINE_MAX).optional(),
 });
 
-/** The person's empty queue: a backdrop per scheme, and their words when set. */
 export const EmptyPage = z.object({
   dark: Backdrop.optional(),
   /** Without one, the light scheme uses the dark picture. */
@@ -107,7 +95,6 @@ export const SetBackdropInput = BackdropOptions.partial().extend({
     .optional(),
 });
 
-/** The picture for a scheme: its own, or else the dark one, which serves both. */
 export function backdropFor(page: EmptyPage | undefined, scheme: BackdropScheme) {
   if (!page) return undefined;
   return scheme === "light" ? (page.light ?? page.dark) : page.dark;
@@ -130,13 +117,11 @@ const ANCHOR_SPOT: Record<BackdropAnchor, [number, number]> = {
   "bottom-right": [1, 1],
 };
 
-/** The anchor as CSS `object-position` or `background-position`. */
 export function anchorPosition(anchor: BackdropAnchor): string {
   const [x, y] = ANCHOR_SPOT[anchor];
   return `${x * 100}% ${y * 100}%`;
 }
 
-/** Where a picture lands in an area, as CSS object-fit and object-position place it. */
 export function placeImage(
   natural: Size,
   area: Size,
@@ -153,7 +138,6 @@ export function placeImage(
   return { x: (area.width - width) * fx + 0, y: (area.height - height) * fy + 0, width, height };
 }
 
-/** A picture this small, shown at least this many device pixels per pixel, is probably pixel art. */
 const PIXEL_ART_SIDE = 800;
 const PIXEL_ART_SCALE = 2;
 
@@ -175,13 +159,11 @@ export function pixelsDefault(
   return small && scale >= PIXEL_ART_SCALE ? "crisp" : "smooth";
 }
 
-/** WCAG's ratio for body text, which the headline and its line must reach over the picture. */
 export const WORDS_CONTRAST = 4.5;
 
 const WHITE: Rgba = [255, 255, 255, 1];
 const BLACK: Rgba = [0, 0, 0, 1];
 
-/** The contrast of the words over each pixel with the scrim laid on at `alpha`: the worst of them. */
 export function wordsContrast(
   text: Rgba,
   scrim: Rgba,
@@ -221,16 +203,13 @@ export function scrimNeeded(
   return high;
 }
 
-/** A scrim that keeps the words readable over any picture at all: the brightest and darkest pixel. */
 export function safeScrim(text: Rgba, scrim: Rgba): number {
   return scrimNeeded(text, scrim, [WHITE, BLACK]);
 }
 
-/** A little above what is needed, and never so faint that the scrim disappears. */
 const SCRIM_MARGIN = 0.06;
 const SCRIM_FLOOR = 0.25;
 
-/** The scrim the page uses: the person's, or one worked out from what the picture needs. */
 export function chosenScrim(person: number | null, needed: number): number {
   if (person !== null) return person;
   return Math.min(1, Math.max(SCRIM_FLOOR, needed + SCRIM_MARGIN));

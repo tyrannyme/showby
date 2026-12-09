@@ -8,12 +8,9 @@ export type ThemeTokenKind = "colour" | "font family" | "length";
 export interface ThemeTokenInfo {
   /** The custom property without the leading "--". */
   name: string;
-  /** What it colours or sets, in one plain line. */
   about: string;
   kind: ThemeTokenKind;
-  /** Its value in the built-in dark theme. */
   room: string;
-  /** Its value in the built-in light theme. */
   paper: string;
 }
 
@@ -83,7 +80,6 @@ export const THEME_TOKENS: readonly ThemeTokenInfo[] = TOKEN_TABLE.map(
 
 export type Scheme = "light" | "dark";
 
-/** The two themes the page draws itself. Their ids are reserved. */
 export const BUILTIN_THEME_IDS = { dark: "room", light: "paper" } as const;
 
 export const BUILTIN_THEMES = [
@@ -91,7 +87,6 @@ export const BUILTIN_THEMES = [
   { id: "paper", name: "Paper", scheme: "light" },
 ] as const;
 
-/** Every token at its value in the built-in theme of `scheme`. */
 export function builtinTokens(scheme: Scheme): Record<string, string> {
   const key = BUILTIN_THEME_IDS[scheme];
   return Object.fromEntries(THEME_TOKENS.map((token) => [token.name, token[key]]));
@@ -139,7 +134,6 @@ function distance(a: string, b: string): number {
   return previous[b.length]!;
 }
 
-/** The real token most likely meant by `name`, or undefined if none is close. */
 export function nearestToken(name: string): string | undefined {
   const plain = name.replace(/^--/, "").toLowerCase();
   if (BY_NAME.has(plain)) return plain;
@@ -161,7 +155,6 @@ export function nearestToken(name: string): string | undefined {
 
 const LENGTH = /^(0|-?(\d+\.?\d*|\.\d+)(px|rem|em|ch|ex|vw|vh|vmin|vmax|pt|pc|cm|mm|in|q|%))$/i;
 
-/** Why `value` cannot work for a token of `kind`, or undefined if it can. */
 export function valueProblem(kind: ThemeTokenKind, value: string): string | undefined {
   const trimmed = value.trim();
   if (trimmed === "") return "it is empty";
@@ -178,10 +171,6 @@ export function valueProblem(kind: ThemeTokenKind, value: string): string | unde
   return undefined;
 }
 
-/**
- * Every reason the tokens of a new theme cannot work, one plain sentence each.
- * Empty when the theme can be stored. A theme may leave tokens out.
- */
 export function themeProblems(tokens: Record<string, string>): string[] {
   const problems: string[] = [];
   for (const [name, value] of Object.entries(tokens)) {
@@ -214,7 +203,6 @@ export function themeProblems(tokens: Record<string, string>): string[] {
   return problems;
 }
 
-/** A pair of tokens the page draws one on the other, and the least contrast it needs. */
 export interface ContrastPair {
   text: string;
   on: string;
@@ -240,10 +228,6 @@ export interface ContrastResult extends ContrastPair {
   ratio?: number;
 }
 
-/**
- * The contrast of every pair that matters, with the tokens a theme leaves out
- * taken from the built-in theme of its scheme.
- */
 export function themeContrast(scheme: Scheme, tokens: Record<string, string>): ContrastResult[] {
   const all = { ...builtinTokens(scheme), ...tokens };
   const page = parseColour(all.background ?? "").rgba;
@@ -256,7 +240,6 @@ export function themeContrast(scheme: Scheme, tokens: Record<string, string>): C
   });
 }
 
-/** The pairs below their least contrast, or not checkable, as plain sentences. */
 export function contrastWarnings(scheme: Scheme, tokens: Record<string, string>): string[] {
   const warnings: string[] = [];
   for (const result of themeContrast(scheme, tokens)) {
@@ -271,7 +254,6 @@ export function contrastWarnings(scheme: Scheme, tokens: Record<string, string>)
   return warnings;
 }
 
-/** The token table the docs print, as Markdown. A test keeps the docs equal to it. */
 export function themeTokenTable(): string {
   const rows = THEME_TOKENS.map(
     (token) =>

@@ -1,5 +1,3 @@
-// The client every program uses: the CLI, the page, plugins and outside
-// programs. Web-standard APIs only.
 import type { PasskeyRequestOptions } from "./devices.ts";
 import { ERROR_CODES, type ErrorCode, type Me, ShowbyError } from "./model.ts";
 import {
@@ -20,7 +18,6 @@ type Sized = Blob | ArrayBuffer | Uint8Array;
 type Body = Sized | ReadableStream<Uint8Array>;
 
 export interface ClientOptions {
-  /** Where Showby is, such as "http://127.0.0.1:4747". "" for the page's own server. */
   baseUrl: string;
   /** Sent as `Authorization: Bearer <token>`. The page leaves it out and uses its cookie. */
   token?: string;
@@ -173,7 +170,6 @@ export function createClient(options: ClientOptions): ShowbyClient {
   } as ShowbyClient;
 }
 
-/** The answer's JSON, or undefined when it has none. */
 async function bodyOf(response: Response): Promise<unknown> {
   const text = await response.text();
   try {
@@ -201,7 +197,6 @@ async function hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   return out;
 }
 
-/** Rebuild the server's ShowbyError from its answer. */
 function errorFrom(response: Response, body: unknown): ShowbyError {
   const error = (body as { error?: Record<string, unknown> } | undefined)?.error;
   if (error && typeof error.code === "string" && typeof error.message === "string") {

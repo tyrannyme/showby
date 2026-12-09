@@ -1,17 +1,13 @@
 // Colour maths for themes: recognise a CSS colour without a full parser, turn
 // the common forms into sRGB, and measure contrast as WCAG 2 does.
 
-/** Red, green and blue from 0 to 255, and alpha from 0 to 1. */
 export type Rgba = [number, number, number, number];
 
 export interface ParsedColour {
-  /** The value is a CSS colour in a form this module knows. */
   recognised: boolean;
-  /** Its sRGB value, when this module can compute it. */
   rgba?: Rgba;
 }
 
-/** The colour names a theme may use, with their values. */
 export const COLOUR_NAMES: Record<string, string> = {
   black: "#000000",
   white: "#ffffff",
@@ -62,7 +58,6 @@ export const COLOUR_NAMES: Record<string, string> = {
   transparent: "#00000000",
 };
 
-/** Forms recognised but not computed here. */
 const UNCOMPUTED = /^(lab|lch|hwb|color|color-mix|light-dark)\(.*\)$/i;
 
 function clamp(value: number, low: number, high: number): number {
@@ -82,7 +77,6 @@ function hex(text: string): Rgba | undefined {
   return [channel(0), channel(2), channel(4), digits.length === 8 ? channel(6) / 255 : 1];
 }
 
-/** The arguments of a colour function, split on commas, spaces and "/". */
 function args(text: string, name: string): string[] | undefined {
   const match = new RegExp(`^${name}a?\\((.*)\\)$`, "i").exec(text);
   if (!match) return undefined;
@@ -92,7 +86,6 @@ function args(text: string, name: string): string[] | undefined {
     .filter((part) => part !== "");
 }
 
-/** A number, or a percentage of `whole`. */
 function amount(part: string | undefined, whole: number): number | undefined {
   if (part === undefined || part === "none") return part === "none" ? 0 : undefined;
   const match = /^(-?(?:\d+\.?\d*|\.\d+))(%)?$/.exec(part);
@@ -199,7 +192,6 @@ export function parseColour(value: string): ParsedColour {
   return { recognised: false };
 }
 
-/** `top` painted over `bottom`, which must be opaque. */
 export function over(top: Rgba, bottom: Rgba): Rgba {
   const a = top[3];
   return [
