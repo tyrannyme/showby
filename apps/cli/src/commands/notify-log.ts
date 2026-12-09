@@ -12,7 +12,7 @@ export function logLine(entry: PushLogEntry): string {
   const kind = KIND[entry.kind];
   const to = entry.device ? ` to ${entry.device.label || "a device"} (#${entry.device.id})` : "";
   const tried = entry.attempt !== undefined && entry.attempt > 1 ? `, try ${entry.attempt}` : "";
-  const next = entry.next ? clock(entry.next) : "";
+  const next = entry.next ? `${entry.next.slice(11, 19)}Z` : "";
   switch (entry.outcome) {
     case "sent":
       return `${at}  sent ${kind}${to}${tried}: ${answer(entry)}`;
@@ -41,8 +41,4 @@ function answer(entry: PushLogEntry): string {
   if (entry.status) return `${who} said ${entry.status}${took}`;
   if (entry.error) return `${who}: ${entry.error}`;
   return `${who} took it${took}`;
-}
-
-function clock(iso: string): string {
-  return `${iso.slice(11, 19)}Z`;
 }

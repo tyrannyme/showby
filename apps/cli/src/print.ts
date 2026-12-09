@@ -64,8 +64,7 @@ export function formatLetter(letter: Letter): string {
   }
   lines.push(`  question: ${letter.question}`);
   if (letter.thing) lines.push(`  thing: ${letter.thing}`);
-  lines.push(`  lane: ${letter.project}/${letter.lane}`);
-  lines.push(`  at: ${letter.at}`);
+  lines.push(`  lane: ${letter.project}/${letter.lane}`, `  at: ${letter.at}`);
   return lines.join("\n");
 }
 
@@ -86,11 +85,9 @@ export function formatAsk(ask: Ask): string {
   if (ask.replacedBy !== undefined) lines.push(`  replaced by: ask ${ask.replacedBy}`);
   if (ask.returnReason) lines.push(`  returned: ${ask.returnReason}`);
   if (ask.verdict) {
-    const label =
-      ask.verdict.answer.kind === "choice"
-        ? ask.choices[ask.verdict.answer.choice]?.label
-        : undefined;
-    lines.push(`  verdict: ${verdictWords(ask.verdict.answer, label)}`);
+    const { answer } = ask.verdict;
+    const label = answer.kind === "choice" ? ask.choices[answer.choice]?.label : undefined;
+    lines.push(`  verdict: ${verdictWords(answer, label)}`);
   }
   return lines.join("\n");
 }
