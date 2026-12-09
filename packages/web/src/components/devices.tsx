@@ -7,6 +7,7 @@ import { cn } from "cn";
 import { Check, Copy, Fingerprint, QrCode as QrIcon } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { signOut } from "@/components/deck";
 import { Group, Problem, Section } from "@/components/rows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -485,13 +486,6 @@ export function EndControl({
 
 // ---------------------------------------------------------------- this device
 
-function signOutHere() {
-  void client
-    .signOut()
-    .catch(() => {})
-    .then(() => window.location.assign("/"));
-}
-
 /** This device: its name, how and when it signed in, and signing it out. */
 function ThisDevicePart({ me, row, deck }: { me: Me; row?: Session; deck: boolean }) {
   const [renaming, setRenaming] = useState(false);
@@ -523,7 +517,7 @@ function ThisDevicePart({ me, row, deck }: { me: Me; row?: Session; deck: boolea
       {deck ? (
         <button
           type="button"
-          onClick={signOutHere}
+          onClick={signOut}
           className="flex min-h-[60px] w-full flex-col justify-center px-4 py-2 text-left"
         >
           <span className="text-base leading-tight text-danger">Sign out</span>
@@ -531,7 +525,7 @@ function ThisDevicePart({ me, row, deck }: { me: Me; row?: Session; deck: boolea
         </button>
       ) : (
         <div className="flex items-center gap-3">
-          <Button variant="outline" className="h-8 bg-raised" onClick={signOutHere}>
+          <Button variant="outline" className="h-8 bg-raised" onClick={signOut}>
             Sign out
           </Button>
           <span className="text-xs text-dim">Other devices stay signed in.</span>

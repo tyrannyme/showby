@@ -1,10 +1,7 @@
-// Settings: this device, then the pace numbers, held lanes, tokens, themes and
-// plugins. Only an admin may change those; anyone who may watch can read them.
-// Anyone who answers or reviews may set up this device without watching.
 import { type Me, Scope, type Settings, type Theme, type Token } from "@showby/protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { PlainTop } from "@/components/deck";
+import { PlainTop, signOut } from "@/components/deck";
 import { Group, Problem, Row, Section } from "@/components/rows";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -69,21 +66,16 @@ export function SettingsPage({ part }: { part?: string }) {
   const notified = can(me.data?.scopes, "answer") || can(me.data?.scopes, "review");
   const answers = can(me.data?.scopes, "answer");
   if (deck) {
-    if (part && part in PARTS) {
-      const which = part as Part;
-      if (which === "devices") {
-        return (
-          <>
-            <PlainTop title={PARTS.devices} back="/settings" />
-            <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+var(--deck-bottom))]">
-              {me.data && !me.data.open && <Devices me={me.data} deck />}
-            </div>
-          </>
-        );
-      }
-      return (
-        <>
-          <PlainTop title={PARTS[which]} back="/settings" />
+    if (!part || !(part in PARTS)) return <DeckSettings />;
+    const which = part as Part;
+    return (
+      <>
+        <PlainTop title={PARTS[which]} back="/settings" />
+        {which === "devices" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+var(--deck-bottom))]">
+            {me.data && !me.data.open && <Devices me={me.data} deck />}
+          </div>
+        ) : (
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(1.5rem+var(--deck-bottom))] pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_input]:min-h-11 pointer-coarse:[&_select]:min-h-11">
             <div className="flex flex-col gap-8">
               {which === "device" && notified && <ThisDevice admin={admin} />}
@@ -94,10 +86,9 @@ export function SettingsPage({ part }: { part?: string }) {
               {which === "plugins" && watch && <PluginsSection admin={admin} />}
             </div>
           </div>
-        </>
-      );
-    }
-    return <DeckSettings admin={admin} watch={watch} notified={notified} open={!!me.data?.open} />;
+        )}
+      </>
+    );
   }
   return (
     <>
@@ -135,7 +126,6 @@ export function SettingsPage({ part }: { part?: string }) {
 
 type Price = keyof Settings["price"];
 
-/** The pace numbers: a name, what it counts, and where it is kept, in the price or not. */
 const NUMBERS: [
   label: string,
   note: string,
@@ -151,7 +141,6 @@ const NUMBERS: [
   ["Unknown", "seconds when a length is not known", "unknown"],
 ];
 
-/** The built-in themes not replaced by an added one of the same id, then the added ones. */
 function allThemes(themes: Theme[] | undefined): Theme[] {
   return [
     ...BUILTIN_THEMES.filter((builtin) => !themes?.some((theme) => theme.id === builtin.id)),
@@ -186,7 +175,7 @@ function PaceSection({ admin }: { admin: boolean }) {
     },
   });
   if (!value) return null;
-  const change = (next: Settings) => setDraft(next);
+  const change = setDraft;
   const addLane = () => {
     const pattern = lane.trim();
     if (!pattern || value.heldLanes.includes(pattern)) return;
@@ -401,7 +390,6 @@ function Swatches({ theme }: { theme: Theme }) {
   );
 }
 
-/** The theme a pasted text describes, or null when it has no tokens the page uses. */
 function pastedTheme(text: string, name: string, scheme: "auto" | Scheme): Theme | null {
   const parsed = parseThemeText(text);
   const themeName = name.trim() || parsed.name || "My theme";
@@ -532,25 +520,23 @@ function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
   const tree = { ...rows, tokens: tokens.data ?? [] };
   // A token holds no more than the device that makes it, so only those scopes are offered.
   const offered = Scope.options.filter((scope) => me.scopes.includes(scope));
-  const [name, setName] = useState("");
+  const blank = { name: "", project: "", lane: "" };
+  const [form, setForm] = useState(blank);
+  const name = form.name.trim();
   const [scopes, setScopes] = useState<Scope[]>(() => offered.filter((scope) => scope === "ask"));
   const [said, setSaid] = useState<string | null>(null);
-  const [project, setProject] = useState("");
-  const [lane, setLane] = useState("");
   const [secret, setSecret] = useState<{ token: Token; secret: string } | null>(null);
   const create = useMutation({
     mutationFn: () =>
       client.createToken({
-        name: name.trim(),
+        name,
         scopes,
-        project: project.trim() || undefined,
-        lane: lane.trim() || undefined,
+        project: form.project.trim() || undefined,
+        lane: form.lane.trim() || undefined,
       }),
     onSuccess: (made) => {
       setSecret(made);
-      setName("");
-      setProject("");
-      setLane("");
+      setForm(blank);
       void queryClient.invalidateQueries({ queryKey: keys.tokens });
     },
   });
@@ -632,31 +618,27 @@ function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (name.trim() && scopes.length > 0) create.mutate();
+          if (name && scopes.length > 0) create.mutate();
         }}
       >
         <h3 className="text-sm">New token</h3>
         <div className="flex flex-wrap gap-2">
-          <Input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Name, such as laptop agents"
-            className="h-9 max-w-64"
-          />
-          <Input
-            value={project}
-            onChange={(event) => setProject(event.target.value)}
-            placeholder="Project pattern"
-            aria-label="Project pattern"
-            className="h-9 max-w-56 font-mono"
-          />
-          <Input
-            value={lane}
-            onChange={(event) => setLane(event.target.value)}
-            placeholder="Lane pattern"
-            aria-label="Lane pattern"
-            className="h-9 max-w-56 font-mono"
-          />
+          {(
+            [
+              ["name", "Name, such as laptop agents"],
+              ["project", "Project pattern"],
+              ["lane", "Lane pattern"],
+            ] as const
+          ).map(([field, words]) => (
+            <Input
+              key={field}
+              value={form[field]}
+              onChange={(event) => setForm({ ...form, [field]: event.target.value })}
+              placeholder={words}
+              aria-label={field === "name" ? undefined : words}
+              className={field === "name" ? "h-9 max-w-64" : "h-9 max-w-56 font-mono"}
+            />
+          ))}
         </div>
         <p className="text-xs text-dim">
           Both patterns are optional, and * matches any run. A token limited to a project can only
@@ -682,7 +664,7 @@ function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
             type="submit"
             variant="outline"
             className="h-9"
-            disabled={!name.trim() || scopes.length === 0 || create.isPending}
+            disabled={!name || scopes.length === 0 || create.isPending}
           >
             Make token
           </Button>
@@ -747,15 +729,10 @@ function PluginsSection({ admin }: { admin: boolean }) {
                 <span className="text-xs text-dim">{manifest.description}</span>
               )}
               <span className="text-xs text-dim">
-                {[
-                  manifest.kinds?.length &&
-                    `${manifest.kinds.length} kind${manifest.kinds.length > 1 ? "s" : ""}`,
-                  manifest.controls?.length &&
-                    `${manifest.controls.length} control${manifest.controls.length > 1 ? "s" : ""}`,
-                  manifest.panels?.length &&
-                    `${manifest.panels.length} panel${manifest.panels.length > 1 ? "s" : ""}`,
-                ]
-                  .filter(Boolean)
+                {(["kinds", "controls", "panels"] as const)
+                  .map((part) => [manifest[part]?.length ?? 0, part] as const)
+                  .filter(([n]) => n > 0)
+                  .map(([n, part]) => `${n} ${n > 1 ? part : part.slice(0, -1)}`)
                   .join(" · ")}
               </span>
               <PluginMaker enabled={enabled} madeBy={madeBy} />
@@ -795,11 +772,7 @@ function PluginsSection({ admin }: { admin: boolean }) {
   );
 }
 
-/**
- * Who installed or last changed a plugin, when the server says. A plugin left
- * off after that device was thrown out says so; only a device maker tells
- * this apart, so a token or passkey maker is just named.
- */
+/** Who installed or last changed a plugin; one left off after its maker was thrown out says so. */
 function PluginMaker({ enabled, madeBy }: { enabled: boolean; madeBy: unknown }) {
   const thrown = thrownOutMaker(madeBy);
   if (!enabled && thrown) {
@@ -814,8 +787,6 @@ function PluginMaker({ enabled, madeBy }: { enabled: boolean; madeBy: unknown })
   return maker ? <span className="text-xs text-dim">installed or changed {maker}</span> : null;
 }
 
-// ---------------------------------------------------------------- the deck (phones)
-
 /** Short words for where notifications stand, when they cannot simply be switched. */
 const STATE_HINT: Record<string, string> = {
   insecure: "Need a secure (HTTPS) address",
@@ -825,19 +796,13 @@ const STATE_HINT: Record<string, string> = {
 };
 
 /** Settings on a phone: grouped rows, this device first; each part opens its own page. */
-function DeckSettings({
-  admin,
-  watch,
-  notified,
-  open,
-}: {
-  admin: boolean;
-  watch: boolean;
-  notified: boolean;
-  open: boolean;
-}) {
+function DeckSettings() {
   const me = useMe();
+  const admin = can(me.data?.scopes, "admin");
+  const watch = can(me.data?.scopes, "watch");
   const answers = can(me.data?.scopes, "answer");
+  const notified = answers || can(me.data?.scopes, "review");
+  const open = !!me.data?.open;
   const settings = useSettings(watch);
   const themes = useThemes(watch);
   const plugins = usePlugins(watch);
@@ -923,24 +888,13 @@ function DeckSettings({
         {watch && s && (
           <>
             <Group title="Pace">
-              <Row
-                name="Window"
-                hint="Price in front of you at once"
-                value={`${s.windowSeconds} s`}
-                href="/settings/pace"
-              />
-              <Row
-                name="Not now"
-                hint="How long an ask is put back for"
-                value={`${s.notNowMinutes} min`}
-                href="/settings/pace"
-              />
-              <Row
-                name="Per lane"
-                hint="Unanswered asks one lane may have"
-                value={String(s.laneLimit)}
-                href="/settings/pace"
-              />
+              {[
+                ["Window", "Price in front of you at once", `${s.windowSeconds} s`],
+                ["Not now", "How long an ask is put back for", `${s.notNowMinutes} min`],
+                ["Per lane", "Unanswered asks one lane may have", String(s.laneLimit)],
+              ].map(([name, hint, value]) => (
+                <Row key={name} name={name!} hint={hint} value={value} href="/settings/pace" />
+              ))}
             </Group>
             <Group title="Look">
               <Row
@@ -1013,15 +967,7 @@ function DeckSigningIn({ me, admin }: { me: Me; admin: boolean }) {
         <Row name="Passkeys" value={passkeys.data?.length ?? "–"} href="/settings/devices" />
       )}
       {admin && <Row name="Signed-in devices" value={live ?? "–"} href="/settings/devices" />}
-      <Row
-        name="Sign out"
-        hint="Other devices stay signed in"
-        danger
-        onClick={async () => {
-          await client.signOut().catch(() => {});
-          window.location.assign("/");
-        }}
-      />
+      <Row name="Sign out" hint="Other devices stay signed in" danger onClick={signOut} />
     </Group>
   );
 }

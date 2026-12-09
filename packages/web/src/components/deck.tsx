@@ -103,6 +103,13 @@ function IconButton({
   );
 }
 
+// A full load starts over: the cache, the socket and plugins belonged to the token.
+export const signOut = () =>
+  void client
+    .signOut()
+    .catch(() => {})
+    .then(() => window.location.assign("/"));
+
 export function MenuButton({ dot, small }: { dot?: boolean; small?: boolean }) {
   return (
     <IconButton
@@ -986,15 +993,7 @@ export function MenuSheet({
                 : `Signed in as ${me.session?.label ?? "this device"}`}
           </span>
           {!me.open && (
-            <button
-              type="button"
-              className="min-h-11 text-foreground"
-              onClick={async () => {
-                await client.signOut().catch(() => {});
-                // Start over: the cache, the socket and plugins belonged to the token.
-                window.location.assign("/");
-              }}
-            >
+            <button type="button" className="min-h-11 text-foreground" onClick={signOut}>
               Sign out
             </button>
           )}
