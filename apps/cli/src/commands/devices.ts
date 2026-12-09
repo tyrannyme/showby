@@ -89,11 +89,7 @@ export async function signin(argv: string[], ctx: Context): Promise<number> {
   line(ctx.stdout, "On the new device, open this link or scan the picture:");
   line(ctx.stdout, `  ${pairing.url}`);
   line(ctx.stdout, `Or type this code on its sign-in page:  ${pairing.code}`);
-  if (!values["no-qr"]) {
-    line(ctx.stdout);
-    line(ctx.stdout, drawQr(pairing.url));
-    line(ctx.stdout);
-  }
+  if (!values["no-qr"]) line(ctx.stdout, "", drawQr(pairing.url), "");
   line(
     ctx.stdout,
     `They work once, for the next ${minutes} minutes. The device will be able to: ${granted.join(", ")}.`,
