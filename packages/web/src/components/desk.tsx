@@ -149,6 +149,19 @@ export function KeysFoot({
   const instant = useChangedBy(open) === "keyboard";
   const sheet = usePresence(open, instant ? 0 : motionMs("fast"));
   const toggle = () => setDeck({ keys: !open });
+  const column = useColumnWidth();
+  const box = useRef<HTMLDivElement>(null);
+  const shown = sheet.mounted && !sheet.leaving;
+  useEffect(() => {
+    if (!shown) return;
+    const away = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (box.current?.contains(target) || target?.closest("[data-keys-toggle]")) return;
+      setDeck({ keys: false });
+    };
+    addEventListener("pointerdown", away);
+    return () => removeEventListener("pointerdown", away);
+  }, [shown]);
   useKeys((event, inText) => {
     if (event.repeat) return;
     const action = actionFor(event, { ...context, inText });
@@ -183,78 +196,44 @@ export function KeysFoot({
         </button>
       )}
       {sheet.mounted && (
-        <KeysSheet
-          context={context}
-          instant={instant}
-          leaving={sheet.leaving}
-          onClose={() => setDeck({ keys: false })}
-        />
+        <div
+          ref={box}
+          role="dialog"
+          aria-label="Keys"
+          aria-hidden={sheet.leaving || undefined}
+          data-instant={instant ? "" : undefined}
+          data-leaving={sheet.leaving ? "" : undefined}
+          className="keys-sheet fixed bottom-4 z-40 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-md border border-line bg-raised px-[18px] py-4 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          style={{ right: column - 8, width: `min(560px, calc(100vw - ${column + 8}px))` }}
+        >
+          <div className="mb-3 flex items-baseline">
+            <span className="font-medium">Keys</span>
+            <span className="ml-auto text-xs text-dim">Esc or ? to close</span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-3.5">
+            {keySheet(context).map((group) => (
+              <section key={group.title}>
+                <h2 className="mb-1.5 text-[11px] tracking-[0.07em] text-dim uppercase">
+                  {group.title}
+                </h2>
+                {group.rows.map((row) => (
+                  <div key={row.what} className="flex min-h-[26px] items-center gap-2.5">
+                    <span className="flex w-[92px] shrink-0 flex-wrap items-center gap-1">
+                      {row.keys.map((k) => (
+                        <Key key={k} next={row.answer}>
+                          {k}
+                        </Key>
+                      ))}
+                    </span>
+                    <span className="min-w-0">{row.what}</span>
+                  </div>
+                ))}
+              </section>
+            ))}
+          </div>
+        </div>
       )}
     </>
-  );
-}
-
-function KeysSheet({
-  context,
-  instant,
-  leaving,
-  onClose,
-}: {
-  context: SheetContext;
-  instant: boolean;
-  leaving: boolean;
-  onClose: () => void;
-}) {
-  const column = useColumnWidth();
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (leaving) return;
-    const away = (event: PointerEvent) => {
-      const target = event.target as Element | null;
-      if (box.current?.contains(target) || target?.closest("[data-keys-toggle]")) return;
-      onClose();
-    };
-    addEventListener("pointerdown", away);
-    return () => removeEventListener("pointerdown", away);
-  }, [onClose, leaving]);
-  const groups = keySheet(context);
-  return (
-    <div
-      ref={box}
-      role="dialog"
-      aria-label="Keys"
-      aria-hidden={leaving || undefined}
-      data-instant={instant ? "" : undefined}
-      data-leaving={leaving ? "" : undefined}
-      className="keys-sheet fixed bottom-4 z-40 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-md border border-line bg-raised px-[18px] py-4 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
-      style={{ right: column - 8, width: `min(560px, calc(100vw - ${column + 8}px))` }}
-    >
-      <div className="mb-3 flex items-baseline">
-        <span className="font-medium">Keys</span>
-        <span className="ml-auto text-xs text-dim">Esc or ? to close</span>
-      </div>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-3.5">
-        {groups.map((group) => (
-          <section key={group.title}>
-            <h2 className="mb-1.5 text-[11px] tracking-[0.07em] text-dim uppercase">
-              {group.title}
-            </h2>
-            {group.rows.map((row) => (
-              <div key={row.what} className="flex min-h-[26px] items-center gap-2.5">
-                <span className="flex w-[92px] shrink-0 flex-wrap items-center gap-1">
-                  {row.keys.map((k) => (
-                    <Key key={k} next={row.answer}>
-                      {k}
-                    </Key>
-                  ))}
-                </span>
-                <span className="min-w-0">{row.what}</span>
-              </div>
-            ))}
-          </section>
-        ))}
-      </div>
-    </div>
   );
 }
 
