@@ -148,7 +148,7 @@ describe("a push message becomes one notification", () => {
       ["/api/projects/game/icon?v=3", "/api/projects/game/icon?v=3"],
       ["https://elsewhere.example/x.png", ICON],
       ["/api/projects/../session", ICON],
-    ];
+    ] as const;
     for (const [icon, shown] of cases) {
       expect(notificationFor({ ...payload, icon }, false).options.icon).toBe(shown);
     }

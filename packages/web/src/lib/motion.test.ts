@@ -12,24 +12,15 @@ import {
 } from "./motion.ts";
 
 describe("which input drove a change", () => {
-  test("a key, a mouse, a pen and a finger", () => {
+  test("a key, a click no pointer made and the time before any input are the keyboard; a mouse or pen a pointer; a finger touch; other events nothing", () => {
     expect(inputOf({ type: "keydown" })).toBe("keyboard");
     expect(inputOf({ type: "pointerdown", pointerType: "mouse" })).toBe("pointer");
     expect(inputOf({ type: "pointerdown", pointerType: "pen" })).toBe("pointer");
     expect(inputOf({ type: "pointerdown", pointerType: "touch" })).toBe("touch");
-  });
-
-  test("a click no pointer made is the keyboard: a screen reader or a switch takes the instant path", () => {
     expect(inputOf({ type: "click", detail: 0 })).toBe("keyboard");
     expect(inputOf({ type: "click", detail: 1 })).toBeNull();
-  });
-
-  test("other events say nothing", () => {
     expect(inputOf({ type: "pointermove", pointerType: "mouse" })).toBeNull();
     expect(inputOf({ type: "keyup" })).toBeNull();
-  });
-
-  test("before the person does anything, the keyboard: nothing moves", () => {
     expect(lastInput()).toBe("keyboard");
   });
 });
@@ -72,19 +63,7 @@ function fakeTimers() {
 }
 
 describe("waiting words and the busy look wait 300 ms", () => {
-  test("shown only after the wait", () => {
-    const clock = fakeTimers();
-    const seen: boolean[] = [];
-    const flag = delayedFlag(300, (on) => seen.push(on), clock.timers);
-    flag.update(true);
-    clock.advance(299);
-    expect(flag.on).toBe(false);
-    clock.advance(1);
-    expect(flag.on).toBe(true);
-    expect(seen).toEqual([true]);
-  });
-
-  test("never flashed: a wait shorter than 300 ms shows nothing at all", () => {
+  test("shown only after the wait, never flashed for a shorter one, cleared at once when it ends, and not restarted by staying busy", () => {
     const clock = fakeTimers();
     const seen: boolean[] = [];
     const flag = delayedFlag(300, (on) => seen.push(on), clock.timers);
@@ -94,35 +73,21 @@ describe("waiting words and the busy look wait 300 ms", () => {
     clock.advance(1000);
     expect(seen).toEqual([]);
     expect(clock.pending.size).toBe(0);
-  });
 
-  test("cleared at once when the wait ends", () => {
-    const clock = fakeTimers();
-    const seen: boolean[] = [];
-    const flag = delayedFlag(300, (on) => seen.push(on), clock.timers);
-    flag.update(true);
-    clock.advance(400);
-    flag.update(false);
-    expect(flag.on).toBe(false);
-    expect(seen).toEqual([true, false]);
-  });
-
-  test("staying busy does not restart the wait", () => {
-    const clock = fakeTimers();
-    const flag = delayedFlag(300, () => {}, clock.timers);
     flag.update(true);
     clock.advance(200);
     flag.update(true);
-    clock.advance(100);
+    clock.advance(99);
+    expect(flag.on).toBe(false);
+    clock.advance(1);
     expect(flag.on).toBe(true);
-  });
+    expect(seen).toEqual([true]);
 
-  test("a second wait waits again", () => {
-    const clock = fakeTimers();
-    const flag = delayedFlag(300, () => {}, clock.timers);
-    flag.update(true);
-    clock.advance(300);
     flag.update(false);
+    expect(flag.on).toBe(false);
+    expect(seen).toEqual([true, false]);
+
+    // A second wait waits again.
     flag.update(true);
     clock.advance(100);
     expect(flag.on).toBe(false);
@@ -132,19 +97,16 @@ describe("waiting words and the busy look wait 300 ms", () => {
 });
 
 describe("dragging the menu sheet away", () => {
-  test("past a quarter of its height, it closes", () => {
+  test("it closes past a quarter of its height or on a flick toward the edge, never let go above where it started, and pulls with friction the other way", () => {
     expect(shouldDismiss({ distance: 200, size: 800, speed: 0 })).toBe(true);
     expect(shouldDismiss({ distance: 199, size: 800, speed: 0 })).toBe(false);
-  });
-
-  test("a fast flick closes it from anywhere", () => {
     expect(shouldDismiss({ distance: 40, size: 800, speed: 0.3 })).toBe(true);
     expect(shouldDismiss({ distance: 40, size: 800, speed: 0.11 })).toBe(false);
-  });
-
-  test("let go above where it started, it stays, however fast", () => {
     expect(shouldDismiss({ distance: 0, size: 800, speed: 1 })).toBe(false);
     expect(shouldDismiss({ distance: -40, size: 800, speed: 1 })).toBe(false);
+    expect(dragOffset(120)).toBe(120);
+    expect(dragOffset(-100)).toBeCloseTo(-100 * FRICTION);
+    expect(dragOffset(0)).toBe(0);
   });
 
   test("the speed at release is the last 100 ms of the drag, not the whole of it", () => {
@@ -174,11 +136,5 @@ describe("dragging the menu sheet away", () => {
       ]),
     ).toBeLessThan(0);
     expect(releaseSpeed([])).toBe(0);
-  });
-
-  test("it follows the finger toward its edge, and meets friction the other way", () => {
-    expect(dragOffset(120)).toBe(120);
-    expect(dragOffset(-100)).toBeCloseTo(-100 * FRICTION);
-    expect(dragOffset(0)).toBe(0);
   });
 });

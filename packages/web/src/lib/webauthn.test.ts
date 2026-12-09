@@ -21,7 +21,7 @@ const bytes = (...values: number[]) => new Uint8Array(values);
 const buffer = (...values: number[]) => bytes(...values).buffer;
 
 describe("base64url", () => {
-  test("every byte value and every padding length goes there and back, unpadded", () => {
+  test("every byte value and padding length goes there and back unpadded, a view is just its own bytes, and standard base64 is refused", () => {
     const all = Uint8Array.from({ length: 256 }, (_, i) => i);
     for (let length = 0; length <= all.length; length += length < 8 ? 1 : 37) {
       const part = all.slice(0, length);
@@ -31,14 +31,8 @@ describe("base64url", () => {
     }
     expect(toBase64url(bytes(0xfb, 0xff))).toBe("-_8");
     expect([...fromBase64url("-_8")]).toEqual([0xfb, 0xff]);
-  });
-
-  test("a view into a larger buffer is encoded as just its own bytes", () => {
     const whole = bytes(1, 2, 3, 4, 5);
     expect(toBase64url(whole.subarray(1, 3))).toBe(toBase64url(bytes(2, 3)));
-  });
-
-  test("standard base64 and padding are refused, as the server sends neither", () => {
     for (const text of ["+/8", "AQ==", "A Q"]) expect(() => fromBase64url(text)).toThrow();
   });
 });
@@ -101,7 +95,7 @@ describe("options for the browser", () => {
 });
 
 describe("the browser's answer for the server", () => {
-  test("a new passkey is sent as rawId, client data, authenticator data and the SPKI key", () => {
+  test("a new passkey is sent as rawId, client data, authenticator data and the SPKI key, or refused before sending when the browser cannot hand the key over", () => {
     const registration = registrationFrom(
       {
         rawId: buffer(1, 2, 3),
@@ -124,9 +118,6 @@ describe("the browser's answer for the server", () => {
       transports: ["internal", "hybrid"],
       label: "Chrome on Mac",
     });
-  });
-
-  test("a key the browser cannot hand over is refused before anything is sent", () => {
     const credential = {
       rawId: buffer(1),
       response: {
@@ -161,7 +152,7 @@ describe("the browser's answer for the server", () => {
 const dom = (name: string) => Object.assign(new Error(name), { name });
 
 describe("what a passkey failure says", () => {
-  test("the person cancelling is told quietly, with the way forward", () => {
+  test("the person cancelling is told quietly, and a passkey this address does not know says so in the agreed words", () => {
     for (const name of ["NotAllowedError", "AbortError"]) {
       const signIn = passkeyProblem(dom(name), "sign-in");
       expect(signIn.kind).toBe("cancelled");
@@ -171,9 +162,6 @@ describe("what a passkey failure says", () => {
         message: "No passkey was added.",
       });
     }
-  });
-
-  test("a passkey this address does not know says so in the agreed words", () => {
     const refused = new ShowbyError("unauthorized", "That passkey did not sign you in.");
     expect(passkeyProblem(refused, "sign-in")).toEqual({
       kind: "none-here",
@@ -184,13 +172,10 @@ describe("what a passkey failure says", () => {
     );
   });
 
-  test("one already on this device, an unsupported kind, and a refused address each say so", () => {
+  test("one already here, an unsupported kind and a refused address each say so; a server refusal is shown as it comes", () => {
     expect(passkeyProblem(dom("InvalidStateError"), "add").kind).toBe("already");
     expect(passkeyProblem(dom("NotSupportedError"), "sign-in").kind).toBe("unsupported");
     expect(passkeyProblem(dom("SecurityError"), "add").kind).toBe("wrong-address");
-  });
-
-  test("a server refusal while adding, such as a limit, is shown as it comes", () => {
     const limit = new ShowbyError("conflict", "This device has made 20 passkeys and devices.", {
       hint: "Sign one of them out first.",
     });
