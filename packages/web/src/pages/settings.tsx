@@ -12,8 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  DeckDevices,
-  DevicesSection,
+  Devices,
   EndControl,
   useDevices,
   usePasskeys,
@@ -76,7 +75,7 @@ export function SettingsPage({ part }: { part?: string }) {
           <>
             <PlainTop title={PARTS.devices} back="/settings" />
             <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+var(--deck-bottom))]">
-              {me.data && !me.data.open && <DeckDevices me={me.data} />}
+              {me.data && !me.data.open && <Devices me={me.data} deck />}
             </div>
           </>
         );
@@ -105,7 +104,9 @@ export function SettingsPage({ part }: { part?: string }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-6 md:px-6">
           {notified && <ThisDevice admin={admin} />}
-          {me.data && !me.data.open && <DevicesSection me={me.data} focus={part === "devices"} />}
+          {me.data && !me.data.open && (
+            <Devices me={me.data} deck={false} focus={part === "devices"} />
+          )}
           {watch && !admin && (
             <p className="text-dim">
               You can read these settings. Changing them needs an admin token.

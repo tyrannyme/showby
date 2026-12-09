@@ -395,6 +395,21 @@ function RenameField({
   );
 }
 
+function RenameButton({ deck, onClick }: { deck: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "shrink-0 text-dim hover:text-foreground",
+        deck ? "min-h-11 px-1 text-[15px] text-foreground" : "text-xs",
+      )}
+      onClick={onClick}
+    >
+      Rename
+    </button>
+  );
+}
+
 /**
  * Throwing something out: at once when it takes nothing with it, or after a
  * question that says how many others go with it.
@@ -499,16 +514,7 @@ function ThisDevicePart({ me, row, deck }: { me: Me; row?: Session; deck: boolea
             {how && <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>{how}</span>}
           </span>
           {mayRename && me.session && (
-            <button
-              type="button"
-              className={cn(
-                "shrink-0 text-dim hover:text-foreground",
-                deck ? "min-h-11 px-1 text-[15px] text-foreground" : "text-xs",
-              )}
-              onClick={() => setRenaming(true)}
-            >
-              Rename
-            </button>
+            <RenameButton deck={deck} onClick={() => setRenaming(true)} />
           )}
         </div>
       )}
@@ -624,40 +630,44 @@ function PasskeysPart({
         </p>
       ) : (
         <ul className={cn("flex flex-col", !deck && "divide-y divide-line border-y border-line")}>
-          {passkeys.map((passkey) => (
-            <li
-              key={passkey.id}
-              className={cn(
-                "flex flex-wrap items-center gap-x-3 gap-y-1",
-                deck ? "min-h-[60px] border-b border-line px-4 py-2" : "py-2",
-              )}
-            >
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className={cn(deck && "text-base leading-tight")}>{passkey.label}</span>
-                <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>
-                  added {relative(passkey.createdAt)}
-                  {passkey.lastUsedAt
-                    ? `, last used ${relative(passkey.lastUsedAt)}`
-                    : ", never used"}
-                  {descendantsOf(passkey) > 0 && ` · ${descendantsOf(passkey)} signed in with it`}
-                </span>
-              </span>
-              <EndControl
-                what="passkey"
-                deck={deck}
-                action="Remove"
-                question={endingQuestion(
-                  "passkey",
-                  passkey,
-                  endsDevice({ kind: "passkey", id: passkey.id }, me.session?.id, rows),
-                  belowOf({ kind: "passkey", id: passkey.id }, rows),
+          {passkeys.map((passkey) => {
+            const node = { kind: "passkey", id: passkey.id } as const;
+            const below = belowOf(node, rows);
+            return (
+              <li
+                key={passkey.id}
+                className={cn(
+                  "flex flex-wrap items-center gap-x-3 gap-y-1",
+                  deck ? "min-h-[60px] border-b border-line px-4 py-2" : "py-2",
                 )}
-                below={belowOf({ kind: "passkey", id: passkey.id }, rows)}
-                run={() => client.removePasskey({ id: passkey.id })}
-                onEnded={(text) => setSaid({ text, warn: false })}
-              />
-            </li>
-          ))}
+              >
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={cn(deck && "text-base leading-tight")}>{passkey.label}</span>
+                  <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>
+                    added {relative(passkey.createdAt)}
+                    {passkey.lastUsedAt
+                      ? `, last used ${relative(passkey.lastUsedAt)}`
+                      : ", never used"}
+                    {descendantsOf(passkey) > 0 && ` · ${descendantsOf(passkey)} signed in with it`}
+                  </span>
+                </span>
+                <EndControl
+                  what="passkey"
+                  deck={deck}
+                  action="Remove"
+                  question={endingQuestion(
+                    "passkey",
+                    passkey,
+                    endsDevice(node, me.session?.id, rows),
+                    below,
+                  )}
+                  below={below}
+                  run={() => client.removePasskey({ id: passkey.id })}
+                  onEnded={(text) => setSaid({ text, warn: false })}
+                />
+              </li>
+            );
+          })}
         </ul>
       )
     ) : null;
@@ -747,18 +757,7 @@ function SessionRow({
               deck ? "-ml-1 basis-full gap-x-5" : "shrink-0 gap-x-3",
             )}
           >
-            {!gone && (
-              <button
-                type="button"
-                className={cn(
-                  "shrink-0 text-dim hover:text-foreground",
-                  deck ? "min-h-11 px-1 text-[15px] text-foreground" : "text-xs",
-                )}
-                onClick={() => setRenaming(true)}
-              >
-                Rename
-              </button>
-            )}
+            {!gone && <RenameButton deck={deck} onClick={() => setRenaming(true)} />}
             {!mine && (
               <EndControl
                 what="device"
@@ -837,8 +836,8 @@ export function useDevices(admin: boolean) {
   return { sessions, passkeys, rows };
 }
 
-/** Settings, Devices on the desk: one section. */
-export function DevicesSection({ me, focus }: { me: Me; focus?: boolean }) {
+/** Settings, Devices: one section on the desk; grouped rows with large targets on a phone. */
+export function Devices({ me, deck, focus }: { me: Me; deck: boolean; focus?: boolean }) {
   const admin = can(me.scopes, "admin");
   const pairs = can(me.scopes, "answer") || can(me.scopes, "review");
   const { sessions, passkeys, rows } = useDevices(admin);
@@ -846,71 +845,56 @@ export function DevicesSection({ me, focus }: { me: Me; focus?: boolean }) {
   useEffect(() => {
     if (focus) document.getElementById("devices")?.scrollIntoView();
   }, [focus]);
-  const sub = "text-sm font-medium";
+  const part = (title: string, body: React.ReactNode) =>
+    deck ? (
+      <Group title={title}>{body}</Group>
+    ) : (
+      <div className="flex flex-col gap-2">
+        <h3 className="text-sm font-medium">{title}</h3>
+        {body}
+      </div>
+    );
+  const problem = deck ? "error-in px-4 py-2 text-xs" : undefined;
+  const parts = (
+    <>
+      {part("This device", <ThisDevicePart me={me} row={current} deck={deck} />)}
+      {pairs &&
+        part(
+          "Sign in another device",
+          deck ? (
+            <div className="px-4 py-4">
+              <PairPanel deck scopes={me.scopes} />
+            </div>
+          ) : (
+            <PairPanel deck={false} scopes={me.scopes} />
+          ),
+        )}
+      {(pairs || admin) &&
+        part(
+          "Passkeys",
+          <>
+            <PasskeysPart me={me} admin={admin} deck={deck} passkeys={passkeys.data} rows={rows} />
+            <Problem alert error={passkeys.error} className={problem} />
+          </>,
+        )}
+      {admin &&
+        part(
+          "Signed-in devices",
+          <>
+            {sessions.data && <SessionsPart me={me} deck={deck} rows={rows} />}
+            <Problem alert error={sessions.error} className={problem} />
+          </>,
+        )}
+    </>
+  );
+  if (deck) return <div className="flex flex-col pb-4">{parts}</div>;
   return (
     <Section
       id="devices"
       title="Devices"
       note="Where Showby is signed in, and signing in your other devices without a token."
     >
-      <div className="flex flex-col gap-2">
-        <h3 className={sub}>This device</h3>
-        <ThisDevicePart me={me} row={current} deck={false} />
-      </div>
-      {pairs && (
-        <div className="flex flex-col gap-2">
-          <h3 className={sub}>Sign in another device</h3>
-          <PairPanel deck={false} scopes={me.scopes} />
-        </div>
-      )}
-      {(pairs || admin) && (
-        <div className="flex flex-col gap-2">
-          <h3 className={sub}>Passkeys</h3>
-          <PasskeysPart me={me} admin={admin} deck={false} passkeys={passkeys.data} rows={rows} />
-          <Problem alert error={passkeys.error} />
-        </div>
-      )}
-      {admin && (
-        <div className="flex flex-col gap-2">
-          <h3 className={sub}>Signed-in devices</h3>
-          {sessions.data && <SessionsPart me={me} deck={false} rows={rows} />}
-          <Problem alert error={sessions.error} />
-        </div>
-      )}
+      {parts}
     </Section>
-  );
-}
-
-/** Settings, Devices on a phone: grouped rows with large targets. */
-export function DeckDevices({ me }: { me: Me }) {
-  const admin = can(me.scopes, "admin");
-  const pairs = can(me.scopes, "answer") || can(me.scopes, "review");
-  const { sessions, passkeys, rows } = useDevices(admin);
-  const current = sessions.data?.find((row) => row.current || row.id === me.session?.id);
-  return (
-    <div className="flex flex-col pb-4">
-      <Group title="This device">
-        <ThisDevicePart me={me} row={current} deck />
-      </Group>
-      {pairs && (
-        <Group title="Sign in another device">
-          <div className="px-4 py-4">
-            <PairPanel deck scopes={me.scopes} />
-          </div>
-        </Group>
-      )}
-      {(pairs || admin) && (
-        <Group title="Passkeys">
-          <PasskeysPart me={me} admin={admin} deck passkeys={passkeys.data} rows={rows} />
-          <Problem alert error={passkeys.error} className="error-in px-4 py-2 text-xs" />
-        </Group>
-      )}
-      {admin && (
-        <Group title="Signed-in devices">
-          {sessions.data && <SessionsPart me={me} deck rows={rows} />}
-          <Problem alert error={sessions.error} className="error-in px-4 py-2 text-xs" />
-        </Group>
-      )}
-    </div>
   );
 }
