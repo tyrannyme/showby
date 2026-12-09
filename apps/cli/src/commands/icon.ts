@@ -1,6 +1,6 @@
 // Project icons: set one from a file, remove one, and a gentle nudge after
 // asking in a project that has none.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AskResult, ICON_MAX_BYTES } from "@showby/protocol";
 import { parse } from "../args.ts";
@@ -49,9 +49,9 @@ export function maybeHintIcon(
   const file = join(dir, HINTS_FILE);
   let seen: Record<string, string> = {};
   try {
-    if (existsSync(file)) seen = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
+    seen = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
   } catch {
-    seen = {};
+    // None yet, or unreadable: start again.
   }
   const key = `${server} ${project}`;
   const last = seen[key] ? Date.parse(seen[key]) : Number.NaN;

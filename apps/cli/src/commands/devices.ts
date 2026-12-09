@@ -1,6 +1,6 @@
 // Signing in another device from the terminal, and the list of signed-in devices.
-import { type MadeBy, qr, Scope } from "@showby/protocol";
-import { id, parse } from "../args.ts";
+import { type MadeBy, qr, type Scope } from "@showby/protocol";
+import { checkScopes, id, parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect } from "../session.ts";
 
@@ -29,15 +29,15 @@ export function drawQr(text: string): string {
 }
 
 /** "  project game  lane main/*", or nothing when the device may go anywhere. */
-function limits(device: { project?: string; lane?: string }): string {
+export function limits(device: { project?: string; lane?: string }): string {
   const project = device.project ? `  project ${device.project}` : "";
   const lane = device.lane ? `  lane ${device.lane}` : "";
   return project + lane;
 }
 
 /** "  (3 more end with it)", or nothing when nothing hangs from it. */
-function below(descendants: number): string {
-  return descendants > 0 ? `  (${descendants} more end with it)` : "";
+export function below(descendants?: number): string {
+  return descendants ? `  (${descendants} more end with it)` : "";
 }
 
 /** ", and 2 other devices and passkeys it signed in", or nothing for none. */
@@ -46,10 +46,13 @@ export function others(ended: number, how: string): string {
   return `, and ${ended} other ${ended === 1 ? "device, passkey or token" : "devices, passkeys and tokens"} that ${how}`;
 }
 
-/** A line saying how many plugins a throw-out switched off, or nothing. */
-export function pluginsOffLine(count: number): string | null {
-  if (!count) return null;
-  return `switched off ${count} plugin${count === 1 ? "" : "s"} it had installed or changed; check them with showby plugin list`;
+/** Says how many plugins a throw-out switched off, if any. */
+export function sayPluginsOff(ctx: Context, count: number): void {
+  if (!count) return;
+  line(
+    ctx.stdout,
+    `switched off ${count} plugin${count === 1 ? "" : "s"} it had installed or changed; check them with showby plugin list`,
+  );
 }
 
 /** "made by device 3 \"Laptop\" (signed out)", for listings. */
@@ -69,11 +72,7 @@ export async function signin(argv: string[], ctx: Context): Promise<number> {
     "no-qr": { type: "boolean" },
     json: { type: "boolean" },
   });
-  for (const scope of values.scope ?? []) {
-    if (!Scope.safeParse(scope).success) {
-      throw new Exit(EXIT.error, `"${scope}" is not a scope. Use ${Scope.options.join(", ")}.`);
-    }
-  }
+  checkScopes(values.scope);
   const { client } = await connect(ctx);
   const me = await client.me();
   if (me.open) {
@@ -126,8 +125,7 @@ export async function devices(argv: string[], ctx: Context): Promise<number> {
           ? `signed out device ${target}${others(ended, "it signed in or made")}`
           : `device ${target} was not signed in`,
       );
-      const off = pluginsOffLine(pluginsOff);
-      if (off) line(ctx.stdout, off);
+      sayPluginsOff(ctx, pluginsOff);
     } else {
       const { removed, ended, pluginsOff } = await client.removePasskey({ id: target });
       line(
@@ -136,8 +134,7 @@ export async function devices(argv: string[], ctx: Context): Promise<number> {
           ? `removed passkey ${target}${others(ended, "came from it")}`
           : `there is no passkey ${target}`,
       );
-      const off = pluginsOffLine(pluginsOff);
-      if (off) line(ctx.stdout, off);
+      sayPluginsOff(ctx, pluginsOff);
     }
     return EXIT.done;
   }

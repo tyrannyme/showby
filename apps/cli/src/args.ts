@@ -1,5 +1,6 @@
 // Argument parsing on node:util, with errors that say what to do next.
 import { parseArgs } from "node:util";
+import { Scope } from "@showby/protocol";
 import { EXIT, Exit } from "./context.ts";
 
 type Options = NonNullable<Parameters<typeof parseArgs>[0]>["options"];
@@ -30,6 +31,16 @@ export function id(command: string, value: string | undefined, what = "an ask id
     );
   }
   return n;
+}
+
+/** Refuses a --scope that is not one. */
+export function checkScopes(scopes: string[] = []): Scope[] {
+  for (const scope of scopes) {
+    if (!Scope.safeParse(scope).success) {
+      throw new Exit(EXIT.error, `"${scope}" is not a scope. Use ${Scope.options.join(", ")}.`);
+    }
+  }
+  return scopes as Scope[];
 }
 
 /** A schema's complaint in one line: "path: message; path: message". */

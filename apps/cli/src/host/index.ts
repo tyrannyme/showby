@@ -48,7 +48,7 @@ const LIVE_TOPIC = "live";
  * long, so one that never signs in cannot sit open. It is well past `wait`'s
  * 55 seconds, and an upload or a download is never idle.
  */
-export const REMOTE_IDLE_SECONDS = 120;
+const REMOTE_IDLE_SECONDS = 120;
 /** setTimeout's longest wait; a later tick is simply rescheduled. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
@@ -91,10 +91,10 @@ function plain(status: number, message: string): Response {
 }
 
 /** Owner-only, where the platform has such a thing. */
-function ownerOnly(path: string, mode: number) {
+function ownerOnly(path: string) {
   if (process.platform === "win32") return;
   try {
-    chmodSync(path, mode);
+    chmodSync(path, 0o600);
   } catch {
     // Not there yet, or not ours to change; SQLite creates it below.
   }
@@ -126,7 +126,7 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
     // Made owner-only before SQLite opens it, which gives its -wal and -shm
     // files the same mode. An older copy is tightened too.
     closeSync(openSync(dbPath, "a", 0o600));
-    for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) ownerOnly(path, 0o600);
+    for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) ownerOnly(path);
     const sql = openSql(dbPath);
     cleanup.push(() => sql.close());
     const core = createCore({ sql, now: () => new Date() });
