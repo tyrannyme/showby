@@ -1,78 +1,93 @@
-// What the capture scripts share: the real page built and served on its
+// What the picture scripts share: the real page built and served on its
 // sample data, and the few moves that drive it. site/captures.ts makes the
 // site's stills, site/readme.ts the README's pictures and site/recording.ts the
 // hero recordings, all from the same page in headless Chrome.
-import { mkdtempSync } from "node:fs";
+import { $ } from "bun";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FROM_APP, root } from "./assets.ts";
-import type { Page } from "./cdp.ts";
+import { launch, type Page, type Viewport } from "./cdp.ts";
 
 export const dist = join(root, "packages", "web", "dist");
+export const INTRO = "Which intro reads best";
 
-/** Runs a command, and throws with its error output if it fails. */
-export function run(command: string[], cwd = root): string {
-  const result = Bun.spawnSync(command, { cwd, stdout: "pipe", stderr: "pipe" });
+/** Runs a command, written as a Bun shell template, and throws with its error output if it fails. */
+export async function run(
+  command: TemplateStringsArray,
+  ...values: Parameters<typeof $>[1][]
+): Promise<string> {
+  const result = await $(command, ...values)
+    .cwd(root)
+    .nothrow()
+    .quiet();
   if (result.exitCode !== 0) {
-    throw new Error(`${command.join(" ")} failed:\n${result.stderr}${result.stdout}`);
+    throw new Error(`${String.raw(command, ...values)} failed:\n${result.stderr}${result.stdout}`);
   }
-  return result.stdout.toString();
-}
-
-/** Throws unless every tool is on PATH. */
-export function needs(...tools: string[]): void {
-  for (const tool of tools) {
-    if (!Bun.which(tool)) throw new Error(`${tool} is needed to make the captures.`);
-  }
-}
-
-/** A scratch folder in the system's temp folder, for frames and sources. */
-export function scratch(name: string): string {
-  return mkdtempSync(join(tmpdir(), `showby-${name}-`));
+  return result.text();
 }
 
 /**
- * Builds the page and serves it. The page is a single-page app: every path
- * that is not a file gets index.html. /site/ serves the site's folder, and the
- * app's fonts and icon are at their site paths, for pages the scripts render
- * themselves, such as the Open Graph card; `files` adds more, by path.
+ * Builds the page and serves it at `base`, starts Chrome, and runs `make` with
+ * a way to open a page at a path and a scratch folder; then stops both and
+ * removes the folder. The page is a single-page app: every path that is not a file gets
+ * index.html. /site/ serves the site's folder, /work/ the scratch folder, and
+ * the app's fonts and icon are at their site paths, for pages the scripts
+ * render themselves, such as the Open Graph card.
  */
-export function servePage(files: Record<string, string> = {}): { base: string; stop: () => void } {
-  run(["bun", "run", "--filter", "@showby/web", "build"]);
+export async function shoot(
+  tools: string[],
+  make: (on: {
+    open: (viewport: Viewport, path?: string) => Promise<Page>;
+    base: string;
+    work: string;
+  }) => Promise<void>,
+): Promise<void> {
+  for (const tool of tools) {
+    if (!Bun.which(tool)) throw new Error(`${tool} is needed to make the captures.`);
+  }
+  const work = mkdtempSync(join(tmpdir(), "showby-pictures-"));
+  await run`bun run --filter @showby/web build`;
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     async fetch(request) {
       const path = decodeURIComponent(new URL(request.url).pathname);
       if (path.includes("..")) return new Response("No.", { status: 400 });
-      if (path.startsWith("/site/")) {
+      if (path.startsWith("/site/"))
         return new Response(Bun.file(join(import.meta.dir, path.slice(6))));
-      }
-      const fromApp = files[path] ?? FROM_APP[path.slice(1)];
-      if (fromApp) return new Response(Bun.file(fromApp));
+      if (path.startsWith("/work/")) return new Response(Bun.file(join(work, path.slice(6))));
+      if (FROM_APP[path.slice(1)]) return new Response(Bun.file(FROM_APP[path.slice(1)]!));
       const file = Bun.file(join(dist, path));
       if (path !== "/" && (await file.exists())) return new Response(file);
       return new Response(Bun.file(join(dist, "index.html")));
     },
   });
-  return { base: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
+  const base = `http://127.0.0.1:${server.port}`;
+  const browser = await launch();
+  try {
+    const open = async (viewport: Viewport, path = "/?mock") => {
+      const page = await browser.open(viewport);
+      await page.goto(base + path);
+      return page;
+    };
+    await make({ open, base, work });
+  } finally {
+    await browser.close();
+    server.stop(true);
+    rmSync(work, { recursive: true, force: true });
+  }
 }
 
 /**
  * Where the first visible button, link or tab whose label is this, or whose
- * text or label starts with it, sits in CSS pixels; with `lowest`, the one
- * lowest on the screen, such as an answer row under a tab of the same name.
+ * text or label starts with it, sits in CSS pixels.
  */
-export async function find(
-  page: Page,
-  text: string,
-  lowest = false,
-): Promise<{ x: number; y: number }> {
+export async function find(page: Page, text: string) {
   const at = await page.eval<{ x: number; y: number } | null>(`(() => {
     const want = ${JSON.stringify(text)};
     const all = [...document.querySelectorAll("button, a, [role=tab]")]
       .filter((el) => el.getClientRects().length > 0);
-    if (${lowest}) all.reverse();
     const hit = all.find((el) => el.getAttribute("aria-label") === want)
       ?? all.find((el) => el.innerText.replace(/\\s+/g, " ").trim().startsWith(want))
       ?? all.find((el) => (el.getAttribute("aria-label") ?? "").startsWith(want));
@@ -100,13 +115,30 @@ export function shows(page: Page, text: string): Promise<boolean> {
   return page.eval<boolean>(`document.body.innerText.includes(${JSON.stringify(text)})`);
 }
 
-/** Moves through the asks in front with Next until the one with this question is on screen. */
-export async function toAsk(page: Page, question: string): Promise<void> {
-  for (let tries = 0; tries < 8; tries++) {
-    if (await shows(page, question)) return;
+/**
+ * Moves through the asks in front with Next until the one with this question
+ * is on screen, and with `clips`, until the take shows that many clips (the
+ * answer rows show small ones of their own).
+ */
+export async function toAsk(page: Page, question: string, clips?: number): Promise<void> {
+  await page.until(`document.querySelector('[aria-label="Next"]')`);
+  for (let tries = 0; tries < 8 && !(await shows(page, question)); tries++) {
     await click(page, "Next", 400);
   }
   if (!(await shows(page, question))) throw new Error(`No ask in front asks "${question}".`);
+  if (clips) await takeClips(page, clips);
+}
+
+export function takeClips(page: Page, count: number): Promise<void> {
+  return page.until(
+    `document.querySelectorAll('[aria-label="The take"] video').length === ${count}`,
+  );
+}
+
+/** Puts the notifications offer away if it shows, and waits out the notice that an ask was put back. */
+export async function notNow(page: Page): Promise<void> {
+  if (await shows(page, "Turn on notifications")) await click(page, "Not now", 800);
+  await page.until(`!document.body.innerText.includes("Bring back")`, 30000);
 }
 
 /** Waits until every clip of the take on screen can show a picture. */
@@ -121,7 +153,7 @@ export async function clipsReady(page: Page): Promise<void> {
  * Plays the clips with the page's own play button for a moment and pauses
  * them, so the takes show a picture and the play bar says where they are.
  */
-export async function frame(page: Page, ms: number): Promise<void> {
+export async function frame(page: Page, ms = 2600): Promise<void> {
   await clipsReady(page);
   await click(page, "Play");
   await Bun.sleep(ms);
@@ -135,30 +167,19 @@ export async function key(page: Page, name: string, alt = false): Promise<void> 
     Escape: ["Escape", 27],
     " ": ["Space", 32],
     "/": ["Slash", 191],
-    "?": ["Slash", 191],
-    "+": ["Equal", 187],
-    "-": ["Minus", 189],
   };
   const [code, keyCode] = named[name] ?? [
     /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : `Digit${name}`,
     name.toUpperCase().charCodeAt(0),
   ];
-  const common = {
-    key: name,
-    code,
-    windowsVirtualKeyCode: keyCode,
-    modifiers: (alt ? 1 : 0) | (name === "?" || name === "+" ? 8 : 0),
-  };
+  const common = { key: name, code, windowsVirtualKeyCode: keyCode, modifiers: alt ? 1 : 0 };
   const text = name.length === 1 && !alt ? { text: name } : {};
   await page.send("Input.dispatchKeyEvent", { type: "keyDown", ...common, ...text });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...common });
 }
 
-/** Where an element sits, in CSS pixels, found by a selector or by a heading's text. */
-export async function box(
-  page: Page,
-  expression: string,
-): Promise<{ x: number; y: number; width: number; height: number }> {
+/** Where an element sits, in CSS pixels, found by an expression that gives it. */
+export async function box(page: Page, expression: string) {
   const rect = await page.eval<{ x: number; y: number; width: number; height: number } | null>(
     `(() => { const el = ${expression}; if (!el) return null;
       const r = el.getBoundingClientRect();

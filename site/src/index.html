@@ -181,7 +181,7 @@ ask 142 is open, in front of the person now
                 <kbd>/</kbd>, <kbd>Backspace</kbd>), and a row under your thumb on a phone.
               </p>
             </div>
-            <div class="phones wide-only">
+            <div class="wide-only">
               <figure class="shot phone">
                 <img
                   data-capture="phone-answer"
@@ -389,11 +389,10 @@ ask 142: chose "Fractal"
     <script>
       // A copy button beside each command. Without script the commands are still there to select.
       for (const box of document.querySelectorAll(".command")) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "copy";
-        button.textContent = "Copy";
-        button.setAttribute("aria-label", "Copy: " + box.innerText.trim());
+        const label = "Copy: " + box.innerText.trim();
+        box.insertAdjacentHTML("beforeend", '<button type="button" class="copy">Copy</button>');
+        const button = box.lastElementChild;
+        button.setAttribute("aria-label", label);
         button.addEventListener("click", async () => {
           try {
             await navigator.clipboard.writeText(box.querySelector("code").innerText.trim());
@@ -403,42 +402,34 @@ ask 142: chose "Fractal"
           }
           setTimeout(() => (button.textContent = "Copy"), 2000);
         });
-        box.append(button);
       }
 
       // The recording at the top plays once the page has loaded, and only the
       // one on screen. With reduced motion it stays on its first frame.
       const proof = document.querySelector(".proof");
-      if (proof?.querySelector("video")) {
-        const still = matchMedia("(prefers-reduced-motion: reduce)");
-        const pause = proof.querySelector(".pause");
-        let paused = still.matches;
-        let loaded = false;
-        const sync = () => {
-          if (!loaded) return;
-          for (const video of proof.querySelectorAll("video")) {
-            if (!paused && video.offsetParent) video.play().catch(() => {});
-            else video.pause();
-          }
-          pause.textContent = paused ? "Play" : "Pause";
-        };
-        const start = () => {
-          loaded = true;
-          sync();
-        };
-        pause.hidden = false;
-        pause.addEventListener("click", () => {
-          paused = !paused;
-          sync();
-        });
-        still.addEventListener("change", () => {
-          paused = still.matches;
-          sync();
-        });
-        addEventListener("resize", sync);
-        if (document.readyState === "complete") start();
-        else addEventListener("load", start);
-      }
+      const still = matchMedia("(prefers-reduced-motion: reduce)");
+      const pause = proof.querySelector(".pause");
+      let paused = still.matches;
+      const sync = () => {
+        if (document.readyState !== "complete") return;
+        for (const video of proof.querySelectorAll("video")) {
+          if (!paused && video.offsetParent) video.play().catch(() => {});
+          else video.pause();
+        }
+        pause.textContent = paused ? "Play" : "Pause";
+      };
+      pause.hidden = false;
+      pause.addEventListener("click", () => {
+        paused = !paused;
+        sync();
+      });
+      still.addEventListener("change", () => {
+        paused = still.matches;
+        sync();
+      });
+      addEventListener("resize", sync);
+      addEventListener("load", sync);
+      sync();
     </script>
   </body>
 </html>
