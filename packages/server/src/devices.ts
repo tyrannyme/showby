@@ -47,15 +47,13 @@ export interface DeviceContext {
   now(): Date;
 }
 
-export function sessionCookie(secret: string, secure: boolean): string {
-  const flag = secure ? "; Secure" : "";
-  return `${SESSION_COOKIE}=${encodeURIComponent(secret)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_MAX_AGE}${flag}`;
-}
+const cookie = (value: string, maxAge: number, secure: boolean) =>
+  `${SESSION_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 
-export function clearedCookie(secure: boolean): string {
-  const flag = secure ? "; Secure" : "";
-  return `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${flag}`;
-}
+export const sessionCookie = (secret: string, secure: boolean): string =>
+  cookie(encodeURIComponent(secret), COOKIE_MAX_AGE, secure);
+
+export const clearedCookie = (secure: boolean): string => cookie("", 0, secure);
 
 const BROWSERS: [RegExp, string][] = [
   [/Edg\//, "Edge"],
