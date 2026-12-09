@@ -8,11 +8,12 @@ import { startLocalHost, type LocalHost } from "../../src/host/index.ts";
 export const PERSON_TOKEN = "person-secret-for-remote-0123456789";
 const running: { host: LocalHost; dir: string }[] = [];
 
+// Stop every host before removing any folder: two hosts may share one, and
+// Windows will not delete a database another host still holds open.
 afterEach(async () => {
-  for (const { host, dir } of running.splice(0)) {
-    await host.stop();
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const done = running.splice(0);
+  for (const { host } of done) await host.stop();
+  for (const { dir } of done) rmSync(dir, { recursive: true, force: true });
 });
 
 export const asCookie = (cookie: string) => ({ cookie: `showby_session=${cookie}` });
