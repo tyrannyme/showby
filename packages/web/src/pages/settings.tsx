@@ -17,10 +17,9 @@ import {
   useSessions,
   useTokens,
 } from "@/components/devices";
-import { ThisDevice } from "@/components/this-device";
-import { installState } from "@/lib/device";
+import { ThisDevice, useInstall } from "@/components/this-device";
 import { sendTest, turnOff, turnOn, usePushDevices, usePushState } from "@/lib/push";
-import { install, isIosDevice, isStandalone, useInstallPrompt } from "@/lib/pwa";
+import { install } from "@/lib/pwa";
 import { useDeck } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, keys, queryClient, useMe, useSettings, useThemes } from "@/lib/data";
@@ -792,12 +791,7 @@ function DeckSettings() {
   const tokens = useTokens(admin);
   const push = usePushState();
   const devices = usePushDevices(notified);
-  const prompt = useInstallPrompt();
-  const installing = installState({
-    standalone: isStandalone(),
-    prompt: !!prompt,
-    ios: isIosDevice(),
-  });
+  const installing = useInstall();
   const on = useMutation({ mutationFn: turnOn });
   const off = useMutation({ mutationFn: turnOff });
   const test = useMutation({ mutationFn: sendTest });

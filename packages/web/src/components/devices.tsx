@@ -1,4 +1,4 @@
-import { type Me, type Passkey, qr, type Scope, type Session } from "@showby/protocol";
+import { type Me, qr, type Scope, type Session } from "@showby/protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Check, Copy, Fingerprint, QrCode as QrIcon } from "lucide-react";
@@ -484,145 +484,6 @@ function ThisDevicePart({ me, row, deck }: { me: Me; row?: Session; deck: boolea
   );
 }
 
-function PasskeysPart({
-  me,
-  admin,
-  deck,
-  passkeys,
-  rows,
-}: {
-  me: Me;
-  admin: boolean;
-  deck: boolean;
-  passkeys: Passkey[] | undefined;
-  rows: TreeRows;
-}) {
-  const support = passkeysHere();
-  const [said, setSaid] = useState<{ text: string; warn: boolean } | null>(null);
-  const add = useMutation({
-    mutationFn: addPasskey,
-    onMutate: () => setSaid(null),
-    onSuccess: (passkey) => {
-      setSaid({ text: `Added ${passkey.label}.`, warn: false });
-      refresh();
-    },
-    onError: (error) => {
-      const problem = passkeyProblem(error, "add");
-      setSaid({ text: problem.message, warn: problem.kind !== "cancelled" });
-    },
-  });
-  const host = location.host;
-  const explain = (
-    <>
-      Sign in next time with your fingerprint, face or device PIN. Works at{" "}
-      <span className="font-mono">{host}</span> only.
-    </>
-  );
-  const adder =
-    support === "ok" ? (
-      deck ? (
-        <button
-          type="button"
-          disabled={add.isPending}
-          onClick={() => add.mutate()}
-          className="flex min-h-[60px] w-full items-center gap-3 border-b border-line px-4 py-2 text-left"
-        >
-          <Fingerprint className="size-[22px] shrink-0 text-key" />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="text-base leading-tight">
-              {add.isPending ? "Adding a passkey…" : "Add a passkey on this device"}
-            </span>
-            <span className="text-[13px] text-dim">{explain}</span>
-          </span>
-        </button>
-      ) : (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Button
-            variant="outline"
-            className="h-8 gap-1.5 bg-raised"
-            disabled={add.isPending}
-            onClick={() => add.mutate()}
-          >
-            <Fingerprint className="size-4" />
-            {add.isPending ? "Adding…" : "Add a passkey on this device"}
-          </Button>
-          <span className="text-xs text-dim">{explain}</span>
-        </div>
-      )
-    ) : (
-      <p className={cn("text-dim", deck ? "px-4 py-3 text-[13px]" : "text-xs")}>
-        {supportWords(support)}
-      </p>
-    );
-  const line = said && (
-    <p
-      role="status"
-      className={cn(
-        said.warn ? "text-danger" : "text-dim",
-        deck ? "px-4 py-2.5 text-[13px]" : "text-xs",
-      )}
-    >
-      {said.text}
-    </p>
-  );
-  const list =
-    admin && passkeys ? (
-      passkeys.length === 0 ? (
-        <p className={cn("text-dim", deck ? "px-4 py-3 text-[15px]" : "text-sm")}>
-          No passkeys yet.
-        </p>
-      ) : (
-        <ul className={cn("flex flex-col", !deck && "divide-y divide-line border-y border-line")}>
-          {passkeys.map((passkey) => {
-            const node = { kind: "passkey", id: passkey.id } as const;
-            const below = belowOf(node, rows);
-            return (
-              <li
-                key={passkey.id}
-                className={cn(
-                  "flex flex-wrap items-center gap-x-3 gap-y-1",
-                  deck ? "min-h-[60px] border-b border-line px-4 py-2" : "py-2",
-                )}
-              >
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className={cn(deck && "text-base leading-tight")}>{passkey.label}</span>
-                  <span className={small(deck)}>
-                    added {relative(passkey.createdAt)}
-                    {passkey.lastUsedAt
-                      ? `, last used ${relative(passkey.lastUsedAt)}`
-                      : ", never used"}
-                    {descendantsOf(passkey) > 0 && ` · ${descendantsOf(passkey)} signed in with it`}
-                  </span>
-                </span>
-                <EndControl
-                  what="passkey"
-                  deck={deck}
-                  action="Remove"
-                  question={endingQuestion(
-                    "passkey",
-                    passkey,
-                    endsDevice(node, me.session?.id, rows),
-                    below,
-                  )}
-                  below={below}
-                  run={() => client.removePasskey({ id: passkey.id })}
-                  onEnded={(text) => setSaid({ text, warn: false })}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      )
-    ) : null;
-  return (
-    <div className={cn("flex flex-col", !deck && "gap-2")}>
-      {list}
-      {adder}
-      {line}
-    </div>
-  );
-}
-
 export function limitsOf(row: { project?: string; lane?: string }): string | null {
   if (!row.project && !row.lane) return null;
   return `${row.project ?? "*"}/${row.lane ?? "*"}`;
@@ -714,32 +575,6 @@ function SessionRow({
   );
 }
 
-function SessionsPart({ me, deck, rows }: { me: Me; deck: boolean; rows: TreeRows }) {
-  const { sessions } = rows;
-  // Live ones first, this device at the top; ones that left keep their place after.
-  const sorted = sessions.toSorted(
-    (a, b) =>
-      Number(stateOf(a) !== "live") - Number(stateOf(b) !== "live") ||
-      Number(!!b.current) - Number(!!a.current) ||
-      Date.parse(b.lastUsedAt) - Date.parse(a.lastUsedAt),
-  );
-  const [said, setSaid] = useState<string | null>(null);
-  return (
-    <>
-      {said && (
-        <p role="status" className={cn("text-dim", deck ? "px-4 py-2.5 text-[13px]" : "text-xs")}>
-          {said}
-        </p>
-      )}
-      <ul className={cn("flex flex-col", !deck && "divide-y divide-line border-y border-line")}>
-        {sorted.map((row) => (
-          <SessionRow key={row.id} row={row} me={me} deck={deck} rows={rows} onEnded={setSaid} />
-        ))}
-      </ul>
-    </>
-  );
-}
-
 export const useSessions = (enabled: boolean) =>
   useQuery({
     queryKey: keys.sessions,
@@ -776,6 +611,147 @@ export function Devices({ me, deck, focus }: { me: Me; deck: boolean; focus?: bo
   const pairs = can(me.scopes, "answer") || can(me.scopes, "review");
   const { sessions, passkeys, rows } = useDevices(admin);
   const current = sessions.data?.find((row) => row.current || row.id === me.session?.id);
+  const support = passkeysHere();
+  const [said, setSaid] = useState<{ text: string; warn: boolean } | null>(null);
+  const add = useMutation({
+    mutationFn: addPasskey,
+    onMutate: () => setSaid(null),
+    onSuccess: (passkey) => {
+      setSaid({ text: `Added ${passkey.label}.`, warn: false });
+      refresh();
+    },
+    onError: (error) => {
+      const failed = passkeyProblem(error, "add");
+      setSaid({ text: failed.message, warn: failed.kind !== "cancelled" });
+    },
+  });
+  const host = location.host;
+  const explain = (
+    <>
+      Sign in next time with your fingerprint, face or device PIN. Works at{" "}
+      <span className="font-mono">{host}</span> only.
+    </>
+  );
+  const adder =
+    support === "ok" ? (
+      deck ? (
+        <button
+          type="button"
+          disabled={add.isPending}
+          onClick={() => add.mutate()}
+          className="flex min-h-[60px] w-full items-center gap-3 border-b border-line px-4 py-2 text-left"
+        >
+          <Fingerprint className="size-[22px] shrink-0 text-key" />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-base leading-tight">
+              {add.isPending ? "Adding a passkey…" : "Add a passkey on this device"}
+            </span>
+            <span className="text-[13px] text-dim">{explain}</span>
+          </span>
+        </button>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button
+            variant="outline"
+            className="h-8 gap-1.5 bg-raised"
+            disabled={add.isPending}
+            onClick={() => add.mutate()}
+          >
+            <Fingerprint className="size-4" />
+            {add.isPending ? "Adding…" : "Add a passkey on this device"}
+          </Button>
+          <span className="text-xs text-dim">{explain}</span>
+        </div>
+      )
+    ) : (
+      <p className={cn("text-dim", deck ? "px-4 py-3 text-[13px]" : "text-xs")}>
+        {supportWords(support)}
+      </p>
+    );
+  const line = said && (
+    <p
+      role="status"
+      className={cn(
+        said.warn ? "text-danger" : "text-dim",
+        deck ? "px-4 py-2.5 text-[13px]" : "text-xs",
+      )}
+    >
+      {said.text}
+    </p>
+  );
+  const list =
+    admin && passkeys.data ? (
+      passkeys.data.length === 0 ? (
+        <p className={cn("text-dim", deck ? "px-4 py-3 text-[15px]" : "text-sm")}>
+          No passkeys yet.
+        </p>
+      ) : (
+        <ul className={cn("flex flex-col", !deck && "divide-y divide-line border-y border-line")}>
+          {passkeys.data.map((passkey) => {
+            const node = { kind: "passkey", id: passkey.id } as const;
+            const below = belowOf(node, rows);
+            return (
+              <li
+                key={passkey.id}
+                className={cn(
+                  "flex flex-wrap items-center gap-x-3 gap-y-1",
+                  deck ? "min-h-[60px] border-b border-line px-4 py-2" : "py-2",
+                )}
+              >
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={cn(deck && "text-base leading-tight")}>{passkey.label}</span>
+                  <span className={small(deck)}>
+                    added {relative(passkey.createdAt)}
+                    {passkey.lastUsedAt
+                      ? `, last used ${relative(passkey.lastUsedAt)}`
+                      : ", never used"}
+                    {descendantsOf(passkey) > 0 && ` · ${descendantsOf(passkey)} signed in with it`}
+                  </span>
+                </span>
+                <EndControl
+                  what="passkey"
+                  deck={deck}
+                  action="Remove"
+                  question={endingQuestion(
+                    "passkey",
+                    passkey,
+                    endsDevice(node, me.session?.id, rows),
+                    below,
+                  )}
+                  below={below}
+                  run={() => client.removePasskey({ id: passkey.id })}
+                  onEnded={(text) => setSaid({ text, warn: false })}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )
+    ) : null;
+  const [ended, setEnded] = useState<string | null>(null);
+  // Live ones first, this device at the top; ones that left keep their place after.
+  const sorted = (sessions.data ?? []).toSorted(
+    (a, b) =>
+      Number(stateOf(a) !== "live") - Number(stateOf(b) !== "live") ||
+      Number(!!b.current) - Number(!!a.current) ||
+      Date.parse(b.lastUsedAt) - Date.parse(a.lastUsedAt),
+  );
+  const sessionList = (
+    <>
+      {ended && (
+        <p role="status" className={cn("text-dim", deck ? "px-4 py-2.5 text-[13px]" : "text-xs")}>
+          {ended}
+        </p>
+      )}
+      {sessions.data && (
+        <ul className={cn("flex flex-col", !deck && "divide-y divide-line border-y border-line")}>
+          {sorted.map((row) => (
+            <SessionRow key={row.id} row={row} me={me} deck={deck} rows={rows} onEnded={setEnded} />
+          ))}
+        </ul>
+      )}
+    </>
+  );
   useEffect(() => {
     if (focus) document.getElementById("devices")?.scrollIntoView();
   }, [focus]);
@@ -807,7 +783,11 @@ export function Devices({ me, deck, focus }: { me: Me; deck: boolean; focus?: bo
         part(
           "Passkeys",
           <>
-            <PasskeysPart me={me} admin={admin} deck={deck} passkeys={passkeys.data} rows={rows} />
+            <div className={cn("flex flex-col", !deck && "gap-2")}>
+              {list}
+              {adder}
+              {line}
+            </div>
             <Problem alert error={passkeys.error} className={problem} />
           </>,
         )}
@@ -815,7 +795,7 @@ export function Devices({ me, deck, focus }: { me: Me; deck: boolean; focus?: bo
         part(
           "Signed-in devices",
           <>
-            {sessions.data && <SessionsPart me={me} deck={deck} rows={rows} />}
+            {sessionList}
             <Problem alert error={sessions.error} className={problem} />
           </>,
         )}

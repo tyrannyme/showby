@@ -25,8 +25,6 @@ function framed(): boolean {
   }
 }
 
-const SIGNED_OUT_LINE = "This device was signed out. Sign in again to carry on.";
-
 function Logo() {
   return (
     <img
@@ -247,16 +245,6 @@ function PasskeyButton({
   );
 }
 
-function Or() {
-  return (
-    <div className="flex items-center gap-3 text-xs text-dim">
-      <span className="h-px flex-1 bg-line" />
-      or
-      <span className="h-px flex-1 bg-line" />
-    </div>
-  );
-}
-
 export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
   const deck = useDeck();
   const [busy, setBusy] = useState(false);
@@ -284,13 +272,17 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
     <>
       {signedOut && (
         <p role="status" className="rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm">
-          {SIGNED_OUT_LINE}
+          This device was signed out. Sign in again to carry on.
         </p>
       )}
       {passkeys && (
         <>
           <PasskeyButton deck={deck} busy={busy || passkeyBusy} onBusy={setPasskeyBusy} />
-          <Or />
+          <div className="flex items-center gap-3 text-xs text-dim">
+            <span className="h-px flex-1 bg-line" />
+            or
+            <span className="h-px flex-1 bg-line" />
+          </div>
         </>
       )}
       <CodeField deck={deck} busy={busy || passkeyBusy} onCode={(code) => void sendCode(code)} />

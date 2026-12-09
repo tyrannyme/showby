@@ -39,7 +39,7 @@ import {
 } from "@/lib/push";
 import { install, isIosDevice, isStandalone, useInstallPrompt } from "@/lib/pwa";
 
-function useInstall(): InstallState {
+export function useInstall(): InstallState {
   const prompt = useInstallPrompt();
   return installState({ standalone: isStandalone(), prompt: !!prompt, ios: isIosDevice() });
 }
