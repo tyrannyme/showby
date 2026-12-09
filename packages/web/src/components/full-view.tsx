@@ -445,18 +445,15 @@ function Room({
           each.kind === "picture" ? (
             <ZoomPicture
               key={at}
-              url={client.fileUrl(ask.id, at)}
-              alt={fileTitle(ask, at)}
+              stage={stage}
+              index={at}
               shown={at === index}
               room={room}
-              view={stage.view}
               image={sizes[at]}
               onImage={(size) => setSizes((current) => ({ ...current, [at]: size }))}
-              onView={stage.setView}
               imageRef={at === index ? shownPicture : undefined}
               stepping={at === index && stepping}
               onStep={(on) => (on ? step() : setStepping(false))}
-              onClose={stage.closeFull}
               onSwipe={several ? (by) => flip(stepFile(index, by, ask.files.length)) : undefined}
             />
           ) : at === index ? (
@@ -543,35 +540,31 @@ const DOUBLE_MS = 300;
 const DOUBLE_PX = 30;
 
 function ZoomPicture({
-  url,
-  alt,
+  stage,
+  index,
   shown,
   room,
-  view,
   image,
   onImage,
-  onView,
   imageRef,
   stepping,
   onStep,
-  onClose,
   onSwipe,
 }: {
-  url: string;
-  alt: string;
+  stage: StageState;
+  index: number;
   shown: boolean;
   room: Size;
-  view: StageState["view"];
   image?: Size;
   onImage: (size: Size) => void;
-  onView: (view: StageState["view"]) => void;
   imageRef?: React.RefObject<HTMLImageElement | null>;
   /** A click's zoom step is moving: the picture eases to its new zoom. */
   stepping: boolean;
   onStep: (on: boolean) => void;
-  onClose: () => void;
   onSwipe?: (by: 1 | -1) => void;
 }) {
+  const { view, setView: onView, closeFull: onClose } = stage;
+  const url = client.fileUrl(stage.ask.id, index);
   const layer = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<Gesture | null>(null);
@@ -724,7 +717,7 @@ function ZoomPicture({
       <img
         ref={imageRef}
         src={url}
-        alt={shown ? alt : ""}
+        alt={shown ? fileTitle(stage.ask, index) : ""}
         draggable={false}
         decoding="async"
         onLoad={(event) =>
