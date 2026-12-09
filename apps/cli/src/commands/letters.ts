@@ -1,6 +1,6 @@
 import type { Letter, ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
-import { resolveWhere, where, type Where } from "../config.ts";
+import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { count, formatLetter, letterSummary } from "../print.ts";
 import { connect } from "../session.ts";
@@ -17,8 +17,7 @@ async function ackPrinted(client: ShowbyClient, letters: Letter[]): Promise<void
 
 export async function answers(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("answers", argv, {
-    project: { type: "string" },
-    lane: { type: "string" },
+    ...WHERE_FLAGS,
     peek: { type: "boolean" },
     json: { type: "boolean" },
   });
@@ -61,8 +60,7 @@ async function waitForLetters(
 export async function wait(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("wait", argv, {
     ask: { type: "string" },
-    project: { type: "string" },
-    lane: { type: "string" },
+    ...WHERE_FLAGS,
     timeout: { type: "string" },
     json: { type: "boolean" },
   });

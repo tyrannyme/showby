@@ -1,25 +1,19 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { id, parse } from "../args.ts";
-import { resolveWhere, stateDir, where } from "../config.ts";
+import { resolveWhere, stateDir, where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { ShowbyError } from "@showby/protocol";
 import { askRow, askState, count, formatAsk } from "../print.ts";
 import { connect } from "../session.ts";
 
-/**
- * Commands that name an ask by id take --project and --lane too, and ignore
- * them: the id already says where the ask is, and agents pass them by habit.
- */
-const WHERE_IGNORED = {
-  project: { type: "string" },
-  lane: { type: "string" },
-} as const;
+// Commands that name an ask by id take --project and --lane too, and ignore them: the id
+// already says where the ask is, and agents pass them by habit.
+const WHERE_IGNORED = WHERE_FLAGS;
 
 export async function status(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("status", argv, {
-    project: { type: "string" },
-    lane: { type: "string" },
+    ...WHERE_FLAGS,
     json: { type: "boolean" },
   });
   const at = resolveWhere(ctx, values);

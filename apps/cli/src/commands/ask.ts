@@ -8,7 +8,7 @@ import {
   type ShowbyClient,
 } from "@showby/protocol";
 import { parse } from "../args.ts";
-import { resolveWhere, where, type Where } from "../config.ts";
+import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
 import { askState, choiceList, count } from "../print.ts";
 import { connect } from "../session.ts";
@@ -177,8 +177,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
 
 export async function ask(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("ask", argv, {
-    project: { type: "string" },
-    lane: { type: "string" },
+    ...WHERE_FLAGS,
     thing: { type: "string" },
     after: { type: "string" },
     choice: { type: "string", multiple: true },
@@ -258,8 +257,7 @@ export function askAdvice(question: string, choices: number): string[] {
 
 export async function fyi(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("fyi", argv, {
-    project: { type: "string" },
-    lane: { type: "string" },
+    ...WHERE_FLAGS,
     thing: { type: "string" },
     after: { type: "string" },
     label: { type: "string", multiple: true },

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { PluginManifest } from "@showby/protocol";
 import { checkScopes, id, parse, zodMessage } from "../args.ts";
+import { WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect } from "../session.ts";
 import { count } from "../print.ts";
@@ -24,8 +25,7 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
   if (verb === "new") {
     const { values, positionals } = parse("token", rest, {
       scope: { type: "string", multiple: true },
-      project: { type: "string" },
-      lane: { type: "string" },
+      ...WHERE_FLAGS,
       json: { type: "boolean" },
     });
     const name = positionals[0];

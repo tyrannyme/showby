@@ -113,6 +113,8 @@ export function resolveProject(ctx: Pick<Context, "env" | "cwd">, flag?: string)
   return cleaned || DEFAULT_PROJECT;
 }
 
+export const WHERE_FLAGS = { project: { type: "string" }, lane: { type: "string" } } as const;
+
 export function resolveWhere(
   ctx: Pick<Context, "env" | "cwd">,
   flags: { project?: string; lane?: string } = {},

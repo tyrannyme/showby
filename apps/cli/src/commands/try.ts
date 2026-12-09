@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "../args.ts";
-import { resolveWhere, stateDir } from "../config.ts";
+import { resolveWhere, stateDir, WHERE_FLAGS } from "../config.ts";
 import { EXIT, json, line, type Context } from "../context.ts";
 import { finishWait } from "./letters.ts";
 import { optionLabels, submitAsk } from "./ask.ts";
@@ -94,8 +94,7 @@ export function sampleTake(): { name: string; svg: string }[] {
 
 export async function tryCommand(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("try", argv, {
-    project: { type: "string" },
-    lane: { type: "string" },
+    ...WHERE_FLAGS,
     wait: { type: "boolean" },
     json: { type: "boolean" },
   });
