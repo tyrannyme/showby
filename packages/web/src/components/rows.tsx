@@ -2,6 +2,7 @@
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import { Link } from "wouter";
+import { describe } from "@/lib/data";
 
 export function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -91,5 +92,24 @@ export function Section({
       </div>
       {children}
     </section>
+  );
+}
+
+/** What went wrong, in plain words, and what to do about it. */
+export function Problem({
+  error,
+  className = "error-in text-xs",
+  alert,
+}: {
+  error: unknown;
+  className?: string;
+  alert?: boolean;
+}) {
+  if (!error) return null;
+  const { message, hint } = describe(error);
+  return (
+    <p role={alert ? "alert" : undefined} className={cn("text-danger", className)}>
+      {message} {hint}
+    </p>
   );
 }

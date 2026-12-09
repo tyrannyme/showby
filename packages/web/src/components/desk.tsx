@@ -1,17 +1,11 @@
-// The desk: the deck turned sideways. The take fills the left of the window on
-// the dark stage; one column on the right holds where the ask stands, what it
-// asks, and every answer as a row. Only the keys that answer are drawn as keys;
-// "? all keys" opens a sheet of every other one, built from the keyboard map.
-// The pages put these parts together around the same state and handlers the
-// deck uses.
+// The desk: the take on the left on the dark stage, one column on the right with
+// the ask and every answer as a row. Only answer keys are drawn as keys; "? all
+// keys" opens a sheet of the rest.
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { Pause, Play, Repeat } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { knownShapes } from "@/lib/ahead";
-import { client } from "@/lib/client";
-import { relative } from "@/lib/format";
-import { playhead } from "@/lib/format";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { playhead, relative } from "@/lib/format";
 import { actionFor, keySheet, KEYS, type SheetContext } from "@/lib/keys";
 import { deskColumn, paneGrid } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
@@ -24,7 +18,7 @@ import { defaultAspect, setDeck, tabLetter, useDeckState } from "./deck";
 import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
-import { Buffering, FileTabs, FileView, useTransportState } from "./take";
+import { Buffering, FileTabs, FileView, Scrubber, useShapes, useTransportState } from "./take";
 
 // ---------------------------------------------------------------- the frame
 
@@ -293,11 +287,8 @@ const LABEL = 26;
 const GAP = 10;
 
 /**
- * The take, filling the left on the dark stage. Several files sit side by side
- * in the arrangement that gives each the largest picture (paneGrid), a short
- * last row centred; each pane carries only its letter. By default, numbered tabs show one file
- * at a time in the same spot. Under it, the
- * transport, when anything plays.
+ * The take on the left. Side by side, files sit in the grid that gives each the
+ * largest picture (paneGrid); by default, tabs show one at a time in one spot.
  */
 export function DeskTake(props: {
   stage: StageState;
@@ -329,8 +320,7 @@ function DeskTakeFiles({
   const { ask, transport } = stage;
   const room = useRef<HTMLDivElement>(null);
   const size = useSize(room);
-  // Shapes learned while this ask waited next are known before its files load.
-  const [shapes, setShapes] = useState(() => knownShapes(ask, client.fileUrl));
+  const [shapes, onShape] = useShapes(ask);
   const n = ask.files.length;
   const several = n > 1;
   const side = several && stage.layout === "side";
@@ -360,13 +350,7 @@ function DeskTakeFiles({
       focused={index === stage.focus && stage.full === null}
       onOpen={() => stage.openFull(index)}
       onDuration={onDuration}
-      onShape={(at, width, height) =>
-        setShapes((current) =>
-          current[at]?.width === width && current[at]?.height === height
-            ? current
-            : { ...current, [at]: { width, height } },
-        )
-      }
+      onShape={onShape}
     />
   );
   const letter = (index: number, on: boolean, onClick: () => void) => (
@@ -439,15 +423,9 @@ function DeskTakeFiles({
 }
 
 /** Play with Space, the playhead, the time and loop. The rest is in the keys sheet. */
-export function DeskTransport({ transport }: { transport: Transport }) {
+function DeskTransport({ transport }: { transport: Transport }) {
   useTransportState(transport);
-  const bar = useRef<HTMLDivElement>(null);
   const { playing, time, duration, loop } = transport;
-  const share = duration > 0 ? Math.min(1, time / duration) : 0;
-  const scrub = (event: React.PointerEvent) => {
-    const rect = bar.current!.getBoundingClientRect();
-    transport.seek(((event.clientX - rect.left) / rect.width) * duration);
-  };
   return (
     <div className="flex h-8 shrink-0 items-center gap-3.5 text-xs">
       <button
@@ -459,30 +437,7 @@ export function DeskTransport({ transport }: { transport: Transport }) {
         <Key>{KEYS.playPause}</Key>
         {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
       </button>
-      <div
-        ref={bar}
-        role="slider"
-        aria-label="Playhead"
-        aria-valuemin={0}
-        aria-valuemax={duration}
-        aria-valuenow={time}
-        tabIndex={-1}
-        className="relative h-6 min-w-20 flex-1 cursor-pointer touch-none outline-none"
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          scrub(event);
-        }}
-        onPointerMove={(event) => {
-          if (event.buttons) scrub(event);
-        }}
-      >
-        <div className="absolute inset-x-0 top-1/2 h-px bg-line" />
-        <div
-          className="absolute top-1/2 left-0 h-0.5 -translate-y-1/2 bg-foreground"
-          style={{ width: `${share * 100}%` }}
-        />
-        <div className="absolute top-1 bottom-1 w-0.5 bg-key" style={{ left: `${share * 100}%` }} />
-      </div>
+      <Scrubber transport={transport} className="h-6 min-w-20 flex-1 cursor-pointer outline-none" />
       <span className="shrink-0 font-mono tabular">
         {playhead(time)}
         <span className="text-dim"> / {playhead(duration)}</span>

@@ -1,12 +1,11 @@
-// The deck: the phone layout. Everything in reach, nothing hidden: the take
-// full width on top at its own shape, every answer a big row under the thumb.
-// These are its parts; the pages put them together around the same state and
-// handlers the desk uses.
+// The deck: the phone layout. The take full width on top at its own shape, every
+// answer a big row under the thumb.
 import type { Ask, Me, QueueView } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import {
   AudioLines,
+  Check,
   ChevronLeft,
   ChevronRight,
   Columns3,
@@ -27,10 +26,9 @@ import {
   X,
 } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { knownShapes } from "@/lib/ahead";
 import { client, mock } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient } from "@/lib/data";
 import { clock, playhead, relative, rough } from "@/lib/format";
@@ -43,13 +41,20 @@ import { useChangedBy } from "@/lib/use-motion";
 import { focusLabel, lanePath } from "@/lib/projects";
 import { hasClock } from "@/lib/queue-view";
 import { hasFullView } from "@/lib/zoom";
-import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
 import { FocusWords, ProjectList } from "./projects";
 import { useKeys } from "./stage";
 import { FirstRun, PasskeyOffer, useOfferWaiting } from "./this-device";
 import type { StageState } from "./stage";
-import { Buffering, FileTabs, FileView, fileTitle, useTransportState } from "./take";
+import {
+  Buffering,
+  FileTabs,
+  FileView,
+  fileTitle,
+  Scrubber,
+  useShapes,
+  useTransportState,
+} from "./take";
 import { Waiting } from "./waiting";
 
 // ---------------------------------------------------------------- shared state
@@ -272,7 +277,6 @@ export function FocusBar({ focus, paused }: { focus: string | null; paused: numb
  */
 export type NoticeTone = "plain" | "news" | "warn";
 
-/** A slim line at the top saying what just happened, with what can be done about it. */
 export function DeckNotice({
   tone,
   children,
@@ -310,7 +314,7 @@ export function DeckNotice({
       ) : tone === "news" ? (
         <RefreshCw className="size-4 shrink-0 text-dim" />
       ) : (
-        <CheckMark />
+        <Check className="size-4 shrink-0" />
       )}
       <span
         key={textKey}
@@ -334,14 +338,6 @@ export function DeckNotice({
         </IconButton>
       )}
     </div>
-  );
-}
-
-function CheckMark() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor">
-      <path d="M20 6 9 17l-5-5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 
@@ -407,127 +403,20 @@ export function Panel({ children, className }: { children: React.ReactNode; clas
   );
 }
 
-/** A full-width answer row: the letter in the accent, the name, and what it shows. */
-export function ChoiceRow({
-  index,
-  label,
-  onClick,
-  disabled,
-  onScreen,
-  thumb,
-  compact,
-  desk,
-  pressed,
-}: {
-  index: number;
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  onScreen?: boolean;
-  thumb?: React.ReactNode;
-  compact?: boolean;
-  /** The desk's column: the letter as a key cap, as every answer key is shown there. */
-  desk?: boolean;
-  /** The answer just given, by key or by pointer: it looks pressed at once. */
-  pressed?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      data-choice={index}
-      data-pressed={pressed ? "" : undefined}
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        "answer press flex w-full items-center rounded-lg border border-line bg-raised text-left active:border-dim active:bg-line disabled:cursor-progress",
-        desk
-          ? "min-h-[52px] gap-3 px-3 hover:border-dim"
-          : compact
-            ? "min-h-[46px] gap-3 px-3"
-            : "min-h-[52px] gap-3.5 pr-2.5 pl-4",
-      )}
-    >
-      {desk && (
-        <Key next className="h-6 min-w-6 text-xs">
-          {choiceKey(index)}
-        </Key>
-      )}
-      <span
-        className={cn(
-          "w-3 shrink-0 font-mono font-semibold text-key",
-          compact ? "text-sm" : "text-[15px]",
-          desk && "hidden pointer-coarse:inline",
-        )}
-      >
-        {choiceKey(index)}
-      </span>
-      {/* A choice is read before it is picked: a long one wraps, never cut short. */}
-      <span
-        className={cn(
-          "min-w-0 flex-1 py-2.5 leading-snug [overflow-wrap:anywhere]",
-          compact || desk ? "text-[15px]" : "text-base",
-        )}
-      >
-        {label}
-      </span>
-      {onScreen && <span className="shrink-0 text-xs text-dim">on screen</span>}
-      {thumb}
-    </button>
-  );
-}
-
-/** One of the three cells under the choices: None of these, Write a line, Not now. */
-export function Cell({
-  icon,
-  label,
-  k,
-  onClick,
-  disabled,
-  compact,
-  pressed,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  /** Its key, shown as a key where there is a keyboard (a narrow desk window). */
-  k?: string;
-  onClick: () => void;
-  disabled?: boolean;
-  compact?: boolean;
-  /** The answer just given: it looks pressed at once. */
-  pressed?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      data-pressed={pressed ? "" : undefined}
-      className={cn(
-        "answer press relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line bg-raised px-1 text-foreground active:border-dim active:bg-line disabled:cursor-progress [&_svg]:size-[19px]",
-        compact ? "min-h-[52px] text-[11.5px] [&_svg]:size-[17px]" : "min-h-14 text-[12.5px]",
-      )}
-    >
-      {k && <Key className="absolute top-1 right-1">{k}</Key>}
-      {icon}
-      <span className="truncate">{label}</span>
-    </button>
-  );
-}
-
 // ---------------------------------------------------------------- thumbnails
 
 /** A small picture of one file: a frame of a clip, the picture, or an icon. */
 export function Thumb({ ask, index, className }: { ask: Ask; index: number; className?: string }) {
-  const file = ask.files[index];
-  const box = cn(
-    "flex shrink-0 items-center justify-center overflow-hidden rounded-[2px] bg-stage text-dim",
-    className,
-  );
-  if (!file) return <span className={box} />;
+  const kind = ask.files[index]?.kind;
   const url = client.fileUrl(ask.id, index);
-  if (file.kind === "clip") {
-    return (
-      <span className={box}>
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 items-center justify-center overflow-hidden rounded-[2px] bg-stage text-dim",
+        className,
+      )}
+    >
+      {kind === "clip" ? (
         <video
           src={`${url}#t=0.5`}
           muted
@@ -537,19 +426,13 @@ export function Thumb({ ask, index, className }: { ask: Ask; index: number; clas
           aria-hidden
           className="pointer-events-none size-full object-cover"
         />
-      </span>
-    );
-  }
-  if (file.kind === "picture") {
-    return (
-      <span className={box}>
+      ) : kind === "picture" ? (
         <img src={url} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
-      </span>
-    );
-  }
-  return (
-    <span className={box}>
-      {file.kind === "sound" ? <AudioLines className="size-5" /> : <FileText className="size-5" />}
+      ) : kind === "sound" ? (
+        <AudioLines className="size-5" />
+      ) : kind ? (
+        <FileText className="size-5" />
+      ) : null}
     </span>
   );
 }
@@ -572,47 +455,15 @@ const TABS = 48;
 const SOUND = 260;
 
 /** Play, the scrubber, the playhead and loop, in one 44 px row. */
-export function DeckTransport({ transport }: { transport: Transport }) {
+function DeckTransport({ transport }: { transport: Transport }) {
   useTransportState(transport);
-  const bar = useRef<HTMLDivElement>(null);
   const { playing, time, duration, loop } = transport;
-  const share = duration > 0 ? Math.min(1, time / duration) : 0;
-  const scrub = (event: React.PointerEvent) => {
-    const rect = bar.current!.getBoundingClientRect();
-    transport.seek(((event.clientX - rect.left) / rect.width) * duration);
-  };
   return (
     <div className="flex h-11 shrink-0 items-center gap-1.5 bg-stage px-1">
       <IconButton label={playing ? "Pause" : "Play"} onClick={() => transport.toggle()}>
         {playing ? <Pause className="size-[22px]" /> : <Play className="size-[22px]" />}
       </IconButton>
-      <div
-        ref={bar}
-        role="slider"
-        aria-label="Playhead"
-        aria-valuemin={0}
-        aria-valuemax={duration}
-        aria-valuenow={time}
-        tabIndex={-1}
-        className="relative h-11 min-w-16 flex-1 touch-none"
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          scrub(event);
-        }}
-        onPointerMove={(event) => {
-          if (event.buttons) scrub(event);
-        }}
-      >
-        <div className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 bg-line" />
-        <div
-          className="absolute top-1/2 left-0 h-0.5 -translate-y-1/2 bg-dim"
-          style={{ width: `${share * 100}%` }}
-        />
-        <div
-          className="absolute top-1/2 h-4 w-0.5 -translate-y-1/2 bg-key"
-          style={{ left: `${share * 100}%` }}
-        />
-      </div>
+      <Scrubber transport={transport} deck className="h-11 min-w-16 flex-1" />
       <span className="ml-1.5 shrink-0 font-mono text-xs tabular">
         {playhead(time)}
         <span className="text-dim"> / {playhead(duration)}</span>
@@ -666,8 +517,7 @@ function DeckStageFiles({
 }) {
   const { ask, transport } = stage;
   useTransportState(transport);
-  // Shapes learned while this ask waited next are known before its files load.
-  const [shapes, setShapes] = useState(() => knownShapes(ask, client.fileUrl));
+  const [shapes, onShape] = useShapes(ask);
   const [held, setHeld] = useState<number | null>(null);
   const [pageWidth, setPageWidth] = useState(DESK_PAGE);
   const several = ask.files.length > 1;
@@ -713,13 +563,7 @@ function DeckStageFiles({
       focused={index === shown && stage.full === null}
       onOpen={() => stage.openFull(index)}
       onDuration={onDuration}
-      onShape={(at, w, h) =>
-        setShapes((current) =>
-          current[at]?.width === w && current[at]?.height === h
-            ? current
-            : { ...current, [at]: { width: w, height: h } },
-        )
-      }
+      onShape={onShape}
       pageWidth={ask.files[index]!.kind === "page" ? pageWidth : undefined}
     />
   );
@@ -953,15 +797,6 @@ function MenuItem({
   );
 }
 
-/** A count beside a place: the asks held, the fyis not seen. */
-export function Badge({ n }: { n: number }) {
-  return (
-    <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
-      {n}
-    </span>
-  );
-}
-
 export interface Place {
   href: string;
   icon: React.ReactNode;
@@ -1006,11 +841,9 @@ export function useMenuNotice(): boolean {
 }
 
 /**
- * The menu, opened by the menu button or "-": what is in front, what waits and
- * what is put back, the projects and the places. On the deck it
- * is a sheet from the bottom, in reach; on the desk a sheet from the right over
- * the column, which also lists the window's asks to jump to and the notices
- * that no longer sit above a take.
+ * The menu, opened by the menu button or "-": the counts, the projects and the
+ * places. From the bottom on the deck; from the right on the desk, where it also
+ * lists the window's asks and the notices that no longer sit above a take.
  */
 export function MenuSheet({
   me,
@@ -1047,6 +880,9 @@ export function MenuSheet({
     setDeck({ menu: true, keys: false });
   });
 
+  const held = view && (
+    <Count n={view.held} label="held" sub={view.held ? "second look" : "none"} />
+  );
   const counts = view && (
     <div
       className={cn(
@@ -1082,10 +918,10 @@ export function MenuSheet({
       {desk &&
         (review ? (
           <Link href="/review" onClick={close} className="text-left">
-            <Count n={view.held} label="held" sub={view.held ? "second look" : "none"} />
+            {held}
           </Link>
         ) : (
-          <Count n={view.held} label="held" sub={view.held ? "second look" : "none"} />
+          held
         ))}
     </div>
   );
@@ -1191,7 +1027,9 @@ export function MenuSheet({
                       <span className="font-mono text-[13px] text-dim">#{onScreen} on screen</span>
                     ) : undefined
                   ) : place.count ? (
-                    <Badge n={place.count} />
+                    <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
+                      {place.count}
+                    </span>
                   ) : undefined
                 }
               />

@@ -1,12 +1,10 @@
-// The full-size view: one file fills the window over the page, on a
-// neutral dark surround, with a thin bar for the files, the zoom and the
-// answers, whose keys alone are drawn as keys; the rest are in the keys sheet. Moving between files keeps the zoom and the spot, and the
-// answer keys keep working, so a person can open, compare and answer without
-// closing it by hand. The maths lives in lib/zoom.ts; this only wires it.
+// The full-size view: one file over the page on a dark surround, with a bar for
+// the files, the zoom and the answers. Moving between files keeps the zoom and
+// the spot, and the answer keys keep working. The maths is in lib/zoom.ts.
 //
-// Opened with a click or a tap, a picture grows from its own place on the
-// stage and, closed the same way, goes back to wherever that place is now;
-// opened or closed with a key, the view is there or gone at once (lib/fly.ts).
+// Opened with a click or a tap, a picture grows from its place on the stage and
+// goes back to wherever that place is now; with a key, it is there or gone at
+// once (lib/fly.ts).
 import { Dialog } from "@base-ui/react/dialog";
 import { cn } from "cn";
 import { X } from "lucide-react";
@@ -77,6 +75,13 @@ export function FullView({
     if (open) setGhost(null);
   }, [open]);
   useBackCloses(open, stage.closeFull);
+  // The text line's key closes the view and goes there.
+  const onText = textInput
+    ? () => {
+        toText.current = true;
+        stage.closeFull();
+      }
+    : undefined;
   return (
     <>
       <Dialog.Root
@@ -108,29 +113,14 @@ export function FullView({
                 openedBy={openedBy}
                 onGhost={setGhost}
                 answers={
-                  textInput
+                  onText
                     ? [
                         ...answers,
-                        {
-                          k: KEYS.text,
-                          label: "Write a line",
-                          quiet: true,
-                          act: () => {
-                            toText.current = true;
-                            stage.closeFull();
-                          },
-                        },
+                        { k: KEYS.text, label: "Write a line", quiet: true, act: onText },
                       ]
                     : answers
                 }
-                onText={
-                  textInput
-                    ? () => {
-                        toText.current = true;
-                        stage.closeFull();
-                      }
-                    : undefined
-                }
+                onText={onText}
               />
             )}
           </Dialog.Popup>
@@ -424,6 +414,7 @@ function Room({
     if (lastInput() !== "keyboard") setStepping(true);
   };
   const centre = { x: room.width / 2, y: room.height / 2 };
+  const actual = !!t && Math.abs(t.scale - 1) < 1e-6;
 
   const act = (action: ViewAction) => {
     switch (action.type) {
@@ -497,19 +488,69 @@ function Room({
           ) : null,
         )}
       </div>
-      <Bar
-        barRef={bar}
-        stage={stage}
-        index={index}
-        t={t}
-        image={image}
-        onFlip={flip}
-        onActual={() => {
-          step();
-          act({ type: "actual" });
-        }}
-        answers={answers}
-      />
+      {/* The thin bar: the files, the zoom and the picture's size, the answers, and close. */}
+      <div
+        ref={bar}
+        className="relative flex shrink-0 flex-col gap-1 border-t border-line/60 bg-stage pr-[max(env(safe-area-inset-right),0.75rem)] pb-[max(env(safe-area-inset-bottom),0.375rem)] pl-[max(env(safe-area-inset-left),0.75rem)] pt-1.5 text-xs"
+      >
+        {transport.duration > 0 && <TransportBar transport={transport} />}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {several && <FileTabs ask={ask} selected={index} onSelect={flip} />}
+          {!several && <span className="min-w-0 truncate text-dim">{fileTitle(ask, index)}</span>}
+          {t && image && (
+            <span className="flex items-center gap-2 font-mono text-dim tabular">
+              <span className="text-foreground">{percent(t.scale)}</span>
+              <span>
+                {image.width} × {image.height}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  step();
+                  act({ type: "actual" });
+                }}
+                aria-pressed={actual}
+                className={cn(
+                  "flex h-8 items-center gap-1.5 px-1",
+                  actual ? "text-foreground underline underline-offset-4" : "hover:text-foreground",
+                )}
+              >
+                {actual ? "fit" : "100%"}
+              </button>
+            </span>
+          )}
+          <Dialog.Close
+            className="ml-auto flex h-8 items-center gap-1.5 text-dim hover:text-foreground"
+            aria-label="Close the full-size view"
+          >
+            <X className="size-4" />
+          </Dialog.Close>
+        </div>
+        {answers.length > 0 && (
+          <div className="grid grid-cols-2 gap-1 pb-0.5 sm:flex sm:flex-wrap sm:items-center sm:gap-x-3">
+            {answers.map((answer) => (
+              <button
+                key={answer.k}
+                type="button"
+                onClick={answer.act}
+                className={cn(
+                  "flex min-h-11 min-w-0 items-center gap-2 rounded-sm px-1.5 text-left sm:min-h-8",
+                  "pointer-coarse:border pointer-coarse:border-line pointer-coarse:bg-raised pointer-coarse:px-3",
+                  "text-foreground hover:bg-raised",
+                )}
+              >
+                <Key next={!answer.quiet}>{answer.k}</Key>
+                {!answer.quiet && (
+                  <span className="hidden font-mono text-dim pointer-coarse:inline">
+                    {answer.k}
+                  </span>
+                )}
+                <span className="min-w-0 truncate">{answer.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -728,92 +769,6 @@ function ZoomPicture({
           imageRendering: crisp && !stepping ? "pixelated" : undefined,
         }}
       />
-    </div>
-  );
-}
-
-/** The thin bar: the files, the zoom and the picture's size, the answers, and close. */
-function Bar({
-  barRef,
-  stage,
-  index,
-  t,
-  image,
-  onFlip,
-  onActual,
-  answers,
-}: {
-  barRef: React.RefObject<HTMLDivElement | null>;
-  stage: StageState;
-  index: number;
-  t: Transform | null;
-  image?: Size;
-  onFlip: (index: number) => void;
-  onActual: () => void;
-  answers: ViewAnswer[];
-}) {
-  const { ask, transport } = stage;
-  const several = ask.files.length > 1;
-  const actual = !!t && Math.abs(t.scale - 1) < 1e-6;
-  return (
-    <div
-      ref={barRef}
-      className="relative flex shrink-0 flex-col gap-1 border-t border-line/60 bg-stage pr-[max(env(safe-area-inset-right),0.75rem)] pb-[max(env(safe-area-inset-bottom),0.375rem)] pl-[max(env(safe-area-inset-left),0.75rem)] pt-1.5 text-xs"
-    >
-      {transport.duration > 0 && (
-        <TransportBar transport={transport} files={1} layout="flip" onLayout={() => {}} />
-      )}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {several && <FileTabs ask={ask} selected={index} onSelect={onFlip} />}
-        {!several && <span className="min-w-0 truncate text-dim">{fileTitle(ask, index)}</span>}
-        {t && image && (
-          <span className="flex items-center gap-2 font-mono text-dim tabular">
-            <span className="text-foreground">{percent(t.scale)}</span>
-            <span>
-              {image.width} × {image.height}
-            </span>
-            <button
-              type="button"
-              onClick={onActual}
-              aria-pressed={actual}
-              className={cn(
-                "flex h-8 items-center gap-1.5 px-1",
-                actual ? "text-foreground underline underline-offset-4" : "hover:text-foreground",
-              )}
-            >
-              {actual ? "fit" : "100%"}
-            </button>
-          </span>
-        )}
-        <Dialog.Close
-          className="ml-auto flex h-8 items-center gap-1.5 text-dim hover:text-foreground"
-          aria-label="Close the full-size view"
-        >
-          <X className="size-4" />
-        </Dialog.Close>
-      </div>
-      {answers.length > 0 && (
-        <div className="grid grid-cols-2 gap-1 pb-0.5 sm:flex sm:flex-wrap sm:items-center sm:gap-x-3">
-          {answers.map((answer) => (
-            <button
-              key={answer.k}
-              type="button"
-              onClick={answer.act}
-              className={cn(
-                "flex min-h-11 min-w-0 items-center gap-2 rounded-sm px-1.5 text-left sm:min-h-8",
-                "pointer-coarse:border pointer-coarse:border-line pointer-coarse:bg-raised pointer-coarse:px-3",
-                "text-foreground hover:bg-raised",
-              )}
-            >
-              <Key next={!answer.quiet}>{answer.k}</Key>
-              {!answer.quiet && (
-                <span className="hidden font-mono text-dim pointer-coarse:inline">{answer.k}</span>
-              )}
-              <span className="min-w-0 truncate">{answer.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

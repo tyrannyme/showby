@@ -90,8 +90,8 @@ const FALLBACK: Record<BackdropScheme, { text: string; stage: string }> = {
 
 /** The words' colour and the stage colour the scrim is made of, as the theme sets them now. */
 export function useRoomColours(): { text: Rgba; stage: Rgba; scheme: BackdropScheme } {
-  const key = useSyncExternalStore(subscribeRoot, rootKey, () => "dark||");
-  const scheme: BackdropScheme = key.startsWith("light") ? "light" : "dark";
+  // Drawn again on any change of theme, not only of the scheme.
+  const scheme = useScheme();
   const style = getComputedStyle(document.documentElement);
   const read = (name: string, fallback: string): Rgba => {
     const value = style.getPropertyValue(name).trim();
@@ -115,13 +115,8 @@ function loadImage(url: string): Promise<HTMLImageElement> {
       const image = new Image();
       image.decoding = "async";
       image.addEventListener("load", () => resolve(image), { once: true });
-      image.addEventListener(
-        "error",
-        () => reject(new Error("The backdrop could not be loaded.")),
-        {
-          once: true,
-        },
-      );
+      const failed = () => reject(new Error("The backdrop could not be loaded."));
+      image.addEventListener("error", failed, { once: true });
       image.src = url;
     });
     loaded.set(url, found);

@@ -1,37 +1,19 @@
 // Projects: every project with its icon and what waits in it, a
 // pause or resume on each, and a focus, in the menu on the desk and the deck.
 // The person may give a project an icon here, or remove one.
-import type { Me, ProjectSummary } from "@showby/protocol";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import type { ProjectSummary } from "@showby/protocol";
+import { useMutation } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useRef, useState } from "react";
 import { ProjectIcon } from "@/components/project-icon";
 import { client } from "@/lib/client";
-import { can, changeProjects, describe, keys, queryClient, useProjects } from "@/lib/data";
+import { changeProjects, describe, keys, queryClient, useProjects } from "@/lib/data";
 import { focusLine, iconCommand, shapeProjects, type ProjectRow } from "@/lib/projects";
 import { sha256Hex } from "@/lib/sha256";
+import { Problem } from "./rows";
 import { Waiting } from "./waiting";
 
 type Change = Parameters<typeof changeProjects>[0];
-
-/** Pause, resume and focus, with the error in plain words when one fails. */
-export function useProjectChange() {
-  const change = useMutation({ mutationFn: (what: Change) => changeProjects(what) });
-  return {
-    run: (what: Change) => change.mutate(what),
-    busy: change.isPending,
-    problem: change.error ? describe(change.error) : null,
-  };
-}
-
-/** The focus as the page knows it: from the queue, or from the projects list. */
-export function useFocus(me: Pick<Me, "scopes">): string | null {
-  const answer = can(me.scopes, "answer");
-  const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
-  const projects = useProjects(can(me.scopes, "watch") && !answer);
-  if (answer) return queue.data?.focus ?? null;
-  return projects.data?.find((project) => project.focused)?.name ?? null;
-}
 
 /** "Only game. 4 asks wait elsewhere.", the project in the mono face. */
 export function FocusWords({ focus, paused }: { focus: string; paused: number }) {
@@ -72,20 +54,15 @@ const done = () => queryClient.invalidateQueries({ queryKey: keys.projects });
 export function ProjectList({
   answer,
   deck,
-  onDone,
 }: {
   /** The device may pause and focus. Without it the list only reads. */
   answer: boolean;
   deck?: boolean;
-  onDone?: () => void;
 }) {
   const projects = useProjects();
-  const change = useProjectChange();
+  const change = useMutation({ mutationFn: (what: Change) => changeProjects(what) });
   const rows = shapeProjects(projects.data ?? []);
-  const act = (what: Change) => {
-    change.run(what);
-    onDone?.();
-  };
+  const act = (what: Change) => change.mutate(what);
   const button = cn(
     "shrink-0 rounded-lg border border-line bg-raised text-foreground hover:border-dim disabled:opacity-50 aria-pressed:border-foreground",
     deck ? "min-h-11 min-w-[76px] px-3 text-sm" : "h-7 min-w-16 px-2 text-xs",
@@ -137,7 +114,7 @@ export function ProjectList({
                 <>
                   <button
                     type="button"
-                    disabled={change.busy}
+                    disabled={change.isPending}
                     aria-label={`${row.paused ? "Resume" : "Pause"} ${row.name}`}
                     onClick={() => act(row.paused ? { resume: row.name } : { pause: row.name })}
                     className={button}
@@ -146,7 +123,7 @@ export function ProjectList({
                   </button>
                   <button
                     type="button"
-                    disabled={change.busy}
+                    disabled={change.isPending}
                     aria-pressed={row.focused}
                     aria-label={row.focused ? "Show all projects" : `Focus on ${row.name}`}
                     onClick={() => act({ focus: row.focused ? null : row.name })}
@@ -161,11 +138,7 @@ export function ProjectList({
           </li>
         ))}
       </ul>
-      {change.problem && (
-        <p className={cn("text-danger", deck ? "px-5 py-2 text-sm" : "px-3 py-2 text-xs")}>
-          {change.problem.message} {change.problem.hint}
-        </p>
-      )}
+      <Problem error={change.error} className={deck ? "px-5 py-2 text-sm" : "px-3 py-2 text-xs"} />
     </div>
   );
 }
@@ -263,11 +236,7 @@ function IconLine({
           </>
         )}
       </div>
-      {problem ? (
-        <p role="alert" className="text-danger">
-          {describe(problem).message} {describe(problem).hint}
-        </p>
-      ) : null}
+      <Problem alert error={problem} className="" />
     </div>
   );
 }

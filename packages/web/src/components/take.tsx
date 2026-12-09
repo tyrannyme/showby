@@ -3,23 +3,16 @@
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { Pause, Play, Repeat } from "lucide-react";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { knownShapes } from "@/lib/ahead";
 import { useDelayed } from "@/lib/use-motion";
 import { PluginViewer } from "@/plugins";
 import { client } from "@/lib/client";
 import { playhead } from "@/lib/format";
 import { KEYS } from "@/lib/keys";
-import { Transport } from "@/lib/playback";
-import type { Layout } from "@/lib/queue-view";
+import type { Transport } from "@/lib/playback";
 import { Key } from "./key";
 import { BuiltinViewer } from "./viewers";
-
-/** One transport per ask, disposed when the ask leaves the screen. */
-export function useTransport(askId: number | undefined): Transport {
-  const transport = useMemo(() => new Transport(), [askId]);
-  useEffect(() => () => transport.dispose(), [transport]);
-  return transport;
-}
 
 /**
  * Re-render on every change of the transport. The snapshot is its version, not
@@ -31,6 +24,18 @@ export function useTransportState(transport: Transport) {
     (listener) => transport.subscribe(listener),
     () => transport.version,
   );
+}
+
+/** The shapes of an ask's files: those learned while it waited next, then each as it loads. */
+export function useShapes(ask: Ask) {
+  const [shapes, setShapes] = useState(() => knownShapes(ask, client.fileUrl));
+  const onShape = (at: number, width: number, height: number) =>
+    setShapes((current) =>
+      current[at]?.width === width && current[at]?.height === height
+        ? current
+        : { ...current, [at]: { width, height } },
+    );
+  return [shapes, onShape] as const;
 }
 
 /** A file's name on screen; a label that only repeats its choice letter gives way to the name. */
@@ -191,101 +196,99 @@ export function Buffering({ transport }: { transport: Transport }) {
   return shown ? <span className="font-sans text-dim"> buffering</span> : null;
 }
 
-/** Play, the playhead, a scrubber, rate, loop and the layout switch; only Space drawn as a key. */
-export function TransportBar({
+/** The playhead as a bar to press or drag. The deck draws it heavier, for a thumb. */
+export function Scrubber({
   transport,
-  files,
-  layout,
-  onLayout,
-  children,
+  deck,
+  className,
 }: {
   transport: Transport;
-  files: number;
-  layout: Layout;
-  onLayout: () => void;
-  children?: React.ReactNode;
+  deck?: boolean;
+  className: string;
 }) {
-  useTransportState(transport);
-  const bar = useRef<HTMLDivElement>(null);
-  const { playing, time, duration, rate, loop } = transport;
-  const hasClock = duration > 0;
-  const scrub = (event: React.PointerEvent) => {
-    const rect = bar.current!.getBoundingClientRect();
+  const { time, duration } = transport;
+  const share = `${(duration > 0 ? Math.min(1, time / duration) : 0) * 100}%`;
+  const scrub = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
     transport.seek(((event.clientX - rect.left) / rect.width) * duration);
   };
   return (
+    <div
+      role="slider"
+      aria-label="Playhead"
+      aria-valuemin={0}
+      aria-valuemax={duration}
+      aria-valuenow={time}
+      tabIndex={-1}
+      className={cn("relative touch-none", className)}
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        scrub(event);
+      }}
+      onPointerMove={(event) => {
+        if (event.buttons) scrub(event);
+      }}
+    >
+      <div
+        className={cn(
+          "absolute inset-x-0 top-1/2 bg-line",
+          deck ? "h-0.5 -translate-y-1/2" : "h-px",
+        )}
+      />
+      <div
+        className={cn(
+          "absolute top-1/2 left-0 h-0.5 -translate-y-1/2",
+          deck ? "bg-dim" : "bg-foreground",
+        )}
+        style={{ width: share }}
+      />
+      <div
+        className={cn(
+          "absolute w-0.5 bg-key",
+          deck ? "top-1/2 h-4 -translate-y-1/2" : "top-1 bottom-1",
+        )}
+        style={{ left: share }}
+      />
+    </div>
+  );
+}
+
+/** The full-size view's transport: play, the playhead, a scrubber, rate and loop; only Space drawn as a key. */
+export function TransportBar({ transport }: { transport: Transport }) {
+  useTransportState(transport);
+  const { playing, time, duration, rate, loop } = transport;
+  return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-      {hasClock && (
-        <>
-          <button
-            type="button"
-            onClick={() => transport.toggle()}
-            className="flex items-center gap-2"
-            aria-label={playing ? "Pause" : "Play"}
-          >
-            <Key next>{KEYS.playPause}</Key>
-            {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
-          </button>
-          <span className="font-mono text-dim tabular">
-            <span className="text-foreground">{playhead(time)}</span> / {playhead(duration)}
-            <Buffering transport={transport} />
-          </span>
-          <div
-            ref={bar}
-            role="slider"
-            aria-label="Playhead"
-            aria-valuemin={0}
-            aria-valuemax={duration}
-            aria-valuenow={time}
-            tabIndex={-1}
-            className="relative h-6 min-w-32 flex-1 cursor-pointer touch-none"
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture(event.pointerId);
-              scrub(event);
-            }}
-            onPointerMove={(event) => {
-              if (event.buttons) scrub(event);
-            }}
-          >
-            <div className="absolute inset-x-0 top-1/2 h-px bg-line" />
-            <div
-              className="absolute top-1/2 left-0 h-0.5 -translate-y-1/2 bg-foreground"
-              style={{ width: `${(time / duration) * 100}%` }}
-            />
-            <div
-              className="absolute top-1 bottom-1 w-0.5 bg-key"
-              style={{ left: `${(time / duration) * 100}%` }}
-            />
-          </div>
-          <button
-            type="button"
-            className="flex items-center gap-1.5 text-dim hover:text-foreground"
-            onClick={() => transport.setRate(rate === 1 ? 0.5 : 1)}
-          >
-            <span className="font-mono text-foreground tabular">{rate}×</span>
-          </button>
-          <button
-            type="button"
-            className={cn("flex items-center gap-1.5", loop ? "text-foreground" : "text-dim")}
-            onClick={() => transport.setLoop(!loop)}
-            aria-pressed={loop}
-          >
-            <Repeat className="size-3.5" />
-            {loop ? "loop" : "once"}
-          </button>
-        </>
-      )}
-      {files > 1 && (
-        <button
-          type="button"
-          className="flex items-center gap-1.5 text-dim hover:text-foreground"
-          onClick={onLayout}
-        >
-          <span className={layout === "side" ? "text-foreground" : ""}>side by side</span>/
-          <span className={layout === "flip" ? "text-foreground" : ""}>flip</span>
-        </button>
-      )}
-      {children}
+      <button
+        type="button"
+        onClick={() => transport.toggle()}
+        className="flex items-center gap-2"
+        aria-label={playing ? "Pause" : "Play"}
+      >
+        <Key next>{KEYS.playPause}</Key>
+        {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
+      </button>
+      <span className="font-mono text-dim tabular">
+        <span className="text-foreground">{playhead(time)}</span> / {playhead(duration)}
+        <Buffering transport={transport} />
+      </span>
+      <Scrubber transport={transport} className="h-6 min-w-32 flex-1 cursor-pointer" />
+      <button
+        type="button"
+        className="flex items-center gap-1.5 text-dim hover:text-foreground"
+        onClick={() => transport.setRate(rate === 1 ? 0.5 : 1)}
+      >
+        <span className="font-mono text-foreground tabular">{rate}×</span>
+      </button>
+      <button
+        type="button"
+        className={cn("flex items-center gap-1.5", loop ? "text-foreground" : "text-dim")}
+        onClick={() => transport.setLoop(!loop)}
+        aria-pressed={loop}
+      >
+        <Repeat className="size-3.5" />
+        {loop ? "loop" : "once"}
+      </button>
     </div>
   );
 }
