@@ -1,8 +1,3 @@
-// The empty queue: when nothing waits, the person's own page. Their
-// backdrop fills the area where a take would be, edge to edge, with their
-// words at the bottom left over a plain scrim; beside it, what was put back,
-// what waits for a second look, and their last answers. The backdrop is drawn
-// only here, so a take is always judged against the neutral room.
 import {
   anchorPosition,
   type Backdrop,
@@ -35,9 +30,6 @@ import { Thumb } from "./deck";
 import { ProjectIcon } from "./project-icon";
 import { Waiting } from "./waiting";
 
-// ---------------------------------------------------------------- data
-
-/** The person's backdrop and words. */
 export function useEmptyPage(enabled = true) {
   return useQuery({
     queryKey: keys.emptyPage,
@@ -46,22 +38,6 @@ export function useEmptyPage(enabled = true) {
     staleTime: 60_000,
   });
 }
-
-/** The last eight answered asks, newest first. */
-export function useLastAnswers(enabled = true) {
-  return useQuery({
-    queryKey: keys.lastAnswers,
-    queryFn: async () => answerRowsWithAsks((await client.lastAnswers({ limit: 8 })).asks),
-    enabled,
-  });
-}
-
-function answerRowsWithAsks(asks: Parameters<typeof answerRows>[0]) {
-  const byId = new Map(asks.map((ask) => [ask.id, ask]));
-  return answerRows(asks).map((row) => ({ row, ask: byId.get(row.id)! }));
-}
-
-// ---------------------------------------------------------------- the room's colours
 
 function subscribeRoot(listener: () => void) {
   const observer = new MutationObserver(listener);
@@ -88,24 +64,6 @@ const FALLBACK: Record<BackdropScheme, { text: string; stage: string }> = {
   light: { text: "#161616", stage: "#d6d6d6" },
 };
 
-/** The words' colour and the stage colour the scrim is made of, as the theme sets them now. */
-export function useRoomColours(): { text: Rgba; stage: Rgba; scheme: BackdropScheme } {
-  // Drawn again on any change of theme, not only of the scheme.
-  const scheme = useScheme();
-  const style = getComputedStyle(document.documentElement);
-  const read = (name: string, fallback: string): Rgba => {
-    const value = style.getPropertyValue(name).trim();
-    return parseColour(value).rgba ?? (parseColour(fallback).rgba as Rgba);
-  };
-  return {
-    text: read("--foreground", FALLBACK[scheme].text),
-    stage: read("--stage", FALLBACK[scheme].stage),
-    scheme,
-  };
-}
-
-// ---------------------------------------------------------------- reading the picture
-
 const loaded = new Map<string, Promise<HTMLImageElement>>();
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -128,15 +86,13 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 /** One sample per this many CSS pixels: about the size of a letter's stroke at headline size. */
 const SAMPLE = 6;
 
-/**
- * The colours under the words, as the picture lands in the area: the picture
- * drawn small, at its fit and anchor, over the stage colour, then read back
- * inside the words' box.
- */
+type Box = { x: number; y: number; width: number; height: number };
+
+/** The colours under the words: the picture drawn small at its fit and anchor over the stage, read back in the words' box. */
 function samplePixels(
   image: HTMLImageElement,
   area: Size,
-  box: { x: number; y: number; width: number; height: number },
+  box: Box,
   backdrop: Backdrop,
   stage: Rgba,
 ): Rgba[] {
@@ -172,36 +128,27 @@ function samplePixels(
   return pixels;
 }
 
-export interface BackdropLook {
-  /** The picture's own size, once loaded. */
-  natural: Size | null;
-  rendering: "crisp" | "smooth";
-  /** The scrim in use, from 0 to 1. */
-  scrim: number;
-  /** The least scrim that keeps the words at 4.5:1 over this picture. */
-  needed: number;
-  /** How the words read with the scrim in use, the worst spot under them; null until measured. */
-  contrast: number | null;
-}
+export type BackdropLook = ReturnType<typeof useBackdropLook>;
 
 /**
- * How a backdrop is drawn in an area: crisp or smooth pixels, and the scrim
- * that keeps the words readable. Until the picture is read, the scrim that
- * works over any picture at all, so the words are never unreadable.
+ * How a backdrop is drawn in an area: crisp or smooth pixels, and the scrim that
+ * keeps the words readable. Until the picture is read, the scrim that works over any picture.
  */
-export function useBackdropLook(
-  backdrop: Backdrop | undefined,
-  area: Size,
-  box: { x: number; y: number; width: number; height: number } | null,
-): BackdropLook {
-  const colours = useRoomColours();
+function useBackdropLook(backdrop: Backdrop | undefined, area: Size, box: Box | null) {
+  // Drawn again on any change of theme, not only of the scheme.
+  const scheme = useScheme();
+  const style = getComputedStyle(document.documentElement);
+  const read = (name: string, fallback: string): Rgba =>
+    parseColour(style.getPropertyValue(name).trim()).rgba ?? (parseColour(fallback).rgba as Rgba);
+  const text = read("--foreground", FALLBACK[scheme].text);
+  const stage = read("--stage", FALLBACK[scheme].stage);
   const [natural, setNatural] = useState<Size | null>(null);
   const [pixels, setPixels] = useState<Rgba[] | null>(null);
   const url = backdrop?.url;
   const boxKey = box
     ? `${Math.round(box.x)},${Math.round(box.y)},${Math.round(box.width)},${Math.round(box.height)}`
     : "";
-  const stageKey = colours.stage.join(",");
+  const stageKey = stage.join(",");
 
   useEffect(() => {
     setNatural(null);
@@ -222,7 +169,7 @@ export function useBackdropLook(
     if (!backdrop || !natural || !box || area.width < 1 || area.height < 1) return;
     let live = true;
     void loadImage(backdrop.url).then((image) => {
-      if (live) setPixels(samplePixels(image, area, box, backdrop, colours.stage));
+      if (live) setPixels(samplePixels(image, area, box, backdrop, stage));
     });
     return () => {
       live = false;
@@ -240,41 +187,30 @@ export function useBackdropLook(
     stageKey,
   ]);
 
-  const safe = safeScrim(colours.text, colours.stage);
-  const needed =
-    pixels && pixels.length > 0 ? scrimNeeded(colours.text, colours.stage, pixels) : safe;
+  const measured = pixels && pixels.length > 0 ? pixels : null;
+  // `needed`: the least scrim that keeps the words at 4.5:1 over this picture.
+  const needed = measured ? scrimNeeded(text, stage, measured) : safeScrim(text, stage);
   const scrim = chosenScrim(backdrop?.scrim ?? null, needed);
-  const contrast =
-    pixels && pixels.length > 0 ? wordsContrast(colours.text, colours.stage, pixels, scrim) : null;
   const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
-  const rendering =
+  const rendering: "crisp" | "smooth" =
     backdrop?.pixels === "crisp" || backdrop?.pixels === "smooth"
       ? backdrop.pixels
       : natural
         ? pixelsDefault(natural, area, backdrop?.fit ?? "cover", dpr)
         : "smooth";
+  // `contrast`: how the words read with the scrim in use, at the worst spot; null until measured.
+  const contrast = measured ? wordsContrast(text, stage, measured, scrim) : null;
   return { natural, rendering, scrim, needed, contrast };
 }
 
-// ---------------------------------------------------------------- the scene
+// action: a way out, as for a paused project, under the line.
+export type SceneWords = { headline: string; line: React.ReactNode; action?: React.ReactNode };
 
-export interface SceneWords {
-  headline: string;
-  line: React.ReactNode;
-  /** A way out, as for a paused project: a button under the line. */
-  action?: React.ReactNode;
-}
-
-/** The person's words, or the built-in ones. */
-export function personWords(page: EmptyPage | undefined): { headline: string; line: string } {
+export function personWords(page: EmptyPage | undefined) {
   return { headline: page?.headline ?? EMPTY_HEADLINE, line: page?.line ?? EMPTY_LINE };
 }
 
-/**
- * The area where a take would be, when nothing waits: the backdrop edge to
- * edge, the scrim, and the words at the bottom left. Without a backdrop, the
- * same words on the neutral stage. `deck` is the phone's size of type.
- */
+/** Where a take would be, when nothing waits: the backdrop edge to edge, the scrim, the words. */
 export function EmptyScene({
   backdrop,
   words,
@@ -289,17 +225,13 @@ export function EmptyScene({
   backdrop: Backdrop | undefined;
   words: SceneWords;
   deck?: boolean;
-  /** The queue's empty room as it appears: the words rise into place (docs/architecture.md, "Motion"). */
+  /** The words rise into place as the queue's empty room appears. */
   rise?: boolean;
-  /** Under the words: the plugin slot. */
   below?: React.ReactNode;
   className?: string;
   /** Space kept clear at the bottom, as for the deck's list peeking up: a CSS length. */
   footer?: number | string;
-  /**
-   * What scrolls up over the picture after the words, as the phone's lists:
-   * the picture stays put, and the words and the scrim move with the lists.
-   */
+  /** What scrolls up over the picture after the words, with the words and the scrim. */
   after?: React.ReactNode;
   onLook?: (look: BackdropLook) => void;
 }) {
@@ -432,7 +364,6 @@ export function EmptyScene({
   );
 }
 
-/** The plugin panels for the empty queue (`queue.empty`), under the words. */
 export function EmptyPanels() {
   return (
     <div className="mt-5 flex max-w-xl flex-col gap-3 empty:hidden">
@@ -441,9 +372,6 @@ export function EmptyPanels() {
   );
 }
 
-// ---------------------------------------------------------------- the lists
-
-/** A heading over one of the column's lists. */
 export function ListHead({
   children,
   right,
@@ -465,11 +393,17 @@ const TONE: Record<AnswerRow["tone"], string> = {
   line: "text-foreground",
 };
 
-/** "Your last answers": the last eight answered asks, each opening its page in the record. */
 export function LastAnswers({ deck }: { deck?: boolean }) {
   const me = useMe();
   const watch = can(me.data?.scopes, "watch");
-  const answers = useLastAnswers(watch);
+  const answers = useQuery({
+    queryKey: keys.lastAnswers,
+    queryFn: async () => {
+      const asks = (await client.lastAnswers({ limit: 8 })).asks;
+      return answerRows(asks).map((row) => ({ row, ask: asks.find((ask) => ask.id === row.id)! }));
+    },
+    enabled: watch,
+  });
   if (!watch) return null;
   return (
     <section aria-label="Your last answers">
@@ -522,10 +456,7 @@ export function LastAnswers({ deck }: { deck?: boolean }) {
 }
 
 /** The backdrop for the page's scheme now, when the person set one. */
-export function useBackdrop(enabled = true): {
-  page: EmptyPage | undefined;
-  backdrop: Backdrop | undefined;
-} {
+export function useBackdrop(enabled = true) {
   const page = useEmptyPage(enabled);
   const scheme = useScheme();
   return { page: page.data, backdrop: backdropFor(page.data, scheme) };
