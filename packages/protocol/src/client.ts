@@ -46,13 +46,7 @@ export function createClient(options: ClientOptions): ShowbyClient {
   }
 
   async function json<T>(response: Response): Promise<T> {
-    const text = await response.text();
-    let body: unknown;
-    try {
-      body = text === "" ? undefined : JSON.parse(text);
-    } catch {
-      body = undefined;
-    }
+    const body = await bodyOf(response);
     if (!response.ok) throw errorFrom(response, body);
     if (body === undefined) {
       throw new ShowbyError(
@@ -146,16 +140,7 @@ export function createClient(options: ClientOptions): ShowbyClient {
 
     async readFile(askId, index) {
       const response = await request(PATHS.file(askId, index));
-      if (!response.ok) {
-        const text = await response.text();
-        let body: unknown;
-        try {
-          body = JSON.parse(text);
-        } catch {
-          body = undefined;
-        }
-        throw errorFrom(response, body);
-      }
+      if (!response.ok) throw errorFrom(response, await bodyOf(response));
       return response;
     },
 
@@ -183,9 +168,19 @@ export function createClient(options: ClientOptions): ShowbyClient {
 
     async signOut() {
       const response = await request(PATHS.session, { method: "DELETE" });
-      if (!response.ok) throw errorFrom(response, await response.json().catch(() => undefined));
+      if (!response.ok) throw errorFrom(response, await bodyOf(response));
     },
   } as ShowbyClient;
+}
+
+/** The answer's JSON, or undefined when it has none. */
+async function bodyOf(response: Response): Promise<unknown> {
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 function sizeOf(body: Sized): number {
