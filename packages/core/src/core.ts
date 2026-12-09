@@ -248,10 +248,6 @@ interface LanePlace {
   lane: string;
 }
 
-function whereOf(row: LanePlace): LanePlace {
-  return { project: row.project, lane: row.lane };
-}
-
 function canSeeLane(actor: Actor, where: LanePlace): boolean {
   return (
     (actor.project === undefined || matchesPattern(actor.project, where.project)) &&
@@ -386,6 +382,10 @@ export function createCore(deps: CoreDeps) {
       extra.data === undefined ? null : JSON.stringify(extra.data),
     );
   }
+
+  /** An event about one ask, in its lane. */
+  const emitAsk = (type: EventType, at: string, askId: number, where: LanePlace, data?: unknown) =>
+    emit(type, at, { askId, project: where.project, lane: where.lane, data });
 
   const devices = createDevices({ sql, now: deps.now, random, emit });
 
@@ -621,7 +621,7 @@ export function createCore(deps: CoreDeps) {
         row.snoozed_until,
         row.id,
       );
-      emit("ask.unsnoozed", now, { askId: row.id, ...whereOf(row), data: { by: "time" } });
+      emitAsk("ask.unsnoozed", now, row.id, row, { by: "time" });
     }
   }
 
@@ -742,22 +742,18 @@ export function createCore(deps: CoreDeps) {
       );
     }
     const ids = replaced.map((r) => r.id);
-    emit("ask.created", now, {
-      askId: id,
-      ...whereOf(input),
-      data: {
-        ...(input.kind === "fyi" ? { kind: "fyi" } : {}),
-        question: input.question,
-        thing: input.thing,
-        price: made.price,
-        replaced: ids,
-      },
+    emitAsk("ask.created", now, id, input, {
+      ...(input.kind === "fyi" ? { kind: "fyi" } : {}),
+      question: input.question,
+      thing: input.thing,
+      price: made.price,
+      replaced: ids,
     });
     for (const old of replaced) {
       sql.run("UPDATE asks SET state = 'superseded', replaced_by = ? WHERE id = ?", id, old.id);
-      emit("ask.superseded", now, { askId: old.id, ...whereOf(old), data: { replacedBy: id } });
+      emitAsk("ask.superseded", now, old.id, old, { replacedBy: id });
     }
-    if (made.state === "held") emit("ask.held", now, { askId: id, ...whereOf(input) });
+    if (made.state === "held") emitAsk("ask.held", now, id, input);
     return {
       ask: askById(id, now),
       replaced: ids,
@@ -914,7 +910,7 @@ export function createCore(deps: CoreDeps) {
         );
       }
       sql.run("UPDATE asks SET state = 'withdrawn' WHERE id = ?", row.id);
-      emit("ask.withdrawn", now, { askId: row.id, ...whereOf(row) });
+      emitAsk("ask.withdrawn", now, row.id, row);
       return askById(row.id, now);
     },
 
@@ -979,7 +975,7 @@ export function createCore(deps: CoreDeps) {
       );
       for (const row of rows) {
         sql.run("UPDATE asks SET state = 'seen' WHERE id = ?", row.id);
-        emit("ask.seen", now, { askId: row.id, ...whereOf(row) });
+        emitAsk("ask.seen", now, row.id, row);
       }
       return { seen: rows.length };
     },
@@ -991,7 +987,7 @@ export function createCore(deps: CoreDeps) {
       if (verdict.kind === "not_now") {
         const until = addMinutes(now, verdict.minutes ?? loadSettings().notNowMinutes);
         sql.run("UPDATE asks SET snoozed_until = ? WHERE id = ?", until, row.id);
-        emit("ask.snoozed", now, { askId: row.id, ...whereOf(row), data: { until } });
+        emitAsk("ask.snoozed", now, row.id, row, { until });
         return askById(row.id, now);
       }
       const choiceLabel = checkVerdict(row, verdict);
@@ -1007,11 +1003,7 @@ export function createCore(deps: CoreDeps) {
         row.id,
       );
       addLetter(row, now, { kind: "verdict", verdictId, choiceLabel });
-      emit("ask.answered", now, {
-        askId: row.id,
-        ...whereOf(row),
-        data: { verdict, choiceLabel },
-      });
+      emitAsk("ask.answered", now, row.id, row, { verdict, choiceLabel });
       return askById(row.id, now);
     },
 
@@ -1022,7 +1014,7 @@ export function createCore(deps: CoreDeps) {
         throw new ShowbyError("conflict", `Ask ${row.id} is not snoozed.`);
       }
       sql.run("UPDATE asks SET snoozed_until = NULL, queued_at = ? WHERE id = ?", now, row.id);
-      emit("ask.unsnoozed", now, { askId: row.id, ...whereOf(row), data: { by: "person" } });
+      emitAsk("ask.unsnoozed", now, row.id, row, { by: "person" });
       return askById(row.id, now);
     },
 
@@ -1054,11 +1046,7 @@ export function createCore(deps: CoreDeps) {
       );
       const after = askRow(row.id);
       if (after.price !== row.price) {
-        emit("ask.repriced", now, {
-          askId: row.id,
-          ...whereOf(row),
-          data: { from: row.price, to: after.price },
-        });
+        emitAsk("ask.repriced", now, row.id, row, { from: row.price, to: after.price });
       }
       return askById(row.id, now);
     },
@@ -1080,11 +1068,8 @@ export function createCore(deps: CoreDeps) {
         question,
         row.id,
       );
-      emit("ask.released", now, {
-        askId: row.id,
-        ...whereOf(row),
-        data: question === row.question ? {} : { question, was: row.question },
-      });
+      const change = question === row.question ? {} : { question, was: row.question };
+      emitAsk("ask.released", now, row.id, row, change);
       return askById(row.id, now);
     },
 
@@ -1096,7 +1081,7 @@ export function createCore(deps: CoreDeps) {
         row.id,
       );
       addLetter(row, now, { kind: "return", reason: input.reason });
-      emit("ask.returned", now, { askId: row.id, ...whereOf(row), data: { reason: input.reason } });
+      emitAsk("ask.returned", now, row.id, row, { reason: input.reason });
       return askById(row.id, now);
     },
 
