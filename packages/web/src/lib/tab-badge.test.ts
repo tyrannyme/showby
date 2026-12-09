@@ -3,24 +3,18 @@ import { badgeCount } from "@showby/protocol";
 import { DOT_COLOUR, tabIcon, tabIconSvg, tabTitle } from "./tab-badge.ts";
 
 describe("the tab's badge", () => {
-  test("zero, or a count that cannot be known, shows the plain icon and title", () => {
+  test("zero or an unknown count shows the plain icon and title; a count goes in the title, capped at 99+, with a dot drawn again only when that changes", () => {
     for (const count of [0, null]) {
       expect(tabTitle(count)).toBe("Showby");
       expect(tabIcon(count)).toBe("plain");
     }
     expect(tabIconSvg("plain")).not.toContain(DOT_COLOUR);
-  });
-
-  test("one, nine and more than nine put the number in the title and a dot on the icon", () => {
     expect(tabTitle(1)).toBe("(1) Showby");
     expect(tabTitle(9)).toBe("(9) Showby");
     expect(tabTitle(12)).toBe("(12) Showby");
     expect(tabTitle(250)).toBe("(99+) Showby");
     for (const count of [1, 9, 12]) expect(tabIcon(count)).toBe("dot");
     expect(tabIconSvg("dot")).toContain(DOT_COLOUR);
-  });
-
-  test("the icon is drawn again only when it changes between plain and dot", () => {
     expect(tabIcon(3)).toBe(tabIcon(4));
     expect(tabIcon(0)).not.toBe(tabIcon(1));
   });

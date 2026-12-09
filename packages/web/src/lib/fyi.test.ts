@@ -19,12 +19,9 @@ function fyi(id: number, state: Ask["state"]): Ask {
 }
 
 describe("the fyi list", () => {
-  test("shows unseen and seen fyis, not replaced or withdrawn ones", () => {
+  test("the list shows unseen and seen fyis, not replaced or withdrawn ones, and marks seen up to the newest unseen on screen", () => {
     const list = [fyi(4, "unseen"), fyi(3, "superseded"), fyi(2, "seen"), fyi(1, "withdrawn")];
     expect(shownFyis(list).map((each) => each.id)).toEqual([4, 2]);
-  });
-
-  test("marks seen up to the newest unseen fyi on screen", () => {
     expect(newestUnseen([fyi(4, "seen"), fyi(3, "unseen"), fyi(2, "unseen")])).toBe(3);
     expect(newestUnseen([fyi(2, "seen")])).toBeUndefined();
   });
@@ -34,8 +31,10 @@ function at(id: number, createdAt: string, lane = "main", project = "game"): Ask
   return { ...fyi(id, "seen"), createdAt, lane, project };
 }
 
+const iso = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).toISOString();
+
 describe("scanning the fyi list", () => {
-  test("a short lead before a colon is the headline", () => {
+  test("a short lead before a colon is the headline; a line without one has none", () => {
     expect(headline("Twilight landed: dusk only darkens")).toEqual({
       head: "Twilight landed",
       rest: "dusk only darkens",
@@ -44,9 +43,6 @@ describe("scanning the fyi list", () => {
       head: "Lane outline, item 2",
       rest: "glow rock's light",
     });
-  });
-
-  test("a line with no short lead has no headline", () => {
     expect(headline("Merged the new title screen")).toEqual({
       rest: "Merged the new title screen",
     });
@@ -57,9 +53,8 @@ describe("scanning the fyi list", () => {
     expect(headline("Nothing after: ").head).toBeUndefined();
   });
 
-  test("groups by day, then by runs of one lane, keeping time order", () => {
+  test("groups by day, then by runs of one lane, keeping time order; another year says its year; a row shows its local time", () => {
     const now = new Date(2026, 11, 6, 18, 0).getTime();
-    const iso = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).toISOString();
     const days = groupFyis(
       [
         at(6, iso(6, 12)),
@@ -77,14 +72,8 @@ describe("scanning the fyi list", () => {
       ["lane/outline", [4]],
       ["main", [3]],
     ]);
-  });
-
-  test("a day in another year says its year", () => {
-    const now = new Date(2026, 0, 3, 12, 0).getTime();
-    expect(dayLabel(new Date(2025, 11, 30, 12, 0).toISOString(), now)).toBe("Dec 30, 2025");
-  });
-
-  test("a row shows its local time of day", () => {
+    const january = new Date(2026, 0, 3, 12, 0).getTime();
+    expect(dayLabel(new Date(2025, 11, 30, 12, 0).toISOString(), january)).toBe("Dec 30, 2025");
     expect(timeOfDay(new Date(2026, 11, 6, 9, 47).toISOString())).toBe("09:47");
   });
 });

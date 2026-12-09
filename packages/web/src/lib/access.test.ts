@@ -9,40 +9,31 @@ function watch() {
 }
 
 describe("being signed out from elsewhere", () => {
-  test("a live socket closed with 4001 signs this device out once and is not reopened", () => {
-    const { access, told } = watch();
-    access.signedIn();
-    expect(access.socketClosed(ACCESS_ENDED)).toBe(true);
-    expect(access.state).toBe("out");
-    expect(access.socketClosed(ACCESS_ENDED)).toBe(true);
-    expect(told()).toBe(1);
-  });
-
-  test("any other close is a dropped connection: reconnect, still signed in", () => {
+  test("a socket closed with 4001 or a 401 from any operation but sign-in signs this device out once; other closes reconnect", () => {
     const { access, told } = watch();
     access.signedIn();
     for (const code of [1000, 1001, 1006, 1011]) expect(access.socketClosed(code)).toBe(false);
+    // A 401 from a sign-in route is a wrong code or token, not a sign-out.
+    for (const path of [PATHS.session, PATHS.pair, PATHS.passkeyOptions, PATHS.passkeyVerify]) {
+      expect(isSignInPath(path)).toBe(true);
+      access.response(path, 401);
+    }
     expect(access.state).toBe("in");
     expect(told()).toBe(0);
+    expect(access.socketClosed(ACCESS_ENDED)).toBe(true);
+    expect(access.state).toBe("out");
+    expect(access.socketClosed(ACCESS_ENDED)).toBe(true);
+    access.response("/api/queue", 401);
+    expect(told()).toBe(1);
   });
 
-  test("a 401 from any operation signs this device out, once", () => {
+  test("any operation's 401 signs out, once", () => {
     const { access, told } = watch();
     access.signedIn();
     access.response("/api/queue", 401);
     access.response("/api/me", 401);
     access.response("http://showby.test/api/events", 401);
     expect(told()).toBe(1);
-  });
-
-  test("a 401 from a sign-in route is a wrong code or token, not a sign-out", () => {
-    const { access, told } = watch();
-    access.signedIn();
-    for (const path of [PATHS.session, PATHS.pair, PATHS.passkeyOptions, PATHS.passkeyVerify]) {
-      expect(isSignInPath(path)).toBe(true);
-      access.response(path, 401);
-    }
-    expect(told()).toBe(0);
   });
 
   test("before this load signed in, a 401 is the sign-in screen, not the signed-out line", () => {

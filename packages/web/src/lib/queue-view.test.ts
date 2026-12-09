@@ -60,7 +60,7 @@ describe("shaping the queue", () => {
     expect(shapeQueue(view([]), 4, 1).current).toBeNull();
   });
 
-  test("counts and a rough time for what waits", () => {
+  test("counts and a rough time for what waits; times read as times", () => {
     const { counts } = shapeQueue(view([3]), null);
     expect(counts).toEqual({
       window: 1,
@@ -71,6 +71,12 @@ describe("shaping the queue", () => {
       fyi: 0,
       waitingTime: "about 7 min",
     });
+    expect(clock(65)).toBe("1:05");
+    expect(clock(3725)).toBe("1:02:05");
+    expect(playhead(3.24)).toBe("0:03.2");
+    expect(rough(30)).toBe("under a minute");
+    expect(rough(0)).toBe("nothing");
+    expect(rough(5400)).toBe("about 1.5 h");
   });
 
   test("a replacing ask from outside the window stays on screen, unless focus or a pause keeps it back", () => {
@@ -106,15 +112,6 @@ describe("shaping the queue", () => {
     expect(shouldReportDuration(6, 6.04)).toBe(false);
     expect(shouldReportDuration(5, 6)).toBe(true);
     expect(shouldReportDuration(5, Number.NaN)).toBe(false);
-  });
-
-  test("times read as times", () => {
-    expect(clock(65)).toBe("1:05");
-    expect(clock(3725)).toBe("1:02:05");
-    expect(playhead(3.24)).toBe("0:03.2");
-    expect(rough(30)).toBe("under a minute");
-    expect(rough(0)).toBe("nothing");
-    expect(rough(5400)).toBe("about 1.5 h");
   });
 });
 

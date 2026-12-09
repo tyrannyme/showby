@@ -36,15 +36,12 @@ describe("/pair", () => {
     expect(takeSecret(page.location, page.history)).toBeNull();
   });
 
-  test("a malformed or missing secret is dropped, and the address is still cleared", () => {
+  test("a malformed or missing secret is dropped with the address cleared; on any other page the hash is not read", () => {
     for (const hash of ["", "#", "#short", `#${SECRET}?x=1`, `#${SECRET}/..`]) {
       const page = fake("/pair", hash);
       expect(takeSecret(page.location, page.history)).toBeNull();
       expect(page.address()).toBe(PAIR_PATH);
     }
-  });
-
-  test("on any other page the address is left alone and the hash is not read", () => {
     const page = fake("/review", `#${SECRET}`);
     expect(takeSecret(page.location, page.history)).toBeNull();
     expect(page.steps).toEqual([]);

@@ -55,28 +55,22 @@ describe("the ask that follows", () => {
     }
   });
 
-  test("the last ask in the window has nothing after it but the one before", () => {
+  test("the last ask in the window has nothing after it but the one before; one shown from outside the window is followed by the first in it", () => {
     expect(followingAsk(view([3, 4]).window, 1)?.id).toBe(3);
     expect(followingAsk(view([3]).window, 0)).toBeNull();
     expect(followingAsk([], -1)).toBeNull();
-  });
-
-  test("answering an ask shown from outside the window brings up the first in it", () => {
     expect(followingAsk(view([3, 4]).window, -1)?.id).toBe(3);
   });
 });
 
 describe("fetching ahead", () => {
-  test("pictures, clips and sounds are fetched ahead; pages and plain files wait to be shown", () => {
+  test("pictures, clips and sounds are fetched ahead, pages and plain files wait, and a shape learned ahead lays out the first frame", () => {
     const plan = warmPlan(ask(7, ["picture", "page", "clip", "file", "sound"]), url);
     expect(plan).toEqual([
       { url: "/api/files/7/0", how: "picture" },
       { url: "/api/files/7/2", how: "clip" },
       { url: "/api/files/7/4", how: "sound" },
     ]);
-  });
-
-  test("a shape learned ahead lays out the take's first frame", () => {
     rememberShape("/api/files/8/1", { width: 1920, height: 1080 });
     rememberShape("/api/files/8/0", { width: 0, height: 0 });
     expect(knownShapes(ask(8, ["picture", "clip"]), url)).toEqual({
