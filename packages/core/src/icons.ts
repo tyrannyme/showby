@@ -1,4 +1,4 @@
-// Project icons (J9): a small picture per project, shown wherever it is named.
+// Project icons: a small picture per project, shown wherever it is named.
 // An agent may set one and is encouraged to; the person may replace or remove
 // it, and an agent never replaces the person's. Every change is a row, so the
 // old bytes stay in the record and the history shows each change.
@@ -84,7 +84,7 @@ function readsAllProjects(actor: Actor): boolean {
   return actor.scopes.some((scope) => scope !== "ask");
 }
 
-/** A token limited to a project pattern sees only matching projects (J7). */
+/** A token limited to a project pattern sees only matching projects. */
 function canSeeProject(actor: Actor, project: string): boolean {
   return actor.project === undefined || matchesPattern(actor.project, project);
 }

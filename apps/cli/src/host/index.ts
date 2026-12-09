@@ -245,7 +245,7 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
             sockets.delete(ws);
             if (ws.data.presence) app.lookingChanged();
           },
-          // The page's only message: whether the person is at it (N2).
+          // The page's only message: whether the person is at it.
           message(ws, message) {
             const beat = readBeat(message);
             if (!beat || ws.data.viewing.length === 0) return;

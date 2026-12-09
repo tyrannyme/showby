@@ -1,5 +1,5 @@
 // Keeping this device's push subscription and the server's record of it the
-// same (N1). Pure, so the rules are tested without a browser.
+// same. Pure, so the rules are tested without a browser.
 //
 // Turning on subscribes at most once and registers exactly what the browser
 // then holds; nothing replaces it afterwards. On every load the page compares

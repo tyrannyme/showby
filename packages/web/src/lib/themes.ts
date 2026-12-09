@@ -1,4 +1,4 @@
-// Themes (T1, T2): a theme is a set of CSS custom properties. The built-in
+// Themes: a theme is a set of CSS custom properties. The built-in
 // themes live in styles.css; a custom theme's tokens are set inline on :root,
 // and whatever it leaves out falls back to the built-in theme of its scheme.
 import type { Settings, Theme } from "@showby/protocol";

@@ -276,7 +276,7 @@ export function createApp(deps: AppDeps): App {
     now,
   });
 
-  // Pasting a token: the first sign-in, and the fallback (D5). The cookie
+  // Pasting a token: the first sign-in, and the fallback. The cookie
   // holds a new session's secret, never the token.
   app.post("/api/session", async (c) => {
     const request = c.req.raw;
@@ -1017,7 +1017,7 @@ function disposition(kind: "inline" | "attachment", name: string): string {
   return `${kind}; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
-/** W6 for a person's browser: a page that says what to do, with nothing to load. */
+/** A closed Showby, for a person's browser: a page that says what to do, with nothing to load. */
 function closedPage(): Response {
   const html = `<!doctype html>
 <html lang="en">

@@ -84,7 +84,7 @@ const RETRY_MS = 30_000;
 
 /**
  * Offline, or the server is down. The installed app opens to this from its
- * kept copy of the page (M3), and tries again every 30 s and when the
+ * kept copy of the page, and tries again every 30 s and when the
  * connection returns.
  */
 function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
@@ -161,7 +161,7 @@ function Unreachable({ error, retry }: { error: unknown; retry: () => void }) {
 
 /**
  * The app icon's badge, and the tab's icon and title, follow what waits for
- * this person while the page is open, shown or hidden (N5). Its own small
+ * this person while the page is open, shown or hidden. Its own small
  * query, so a hidden tab refreshes only this.
  */
 function useOnline(): boolean {

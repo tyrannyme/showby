@@ -1,6 +1,6 @@
 // The service worker, built to /sw.js by vite.config.ts. It keeps the app
-// shell for offline use (M3), shows push notifications (N1), opens the page a
-// notification points at, and keeps the app icon's badge (N5).
+// shell for offline use, shows push notifications, opens the page a
+// notification points at, and keeps the app icon's badge.
 //
 // It never answers /api or /plugins: the queue must always be live, and takes
 // can be private and large.

@@ -36,7 +36,7 @@ function usePreviewTheme() {
   );
 }
 
-/** Keep the root element on the active theme (T1), or on a preview of one. */
+/** Keep the root element on the active theme, or on a preview of one. */
 export function useTheme(canWatch: boolean) {
   const settings = useSettings(canWatch);
   const themes = useThemes(canWatch);

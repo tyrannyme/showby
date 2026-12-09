@@ -19,7 +19,7 @@ export type Unmount = () => void;
 
 /**
  * The shared transport for one ask. Every viewer on screen follows it, which
- * is how several options play in step (R2).
+ * is how several options play in step.
  */
 export interface Playback {
   readonly playing: boolean;

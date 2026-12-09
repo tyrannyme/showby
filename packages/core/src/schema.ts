@@ -170,7 +170,7 @@ const MIGRATIONS: Step[][] = [
       value TEXT NOT NULL
     )`,
   ],
-  // Projects (J1, J2): every lane belongs to one. Existing lanes split at
+  // Projects: every lane belongs to one. Existing lanes split at
   // their first slash, as "showby/main" was the habit for "<repository>/<branch>".
   [
     `CREATE TABLE projects (
@@ -230,14 +230,14 @@ const MIGRATIONS: Step[][] = [
   ],
   // A notification held back names the device the person was using.
   [`ALTER TABLE push_log ADD COLUMN viewer TEXT`],
-  // Project icons (J9): every change is a row, so nothing is lost.
+  // Project icons: every change is a row, so nothing is lost.
   ICON_TABLES,
-  // The empty queue (T3): backdrops and the person's words, every change a row.
+  // The empty queue: backdrops and the person's words, every change a row.
   BACKDROP_TABLES,
   // A lane's asks all compete for the window; its one limit is what its front
   // and its waiting allowed together.
   [migrateLaneLimit],
-  // Fyis (F1): an ask is a question to answer or an fyi to look at.
+  // Fyis: an ask is a question to answer or an fyi to look at.
   [
     `ALTER TABLE asks ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask'`,
     `CREATE INDEX asks_kind_state ON asks (kind, state)`,

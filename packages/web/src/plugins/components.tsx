@@ -1,5 +1,5 @@
 // Thin React shells around plugin mount functions. Each plugin part gets its
-// own element, an error boundary, and guarded calls in and out (X6).
+// own element, an error boundary, and guarded calls in and out.
 import type { Playback, ViewerContext } from "@showby/plugin";
 import type { Ask, TakeFile, VerdictInput } from "@showby/protocol";
 import { client, onEvent } from "@/lib/client";

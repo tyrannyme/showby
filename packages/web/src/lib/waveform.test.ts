@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { peaks } from "./waveform.ts";
 
-test("R1: a waveform holds each slice's loudest and quietest sample", () => {
+test("a waveform holds each slice's loudest and quietest sample", () => {
   const left = new Float32Array([0, 0.5, -0.25, 0, 1, -1, 0.125, 0]);
   const right = new Float32Array([0, -0.75, 0, 0, 0, 0, 0, 0.25]);
   expect(peaks([left, right], 4)).toEqual([

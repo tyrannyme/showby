@@ -28,7 +28,7 @@ function tryClient(extra: Record<string, (...args: never[]) => unknown> = {}) {
 }
 
 describe("try", () => {
-  test("U1: the sample take is three well-formed SVG pictures, the same every time", () => {
+  test("the sample take is three well-formed SVG pictures, the same every time", () => {
     const take = sampleTake();
     expect(take.map((each) => each.name)).toEqual(["picture.svg", "clip.svg", "sound.svg"]);
     for (const { svg } of take) {
@@ -41,7 +41,7 @@ describe("try", () => {
     expect(sampleTake()).toEqual(take);
   });
 
-  test("U1: a first ask with nothing to hand: three options, a thing, and where to answer", async () => {
+  test("a first ask with nothing to hand: three options, a thing, and where to answer", async () => {
     const client = tryClient();
     const h = harness(client);
     expect(await h.run(["try"])).toBe(0);
@@ -70,7 +70,7 @@ describe("try", () => {
     expect(h.out()).toContain("showby answers");
   });
 
-  test("U1: running it again sends the same thing, so it replaces the earlier sample", async () => {
+  test("running it again sends the same thing, so it replaces the earlier sample", async () => {
     const client = tryClient();
     const h = harness(client);
     await h.run(["try"]);
@@ -82,7 +82,7 @@ describe("try", () => {
     expect(client.calls.filter((c) => c.method === "putBlob")).toHaveLength(3);
   });
 
-  test("U1: --wait waits for the answer to that ask and prints it", async () => {
+  test("--wait waits for the answer to that ask and prints it", async () => {
     const client = tryClient({
       inbox: () => ({ letters: [makeLetter({ askId: 3, question: TRY_QUESTION })] }),
       ack: () => ({ acked: 1 }),
@@ -95,7 +95,7 @@ describe("try", () => {
     expect(h.out()).toContain('ask 3: chose "B"');
   });
 
-  test("U1: --json prints the ask and the page's address for a program", async () => {
+  test("--json prints the ask and the page's address for a program", async () => {
     const h = harness(tryClient(), { env: { SHOWBY_URL: "http://127.0.0.1:4848" } });
     expect(await h.run(["try", "--json"])).toBe(0);
     const out = JSON.parse(h.out()) as { ask: { id: number }; page: string };
@@ -103,7 +103,7 @@ describe("try", () => {
     expect(out.page).toBe("http://127.0.0.1:4848");
   });
 
-  test("U1: with nothing listening on a loopback SHOWBY_URL, it starts Showby on that port", async () => {
+  test("with nothing listening on a loopback SHOWBY_URL, it starts Showby on that port", async () => {
     let up = false;
     const client = tryClient({
       me: () => {
@@ -122,7 +122,7 @@ describe("try", () => {
     expect(h.err()).toContain("started in the background on port 4848");
   });
 
-  test("U1: when another program holds the port, it says so and names another port", async () => {
+  test("when another program holds the port, it says so and names another port", async () => {
     const client = tryClient({
       me: () => {
         throw new ShowbyError("internal", "Showby refused the request (status 501, internal).");

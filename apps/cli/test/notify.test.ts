@@ -28,7 +28,7 @@ function notifyClient(
 }
 
 describe("showby notify", () => {
-  test("N1: prints the settings and each device, with the ones that are gone", async () => {
+  test("prints the settings and each device, with the ones that are gone", async () => {
     const s = notifyClient([
       { id: 1, label: "Phone", scopes: ["answer", "review"], createdAt: "2026-11-28T09:00:00Z" },
       { id: 2, label: "Old laptop", scopes: ["answer"], createdAt: "x", failed: true },
@@ -40,7 +40,7 @@ describe("showby notify", () => {
     expect(h.out()).toContain("Old laptop  (gone: subscribe again from that device)");
   });
 
-  test("N2: says which devices are in use right now, holding notifications back", async () => {
+  test("says which devices are in use right now, holding notifications back", async () => {
     const quiet = harness(notifyClient([], undefined, []).client);
     expect(await quiet.run(["notify"])).toBe(0);
     expect(quiet.out()).toContain("nobody is using Showby right now, so arrivals notify");
@@ -62,7 +62,7 @@ describe("showby notify", () => {
     ]);
   });
 
-  test("N2: on, off and gap change only the notify settings", async () => {
+  test("on, off and gap change only the notify settings", async () => {
     const s = notifyClient();
     expect(await harness(s.client).run(["notify", "off"])).toBe(0);
     expect(s.settings().notify).toEqual({ enabled: false, minGapMinutes: 5, held: true });
@@ -75,7 +75,7 @@ describe("showby notify", () => {
     expect(bad.err()).toContain("0 to 1440");
   });
 
-  test("N3: held off and on change only whether held asks notify", async () => {
+  test("held off and on change only whether held asks notify", async () => {
     const s = notifyClient();
     const off = harness(s.client);
     expect(await off.run(["notify", "held", "off"])).toBe(0);
@@ -89,7 +89,7 @@ describe("showby notify", () => {
     expect(await harness(s.client).run(["notify", "held", "maybe"])).toBe(1);
   });
 
-  test("N1: test sends to every device and says how many took it", async () => {
+  test("test sends to every device and says how many took it", async () => {
     const s = notifyClient();
     const h = harness(s.client);
     expect(await h.run(["notify", "test"])).toBe(0);
@@ -112,7 +112,7 @@ describe("showby notify", () => {
 });
 
 describe("showby notify log", () => {
-  test("N1: prints the log newest first, one plain line each, saying why any was not sent", async () => {
+  test("prints the log newest first, one plain line each, saying why any was not sent", async () => {
     const entries: PushLogEntry[] = [
       {
         id: 6,
@@ -176,7 +176,7 @@ describe("showby notify log", () => {
     ]);
   });
 
-  test("N1: without admin it is refused in plain words", async () => {
+  test("without admin it is refused in plain words", async () => {
     const client = fakeClient({
       pushLog: () => {
         throw new ShowbyError("forbidden", "needs admin");

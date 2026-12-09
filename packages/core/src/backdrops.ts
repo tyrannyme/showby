@@ -1,4 +1,4 @@
-// The empty queue (T3): a backdrop per scheme and the person's own words. Only
+// The empty queue: a backdrop per scheme and the person's own words. Only
 // the person sets them, since it is their page. Every change is a row, so a
 // replaced picture's bytes stay in the record and the history shows each change.
 import {

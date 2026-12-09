@@ -18,14 +18,14 @@ function bytes(...values: number[]) {
 }
 
 describe("an ES256 signature from DER to r||s", () => {
-  test("D2: halves with a top bit set carry a 0x00 that is dropped", () => {
+  test("halves with a top bit set carry a 0x00 that is dropped", () => {
     const r = new Uint8Array(32).fill(0xff);
     const s = new Uint8Array(32).fill(0x80);
     const der = new Uint8Array([0x30, 70, 0x02, 33, 0, ...r, 0x02, 33, 0, ...s]);
     expect(derToRaw(der)).toEqual(new Uint8Array([...r, ...s]));
   });
 
-  test("D2: short halves, odd lengths and leading zeros are padded back to 32 bytes", () => {
+  test("short halves, odd lengths and leading zeros are padded back to 32 bytes", () => {
     const r = new Uint8Array(31).fill(0x11);
     const s = bytes(0x01);
     const der = new Uint8Array([0x30, 2 + 31 + 2 + 1, 0x02, 31, ...r, 0x02, 1, ...s]);
@@ -37,7 +37,7 @@ describe("an ES256 signature from DER to r||s", () => {
     expect(raw[63]).toBe(1);
   });
 
-  test("D2: only canonical DER is taken: no needless zeros, negatives or trailing bytes", () => {
+  test("only canonical DER is taken: no needless zeros, negatives or trailing bytes", () => {
     const loose = [
       // A needless leading zero before a byte without its top bit.
       bytes(0x30, 8, 0x02, 3, 0, 0, 5, 0x02, 1, 7),
@@ -61,7 +61,7 @@ describe("an ES256 signature from DER to r||s", () => {
     expect(derToRaw(bytes(0x30, 6, 0x02, 1, 0, 0x02, 1, 7))[31]).toBe(0);
   });
 
-  test("D2: any r||s survives the trip through DER, whatever its leading bytes", () => {
+  test("any r||s survives the trip through DER, whatever its leading bytes", () => {
     for (let i = 0; i < 200; i++) {
       const raw = crypto.getRandomValues(new Uint8Array(64));
       if (i % 4 === 1) raw.fill(0, 0, 1 + (i % 7));
@@ -71,7 +71,7 @@ describe("an ES256 signature from DER to r||s", () => {
     }
   });
 
-  test("D2: malformed DER is refused", () => {
+  test("malformed DER is refused", () => {
     const bad = [
       bytes(),
       bytes(0x31, 6, 0x02, 1, 1, 0x02, 1, 1),
@@ -86,7 +86,7 @@ describe("an ES256 signature from DER to r||s", () => {
 });
 
 describe("authenticator data and client data", () => {
-  test("D2: the attested credential id is read from its place", () => {
+  test("the attested credential id is read from its place", () => {
     const id = bytes(9, 8, 7);
     const data = new Uint8Array([
       ...new Uint8Array(32),
@@ -107,7 +107,7 @@ describe("authenticator data and client data", () => {
     expect(read.credentialId).toEqual(id);
   });
 
-  test("D2: authenticator data cut short is refused", () => {
+  test("authenticator data cut short is refused", () => {
     expect(() => readAuthenticatorData(new Uint8Array(36))).toThrow();
     const cut = new Uint8Array([
       ...new Uint8Array(32),
@@ -124,7 +124,7 @@ describe("authenticator data and client data", () => {
     expect(() => readAuthenticatorData(cut)).toThrow();
   });
 
-  test("D2: client data made inside another site's frame is refused", () => {
+  test("client data made inside another site's frame is refused", () => {
     const good = { type: "webauthn.get", challenge: "abc", origin: "https://showby.example" };
     expect(readClientData(json(good), "webauthn.get", good.origin)).toBe("abc");
     expect(() =>

@@ -1,4 +1,4 @@
-// Project icons (J9) over the real core: who may set one, who wins, which bytes
+// Project icons over the real core: who may set one, who wins, which bytes
 // are taken, and that an icon is only ever served as an inert picture.
 import { describe, expect, test } from "bun:test";
 import { createCore } from "@showby/core";
@@ -91,7 +91,7 @@ async function refusal(promise: Promise<unknown>) {
 }
 
 describe("project icons", () => {
-  test("J9: an agent sets an icon, another agent replaces it, the person removes it, and the record keeps each", async () => {
+  test("an agent sets an icon, another agent replaces it, the person removes it, and the record keeps each", async () => {
     const { person, agent, project, get, core } = await rig();
     await project("game");
     const a = (await agent("game")).client;
@@ -138,7 +138,7 @@ describe("project icons", () => {
     expect((await a.setProjectIcon({ project: "game", blob: first })).icon?.setBy).toBe("agent");
   });
 
-  test("J9: the person's icon beats an agent's, until the person removes it", async () => {
+  test("the person's icon beats an agent's, until the person removes it", async () => {
     const { person, agent, project } = await rig();
     await project("game");
     const a = (await agent("game")).client;
@@ -172,7 +172,7 @@ describe("project icons", () => {
     );
   });
 
-  test("J9: a token limited to a project sets only that project's icon and learns nothing of others", async () => {
+  test("a token limited to a project sets only that project's icon and learns nothing of others", async () => {
     const { person, agent, project, get } = await rig();
     await project("game");
     await project("secret");
@@ -198,7 +198,7 @@ describe("project icons", () => {
     expect(stranger.status).toBe(401);
   });
 
-  test("J9: a project that does not exist yet is refused with a hint to ask first", async () => {
+  test("a project that does not exist yet is refused with a hint to ask first", async () => {
     const { person, project } = await rig();
     const sha = await upload(person, PNG);
     const refused = await refusal(person.setProjectIcon({ project: "new", blob: sha }));
@@ -209,7 +209,7 @@ describe("project icons", () => {
     expect(never.code).toBe("missing_blob");
   });
 
-  test("J9: only PNG, JPEG, WebP and SVG of at most 256 KB, sniffed from the bytes whatever they claim", async () => {
+  test("only PNG, JPEG, WebP and SVG of at most 256 KB, sniffed from the bytes whatever they claim", async () => {
     const { person, project, get } = await rig();
     await project("game");
     const refused: [string, Uint8Array, string][] = [
@@ -274,7 +274,7 @@ describe("project icons", () => {
     );
   });
 
-  test("J9: an ask says whether its project has an icon, so the command line can suggest one", async () => {
+  test("an ask says whether its project has an icon, so the command line can suggest one", async () => {
     const { person, agent, project } = await rig();
     await project("game");
     const a = (await agent("game")).client;
@@ -298,7 +298,7 @@ describe("project icons", () => {
 });
 
 describe("an SVG icon never runs as the Showby origin", () => {
-  test("J9: an SVG icon with a script and an onload handler is served inert, and as a download when opened as a page", async () => {
+  test("an SVG icon with a script and an onload handler is served inert, and as a download when opened as a page", async () => {
     const { person, project, get } = await rig();
     await project("game");
     const sha = await upload(person, HOSTILE_SVG, "text/html");

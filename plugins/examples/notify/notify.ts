@@ -1,4 +1,4 @@
-// An outside program (X4): follows Showby's feed and posts a short message to
+// An outside program: follows Showby's feed and posts a short message to
 // a webhook whenever an ask enters the queue. Web-standard APIs only, so it
 // runs on Bun as it is and ports to any runtime with fetch.
 //

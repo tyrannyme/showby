@@ -1,4 +1,4 @@
-// The empty queue's backdrop (T3): the person's picture, shown only when
+// The empty queue's backdrop: the person's picture, shown only when
 // nothing waits. Set it from a file, show what is set, or remove it.
 import { statSync } from "node:fs";
 import {

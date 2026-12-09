@@ -71,7 +71,7 @@ function within<T>(promise: Promise<T>, ms = 2000): Promise<T | "still open"> {
 }
 
 describe("live sockets end with their sign-in", () => {
-  test("D4: signing out closes the browser's live socket at once", async () => {
+  test("signing out closes the browser's live socket at once", async () => {
     const h = await start();
     const { cookie } = await h.call("/api/session", { token: PERSON_TOKEN });
     const live = await browserSocket(h, cookie!);
@@ -82,7 +82,7 @@ describe("live sockets end with their sign-in", () => {
     expect(await within(live.closed)).toBe(4001);
   });
 
-  test("D4: signing a device out from another closes its socket, and leaves the other's open", async () => {
+  test("signing a device out from another closes its socket, and leaves the other's open", async () => {
     const h = await start();
     const phone = await h.call("/api/session", { token: PERSON_TOKEN });
     const laptop = await h.call("/api/session", { token: PERSON_TOKEN });
@@ -97,7 +97,7 @@ describe("live sockets end with their sign-in", () => {
     expect(await within(laptopLive.closed, 300)).toBe("still open");
   });
 
-  test("D4: signing the laptop out closes its socket only; the phone it paired keeps its socket", async () => {
+  test("signing the laptop out closes its socket only; the phone it paired keeps its socket", async () => {
     const h = await start();
     const laptop = await h.call("/api/session", { token: PERSON_TOKEN });
     const asLaptop = { cookie: `showby_session=${laptop.cookie}` };
@@ -113,7 +113,7 @@ describe("live sockets end with their sign-in", () => {
     expect(await within(phoneLive.closed, 300)).toBe("still open");
   });
 
-  test("D4: throwing out the laptop closes its socket and the phone's", async () => {
+  test("throwing out the laptop closes its socket and the phone's", async () => {
     const h = await start();
     const laptop = await h.call("/api/session", { token: PERSON_TOKEN });
     const pairing = await h.call(
@@ -130,7 +130,7 @@ describe("live sockets end with their sign-in", () => {
     expect(await within(phoneLive.closed)).toBe(4001);
   });
 
-  test("D4: revoking a token closes the sockets of its bearer and of its sessions", async () => {
+  test("revoking a token closes the sockets of its bearer and of its sessions", async () => {
     const h = await start();
     const made = await h.call(
       "/api/createToken",
@@ -145,7 +145,7 @@ describe("live sockets end with their sign-in", () => {
     expect(await within(wakerLive.closed)).toBe(4001);
   });
 
-  test("D2: removing a passkey closes the sockets of the devices that signed in with it", async () => {
+  test("removing a passkey closes the sockets of the devices that signed in with it", async () => {
     const h = await start();
     const person = await h.call("/api/session", { token: PERSON_TOKEN });
     const asPerson = { cookie: `showby_session=${person.cookie}` };
@@ -168,7 +168,7 @@ describe("live sockets end with their sign-in", () => {
     expect(await within(live.closed)).toBe(4001);
   });
 
-  test("D5: after a new person token, the old one's sessions cannot open a socket again", async () => {
+  test("after a new person token, the old one's sessions cannot open a socket again", async () => {
     const first = await start();
     const { cookie } = await first.call("/api/session", { token: PERSON_TOKEN });
     const { host, dir } = running.pop()!;

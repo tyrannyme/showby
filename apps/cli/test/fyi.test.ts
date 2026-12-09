@@ -26,7 +26,7 @@ function fyiClient(kind: "ask" | "fyi" = "fyi") {
 }
 
 describe("fyi", () => {
-  test("F1: showby fyi sends one line as an fyi, with no file needed", async () => {
+  test("showby fyi sends one line as an fyi, with no file needed", async () => {
     const client = fyiClient();
     const h = harness(client);
     expect(await h.run(["fyi", "Merged the title screen", "--thing", "title"])).toBe(0);
@@ -41,7 +41,7 @@ describe("fyi", () => {
     expect(h.err()).toBe("");
   });
 
-  test("F1: showby fyi takes files, such as a screenshot", async () => {
+  test("showby fyi takes files, such as a screenshot", async () => {
     const cwd = tempDir();
     writeFileSync(join(cwd, "shot.png"), "png");
     const client = fyiClient();
@@ -51,7 +51,7 @@ describe("fyi", () => {
     expect(input.files.map((file) => file.name)).toEqual(["shot.png"]);
   });
 
-  test("F2: a line over 280 characters is refused before anything is sent", async () => {
+  test("a line over 280 characters is refused before anything is sent", async () => {
     const client = fyiClient();
     const h = harness(client);
     expect(await h.run(["fyi", "x".repeat(281)])).toBe(2);
@@ -59,7 +59,7 @@ describe("fyi", () => {
     expect(client.calls).toEqual([]);
   });
 
-  test("F1: a Showby too old for fyis gets the ask taken back, and says so", async () => {
+  test("a Showby too old for fyis gets the ask taken back, and says so", async () => {
     const client = fyiClient("ask");
     const h = harness(client);
     expect(await h.run(["fyi", "Deployed"])).toBe(2);
@@ -69,7 +69,7 @@ describe("fyi", () => {
 });
 
 describe("asking advice", () => {
-  test("A10: an ask in words needs choices, and goes without files when it has them", async () => {
+  test("an ask in words needs choices, and goes without files when it has them", async () => {
     const client = fyiClient("ask");
     const h = harness(client);
     expect(await h.run(["ask", "Ship it today?"])).toBe(1);
@@ -92,7 +92,7 @@ describe("asking advice", () => {
 });
 
 describe("files", () => {
-  test("A11: showby files saves each file of an ask as it was sent", async () => {
+  test("showby files saves each file of an ask as it was sent", async () => {
     const out = tempDir();
     const client = fakeClient({
       getAsk: () => ({
@@ -132,7 +132,7 @@ describe("files", () => {
     expect(h.out()).toContain("saved 2 files of ask 12");
   });
 
-  test("A11: saved names keep the sent name, safe on disk", () => {
+  test("saved names keep the sent name, safe on disk", () => {
     expect(savedNames(["a.png", "b.png"])).toEqual(["a.png", "b.png"]);
     expect(savedNames(["x/../y.png", "..hidden"])).toEqual(["x_.._y.png", "_hidden"]);
   });

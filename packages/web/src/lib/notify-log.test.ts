@@ -16,7 +16,7 @@ const entry = (fields: Partial<PushLogEntry>): PushLogEntry => ({
 });
 
 describe("the notification log in plain words", () => {
-  test("N1: a sent notification names the device and what the push service did", () => {
+  test("a sent notification names the device and what the push service did", () => {
     const line = logLine(
       entry({
         device: phone,
@@ -32,7 +32,7 @@ describe("the notification log in plain words", () => {
     expect(line.detail).toBe("3 asks waiting; web.push.apple.com took it in 312 ms");
   });
 
-  test("N1: a failure says what the push service said and when it tries again", () => {
+  test("a failure says what the push service said and when it tries again", () => {
     const line = logLine(
       entry({
         outcome: "failed",
@@ -56,7 +56,7 @@ describe("the notification log in plain words", () => {
     });
   });
 
-  test("N1: a last failure with no status says the error and that it stops", () => {
+  test("a last failure with no status says the error and that it stops", () => {
     const line = logLine(
       entry({ outcome: "failed", device: phone, attempt: 5, error: "no answer in 15 s" }),
       NOW,
@@ -67,7 +67,7 @@ describe("the notification log in plain words", () => {
     expect(line.detail).toBe("an ask waiting, try 5");
   });
 
-  test("N1: a retry that went through says which try it was", () => {
+  test("a retry that went through says which try it was", () => {
     const line = logLine(
       entry({ device: phone, attempt: 2, status: 201, service: "fcm.googleapis.com" }),
       NOW,
@@ -75,7 +75,7 @@ describe("the notification log in plain words", () => {
     expect(line.detail).toBe("an ask waiting, try 2; fcm.googleapis.com took it");
   });
 
-  test("N2: held back because the person was looking names the device in use", () => {
+  test("held back because the person was looking names the device in use", () => {
     const line = logLine(entry({ outcome: "looking", asks: 2, viewer: "Chrome on Linux" }), NOW);
     expect(line.headline).toBe("Not sent: Showby was open and in use on Chrome on Linux");
     expect(line.detail).toBe("2 asks waiting; you could see them there");
@@ -87,7 +87,7 @@ describe("the notification log in plain words", () => {
     );
   });
 
-  test("N2: inside the quiet gap says how long the gap is and when it goes", () => {
+  test("inside the quiet gap says how long the gap is and when it goes", () => {
     const line = logLine(entry({ outcome: "gap", asks: 1, next: at(14, 8) }), NOW, 5);
     expect(line.headline).toBe("Not sent yet: within the 5 minute quiet gap; goes at 14:08");
     expect(logLine(entry({ outcome: "gap" }), NOW).headline).toBe(
@@ -95,7 +95,7 @@ describe("the notification log in plain words", () => {
     );
   });
 
-  test("N2: nothing left to say because the ask was answered before it went", () => {
+  test("nothing left to say because the ask was answered before it went", () => {
     expect(logLine(entry({ outcome: "nothing", asks: 1 }), NOW).headline).toBe(
       "Not sent: the ask was answered before it went",
     );
@@ -104,7 +104,7 @@ describe("the notification log in plain words", () => {
     );
   });
 
-  test("N1: no device has notifications on, and how to turn them on", () => {
+  test("no device has notifications on, and how to turn them on", () => {
     const line = logLine(entry({ outcome: "no_devices", kind: "held", asks: 1 }), NOW);
     expect(line.headline).toBe("Not sent: no device has notifications on for this");
     expect(line.detail).toBe(
@@ -112,12 +112,12 @@ describe("the notification log in plain words", () => {
     );
   });
 
-  test("N3: held asks turned off say so, not that everything is off", () => {
+  test("held asks turned off say so, not that everything is off", () => {
     const line = logLine(entry({ outcome: "off", kind: "held" }), NOW);
     expect(line.headline).toBe("Not sent: held asks do not notify");
   });
 
-  test("N1: notifications are off for every device", () => {
+  test("notifications are off for every device", () => {
     const line = logLine(entry({ outcome: "off" }), NOW);
     expect(line.headline).toBe("Not sent: notifications are off for every device");
     expect(line.detail).toContain("Send notifications");

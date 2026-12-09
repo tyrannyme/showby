@@ -103,7 +103,7 @@ export function startPwa() {
     });
 }
 
-/** The app icon's count of waiting asks (N5). Zero clears it. */
+/** The app icon's count of waiting asks. Zero clears it. */
 export function setBadge(count: number) {
   const nav = navigator as Navigator & {
     setAppBadge?: (count?: number) => Promise<void>;

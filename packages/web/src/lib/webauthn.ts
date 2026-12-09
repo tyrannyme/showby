@@ -1,4 +1,4 @@
-// Passkeys on the page (D2): the server's options as the browser wants them,
+// Passkeys on the page: the server's options as the browser wants them,
 // the browser's answer as the server wants it, and what to say when it fails.
 // Every buffer travels as base64url without padding. Pure, apart from the
 // facts it is handed, so it is tested without a browser.

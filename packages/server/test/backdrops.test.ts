@@ -1,4 +1,4 @@
-// The empty queue's backdrop (T3) over the real core: which bytes are taken,
+// The empty queue's backdrop over the real core: which bytes are taken,
 // who may set one, and that it is only ever served as an inert picture.
 import { describe, expect, test } from "bun:test";
 import { createCore } from "@showby/core";
@@ -78,7 +78,7 @@ async function refusal(promise: Promise<unknown>) {
 }
 
 describe("the empty queue's backdrop", () => {
-  test("T3: PNG, JPEG, WebP, AVIF and GIF are taken as what their bytes say, whatever they are called", async () => {
+  test("PNG, JPEG, WebP, AVIF and GIF are taken as what their bytes say, whatever they are called", async () => {
     const { person, get } = await rig();
     const cases: [Uint8Array, string, string][] = [
       [PNG, "text/plain", "image/png"],
@@ -97,7 +97,7 @@ describe("the empty queue's backdrop", () => {
     }
   });
 
-  test("T3: anything else is refused from its bytes, with a lying name or type", async () => {
+  test("anything else is refused from its bytes, with a lying name or type", async () => {
     const { person } = await rig();
     const refused: [string, Uint8Array, string][] = [
       [
@@ -126,7 +126,7 @@ describe("the empty queue's backdrop", () => {
     expect((await person.emptyPage()).dark).toBeUndefined();
   });
 
-  test("T3: at most 8 MB", async () => {
+  test("at most 8 MB", async () => {
     const { person } = await rig();
     const limit = 8 * 1024 * 1024;
     const fits = new Uint8Array(limit);
@@ -143,7 +143,7 @@ describe("the empty queue's backdrop", () => {
     );
   });
 
-  test("T3: an ask-only token may not set or clear it; the person's devices may, and upload for it", async () => {
+  test("an ask-only token may not set or clear it; the person's devices may, and upload for it", async () => {
     const { person, token } = await rig();
     const agent = (await token(["ask"])).client;
     const sha = await upload(agent, PNG);
@@ -159,7 +159,7 @@ describe("the empty queue's backdrop", () => {
     expect((await person.emptyPage()).light).toBeDefined();
   });
 
-  test("T3: the light scheme falls back to the dark picture, and an old address is checked again", async () => {
+  test("the light scheme falls back to the dark picture, and an old address is checked again", async () => {
     const { person, get } = await rig();
     const first = await person.setBackdrop({ blob: await upload(person, PNG) });
     expect(first.light).toBeUndefined();
@@ -175,7 +175,7 @@ describe("the empty queue's backdrop", () => {
 });
 
 describe("a backdrop never runs as the Showby origin", () => {
-  test("T3: a picture is served inert, and as a download when opened as a page", async () => {
+  test("a picture is served inert, and as a download when opened as a page", async () => {
     const { person, get, token } = await rig();
     // A real PNG header with a page after it: still only ever an image.
     const sneaky = new Uint8Array([...PNG, ...HOSTILE]);

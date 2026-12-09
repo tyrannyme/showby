@@ -18,7 +18,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 describe("project and lane", () => {
-  test("J1: --project wins over SHOWBY_PROJECT, and --lane over SHOWBY_LANE", () => {
+  test("--project wins over SHOWBY_PROJECT, and --lane over SHOWBY_LANE", () => {
     const env = { SHOWBY_PROJECT: "envp", SHOWBY_LANE: "envl" };
     expect(resolveWhere({ env, cwd: tempDir() }, { project: "flagp", lane: "flagl" })).toEqual({
       project: "flagp",
@@ -27,14 +27,14 @@ describe("project and lane", () => {
     expect(resolveWhere({ env, cwd: tempDir() })).toEqual({ project: "envp", lane: "envl" });
   });
 
-  test("J1: a project name with a slash or star is refused with what to use instead", () => {
+  test("a project name with a slash or star is refused with what to use instead", () => {
     expect(() => resolveProject({ env: {}, cwd: tempDir() }, "a/b")).toThrow(/try "a-b"/);
     expect(() => resolveProject({ env: { SHOWBY_PROJECT: "x*" }, cwd: tempDir() })).toThrow(
       /SHOWBY_PROJECT/,
     );
   });
 
-  test("J1: inside a git checkout the project is the repository's folder and the lane its branch", () => {
+  test("inside a git checkout the project is the repository's folder and the lane its branch", () => {
     const root = join(tempDir(), "myrepo");
     mkdirSync(join(root, ".git"), { recursive: true });
     mkdirSync(join(root, "src", "deep"), { recursive: true });
@@ -45,7 +45,7 @@ describe("project and lane", () => {
     });
   });
 
-  test("J1: a linked worktree's project is the repository it belongs to, not its own folder", () => {
+  test("a linked worktree's project is the repository it belongs to, not its own folder", () => {
     const base = tempDir();
     const gitDir = join(base, "game", ".git", "worktrees", "wt");
     mkdirSync(gitDir, { recursive: true });
@@ -58,7 +58,7 @@ describe("project and lane", () => {
   });
 
   test.skipIf(!Bun.which("git"))(
-    "J1: in a worktree made by git, the project matches git rev-parse --git-common-dir",
+    "in a worktree made by git, the project matches git rev-parse --git-common-dir",
     () => {
       const base = tempDir();
       const repo = join(base, "game");
@@ -73,7 +73,7 @@ describe("project and lane", () => {
     },
   );
 
-  test("J1: a submodule is a project of its own", () => {
+  test("a submodule is a project of its own", () => {
     const base = tempDir();
     const gitDir = join(base, "super", ".git", "modules", "lib");
     mkdirSync(gitDir, { recursive: true });
@@ -84,7 +84,7 @@ describe("project and lane", () => {
     expect(resolveWhere({ env: {}, cwd: lib })).toEqual({ project: "lib", lane: "main" });
   });
 
-  test("J1: outside git the project is the folder's name and the lane is main", () => {
+  test("outside git the project is the folder's name and the lane is main", () => {
     const dir = join(tempDir(), "plainfolder");
     mkdirSync(dir);
     expect(resolveWhere({ env: {}, cwd: dir })).toEqual({ project: "plainfolder", lane: "main" });
@@ -111,7 +111,7 @@ describe("server and token", () => {
     });
   });
 
-  test("U1: a loopback SHOWBY_URL with no token may be started on its own port", () => {
+  test("a loopback SHOWBY_URL with no token may be started on its own port", () => {
     const home = tempDir();
     const at = (url: string, token?: string) =>
       resolveServer({ env: { SHOWBY_HOME: home, SHOWBY_URL: url, SHOWBY_TOKEN: token } }).startPort;

@@ -36,8 +36,8 @@ const READY: PushFacts = {
   subscribed: false,
 };
 
-describe("N1: where notifications stand on a device", () => {
-  test("N4: plain http on a LAN address is insecure, even though the APIs are missing too", () => {
+describe("where notifications stand on a device", () => {
+  test("plain http on a LAN address is insecure, even though the APIs are missing too", () => {
     expect(
       pushState({
         ...READY,
@@ -80,7 +80,7 @@ describe("N1: where notifications stand on a device", () => {
   });
 });
 
-describe("M2: offering to install", () => {
+describe("offering to install", () => {
   test("says nothing in the installed app", () => {
     expect(installState({ standalone: true, prompt: true, ios: true })).toBe("installed");
   });
@@ -146,7 +146,7 @@ test("a subscription is sent as its endpoint, keys and label only", () => {
   expect(() => subscriptionInput({ endpoint: "https://push.example/abc" }, "x")).toThrow();
 });
 
-describe("N1: a push message becomes one notification", () => {
+describe("a push message becomes one notification", () => {
   const payload = {
     kind: "queue",
     title: "3 asks wait",
@@ -170,7 +170,7 @@ describe("N1: a push message becomes one notification", () => {
     expect(shown.waiting).toBe(3);
   });
 
-  test("J9: a message about one project with an icon shows that icon; otherwise the app's", () => {
+  test("a message about one project with an icon shows that icon; otherwise the app's", () => {
     const icon = "/api/projects/game/icon?v=3";
     expect(notificationFor({ ...payload, icon }, false).options.icon).toBe(icon);
     expect(notificationFor(payload, false).options.icon).toBe(ICON);
@@ -182,7 +182,7 @@ describe("N1: a push message becomes one notification", () => {
     ).toBe(ICON);
   });
 
-  test("N3: a held message opens the second look", () => {
+  test("a held message opens the second look", () => {
     expect(
       notificationFor({ ...payload, kind: "held", url: "/review" }, false).options.data,
     ).toEqual({ url: "/review" });
@@ -206,14 +206,14 @@ describe("N1: a push message becomes one notification", () => {
     }
   });
 
-  test("N5: a bad count leaves the badge alone", () => {
+  test("a bad count leaves the badge alone", () => {
     expect(notificationFor({ ...payload, waiting: -1 }, false).waiting).toBeUndefined();
     expect(notificationFor({ ...payload, waiting: 1.5 }, false).waiting).toBeUndefined();
     expect(notificationFor({ ...payload, waiting: 0 }, false).waiting).toBe(0);
   });
 });
 
-describe("M3: the kept app shell", () => {
+describe("the kept app shell", () => {
   const built = [
     "index.html",
     "assets/index-BSa2-Fau.js",

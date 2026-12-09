@@ -24,7 +24,7 @@ const input = { kind: "input" } as const;
 const timer = { kind: "timer" } as const;
 
 describe("presence on the page", () => {
-  test("N2: a visible, focused page says here at the first input, then every 30 seconds while used", () => {
+  test("a visible, focused page says here at the first input, then every 30 seconds while used", () => {
     const { sent, last } = run(initialPresence(true, true), [
       [0, input],
       [10_000, input],
@@ -40,13 +40,13 @@ describe("presence on the page", () => {
     expect(last.wakeAt).toBe(90_000);
   });
 
-  test("N2: a page that is only open, with no input, says nothing and sets no timer", () => {
+  test("a page that is only open, with no input, says nothing and sets no timer", () => {
     const step = stepPresence(initialPresence(true, true), timer, 1000, limits);
     expect(step.send).toBeUndefined();
     expect(step.wakeAt).toBeNull();
   });
 
-  test("N2: no input for two minutes says away once, then nothing: no polling from an idle page", () => {
+  test("no input for two minutes says away once, then nothing: no polling from an idle page", () => {
     const { sent, last } = run(initialPresence(true, true), [
       [0, input],
       [30_000, timer],
@@ -69,7 +69,7 @@ describe("presence on the page", () => {
     });
   });
 
-  test("N2: the window losing focus says away at once; regaining it with recent input says here at once", () => {
+  test("the window losing focus says away at once; regaining it with recent input says here at once", () => {
     const { sent, last } = run(initialPresence(true, true), [
       [0, input],
       [5_000, { kind: "focus", value: false }],
@@ -84,7 +84,7 @@ describe("presence on the page", () => {
     expect(last.wakeAt).toBe(37_000);
   });
 
-  test("N2: hiding the page says away; showing it again needs focus and recent input", () => {
+  test("hiding the page says away; showing it again needs focus and recent input", () => {
     const { sent } = run(initialPresence(true, true), [
       [0, input],
       [1_000, { kind: "visible", value: false }],
@@ -98,12 +98,12 @@ describe("presence on the page", () => {
     ]);
   });
 
-  test("N2: a page that starts unfocused or hidden does not count, whatever the input", () => {
+  test("a page that starts unfocused or hidden does not count, whatever the input", () => {
     expect(stepPresence(initialPresence(true, false), input, 0, limits).send).toBeUndefined();
     expect(stepPresence(initialPresence(false, true), input, 0, limits).send).toBeUndefined();
   });
 
-  test("N2: input between beats sends nothing extra; a reopened socket hears here at once", () => {
+  test("input between beats sends nothing extra; a reopened socket hears here at once", () => {
     const { sent, last } = run(initialPresence(true, true), [
       [0, input],
       [1_000, input],

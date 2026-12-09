@@ -1,4 +1,4 @@
-// The empty queue (T3): when nothing waits, the person's own page. Their
+// The empty queue: when nothing waits, the person's own page. Their
 // backdrop fills the area where a take would be, edge to edge, with their
 // words at the bottom left over a plain scrim; beside it, what was put back,
 // what waits for a second look, and their last answers. The backdrop is drawn

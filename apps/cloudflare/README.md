@@ -1,6 +1,6 @@
 # Showby on Cloudflare
 
-This runs Showby in your own Cloudflare account. Your machines then need only the `showby` command line (W2).
+This runs Showby in your own Cloudflare account. Your machines then need only the `showby` command line.
 
 ## What gets created
 
@@ -11,11 +11,11 @@ This runs Showby in your own Cloudflare account. Your machines then need only th
 
 The Wrangler config is `wrangler.jsonc` at the repository root, not in this folder, because the Deploy to Cloudflare button and Workers Builds build from the root (see [below](#the-deploy-to-cloudflare-button)). This folder holds the Worker's source, its tests and its generated types.
 
-- **One secret, `SHOWBY_PERSON_TOKEN`.** Until it is set to a real secret, the copy refuses everything, the page included (W6).
+- **One secret, `SHOWBY_PERSON_TOKEN`.** Until it is set to a real secret, the copy refuses everything, the page included.
 - **One optional setting, `SHOWBY_PUSH_CONTACT`,** for notifications; see [below](#notifications).
 - **One more optional setting, `SHOWBY_ORIGIN`,** the address the page is opened at. Set it if you use a custom domain or more than one address: sign-in links then name it, and passkeys work only there. Without it, Showby uses the request's `Host`, which on Cloudflare is the address you opened.
 
-Plugins are files in R2, served from `/plugins/<id>/`, the same as on your own machine (X5).
+Plugins are files in R2, served from `/plugins/<id>/`, the same as on your own machine.
 
 ## Deploy by hand
 
@@ -39,7 +39,7 @@ openssl rand -base64 32     # keep this somewhere safe
 node_modules/.bin/wrangler secret put SHOWBY_PERSON_TOKEN
 ```
 
-A new secret takes effect at once, with no redeploy. To change it, run `secret put` again; the old token then stops working, and every device signed in with it, or paired or given a passkey from one, is signed out. Make tokens for agents with `showby token new`, so that agents never hold the person token (W5).
+A new secret takes effect at once, with no redeploy. To change it, run `secret put` again; the old token then stops working, and every device signed in with it, or paired or given a passkey from one, is signed out. Make tokens for agents with `showby token new`, so that agents never hold the person token.
 
 For `wrangler dev`, copy `.dev.vars.example` at the repository root to `.dev.vars` beside it and put a real secret in it.
 
@@ -116,7 +116,7 @@ It cannot point at `apps/cloudflare`. Cloudflare "treats this subdirectory as th
 | `package.json` `deploy` script           | Pre-filled as the deploy command: `wrangler deploy`. Without it the button uses `npx wrangler deploy`.                                                                                                                                                                                |
 | `package.json` `cloudflare.bindings`     | The description shown beside `SHOWBY_PERSON_TOKEN` on the form.                                                                                                                                                                                                                       |
 | `package.json` `wrangler` dev dependency | "Workers Builds will use the Wrangler version set in your `package.json`" ([builds configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)).                                                                                                            |
-| `.dev.vars.example`                      | The button asks for each secret listed there. It lists only `SHOWBY_PERSON_TOKEN`, with a placeholder the server refuses, so a person who skips it gets a copy that refuses everything (W6).                                                                                          |
+| `.dev.vars.example`                      | The button asks for each secret listed there. It lists only `SHOWBY_PERSON_TOKEN`, with a placeholder the server refuses, so a person who skips it gets a copy that refuses everything.                                                                                               |
 | `bun.lock`                               | "The lockfile in your repository still determines which package manager installs your dependencies" ([build image](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/)). Bun 1.4.4 is the default; `packageManager` in `package.json` or `BUN_VERSION` pins another. |
 
 The binary build is `bun run build:binary`, which builds the page and then the `showby` binaries.

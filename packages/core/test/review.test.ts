@@ -3,7 +3,7 @@ import { PERSON } from "../src/index.ts";
 import { refusal, rig } from "./helpers.ts";
 
 describe("second look", () => {
-  test("S1: asks from lanes matching heldLanes are held and out of the queue", () => {
+  test("asks from lanes matching heldLanes are held and out of the queue", () => {
     const r = rig();
     r.core.putSettings(PERSON, { heldLanes: ["game/*", "default/exact"] });
     const held = r.ask({ project: "game", lane: "walk" }).ask;
@@ -19,7 +19,7 @@ describe("second look", () => {
     ]);
   });
 
-  test("S2: the reviewer releases an ask, rewording its question", () => {
+  test("the reviewer releases an ask, rewording its question", () => {
     const r = rig();
     r.core.putSettings(PERSON, { heldLanes: ["*"] });
     const ask = r.ask({ question: "ok?" }).ask;
@@ -37,14 +37,14 @@ describe("second look", () => {
     expect(refusal(() => r.core.release(PERSON, { id: ask.id })).code).toBe("conflict");
   });
 
-  test("S2: the reviewer releases an ask keeping its question", () => {
+  test("the reviewer releases an ask keeping its question", () => {
     const r = rig();
     r.core.putSettings(PERSON, { heldLanes: ["*"] });
     const ask = r.ask({ question: "Smooth?" }).ask;
     expect(r.core.release(PERSON, { id: ask.id }).question).toBe("Smooth?");
   });
 
-  test("S3: a return reaches its lane as a letter with the reason", () => {
+  test("a return reaches its lane as a letter with the reason", () => {
     const r = rig();
     r.core.putSettings(PERSON, { heldLanes: ["*"] });
     const ask = r.ask({ thing: "walk" }).ask;
@@ -72,7 +72,7 @@ describe("second look", () => {
     );
   });
 
-  test("S2: a released ask keeps a snooze it inherited while held", () => {
+  test("a released ask keeps a snooze it inherited while held", () => {
     const r = rig();
     const first = r.ask({ thing: "walk" }).ask;
     r.core.answer(PERSON, { id: first.id, verdict: { kind: "not_now", minutes: 60 } });

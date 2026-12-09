@@ -73,14 +73,14 @@ describe("local host", () => {
     expect(statSync(dir).mode & 0o077).toBe(0);
   });
 
-  test("W5: answers /api/me as the person in open mode", async () => {
+  test("answers /api/me as the person in open mode", async () => {
     const response = await post("me");
     expect(response.status).toBe(200);
     const me = (await response.json()) as { scopes: string[] };
     expect(me.scopes).toContain("admin");
   });
 
-  test("W5: refuses to start open on a non-loopback hostname", async () => {
+  test("refuses to start open on a non-loopback hostname", async () => {
     const other = mkdtempSync(join(tmpdir(), "showby-host-"));
     try {
       await expect(
@@ -142,7 +142,7 @@ describe("local host", () => {
     expect(response.status).toBe(401);
   });
 
-  test("A6: twenty asks at once get unique ids and the lane limit holds", async () => {
+  test("twenty asks at once get unique ids and the lane limit holds", async () => {
     const bytes = new TextEncoder().encode("a picture");
     const sha = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
     expect(

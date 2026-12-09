@@ -23,7 +23,7 @@ function byLine(a: OpenAsk, b: OpenAsk): number {
   return a.id - b.id;
 }
 
-/** Which projects may put asks in the window (J4, J5). */
+/** Which projects may put asks in the window. */
 export interface Visibility {
   paused: ReadonlySet<string>;
   /** When set, only this project's asks enter. */

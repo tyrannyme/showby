@@ -1,4 +1,4 @@
-// Whether the person is actually at this page (N2). An open tab, or a window
+// Whether the person is actually at this page. An open tab, or a window
 // visible on another monitor, is not someone looking at the queue: the page
 // counts only while it is visible, its window has focus, and the person used
 // it (a pointer move, a key, a touch, a scroll or a click) within the idle

@@ -42,7 +42,7 @@ function view(window: Ask[]): QueueView {
 }
 
 describe("the empty queue", () => {
-  test("T3: the backdrop shows only when no ask is in front, and never with one on screen", () => {
+  test("the backdrop shows only when no ask is in front, and never with one on screen", () => {
     expect(emptyRoom(shapeQueue(view([]), null))).toBe(true);
     expect(emptyRoom(shapeQueue(view([ask(1)]), null))).toBe(false);
     // An ask shown from outside the window (a replacement) is in front too.
@@ -52,7 +52,7 @@ describe("the empty queue", () => {
     expect(emptyRoom(null)).toBe(false);
   });
 
-  test("T3: each kind of verdict becomes a word with its colour", () => {
+  test("each kind of verdict becomes a word with its colour", () => {
     expect(answerRow(ask(1, { kind: "choice", choice: 0 }))).toMatchObject({
       word: "Yes",
       tone: "chosen",
@@ -91,7 +91,7 @@ describe("the empty queue", () => {
     expect(answerRow(ask(10))).toBeNull();
   });
 
-  test("T3: the last answers are the newest eight, newest first", () => {
+  test("the last answers are the newest eight, newest first", () => {
     const asks = Array.from({ length: 11 }, (_, i) =>
       ask(i + 1, { kind: "choice", choice: 0 }, `2026-11-28T10:${String(i).padStart(2, "0")}:00Z`),
     );

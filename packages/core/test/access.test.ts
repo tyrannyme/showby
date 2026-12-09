@@ -4,7 +4,7 @@ import { type CoreOperationName, PERSON } from "../src/index.ts";
 import { refusal, rig } from "./helpers.ts";
 
 describe("who may do what", () => {
-  test("W5: every operation that needs a scope refuses an actor without it", () => {
+  test("every operation that needs a scope refuses an actor without it", () => {
     const r = rig();
     const nobody: Actor = { scopes: [] };
     for (const [name, op] of Object.entries(OPERATIONS)) {
@@ -23,7 +23,7 @@ describe("who may do what", () => {
     }
   });
 
-  test("W5: an ask token can ask but cannot answer, review, watch or administer", () => {
+  test("an ask token can ask but cannot answer, review, watch or administer", () => {
     const r = rig();
     const agent: Actor = { scopes: ["ask"] };
     const ask = r.ask({}, agent).ask;
@@ -38,7 +38,7 @@ describe("who may do what", () => {
     );
   });
 
-  test("W5: a token with a lane pattern may only ask, withdraw, read and ack within it", () => {
+  test("a token with a lane pattern may only ask, withdraw, read and ack within it", () => {
     const r = rig();
     const agent: Actor = { scopes: ["ask"], lane: "game/*" };
     const mine = r.ask({ lane: "game/walk" }, agent).ask;
@@ -60,7 +60,7 @@ describe("who may do what", () => {
     expect(r.core.withdraw(agent, { id: again.id }).state).toBe("withdrawn");
   });
 
-  test("W5: a lane-restricted token learns nothing about another lane's asks or letters", () => {
+  test("a lane-restricted token learns nothing about another lane's asks or letters", () => {
     const r = rig();
     const agent: Actor = { scopes: ["ask"], project: "game" };
     const theirs = r.ask({ project: "secret", lane: "plan" }).ask;
@@ -95,7 +95,7 @@ describe("who may do what", () => {
     expect(moved.warnings.join(" ")).toContain("another lane");
   });
 
-  test("W5: input is checked against the operation's schema", () => {
+  test("input is checked against the operation's schema", () => {
     const r = rig();
     const error = refusal(() =>
       r.core.answer(PERSON, { id: 1, verdict: { kind: "maybe" } } as never),
@@ -114,7 +114,7 @@ describe("who may do what", () => {
 });
 
 describe("tokens", () => {
-  test("W5: a token's secret is shown once, stored hashed, and authenticates to its scopes", () => {
+  test("a token's secret is shown once, stored hashed, and authenticates to its scopes", () => {
     const r = rig();
     const { token, secret } = r.core.createToken(PERSON, {
       name: "agent",
@@ -141,7 +141,7 @@ describe("tokens", () => {
     expect(r.core.authenticate("nonsense")).toBeNull();
   });
 
-  test("W5: a revoked token no longer authenticates", () => {
+  test("a revoked token no longer authenticates", () => {
     const r = rig();
     const { token, secret } = r.core.createToken(PERSON, { name: "x", scopes: ["watch"] });
     expect(r.core.revokeToken(PERSON, { id: token.id })).toMatchObject({ revoked: true });
@@ -150,7 +150,7 @@ describe("tokens", () => {
     expect(r.core.listTokens(PERSON, undefined).tokens).toEqual([]);
   });
 
-  test("W5: two tokens get different secrets", () => {
+  test("two tokens get different secrets", () => {
     const r = rig();
     const a = r.core.createToken(PERSON, { name: "a", scopes: ["ask"] });
     const b = r.core.createToken(PERSON, { name: "b", scopes: ["answer"] });

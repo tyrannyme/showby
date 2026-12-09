@@ -17,7 +17,7 @@ export interface AppDeps {
   /**
    * Remote mode: the secret that acts as the person, from the environment.
    * If it is missing, shorter than 24 characters or a known placeholder, the
-   * server answers every request with the `closed` error (W6).
+   * server answers every request with the `closed` error.
    */
   personToken?: string;
   /**
@@ -36,7 +36,7 @@ export interface AppDeps {
    * The devices whose page is open and in use right now: a browser's live
    * socket that has said "here" recently (presence.ts), one entry per socket,
    * with the scopes it shows. While one shows a scope, no notification of that
-   * kind is sent (N2). Defaults to nobody.
+   * kind is sent. Defaults to nobody.
    */
   lookers?: () => readonly Looking[];
   /**

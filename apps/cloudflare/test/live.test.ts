@@ -52,7 +52,7 @@ describe("live sockets on Cloudflare", () => {
     expect(accessOf(old.tags)).toBeNull();
   });
 
-  test("D4: sockets whose session or token ended are the ones closed, with any that recorded no access", () => {
+  test("sockets whose session or token ended are the ones closed, with any that recorded no access", () => {
     expect(endedSockets([phone, laptop, waker, old], tagsOf, notEnded)).toEqual([
       phone,
       waker,
@@ -60,7 +60,7 @@ describe("live sockets on Cloudflare", () => {
     ]);
   });
 
-  test("D4: a signed-out browser's socket no longer counts as the person looking", () => {
+  test("a signed-out browser's socket no longer counts as the person looking", () => {
     const here = fakeSocket([viewingTag("answer"), accessTag("session:4")]);
     takeBeat(here, '{"type":"here","idle":0}', tagsOf, T);
     expect(lookers([here], tagsOf, isOpen, () => true, T, limits)).toHaveLength(1);
@@ -72,12 +72,12 @@ describe("live sockets on Cloudflare", () => {
     expect(lookers([untagged], tagsOf, isOpen, () => true, T, limits)).toEqual([]);
   });
 
-  test("N2: an open browser socket that sends no beats is not looking", () => {
+  test("an open browser socket that sends no beats is not looking", () => {
     const quiet = fakeSocket([viewingTag("answer"), accessTag("session:5")]);
     expect(lookers([quiet], tagsOf, isOpen, () => true, T, limits)).toEqual([]);
   });
 
-  test("N2: a beat is kept in the socket's attachment, so it survives hibernation, and lapses after 75 seconds", () => {
+  test("a beat is kept in the socket's attachment, so it survives hibernation, and lapses after 75 seconds", () => {
     const tab = fakeSocket([viewingTag("answer"), viewingTag("review"), accessTag("session:5")]);
     const heard = takeBeat(tab, '{"type":"here","idle":1000}', tagsOf, T);
     expect(heard).toEqual({ scopes: ["answer", "review"], beat: { type: "here", idle: 1000 } });
@@ -93,7 +93,7 @@ describe("live sockets on Cloudflare", () => {
     expect(lookers([woken], tagsOf, isOpen, () => true, T + 75_000, limits)).toEqual([]);
   });
 
-  test('N2: "away" ends presence at once; idle input past two minutes does too', () => {
+  test('"away" ends presence at once; idle input past two minutes does too', () => {
     const tab = fakeSocket([viewingTag("answer"), accessTag("session:5")]);
     takeBeat(tab, '{"type":"here","idle":0}', tagsOf, T);
     takeBeat(tab, '{"type":"away","idle":4000}', tagsOf, T + 1000);
@@ -105,7 +105,7 @@ describe("live sockets on Cloudflare", () => {
     expect(lookers([tab], tagsOf, isOpen, () => true, T + 1000, limits)).toEqual([]);
   });
 
-  test("N2: the waker's socket and anything that is not a beat change nothing", () => {
+  test("the waker's socket and anything that is not a beat change nothing", () => {
     const bot = fakeSocket([accessTag("token:7")]);
     expect(takeBeat(bot, '{"type":"here","idle":0}', tagsOf, T)).toBeNull();
     expect(attachmentOf(bot).presence).toBeUndefined();

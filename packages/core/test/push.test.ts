@@ -9,7 +9,7 @@ const subscription = (n: number) => ({
 });
 
 describe("an operation may need any one of several scopes", () => {
-  test("N1: permits reads one scope, a list meaning any of them, and none", () => {
+  test("permits reads one scope, a list meaning any of them, and none", () => {
     expect(permits(null, [])).toBe(true);
     expect(permits("answer", ["answer"])).toBe(true);
     expect(permits("answer", ["review"])).toBe(false);
@@ -20,7 +20,7 @@ describe("an operation may need any one of several scopes", () => {
     expect(scopesOf(OPERATIONS.me.scope)).toEqual([]);
   });
 
-  test("N1: a refusal names every scope that would do", () => {
+  test("a refusal names every scope that would do", () => {
     const r = rig();
     const error = refusal(() => r.core.listPushDevices({ scopes: ["ask"] }, undefined));
     expect(error.code).toBe("forbidden");
@@ -29,7 +29,7 @@ describe("an operation may need any one of several scopes", () => {
 });
 
 describe("push devices in the core", () => {
-  test("N1: a device stores the caller's answer and review scopes, and subscribing again updates it", () => {
+  test("a device stores the caller's answer and review scopes, and subscribing again updates it", () => {
     const r = rig();
     const reviewer: Actor = { scopes: ["review", "watch"] };
     const device = r.core.subscribePush(reviewer, { ...subscription(1), label: "Tablet" });
@@ -43,7 +43,7 @@ describe("push devices in the core", () => {
     expect(r.core.listPushDevices(reviewer, undefined).devices).toHaveLength(1);
   });
 
-  test("N3: targets hold the scope and leave out devices that are gone", () => {
+  test("targets hold the scope and leave out devices that are gone", () => {
     const r = rig();
     const a = r.core.subscribePush({ scopes: ["answer"] }, subscription(1));
     const b = r.core.subscribePush({ scopes: ["review"] }, subscription(2));
@@ -60,7 +60,7 @@ describe("push devices in the core", () => {
     expect(r.core.listPushDevices(PERSON, undefined).devices[0]!.lastSentAt).toBe(r.now());
   });
 
-  test("N1: pushKey gives only the public half of the stored pair", () => {
+  test("pushKey gives only the public half of the stored pair", () => {
     const r = rig();
     expect(refusal(() => r.core.pushKey(PERSON, undefined)).code).toBe("internal");
     r.core.setPrivate(

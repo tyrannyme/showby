@@ -15,11 +15,11 @@ export const keys = {
   projects: ["projects"] as const,
   sessions: ["sessions"] as const,
   passkeys: ["passkeys"] as const,
-  /** The empty queue's backdrop and words (T3). */
+  /** The empty queue's backdrop and words. */
   emptyPage: ["empty"] as const,
   /** The last answers beside the empty queue; under `asks`, so every ask event refreshes them. */
   lastAnswers: ["asks", "last"] as const,
-  /** The counts the tab and app icon show (N5): small, so a hidden tab fetches only these. */
+  /** The counts the tab and app icon show: small, so a hidden tab fetches only these. */
   badge: ["badge"] as const,
   /** The notification log, read only while it is open. */
   pushLog: ["push", "log"] as const,

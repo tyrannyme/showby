@@ -1,4 +1,4 @@
-// Installing the app and turning on notifications for this device (M2, N1):
+// Installing the app and turning on notifications for this device:
 // the "This device" part of Settings, and a one-time line on the queue.
 import { type Settings } from "@showby/protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -433,7 +433,7 @@ export function FirstRun({ deck }: { deck?: boolean }) {
 
 /**
  * The deck's first run, once after sign-in: why notifications help and what
- * one says (N1, N2). The browser's own prompt follows the tap, as it must.
+ * one says. The browser's own prompt follows the tap, as it must.
  */
 export function FirstRunScreen() {
   const { on, done } = useFirstRun();
@@ -504,7 +504,7 @@ export function FirstRunScreen() {
 
 /**
  * Once, after this device signed in with a code, a link or a token: a slim
- * line offering a passkey, so next time needs no other device (D2). It sits
+ * line offering a passkey, so next time needs no other device. It sits
  * above the queue, never over it, and goes once used or dismissed.
  */
 export function PasskeyOffer({ deck }: { deck?: boolean }) {

@@ -1,6 +1,6 @@
 # Themes
 
-A theme is a named set of CSS custom properties. It sets colours, type, the radius and the spacing unit. It never changes the layout (T2).
+A theme is a named set of CSS custom properties. It sets colours, type, the radius and the spacing unit. It never changes the layout.
 
 Showby ships two themes in `src/styles.css`:
 

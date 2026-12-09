@@ -1,4 +1,4 @@
-// The theme tokens (T1, T2): the one list of what a theme may set. Validation,
+// The theme tokens: the one list of what a theme may set. Validation,
 // the command line and the docs all come from it, and a test holds it to the
 // built-in themes in packages/web/src/styles.css.
 import { contrastRatio, over, parseColour } from "./colour.ts";

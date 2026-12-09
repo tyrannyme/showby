@@ -41,7 +41,7 @@ export function isLoopback(hostname: string): boolean {
   return false;
 }
 
-/** Refuse open mode anywhere but loopback (W5). */
+/** Refuse open mode anywhere but loopback. */
 export function checkBinding(options: { hostname: string; remote: boolean }): void {
   if (options.remote || isLoopback(options.hostname)) return;
   throw new Error(

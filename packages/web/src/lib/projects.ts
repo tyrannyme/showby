@@ -1,4 +1,4 @@
-// Projects on the page (J3–J5): how an ask names its project, how the list of
+// Projects on the page: how an ask names its project, how the list of
 // projects is ordered and counted, and what to say when pause or focus keeps
 // the window empty. Pure, so it is tested without a browser.
 import type { Ask, ProjectSummary, QueueView } from "@showby/protocol";
@@ -127,7 +127,7 @@ export function searchFilter(value: string): { project?: string; lane?: string; 
   };
 }
 
-/** Where a project's icon is, by name, from the projects list (J9). */
+/** Where a project's icon is, by name, from the projects list. */
 export type IconLookup = ReadonlyMap<string, string>;
 
 /** Each project that has an icon, by name, with its address. */

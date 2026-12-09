@@ -38,7 +38,7 @@ function setup() {
 }
 
 describe("Transport", () => {
-  test("R2: play, pause and seek drive every member together", () => {
+  test("play, pause and seek drive every member together", () => {
     const { transport, advance } = setup();
     const a = fakeMember(6);
     const b = fakeMember(4);
@@ -62,7 +62,7 @@ describe("Transport", () => {
     expect(b.time).toBe(4);
   });
 
-  test("R2: rate changes keep the clock continuous", () => {
+  test("rate changes keep the clock continuous", () => {
     const { transport, advance } = setup();
     const a = fakeMember(10);
     transport.join(a);
@@ -74,7 +74,7 @@ describe("Transport", () => {
     expect(transport.time).toBeCloseTo(3);
   });
 
-  test("R2: a member that drifts far is seeked back", () => {
+  test("a member that drifts far is seeked back", () => {
     const { transport, advance } = setup();
     const a = fakeMember(10);
     transport.join(a);
@@ -85,7 +85,7 @@ describe("Transport", () => {
     expect(a.time).toBeCloseTo(2);
   });
 
-  test("R2: a member that drifts a little is nudged, then restored", () => {
+  test("a member that drifts a little is nudged, then restored", () => {
     const { transport, advance } = setup();
     const a = fakeMember(10);
     transport.join(a);
@@ -99,7 +99,7 @@ describe("Transport", () => {
     expect(a.rate).toBe(1);
   });
 
-  test("R2: loops at the end by default, stops when looping is off", () => {
+  test("loops at the end by default, stops when looping is off", () => {
     const { transport, advance } = setup();
     const a = fakeMember(2);
     transport.join(a);
@@ -116,7 +116,7 @@ describe("Transport", () => {
     expect(transport.time).toBe(2);
   });
 
-  test("R2: a member joining late starts at the shared time", () => {
+  test("a member joining late starts at the shared time", () => {
     const { transport, advance } = setup();
     transport.join(fakeMember(8));
     transport.play();
@@ -140,7 +140,7 @@ describe("Transport", () => {
 });
 
 describe("the transport's version", () => {
-  test("R2: stays put while playing and grows on each change, so React can read it", () => {
+  test("stays put while playing and grows on each change, so React can read it", () => {
     const { transport, advance } = setup();
     transport.join(fakeMember(4));
     transport.play();

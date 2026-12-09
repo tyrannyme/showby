@@ -6,7 +6,7 @@ import { createApp } from "../src/app.ts";
 import { appFetch, memoryBlobs, ORIGIN, PERSON_TOKEN, sha256Hex } from "./fake.ts";
 import { memorySql } from "./sqlite.ts";
 
-test("B1 B2: an agent asks with a file, the person answers, the agent reads and acks", async () => {
+test("an agent asks with a file, the person answers, the agent reads and acks", async () => {
   const core = createCore({ sql: memorySql(), now: () => new Date() });
   core.migrate();
   const { blobs } = memoryBlobs();
@@ -62,7 +62,7 @@ test("B1 B2: an agent asks with a file, the person answers, the agent reads and 
   expect((await agent.inbox({ project: "repo", lane: "main" })).letters).toEqual([]);
 });
 
-test("H4: a take uploaded in parts can be asked about and read across a part boundary", async () => {
+test("a take uploaded in parts can be asked about and read across a part boundary", async () => {
   const core = createCore({ sql: memorySql(), now: () => new Date() });
   core.migrate();
   const { blobs } = memoryBlobs();

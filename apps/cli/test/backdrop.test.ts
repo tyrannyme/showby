@@ -23,7 +23,7 @@ function me(scopes: string[]) {
 }
 
 describe("showby backdrop", () => {
-  test("T3: set uploads the picture and passes the options; show and clear say what happened", async () => {
+  test("set uploads the picture and passes the options; show and clear say what happened", async () => {
     const client = fakeClient({
       me: me(["answer", "watch"]),
       hasBlob: () => true,
@@ -48,7 +48,7 @@ describe("showby backdrop", () => {
     expect(h.out()).toContain("removed the dark backdrop");
   });
 
-  test("T3: an ask-only token is refused in plain words, before anything is uploaded", async () => {
+  test("an ask-only token is refused in plain words, before anything is uploaded", async () => {
     const client = fakeClient({ me: me(["ask"]) });
     const h = harness(client);
     writeFileSync(join(h.ctx.cwd, "dusk.png"), "png");
@@ -67,7 +67,7 @@ describe("showby backdrop", () => {
     expect(c.err()).toContain("The backdrop is the person's choice");
   });
 
-  test("T3: wrong options and a faint scrim are said plainly", async () => {
+  test("wrong options and a faint scrim are said plainly", async () => {
     const client = fakeClient({ me: me(["answer"]), hasBlob: () => true, setBackdrop: () => PAGE });
     const h = harness(client);
     writeFileSync(join(h.ctx.cwd, "dusk.png"), "png");

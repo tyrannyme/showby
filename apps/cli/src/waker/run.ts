@@ -1,5 +1,5 @@
 // The waker: runs each stored wake's command when its ask's letter arrives.
-// It never acks; the woken agent does (B2).
+// It never acks; the woken agent does.
 //
 // For each server with waiting wakes it holds one WebSocket to /api/live and
 // reads the inbox only when the server says something changed, when the

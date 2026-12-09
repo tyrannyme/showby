@@ -163,7 +163,7 @@ export function useThemes(enabled = true) {
   });
 }
 
-/** Every project with its counts (J4, J5). Needs `watch`. */
+/** Every project with its counts. Needs `watch`. */
 export function useProjects(enabled = true) {
   return useQuery({
     queryKey: keys.projects,

@@ -44,7 +44,7 @@ function view(ids: number[]): QueueView {
 const url = (askId: number, index: number) => `/api/files/${askId}/${index}`;
 
 describe("the ask that follows", () => {
-  test("R1: the ask fetched ahead is the one the queue shows once the one on screen is answered", () => {
+  test("the ask fetched ahead is the one the queue shows once the one on screen is answered", () => {
     const ids = [3, 4, 5, 6];
     for (const onScreen of ids) {
       const before = shapeQueue(view(ids), onScreen);
@@ -55,19 +55,19 @@ describe("the ask that follows", () => {
     }
   });
 
-  test("R1: the last ask in the window has nothing after it but the one before", () => {
+  test("the last ask in the window has nothing after it but the one before", () => {
     expect(followingAsk(view([3, 4]).window, 1)?.id).toBe(3);
     expect(followingAsk(view([3]).window, 0)).toBeNull();
     expect(followingAsk([], -1)).toBeNull();
   });
 
-  test("R7: answering an ask shown from outside the window brings up the first in it", () => {
+  test("answering an ask shown from outside the window brings up the first in it", () => {
     expect(followingAsk(view([3, 4]).window, -1)?.id).toBe(3);
   });
 });
 
 describe("fetching ahead", () => {
-  test("R1: pictures, clips and sounds are fetched ahead; pages and plain files wait to be shown", () => {
+  test("pictures, clips and sounds are fetched ahead; pages and plain files wait to be shown", () => {
     const plan = warmPlan(ask(7, ["picture", "page", "clip", "file", "sound"]), url);
     expect(plan).toEqual([
       { url: "/api/files/7/0", how: "picture" },
@@ -76,7 +76,7 @@ describe("fetching ahead", () => {
     ]);
   });
 
-  test("R1: a shape learned ahead lays out the take's first frame", () => {
+  test("a shape learned ahead lays out the take's first frame", () => {
     rememberShape("/api/files/8/1", { width: 1920, height: 1080 });
     rememberShape("/api/files/8/0", { width: 0, height: 0 });
     expect(knownShapes(ask(8, ["picture", "clip"]), url)).toEqual({

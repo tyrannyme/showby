@@ -1,4 +1,4 @@
-// The empty queue (T3), as the page decides it: whether the backdrop may show
+// The empty queue, as the page decides it: whether the backdrop may show
 // at all, and the last answers as rows. Pure, so it is tested without a browser.
 import type { Ask } from "@showby/protocol";
 import { choiceName } from "./keys.ts";

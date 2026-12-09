@@ -22,7 +22,7 @@ const RFC = {
 };
 
 describe("Web Push encryption", () => {
-  test("N4: matches the RFC 8291 Appendix A example byte for byte", async () => {
+  test("matches the RFC 8291 Appendix A example byte for byte", async () => {
     const localKeys = await importEcdhKeyPair(
       fromBase64url(RFC.asPrivate),
       fromBase64url(RFC.asPublic),
@@ -38,7 +38,7 @@ describe("Web Push encryption", () => {
     expect(toBase64url(body.subarray(86))).toBe(RFC.ciphertext);
   });
 
-  test("N4: a fresh salt and key each time, so two messages never match", async () => {
+  test("a fresh salt and key each time, so two messages never match", async () => {
     const browser = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
       "deriveBits",
     ])) as CryptoKeyPair;
@@ -67,7 +67,7 @@ describe("Web Push encryption", () => {
 });
 
 describe("VAPID", () => {
-  test("N4: the token verifies against its own public key, for the push service's origin", async () => {
+  test("the token verifies against its own public key, for the push service's origin", async () => {
     const keys = await generateVapidKeys();
     expect(fromBase64url(keys.publicKey).byteLength).toBe(65);
     const now = new Date("2026-11-28T09:00:00Z");

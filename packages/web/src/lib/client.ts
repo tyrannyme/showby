@@ -5,7 +5,7 @@
 // the page runs on sample data instead (for demos and screenshots):
 // `?mock` on the person's own machine, `?mock=remote` signed in on a remote
 // Showby, `?mock=signed-out` at the sign-in screen, `?mock=empty` with
-// nothing in front, to show the empty queue and its backdrop (T3).
+// nothing in front, to show the empty queue and its backdrop.
 import { createClient, PATHS, type ShowbyClient, type ShowbyEvent } from "@showby/protocol";
 import { createAccessWatch } from "./access.ts";
 import { type LivePhase, type LiveSignal, stepLive } from "./live.ts";
@@ -48,7 +48,7 @@ export const mock: MockShowby | undefined = mode
   ? (await import("./mock.ts")).createMockClient(Date.now(), mode)
   : undefined;
 
-// Lets a demo or a test stage events, such as a replacement (R7).
+// Lets a demo or a test stage events, such as a replacement.
 if (mock) Object.assign(globalThis, { showbyMock: mock });
 
 const signedOutListeners = new Set<() => void>();

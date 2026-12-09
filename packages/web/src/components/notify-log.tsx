@@ -1,4 +1,4 @@
-// "Recent notifications" in Settings, for admin (N1, N2): what was sent, and
+// "Recent notifications" in Settings, for admin: what was sent, and
 // why anything was not, so "why did I not get a notification?" has an answer.
 // Read when opened, and again on a change to the settings or the queue while
 // open (stale.ts); never polled.

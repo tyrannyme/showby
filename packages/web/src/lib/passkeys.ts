@@ -1,4 +1,4 @@
-// Passkeys in this browser (D2): sign in with one, add one. The conversions
+// Passkeys in this browser: sign in with one, add one. The conversions
 // and the words live in webauthn.ts; this hands them to the browser, or to
 // the pretend authenticator under `?mock`.
 import type { Me, Passkey } from "@showby/protocol";

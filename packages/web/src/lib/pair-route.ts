@@ -1,5 +1,5 @@
 // The /pair page, reached by opening a sign-in link or scanning its QR code
-// (D1, D3). The link is `<origin>/pair#<secret>`. The secret is read from the
+//. The link is `<origin>/pair#<secret>`. The secret is read from the
 // fragment once, and the address is replaced with plain /pair before any
 // request is made or anything is drawn, so it never stays in the address bar,
 // the history, a bookmark or a screenshot. It is kept only in memory, sent

@@ -26,7 +26,7 @@ function fake(pathname: string, hash: string) {
 }
 
 describe("/pair", () => {
-  test("D1: the secret is read from the hash once and the address cleared before anything else", () => {
+  test("the secret is read from the hash once and the address cleared before anything else", () => {
     const page = fake("/pair", `#${SECRET}`);
     const secret = takeSecret(page.location, page.history);
     expect(secret).toBe(SECRET);
@@ -36,7 +36,7 @@ describe("/pair", () => {
     expect(takeSecret(page.location, page.history)).toBeNull();
   });
 
-  test("D1: a malformed or missing secret is dropped, and the address is still cleared", () => {
+  test("a malformed or missing secret is dropped, and the address is still cleared", () => {
     for (const hash of ["", "#", "#short", `#${SECRET}?x=1`, `#${SECRET}/..`]) {
       const page = fake("/pair", hash);
       expect(takeSecret(page.location, page.history)).toBeNull();
@@ -44,20 +44,20 @@ describe("/pair", () => {
     }
   });
 
-  test("D1: on any other page the address is left alone and the hash is not read", () => {
+  test("on any other page the address is left alone and the hash is not read", () => {
     const page = fake("/review", `#${SECRET}`);
     expect(takeSecret(page.location, page.history)).toBeNull();
     expect(page.steps).toEqual([]);
   });
 
-  test("D1: a signed-in device keeps the link unspent; a framed page waits for a tap", () => {
+  test("a signed-in device keeps the link unspent; a framed page waits for a tap", () => {
     expect(pairStart({ signedIn: true, secret: true, framed: false })).toBe("already");
     expect(pairStart({ signedIn: false, secret: true, framed: false })).toBe("send");
     expect(pairStart({ signedIn: false, secret: true, framed: true })).toBe("confirm");
     expect(pairStart({ signedIn: false, secret: false, framed: false })).toBe("missing");
   });
 
-  test("D3: the secret is sent once, in what the sender is handed, and then forgotten", async () => {
+  test("the secret is sent once, in what the sender is handed, and then forgotten", async () => {
     const once = createPairOnce(SECRET);
     const sent: string[] = [];
     const post = async (secret: string) => {
@@ -73,7 +73,7 @@ describe("/pair", () => {
     expect(JSON.stringify(once)).not.toContain(SECRET);
   });
 
-  test("D3: a dropped secret is never sent, and nothing is kept in storage", () => {
+  test("a dropped secret is never sent, and nothing is kept in storage", () => {
     const writes: string[] = [];
     const storage = { setItem: (key: string) => writes.push(key) };
     Object.assign(globalThis, { localStorage: storage, sessionStorage: storage });

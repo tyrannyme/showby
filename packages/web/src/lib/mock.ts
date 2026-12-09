@@ -71,7 +71,7 @@ function priceOf(kind: string, duration?: number): number {
 }
 
 const SPECS: Spec[] = [
-  // Fyis (F1): what the agents did, to glance at.
+  // Fyis: what the agents did, to glance at.
   {
     id: 120,
     kind: "fyi",
@@ -453,9 +453,9 @@ function randomId(bytes = 16): string {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A client over sample data, plus a way to follow its events and to stage R7. */
+/** A client over sample data, plus a way to follow its events and to stage a replacement. */
 export function createMockClient(now = Date.now(), asked: MockMode = "open") {
-  // "empty" is the person's own machine with everything in front answered (T3).
+  // "empty" is the person's own machine with everything in front answered.
   const mode: Exclude<MockMode, "empty"> = asked === "empty" ? "open" : asked;
   const asks = new Map<number, Ask>();
   const media = new Map<string, string>();
@@ -648,7 +648,7 @@ export function createMockClient(now = Date.now(), asked: MockMode = "open") {
   ].map((entry, index, all) => ({ id: all.length - index, ...entry }) as PushLogEntry);
   // Three projects: the game, its web site, and its tools, paused.
   const paused = new Set<string>(["tools"]);
-  // Project icons (J9): the game's set by an agent, the site's chosen by the
+  // Project icons: the game's set by an agent, the site's chosen by the
   // person, the tools' none. Uploaded pictures are kept as object addresses.
   const projectIcons = new Map<
     string,
@@ -888,7 +888,7 @@ export function createMockClient(now = Date.now(), asked: MockMode = "open") {
   asks.get(139)!.returnReason = "The icon is blurred at 16 px; export it at 1x.";
   link(139, 152);
 
-  // A believable record of answers, for "Your last answers" beside the empty queue (T3).
+  // A believable record of answers, for "Your last answers" beside the empty queue.
   for (const [i, past] of PAST.entries()) {
     const ask = build({ ...past.spec, id: 100 + i, state: "open" }, now);
     asks.set(ask.id, ask);
@@ -916,7 +916,7 @@ export function createMockClient(now = Date.now(), asked: MockMode = "open") {
     }
   }
 
-  // The empty queue: a backdrop for the dark scheme, none for the light one (T3).
+  // The empty queue: a backdrop for the dark scheme, none for the light one.
   let emptyPage: EmptyPage = {
     dark: {
       url: "/mock/backdrop.png",
@@ -1772,7 +1772,7 @@ export function createMockClient(now = Date.now(), asked: MockMode = "open") {
         listeners.delete(listener);
       };
     },
-    /** R7: replace an unanswered ask with a new one about the same thing, as an agent would. */
+    /** Replace an unanswered ask with a new one about the same thing, as an agent would. */
     supersede(id: number) {
       const old = get(id);
       const ask: Ask = {

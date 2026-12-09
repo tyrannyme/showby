@@ -8,7 +8,7 @@ const dir = mkdtempSync(join(tmpdir(), "showby-lock-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("binding", () => {
-  test("W5: open mode refuses a hostname other machines can reach", () => {
+  test("open mode refuses a hostname other machines can reach", () => {
     for (const hostname of ["0.0.0.0", "::", "192.168.1.20", "100.64.0.1", "showby.example"]) {
       expect(() => checkBinding({ hostname, remote: false })).toThrow(
         /--remote.*SHOWBY_PERSON_TOKEN/,
@@ -16,7 +16,7 @@ describe("binding", () => {
     }
   });
 
-  test("W5: open mode accepts loopback, and remote mode accepts anything", () => {
+  test("open mode accepts loopback, and remote mode accepts anything", () => {
     for (const hostname of ["127.0.0.1", "127.0.0.2", "localhost", "::1", "[::1]"]) {
       expect(isLoopback(hostname)).toBe(true);
       expect(() => checkBinding({ hostname, remote: false })).not.toThrow();

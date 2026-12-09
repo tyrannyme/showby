@@ -3,7 +3,7 @@ import { createCore, migrate, PERSON, SCHEMA_VERSION } from "../src/index.ts";
 import { memorySql, refusal, rig } from "./helpers.ts";
 
 describe("asking", () => {
-  test("A1: an ask carries a lane, a question and files, with optional choices, thing and note", () => {
+  test("an ask carries a lane, a question and files, with optional choices, thing and note", () => {
     const r = rig();
     const { ask } = r.ask({
       lane: "game/main",
@@ -35,13 +35,13 @@ describe("asking", () => {
     expect(refusal(() => r.ask({ choices: [{ label: "A", file: 3 }] })).code).toBe("invalid");
   });
 
-  test("A1: a file must name a registered blob", () => {
+  test("a file must name a registered blob", () => {
     const r = rig();
     const error = refusal(() => r.ask({ files: [{ name: "x.png", blob: "a".repeat(64) }] }));
     expect(error.code).toBe("missing_blob");
   });
 
-  test("A3: a fifth unanswered ask from one lane is refused with lane_full", () => {
+  test("a fifth unanswered ask from one lane is refused with lane_full", () => {
     const r = rig();
     for (let i = 0; i < 4; i++) r.ask({ thing: `t${i}` });
     const error = refusal(() => r.ask({ thing: "t4" }));
@@ -52,7 +52,7 @@ describe("asking", () => {
     expect(r.ask({ lane: "lane-b", thing: "t0" }).ask.state).toBe("open");
   });
 
-  test("A3: held and snoozed asks count against the limit; answered ones do not", () => {
+  test("held and snoozed asks count against the limit; answered ones do not", () => {
     const r = rig();
     r.core.putSettings(PERSON, { heldLanes: ["default/lane-a"] });
     r.ask({ thing: "held" });
@@ -66,7 +66,7 @@ describe("asking", () => {
     expect(r.ask({ thing: "z" }).ask.state).toBe("open");
   });
 
-  test("A3: a lane's old front and waiting limits become one limit, their sum", () => {
+  test("a lane's old front and waiting limits become one limit, their sum", () => {
     const sql = memorySql();
     migrate(sql, SCHEMA_VERSION - 2);
     sql.run(
@@ -81,14 +81,14 @@ describe("asking", () => {
     expect(settings).not.toHaveProperty("laneFront");
   });
 
-  test("A3: the limit follows the settings", () => {
+  test("the limit follows the settings", () => {
     const r = rig();
     r.core.putSettings(PERSON, { laneLimit: 1 });
     r.ask({ thing: "a" });
     expect(refusal(() => r.ask({ thing: "b" })).code).toBe("lane_full");
   });
 
-  test("A4: an ask with the same thing replaces the unanswered one", () => {
+  test("an ask with the same thing replaces the unanswered one", () => {
     const r = rig();
     const first = r.ask({ thing: "logo" }).ask;
     const result = r.ask({ thing: "logo" });
@@ -99,7 +99,7 @@ describe("asking", () => {
     expect(old.replacedBy).toBe(result.ask.id);
   });
 
-  test("A4: an ask naming another with after replaces it", () => {
+  test("an ask naming another with after replaces it", () => {
     const r = rig();
     const first = r.ask({ thing: "logo" }).ask;
     const result = r.ask({ after: first.id, thing: "logo-v2" });
@@ -107,7 +107,7 @@ describe("asking", () => {
     expect(result.warnings).toEqual([]);
   });
 
-  test("A4: a held ask is replaced too", () => {
+  test("a held ask is replaced too", () => {
     const r = rig();
     r.core.putSettings(PERSON, { heldLanes: ["default/lane-*"] });
     const first = r.ask({ thing: "logo" }).ask;
@@ -117,7 +117,7 @@ describe("asking", () => {
     expect(second.ask.state).toBe("held");
   });
 
-  test("A4: with neither thing nor after, nothing is replaced", () => {
+  test("with neither thing nor after, nothing is replaced", () => {
     const r = rig();
     r.ask({});
     const second = r.ask({});
@@ -125,7 +125,7 @@ describe("asking", () => {
     expect(r.core.listAsks(PERSON, { state: "open" }).asks).toHaveLength(2);
   });
 
-  test("A4: a thing never replaces across lanes or an answered ask", () => {
+  test("a thing never replaces across lanes or an answered ask", () => {
     const r = rig();
     const other = r.ask({ lane: "lane-b", thing: "logo" }).ask;
     const answered = r.ask({ thing: "logo" }).ask;
@@ -135,7 +135,7 @@ describe("asking", () => {
     expect(r.core.getAsk(PERSON, { id: other.id }).ask.state).toBe("open");
   });
 
-  test("A4: after naming an answered, missing or other-lane ask replaces nothing and warns", () => {
+  test("after naming an answered, missing or other-lane ask replaces nothing and warns", () => {
     const r = rig();
     const answered = r.ask({ thing: "a" }).ask;
     r.core.answer(PERSON, { id: answered.id, verdict: { kind: "none" } });
@@ -147,7 +147,7 @@ describe("asking", () => {
     expect(cross.warnings[0]).toContain("another lane");
   });
 
-  test("A5: a lane withdraws its unanswered ask; an answered one cannot be withdrawn", () => {
+  test("a lane withdraws its unanswered ask; an answered one cannot be withdrawn", () => {
     const r = rig();
     const ask = r.ask({ thing: "a" }).ask;
     expect(r.core.withdraw(PERSON, { id: ask.id }).state).toBe("withdrawn");
@@ -158,7 +158,7 @@ describe("asking", () => {
     expect(refusal(() => r.ask({ thing: "more" })).code).toBe("lane_full");
   });
 
-  test("A6: twenty asks at the same moment get unique ids and no lane passes its limit", async () => {
+  test("twenty asks at the same moment get unique ids and no lane passes its limit", async () => {
     const r = rig();
     const lanes = ["one", "two", "three"];
     const results = await Promise.allSettled(
@@ -176,7 +176,7 @@ describe("asking", () => {
     }
   });
 
-  test("A7: a replaced ask stays in the record and both point at each other", () => {
+  test("a replaced ask stays in the record and both point at each other", () => {
     const r = rig();
     const first = r.ask({ thing: "logo" }).ask;
     const second = r.ask({ thing: "logo" }).ask;
@@ -193,7 +193,7 @@ describe("asking", () => {
     expect(r.core.getAsk(PERSON, { id: first.id }).takes).toEqual([first.id, second.id, third.id]);
   });
 
-  test("A8: a replacement is free against the limit", () => {
+  test("a replacement is free against the limit", () => {
     const r = rig();
     for (let i = 0; i < 4; i++) r.ask({ thing: `t${i}` });
     const replaced = r.ask({ thing: "t2" });
@@ -201,7 +201,7 @@ describe("asking", () => {
     expect(r.core.listAsks(PERSON, { state: "open" }).asks).toHaveLength(4);
   });
 
-  test("A8: a replacement joins the back of the line", () => {
+  test("a replacement joins the back of the line", () => {
     const r = rig();
     r.core.putSettings(PERSON, { windowSeconds: 5 });
     const a = r.ask({ lane: "a", thing: "x" }).ask;
@@ -214,7 +214,7 @@ describe("asking", () => {
     expect(r.core.queue(PERSON, undefined).window.map((x) => x.id)).toEqual([b.id]);
   });
 
-  test("A8: a replacement keeps the not now given to the ask it replaced", () => {
+  test("a replacement keeps the not now given to the ask it replaced", () => {
     const r = rig();
     const first = r.ask({ thing: "logo" }).ask;
     const snoozed = r.core.answer(PERSON, {
@@ -227,7 +227,7 @@ describe("asking", () => {
     expect(second.place).toBe("snoozed");
   });
 
-  test("A8: an expired snooze is not inherited", () => {
+  test("an expired snooze is not inherited", () => {
     const r = rig();
     const first = r.ask({ thing: "logo" }).ask;
     r.core.answer(PERSON, { id: first.id, verdict: { kind: "not_now", minutes: 1 } });
@@ -237,13 +237,13 @@ describe("asking", () => {
     expect(second.place).toBe("window");
   });
 
-  test("A9: an ask with no thing gets a warning", () => {
+  test("an ask with no thing gets a warning", () => {
     const r = rig();
     expect(r.ask({}).warnings.join(" ")).toContain("--thing");
     expect(r.ask({ thing: "x" }).warnings).toEqual([]);
   });
 
-  test("A9: a refusal for the lane's limit suggests naming a thing", () => {
+  test("a refusal for the lane's limit suggests naming a thing", () => {
     const r = rig();
     for (let i = 0; i < 4; i++) r.ask({});
     const error = refusal(() => r.ask({}));
@@ -251,7 +251,7 @@ describe("asking", () => {
     expect(error.hint).toContain("--thing");
   });
 
-  test("H1: ids only grow and are never reused", () => {
+  test("ids only grow and are never reused", () => {
     const r = rig();
     const a = r.ask({ thing: "a" }).ask;
     r.core.withdraw(PERSON, { id: a.id });
@@ -260,7 +260,7 @@ describe("asking", () => {
     expect(r.core.getAsk(PERSON, { id: a.id }).ask.state).toBe("withdrawn");
   });
 
-  test("H4: a take's file is recorded by its blob, size and type at ask time", () => {
+  test("a take's file is recorded by its blob, size and type at ask time", () => {
     const r = rig();
     const file = r.file("shot.png", { blobMime: "image/png" });
     const ask = r.ask({ files: [file] }).ask;

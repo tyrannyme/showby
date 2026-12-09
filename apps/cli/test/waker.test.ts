@@ -53,7 +53,7 @@ function inboxWith(letters: Letter[]) {
 }
 
 describe("waker", () => {
-  test("B3: a stored wake survives a restart and runs once", async () => {
+  test("a stored wake survives a restart and runs once", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     const runs: number[] = [];
@@ -95,7 +95,7 @@ describe("waker", () => {
     expect(runs.toSorted()).toEqual([1, 2, 3]);
   });
 
-  test("B5: the waker's requests never carry the command", async () => {
+  test("the waker's requests never carry the command", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     const client = inboxWith([makeLetter()]);
@@ -160,7 +160,7 @@ describe("waker", () => {
     expect(seen.letter.choiceLabel).toBe("B");
   });
 
-  test("J1: the waker reads the inbox of each lane within its project", async () => {
+  test("the waker reads the inbox of each lane within its project", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake({ askId: 7, project: "game", lane: "main" }));
     addWake(stateDir, wake({ askId: 8, project: "tool", lane: "main" }));
@@ -182,7 +182,7 @@ describe("waker", () => {
     expect(asked).toContainEqual({ project: "tool", lane: "main" });
   });
 
-  test("J1: a wake written before projects is read by splitting its lane", async () => {
+  test("a wake written before projects is read by splitting its lane", async () => {
     const stateDir = tempDir();
     const path = addWake(stateDir, wake({ askId: 7 }));
     const old = JSON.parse(readFileSync(path, "utf8"));
@@ -220,7 +220,7 @@ describe("waker", () => {
     expect(existsSync(join(stateDir, "waker.lock"))).toBe(false);
   });
 
-  test("B1: without a live feed it long-polls the inbox and wakes when the letter arrives", async () => {
+  test("without a live feed it long-polls the inbox and wakes when the letter arrives", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     let answered = false;
@@ -253,7 +253,7 @@ describe("waker", () => {
     expect(waits.length).toBeGreaterThan(0);
   });
 
-  test("B1: with a live feed it reads the inbox only when told something changed", async () => {
+  test("with a live feed it reads the inbox only when told something changed", async () => {
     const stateDir = tempDir();
     const token = "live-token-31";
     let answered = false;
@@ -310,7 +310,7 @@ describe("waker", () => {
     expect(inboxCalls().every((c) => !("wait" in (c.args[0] as object)))).toBe(true);
   });
 
-  test("B3: a wake whose ask was withdrawn is moved to dropped, not deleted", async () => {
+  test("a wake whose ask was withdrawn is moved to dropped, not deleted", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     const client = fakeClient({
@@ -331,7 +331,7 @@ describe("waker", () => {
     expect(runs).toEqual([]);
   });
 
-  test("B3: a wake whose ask was superseded follows the ask that replaced it", async () => {
+  test("a wake whose ask was superseded follows the ask that replaced it", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     const asks: Record<number, ReturnType<typeof makeAsk>> = {
@@ -361,7 +361,7 @@ describe("waker", () => {
     expect(runs).toEqual([12]);
   });
 
-  test("B3: a superseded ask's wake is dropped when the new ask has a wake of its own", async () => {
+  test("a superseded ask's wake is dropped when the new ask has a wake of its own", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     addWake(stateDir, wake({ askId: 9, command: "the newer one" }));
@@ -381,7 +381,7 @@ describe("waker", () => {
     expect(listFinished(stateDir, "dropped").map((d) => d.wake.askId)).toEqual([7]);
   });
 
-  test("B3: an answered ask's wake is dropped once its answer was read, and runs while it is unread", async () => {
+  test("an answered ask's wake is dropped once its answer was read, and runs while it is unread", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     let letters: Letter[] = [makeLetter()];

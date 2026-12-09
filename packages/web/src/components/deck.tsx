@@ -1,4 +1,4 @@
-// The deck: the phone layout (M1). Everything in reach, nothing hidden: the take
+// The deck: the phone layout. Everything in reach, nothing hidden: the take
 // full width on top at its own shape, every answer a big row under the thumb.
 // These are its parts; the pages put them together around the same state and
 // handlers the desk uses.
@@ -237,7 +237,7 @@ export function PlainTop({
 
 /**
  * While a focus is set, a slim line under the top bar says so, with the one
- * tap that shows every project again (J5).
+ * tap that shows every project again.
  */
 export function FocusBar({ focus, paused }: { focus: string | null; paused: number }) {
   const [problem, setProblem] = useState<string | null>(null);
@@ -1007,7 +1007,7 @@ export function useMenuNotice(): boolean {
 
 /**
  * The menu, opened by the menu button or "-": what is in front, what waits and
- * what is put back (Q4), the projects (J4, J5) and the places. On the deck it
+ * what is put back, the projects and the places. On the deck it
  * is a sheet from the bottom, in reach; on the desk a sheet from the right over
  * the column, which also lists the window's asks to jump to and the notices
  * that no longer sit above a take.

@@ -53,18 +53,6 @@ Tests run on Linux, macOS and Windows; formatting, lint and types on Linux. `bun
 
 After a change to the page, `bun run site/readme.ts` remakes the README's pictures in `docs/images` and `bun run site/captures.ts` the site's stills (`bun run site/recording.ts` its recordings); each needs Chrome and ImageMagick, and the build needs neither.
 
-## Tests carry requirement ids
-
-A test that covers a product requirement starts its name with the requirement's id, so anyone can find what proves a rule:
-
-```ts
-test("A3: a fifth ask from one lane is refused", () => {
-  // ...
-});
-```
-
-Tests that cover no requirement need no id. A change to a rule changes or adds the test that names it.
-
 ## Rules
 
 - **Bun and TypeScript only.** Lint with oxlint and format with oxfmt; do not add ESLint or Prettier.
@@ -85,8 +73,8 @@ Tests that cover no requirement need no id. A change to a rule changes or adds t
 
 A pull request should include:
 
-- What it changes and why, in a few sentences, with the requirement ids it touches.
-- Tests for the change, named by requirement where one applies.
+- What it changes and why, in a few sentences.
+- A test for a rule it adds or changes.
 - A screenshot or short recording for anything on the page.
 - Updated docs or recipes if it changes a command, an operation or a rule.
 - Passing checks.

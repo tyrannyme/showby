@@ -288,7 +288,7 @@ function whereOf(row: LanePlace): LanePlace {
   return { project: row.project, lane: row.lane };
 }
 
-/** Whether a token restricted to a project or lane pattern can see this lane (J7). */
+/** Whether a token restricted to a project or lane pattern can see this lane. */
 function canSeeLane(actor: Actor, where: LanePlace): boolean {
   return (
     (actor.project === undefined || matchesPattern(actor.project, where.project)) &&
@@ -758,7 +758,7 @@ export function createCore(deps: CoreDeps): Core {
   }
 
   /**
-   * An fyi (F1): one short line, perhaps with files, that the person only looks
+   * An fyi: one short line, perhaps with files, that the person only looks
    * at. It never enters the window, is never held, writes no letter and does
    * not count against the lane's limit. One with the same thing, or named by
    * `after`, replaces the lane's unseen fyi about it.
@@ -876,7 +876,7 @@ export function createCore(deps: CoreDeps): Core {
       });
       if (input.kind === "fyi") return postFyi(input, files, now);
       const choices = input.choices ?? [];
-      // A decision in words needs no file, but it must offer its choices (A10).
+      // A decision in words needs no file, but it must offer its choices.
       if (files.length === 0 && choices.length === 0) {
         throw new ShowbyError("invalid", "An ask with no files must offer choices.", {
           hint: 'Add the file the question is about, or offer the answers with --choice, such as --choice Yes --choice No. To tell the person something with nothing to answer, send an fyi: showby fyi "<line>"',
@@ -935,13 +935,13 @@ export function createCore(deps: CoreDeps): Core {
       const held = settings.heldLanes.some((p) =>
         matchesPattern(p, `${input.project}/${input.lane}`),
       );
-      // A project exists from its first ask (J2).
+      // A project exists from its first ask.
       sql.run(
         "INSERT INTO projects (name, paused, created_at) VALUES (?, 0, ?) ON CONFLICT (name) DO NOTHING",
         input.project,
         now,
       );
-      // A replacement keeps the "not now" given to what it replaces (A8).
+      // A replacement keeps the "not now" given to what it replaces.
       const snoozes = replaced
         .map((r) => r.snoozed_until)
         .filter((s): s is string => s !== null && s > now)

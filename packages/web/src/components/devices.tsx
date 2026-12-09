@@ -1,4 +1,4 @@
-// Settings, Devices (D1 to D4): this device, signing in another one with a QR
+// Settings, Devices: this device, signing in another one with a QR
 // code, a short code or a link, passkeys, and every signed-in device. Hidden
 // in open mode, where nothing signs in.
 import { type Me, type Passkey, qr, type Scope, type Session, type Token } from "@showby/protocol";
@@ -113,7 +113,7 @@ export interface TreeRows {
 
 /**
  * A QR code, a short code and a link that sign in one other device, once,
- * within ten minutes; and the moment it does, its name (D1, D3).
+ * within ten minutes; and the moment it does, its name.
  */
 export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Scope[] }) {
   const [state, dispatch] = useReducer(stepPairing, { phase: "idle" });

@@ -92,7 +92,7 @@ export const OPERATIONS = {
     }),
     z.object({ letters: z.array(Letter) }),
   ),
-  /** Mark letters delivered. Until acked, a letter is returned again (B2). */
+  /** Mark letters delivered. Until acked, a letter is returned again. */
   ack: op(
     "ask",
     z.object({ ids: z.array(z.number().int()) }),
@@ -103,7 +103,7 @@ export const OPERATIONS = {
   queue: op("answer", None, QueueView),
   answer: op("answer", z.object({ id: z.number().int(), verdict: VerdictInput }), Ask),
   /**
-   * The person has looked at the fyis (F3): every unseen fyi up to and
+   * The person has looked at the fyis: every unseen fyi up to and
    * including `through` becomes seen. Without `through`, every unseen fyi.
    */
   seeFyis: op(
@@ -170,7 +170,7 @@ export const OPERATIONS = {
   ),
 
   /**
-   * Give a project its icon (J9): an uploaded PNG, JPEG, WebP or SVG of at most
+   * Give a project its icon: an uploaded PNG, JPEG, WebP or SVG of at most
    * 256 KB, its type sniffed from its bytes. An agent may not replace the
    * person's icon; the person (a caller holding "answer") may replace any.
    */
@@ -191,7 +191,7 @@ export const OPERATIONS = {
   /** The person removes a project's icon. Agents may set one again later. */
   clearProjectIcon: op("answer", z.object({ project: ProjectName }), IconResult),
 
-  // The empty queue (T3): the person's backdrop and words, and their last answers.
+  // The empty queue: the person's backdrop and words, and their last answers.
   /** The backdrop for each scheme and the person's words, when set. */
   emptyPage: op(["answer", "watch"], None, EmptyPage),
   /**

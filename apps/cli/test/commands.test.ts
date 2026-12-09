@@ -28,7 +28,7 @@ const forbidden = (scope: string) => () => {
 };
 
 describe("hold, unhold and held", () => {
-  test("S1: hold adds a lane pattern to heldLanes, once", async () => {
+  test("hold adds a lane pattern to heldLanes, once", async () => {
     const s = settingsClient();
     const h = harness(s.client);
     expect(await h.run(["hold", "intern/*"])).toBe(0);
@@ -40,7 +40,7 @@ describe("hold, unhold and held", () => {
     expect(again.out()).toContain("already held");
   });
 
-  test("S1: unhold removes a pattern, and names the held ones when it is not there", async () => {
+  test("unhold removes a pattern, and names the held ones when it is not there", async () => {
     const s = settingsClient({ heldLanes: ["intern/*", "bot/*"] });
     const h = harness(s.client);
     expect(await h.run(["unhold", "intern/*"])).toBe(0);
@@ -86,7 +86,7 @@ describe("settings", () => {
     expect(h.out()).toMatch(/^heldLanes\s+intern\/\*$/m);
   });
 
-  test("Q1: set changes a pace number and says what it was", async () => {
+  test("set changes a pace number and says what it was", async () => {
     const s = settingsClient();
     const h = harness(s.client);
     expect(await h.run(["settings", "set", "windowSeconds", "900"])).toBe(0);
@@ -142,7 +142,7 @@ function pluginClient() {
 }
 
 describe("plugin add", () => {
-  test("X6: installs the plugin off and gives the command that turns it on", async () => {
+  test("installs the plugin off and gives the command that turns it on", async () => {
     const client = pluginClient();
     const h = harness(client, { cwd: pluginDir() });
     expect(await h.run(["plugin", "add", "p"])).toBe(0);

@@ -1,4 +1,4 @@
-// Second look (S2, S4): held asks, each shown as on the queue, released
+// Second look: held asks, each shown as on the queue, released
 // (optionally reworded) or returned with a reason, by keyboard too.
 import type { Ask } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
@@ -309,7 +309,7 @@ function HeldAsk({
   }
 
   // The desk: the take on the left; the column holds the ask's facts and
-  // Release, Reword and Return as rows (S2, S4).
+  // Release, Reword and Return as rows.
   const giving = mode === "return";
   return (
     <>

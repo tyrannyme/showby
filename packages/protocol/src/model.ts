@@ -91,12 +91,12 @@ export type Place = z.infer<typeof Place>;
 /**
  * ask  a question the person answers
  * fyi  a heads-up the person only looks at: one short line, perhaps with
- *      files, never in the window and never answered (F1)
+ *      files, never in the window and never answered
  */
 export const AskKind = z.enum(["ask", "fyi"]);
 export type AskKind = z.infer<typeof AskKind>;
 
-/** The longest line an fyi may be, so a glance takes it in (F2). */
+/** The longest line an fyi may be, so a glance takes it in. */
 export const FYI_MAX_CHARS = 280;
 /** The most files an fyi may show. */
 export const FYI_MAX_FILES = 8;
@@ -203,7 +203,7 @@ export const AskResult = z.object({
   replaced: z.array(z.number().int()),
   warnings: z.array(z.string()),
   /**
-   * Whether the ask's project has an icon (J9): set by an agent or by the
+   * Whether the ask's project has an icon: set by an agent or by the
    * person, none yet, or removed by the person, who then wants none.
    */
   projectIcon: z.enum(["agent", "person", "none", "removed"]).optional(),
@@ -414,12 +414,12 @@ export const Me = z.object({
 });
 export type Me = z.infer<typeof Me>;
 
-/** The largest project icon, in bytes (J9). */
+/** The largest project icon, in bytes. */
 export const ICON_MAX_BYTES = 256 * 1024;
 /** The types a project icon may be, always decided by sniffing its bytes. */
 export const ICON_TYPES = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"] as const;
 
-/** A project's icon (J9): a small picture shown wherever the project is named. */
+/** A project's icon: a small picture shown wherever the project is named. */
 export const ProjectIcon = z.object({
   /** Where to fetch it, with its version in it, so a changed icon is never served stale. */
   url: z.string(),
@@ -550,7 +550,7 @@ export const PushDevice = z.object({
 });
 export type PushDevice = z.infer<typeof PushDevice>;
 
-/** A device whose page is open and in use right now, so notifications wait (N2). */
+/** A device whose page is open and in use right now, so notifications wait. */
 export const Looker = z.object({
   label: z.string(),
   /** What it is looking at: the queue ("answer"), held asks ("review"), or both. */
@@ -613,13 +613,13 @@ export const PushPayload = z.object({
   waiting: z.number().int().nonnegative(),
   /** Notifications with the same tag replace each other. */
   tag: z.string(),
-  /** The project's icon (J9), when every ask in the message belongs to one project that has one. */
+  /** The project's icon, when every ask in the message belongs to one project that has one. */
   icon: z.string().optional(),
 });
 export type PushPayload = z.infer<typeof PushPayload>;
 
 /**
- * The number on the app icon (N5), the same from the open page and from a push
+ * The number on the app icon, the same from the open page and from a push
  * message: someone who answers sees the asks in the window plus those waiting
  * (not snoozed or held); someone who only reviews sees the held asks. Null for
  * a token that does neither.
@@ -640,13 +640,13 @@ export const ERROR_CODES = {
   not_found: 404,
   /** The ask's state does not allow this. */
   conflict: 409,
-  /** A3: the lane already has its limit of asks. */
+  /** The lane already has its limit of asks. */
   lane_full: 409,
-  /** R7: the ask was replaced; `replacedBy` names the new one. */
+  /** The ask was replaced; `replacedBy` names the new one. */
   superseded: 409,
   /** A file names a blob that was never uploaded. */
   missing_blob: 409,
-  /** W6: this copy has no tokens set, so it refuses everything. */
+  /** This copy has no tokens set, so it refuses everything. */
   closed: 503,
   /** Something failed inside the server; the request itself was fine. */
   internal: 500,

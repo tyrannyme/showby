@@ -19,7 +19,7 @@ const ROOM = { text: rgba("#e8e8e8"), stage: rgba("#0e0e0e") };
 const PAPER = { text: rgba("#161616"), stage: rgba("#d6d6d6") };
 
 describe("the scrim under the words", () => {
-  test("T3: the least scrim that brings the words to 4.5:1 over every pixel, and no less", () => {
+  test("the least scrim that brings the words to 4.5:1 over every pixel, and no less", () => {
     for (const { text, stage } of [ROOM, PAPER]) {
       for (const pixels of [
         [rgba("#ffffff")],
@@ -39,7 +39,7 @@ describe("the scrim under the words", () => {
     expect(scrimNeeded(ROOM.text, ROOM.stage, [rgba("#ffffff")])).toBeGreaterThan(0.5);
   });
 
-  test("T3: the safe scrim works over any picture at all, in both built-in rooms", () => {
+  test("the safe scrim works over any picture at all, in both built-in rooms", () => {
     for (const { text, stage } of [ROOM, PAPER]) {
       const safe = safeScrim(text, stage);
       expect(safe).toBeGreaterThan(0.4);
@@ -51,11 +51,11 @@ describe("the scrim under the words", () => {
     }
   });
 
-  test("T3: a stage too close to the words is a full scrim, never a false promise", () => {
+  test("a stage too close to the words is a full scrim, never a false promise", () => {
     expect(scrimNeeded(rgba("#777777"), rgba("#666666"), [rgba("#ffffff")])).toBe(1);
   });
 
-  test("T3: the page uses the person's scrim when set, else a little above what is needed", () => {
+  test("the page uses the person's scrim when set, else a little above what is needed", () => {
     expect(chosenScrim(0.1, 0.6)).toBe(0.1);
     expect(chosenScrim(null, 0.5)).toBeCloseTo(0.56);
     expect(chosenScrim(null, 0)).toBe(0.25);
@@ -64,7 +64,7 @@ describe("the scrim under the words", () => {
 });
 
 describe("placing the picture", () => {
-  test("T3: a small picture blown up to fill the area is drawn with crisp pixels; a photograph smoothly", () => {
+  test("a small picture blown up to fill the area is drawn with crisp pixels; a photograph smoothly", () => {
     const desk = { width: 1040, height: 900 };
     expect(pixelsDefault({ width: 320, height: 180 }, desk, "cover")).toBe("crisp");
     expect(
@@ -79,7 +79,7 @@ describe("placing the picture", () => {
     expect(pixelsDefault({ width: 0, height: 0 }, desk, "cover")).toBe("smooth");
   });
 
-  test("T3: cover crops at the anchor, contain fits whole", () => {
+  test("cover crops at the anchor, contain fits whole", () => {
     const natural = { width: 200, height: 100 };
     const area = { width: 100, height: 100 };
     expect(placeImage(natural, area, "cover", "center")).toEqual({
@@ -100,7 +100,7 @@ describe("placing the picture", () => {
     expect(anchorPosition("center")).toBe("50% 50%");
   });
 
-  test("T3: the light scheme uses its own picture, or else the dark one", () => {
+  test("the light scheme uses its own picture, or else the dark one", () => {
     const dark = { url: "/d" } as Backdrop;
     const light = { url: "/l" } as Backdrop;
     expect(backdropFor({ dark }, "light")).toBe(dark);

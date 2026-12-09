@@ -14,7 +14,7 @@ function withPictures() {
 }
 
 describe("the empty queue's backdrop in the core", () => {
-  test("T3: setting, replacing and clearing the dark and the light backdrop, each a row in the record", () => {
+  test("setting, replacing and clearing the dark and the light backdrop, each a row in the record", () => {
     const { core } = withPictures();
     expect(core.emptyPage(PERSON, undefined)).toEqual({});
 
@@ -67,14 +67,14 @@ describe("the empty queue's backdrop in the core", () => {
     for (const c of ["a", "b", "c"]) expect(core.getBlob(sha(c))).not.toBeNull();
   });
 
-  test("T3: changing options with no picture set is refused with what to run", () => {
+  test("changing options with no picture set is refused with what to run", () => {
     const { core } = withPictures();
     const refused = refusal(() => core.setBackdrop(PERSON, { scheme: "dark", scrim: 0.5 }));
     expect(refused.code).toBe("not_found");
     expect(refused.hint).toContain("showby backdrop set");
   });
 
-  test("T3: only the person sets or clears it; an ask-only token is refused", () => {
+  test("only the person sets or clears it; an ask-only token is refused", () => {
     const { core } = withPictures();
     const agent = { scopes: ["ask"] as const };
     for (const fn of [
@@ -88,7 +88,7 @@ describe("the empty queue's backdrop in the core", () => {
     expect(core.emptyPage({ scopes: ["watch"] }, undefined)).toEqual({});
   });
 
-  test("T3: the person's words replace the built-in ones until cleared", () => {
+  test("the person's words replace the built-in ones until cleared", () => {
     const { core } = withPictures();
     expect(core.setEmptyWords(PERSON, { headline: "  All quiet.  " })).toEqual({
       headline: "All quiet.",
@@ -105,7 +105,7 @@ describe("the empty queue's backdrop in the core", () => {
     );
   });
 
-  test("T3: a database from before backdrops gains them, with none set", () => {
+  test("a database from before backdrops gains them, with none set", () => {
     const sql = memorySql();
     migrate(sql, SCHEMA_VERSION - 1);
     sql.run("INSERT INTO projects (name, paused, created_at) VALUES ('game', 0, '2026-11-01')");
@@ -118,7 +118,7 @@ describe("the empty queue's backdrop in the core", () => {
     );
   });
 
-  test("T3: the type is read from the bytes alone, and SVG is never one", () => {
+  test("the type is read from the bytes alone, and SVG is never one", () => {
     expect(backdropType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(
       "image/png",
     );
@@ -134,7 +134,7 @@ describe("the empty queue's backdrop in the core", () => {
     expect(backdropType(new Uint8Array())).toBeUndefined();
   });
 
-  test("T3: the last answers come latest answer first, with what was chosen", () => {
+  test("the last answers come latest answer first, with what was chosen", () => {
     const r = rig();
     const first = r.ask({ lane: "a", choices: [{ label: "Yes" }, { label: "No" }] }).ask;
     const second = r.ask({ lane: "b" }).ask;

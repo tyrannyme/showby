@@ -1,4 +1,4 @@
-// The empty queue's backdrop over HTTP (T3). Setting one sniffs the uploaded
+// The empty queue's backdrop over HTTP. Setting one sniffs the uploaded
 // bytes here, because the core never sees bytes; serving one uses the same
 // protections as every other uploaded file.
 import { backdropType, type Blobs, type Core } from "@showby/core";

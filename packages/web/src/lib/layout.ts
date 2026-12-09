@@ -1,5 +1,5 @@
 // Which layout the page uses: the desk (keyboard first, keys shown as keys) or
-// the deck (one thumb: the take on top, every answer a big row under it, M1).
+// the deck (one thumb: the take on top, every answer a big row under it).
 // Pure, so the rule is tested without a browser.
 
 export type LayoutMode = "desk" | "deck" | "deck-landscape";
@@ -54,7 +54,7 @@ export interface PaneGrid {
 }
 
 /**
- * How several files sit side by side in a stage of this size (R2): in one row,
+ * How several files sit side by side in a stage of this size: in one row,
  * or wrapped into more (never more rows than columns), whichever gives every
  * file the largest picture, judged by the smallest of them, since each option
  * must be judged at a useful size. Two files always sit side by side. Three

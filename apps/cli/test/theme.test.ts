@@ -25,7 +25,7 @@ function themeFile(dir: string, tokens: Record<string, string>, id = "calm"): st
 }
 
 describe("showby theme", () => {
-  test("T1: --help leads with the recipe: new, edit, add then use", async () => {
+  test("--help leads with the recipe: new, edit, add then use", async () => {
     const h = harness(server().client);
     expect(await h.run(["theme", "--help"])).toBe(0);
     const help = h.out();
@@ -36,7 +36,7 @@ describe("showby theme", () => {
     expect(help).toContain("showby theme use room");
   });
 
-  test("T1: tokens lists every token with its kind and both built-in values", async () => {
+  test("tokens lists every token with its kind and both built-in values", async () => {
     const h = harness(server().client);
     expect(await h.run(["theme", "tokens"])).toBe(0);
     for (const token of THEME_TOKENS) expect(h.out()).toContain(`${token.name}  (${token.kind})`);
@@ -46,7 +46,7 @@ describe("showby theme", () => {
     expect(JSON.parse(j.out()).tokens).toEqual(THEME_TOKENS);
   });
 
-  test("T1: new writes a complete theme at the scheme's built-in values", async () => {
+  test("new writes a complete theme at the scheme's built-in values", async () => {
     const dir = tempDir();
     const h = harness(server().client, { cwd: dir });
     expect(await h.run(["theme", "new", "calm-dark", "--scheme", "dark"])).toBe(0);
@@ -61,7 +61,7 @@ describe("showby theme", () => {
     expect(await out.run(["theme", "new", "room", "--scheme", "dark", "-"])).toBe(1);
   });
 
-  test("T2: add refuses unknown tokens and wrong values, one line each, with exit 2", async () => {
+  test("add refuses unknown tokens and wrong values, one line each, with exit 2", async () => {
     const s = server();
     const dir = tempDir();
     const h = harness(s.client, { cwd: dir });
@@ -73,7 +73,7 @@ describe("showby theme", () => {
     expect(s.themes.size).toBe(0);
   });
 
-  test("T2: check validates without adding and warns about hard-to-read pairs", async () => {
+  test("check validates without adding and warns about hard-to-read pairs", async () => {
     const s = server();
     const dir = tempDir();
     const h = harness(s.client, { cwd: dir });
@@ -85,7 +85,7 @@ describe("showby theme", () => {
     expect(s.client.calls).toEqual([]);
   });
 
-  test("T1: add then use switches the theme's scheme and says what comes next", async () => {
+  test("add then use switches the theme's scheme and says what comes next", async () => {
     const s = server();
     const dir = tempDir();
     const h = harness(s.client, { cwd: dir });
@@ -98,7 +98,7 @@ describe("showby theme", () => {
     expect(h.out()).toContain("Go back with: showby theme use paper");
   });
 
-  test("T1: the built-in themes can be used, shown and listed, but not removed", async () => {
+  test("the built-in themes can be used, shown and listed, but not removed", async () => {
     const s = server();
     const h = harness(s.client);
     await h.run(["theme", "list"]);
@@ -108,7 +108,7 @@ describe("showby theme", () => {
     expect(await h.run(["theme", "remove", "room"])).toBe(1);
   });
 
-  test("T1: removing the theme in use puts its scheme back to the built-in one", async () => {
+  test("removing the theme in use puts its scheme back to the built-in one", async () => {
     const s = server();
     const dir = tempDir();
     const h = harness(s.client, { cwd: dir });
@@ -119,7 +119,7 @@ describe("showby theme", () => {
     expect(s.themes.size).toBe(0);
   });
 
-  test("T1: preview writes a page with the theme's tokens and the ask to make", async () => {
+  test("preview writes a page with the theme's tokens and the ask to make", async () => {
     const s = server();
     const dir = tempDir();
     const h = harness(s.client, { cwd: dir });

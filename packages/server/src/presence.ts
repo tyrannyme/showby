@@ -1,5 +1,5 @@
 // What a host keeps for each live socket to say whether a person is at that
-// page (N2), and how it turns that into who is looking. The rules are in
+// page, and how it turns that into who is looking. The rules are in
 // @showby/protocol's presence.ts; this is the bookkeeping both hosts share.
 import { type LiveBeat, PRESENCE } from "@showby/protocol";
 

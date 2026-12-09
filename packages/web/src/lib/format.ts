@@ -16,7 +16,7 @@ export function playhead(seconds: number): string {
   return `${clock(whole)}.${Math.floor((safe - whole) * 10)}`;
 }
 
-/** Q4: a rough time for what waits. */
+/** A rough time for what waits. */
 export function rough(seconds: number): string {
   if (seconds <= 0) return "nothing";
   if (seconds < 60) return "under a minute";

@@ -1,6 +1,6 @@
-// The full-size view (R1): one file fills the window over the page, on a
+// The full-size view: one file fills the window over the page, on a
 // neutral dark surround, with a thin bar for the files, the zoom and the
-// answers, whose keys alone are drawn as keys; the rest are in the keys sheet. Moving between files keeps the zoom and the spot (R2), and the
+// answers, whose keys alone are drawn as keys; the rest are in the keys sheet. Moving between files keeps the zoom and the spot, and the
 // answer keys keep working, so a person can open, compare and answer without
 // closing it by hand. The maths lives in lib/zoom.ts; this only wires it.
 //

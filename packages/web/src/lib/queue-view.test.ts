@@ -50,13 +50,13 @@ function view(ids: number[]): QueueView {
 }
 
 describe("shaping the queue", () => {
-  test("R1: the first ask in the window is on screen by default", () => {
+  test("the first ask in the window is on screen by default", () => {
     const screen = shapeQueue(view([3, 4, 5]), null);
     expect(screen.current?.id).toBe(3);
     expect(screen.strip.map((a) => a.id)).toEqual([3, 4, 5]);
   });
 
-  test("Q4: counts and a rough time for what waits", () => {
+  test("counts and a rough time for what waits", () => {
     const { counts } = shapeQueue(view([3]), null);
     expect(counts).toEqual({
       window: 1,
@@ -80,21 +80,21 @@ describe("shaping the queue", () => {
     expect(shapeQueue(view([]), 4, 1).current).toBeNull();
   });
 
-  test("R7: a replacing ask outside the window stays on screen", () => {
+  test("a replacing ask outside the window stays on screen", () => {
     const replacement = ask(9);
     const screen = shapeQueue(view([3]), 9, 0, replacement);
     expect(screen.current?.id).toBe(9);
     expect(screen.index).toBe(-1);
   });
 
-  test("J5: a replacing ask from outside the focus is not kept on screen", () => {
+  test("a replacing ask from outside the focus is not kept on screen", () => {
     const replacement = { ...ask(9), project: "site" };
     const focused = { ...view([3]), focus: "game" };
     expect(shapeQueue(focused, 9, 0, replacement).current?.id).toBe(3);
     expect(shapeQueue(focused, 9, 0, { ...replacement, project: "game" }).current?.id).toBe(9);
   });
 
-  test("J4: a replacing ask that now waits paused is not kept on screen", () => {
+  test("a replacing ask that now waits paused is not kept on screen", () => {
     const replacement = { ...ask(9), place: "paused" as const };
     expect(shapeQueue(view([3]), 9, 0, replacement).current?.id).toBe(3);
   });
@@ -107,7 +107,7 @@ describe("shaping the queue", () => {
     expect(moveFocus([], 0, 1)).toBeNull();
   });
 
-  test("R2: the layout is remembered per shape of ask", () => {
+  test("the layout is remembered per shape of ask", () => {
     const three = ask(1, ["clip", "clip", "clip"]);
     expect(askShape(three)).toBe("clip,clip,clip");
     expect(layoutFor(three, {})).toBe("flip");
@@ -150,13 +150,13 @@ describe("the line saying what just happened", () => {
 });
 
 describe("a new version of the ask on screen", () => {
-  test("R7: an agent's new version is news in plain words, not a failure", () => {
+  test("an agent's new version is news in plain words, not a failure", () => {
     const words = replacedWords(68, 72, false);
     expect(words).toBe("The agent sent a new version of #68. This is it, #72.");
     expect(words).not.toMatch(/error|fail|replaced/i);
   });
 
-  test("R7: an answer refused because of a new version says it was not sent", () => {
+  test("an answer refused because of a new version says it was not sent", () => {
     expect(replacedWords(68, 72, true)).toBe(
       "Your answer to #68 was not sent: its agent had just sent a new version. This is it, #72.",
     );

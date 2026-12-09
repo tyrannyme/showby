@@ -9,7 +9,7 @@ function watch() {
 }
 
 describe("being signed out from elsewhere", () => {
-  test("D4: a live socket closed with 4001 signs this device out once and is not reopened", () => {
+  test("a live socket closed with 4001 signs this device out once and is not reopened", () => {
     const { access, told } = watch();
     access.signedIn();
     expect(access.socketClosed(ACCESS_ENDED)).toBe(true);
@@ -18,7 +18,7 @@ describe("being signed out from elsewhere", () => {
     expect(told()).toBe(1);
   });
 
-  test("D4: any other close is a dropped connection: reconnect, still signed in", () => {
+  test("any other close is a dropped connection: reconnect, still signed in", () => {
     const { access, told } = watch();
     access.signedIn();
     for (const code of [1000, 1001, 1006, 1011]) expect(access.socketClosed(code)).toBe(false);
@@ -26,7 +26,7 @@ describe("being signed out from elsewhere", () => {
     expect(told()).toBe(0);
   });
 
-  test("D4: a 401 from any operation signs this device out, once", () => {
+  test("a 401 from any operation signs this device out, once", () => {
     const { access, told } = watch();
     access.signedIn();
     access.response("/api/queue", 401);
@@ -35,7 +35,7 @@ describe("being signed out from elsewhere", () => {
     expect(told()).toBe(1);
   });
 
-  test("D4: a 401 from a sign-in route is a wrong code or token, not a sign-out", () => {
+  test("a 401 from a sign-in route is a wrong code or token, not a sign-out", () => {
     const { access, told } = watch();
     access.signedIn();
     for (const path of [PATHS.session, PATHS.pair, PATHS.passkeyOptions, PATHS.passkeyVerify]) {
@@ -45,7 +45,7 @@ describe("being signed out from elsewhere", () => {
     expect(told()).toBe(0);
   });
 
-  test("D4: before this load signed in, a 401 is the sign-in screen, not the signed-out line", () => {
+  test("before this load signed in, a 401 is the sign-in screen, not the signed-out line", () => {
     const { access, told } = watch();
     access.response("/api/me", 401);
     access.socketClosed(ACCESS_ENDED);
@@ -53,7 +53,7 @@ describe("being signed out from elsewhere", () => {
     expect(access.state).toBe("unknown");
   });
 
-  test("D4: signing in again starts watching afresh", () => {
+  test("signing in again starts watching afresh", () => {
     const { access, told } = watch();
     access.signedIn();
     access.response("/api/queue", 401);

@@ -94,7 +94,7 @@ describe("the Durable Object Sql adapter", () => {
     expect(sql.all("SELECT n FROM t")).toEqual([{ n: 3 }]);
   });
 
-  test("J1: the migration to projects runs through the adapter, one statement at a time, with no PRAGMA", () => {
+  test("the migration to projects runs through the adapter, one statement at a time, with no PRAGMA", () => {
     const storage = fakeStorage();
     const sql = createSql(storage);
     migrate(sql, 2);

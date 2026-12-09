@@ -1,4 +1,4 @@
-// What a host keeps per live socket, and who that makes "looking" (N2).
+// What a host keeps per live socket, and who that makes "looking".
 import { describe, expect, test } from "bun:test";
 import { PRESENCE, readBeat } from "@showby/protocol";
 import { lookingNow, presenceAfter, presenceLimits } from "../src/presence.ts";
@@ -7,7 +7,7 @@ const limits = presenceLimits({});
 const T = 1_000_000;
 
 describe("presence on the host", () => {
-  test("N2: a beat from a page in use makes its device look, with its name and scopes", () => {
+  test("a beat from a page in use makes its device look, with its name and scopes", () => {
     const presence = presenceAfter({ type: "here", idle: 3_000 }, T);
     expect(presence).toEqual({ beatAt: T, inputAt: T - 3_000 });
     expect(
@@ -15,21 +15,21 @@ describe("presence on the host", () => {
     ).toEqual({ label: "Chrome on Linux", scopes: ["answer"], until: T + PRESENCE.ttlMs });
   });
 
-  test("N2: presence expires 75 seconds after the last beat", () => {
+  test("presence expires 75 seconds after the last beat", () => {
     const presence = presenceAfter({ type: "here", idle: 0 }, T);
     const socket = { label: "Chrome on Linux", viewing: ["answer" as const], presence };
     expect(lookingNow(socket, T + 74_999, limits)).not.toBeNull();
     expect(lookingNow(socket, T + 75_000, limits)).toBeNull();
   });
 
-  test("N2: input older than two minutes is not someone looking, whatever the beat says", () => {
+  test("input older than two minutes is not someone looking, whatever the beat says", () => {
     const presence = presenceAfter({ type: "here", idle: 100_000 }, T);
     const socket = { label: "Chrome on Linux", viewing: ["answer" as const], presence };
     expect(lookingNow(socket, T + 19_999, limits)?.until).toBe(T + 20_000);
     expect(lookingNow(socket, T + 20_000, limits)).toBeNull();
   });
 
-  test('N2: "away", no beat at all, or a socket that shows nothing is not looking', () => {
+  test('"away", no beat at all, or a socket that shows nothing is not looking', () => {
     expect(presenceAfter({ type: "away", idle: 0 }, T)).toBeNull();
     const here = presenceAfter({ type: "here", idle: 0 }, T);
     expect(lookingNow({ label: "x", viewing: ["answer"], presence: null }, T, limits)).toBeNull();

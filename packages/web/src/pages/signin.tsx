@@ -1,4 +1,4 @@
-// Signing this device in (D1, D5): a short code from a device that is
+// Signing this device in: a short code from a device that is
 // already signed in, or a pasted token as the fallback; and /pair, which a
 // sign-in link or its QR code opens.
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -104,7 +104,7 @@ function CodeField({
   );
 }
 
-/** The fallback (D5): a pasted token, folded away until asked for. */
+/** The fallback: a pasted token, folded away until asked for. */
 function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }) {
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState("");
@@ -202,7 +202,7 @@ function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }
   );
 }
 
-/** Sign in with a passkey: first, and large, where this browser and address allow it (D2). */
+/** Sign in with a passkey: first, and large, where this browser and address allow it. */
 function PasskeyButton({
   deck,
   busy,

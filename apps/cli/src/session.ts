@@ -1,4 +1,4 @@
-// Connecting to a server: resolve it, build a client, start the local one if needed (U1).
+// Connecting to a server: resolve it, build a client, start the local one if needed.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ShowbyClient } from "@showby/protocol";

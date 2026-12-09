@@ -1,4 +1,4 @@
-// The ask that follows (R1). While the person looks at one ask, the page
+// The ask that follows. While the person looks at one ask, the page
 // fetches the files of the one that comes up when it is answered, so that take
 // is whole the moment it is on screen instead of arriving piece by piece. Each
 // file's shape is kept too, so the next take is laid out right in its first frame.

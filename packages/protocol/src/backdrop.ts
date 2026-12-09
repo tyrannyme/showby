@@ -1,4 +1,4 @@
-// The empty queue made the person's own (T3): a backdrop picture for each
+// The empty queue made the person's own: a backdrop picture for each
 // scheme, their own words, and the rules that keep the words readable over it.
 // The backdrop shows only when nothing waits; a take is always judged against
 // the neutral room. Pure, so the page, the command line and the tests share it.

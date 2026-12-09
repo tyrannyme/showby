@@ -3,7 +3,7 @@ import { PERSON } from "../src/index.ts";
 import { refusal, rig } from "./helpers.ts";
 
 describe("fyis", () => {
-  test("F1: an fyi is unseen, out of the window, and needs no file", () => {
+  test("an fyi is unseen, out of the window, and needs no file", () => {
     const r = rig();
     const { ask, warnings } = r.ask({
       kind: "fyi",
@@ -18,7 +18,7 @@ describe("fyis", () => {
     expect(queue.fyi).toBe(1);
   });
 
-  test("F1: fyis do not count against the lane's limit and write no letter", () => {
+  test("fyis do not count against the lane's limit and write no letter", () => {
     const r = rig();
     for (let i = 0; i < 4; i++) r.ask({ thing: `ask-${i}` });
     for (let i = 0; i < 6; i++) r.ask({ kind: "fyi", question: `Step ${i} done.`, files: [] });
@@ -27,7 +27,7 @@ describe("fyis", () => {
     expect(r.core.inbox(PERSON, { lane: "lane-a" }).letters).toEqual([]);
   });
 
-  test("F1: an fyi cannot be answered, and its lane can withdraw it while unseen", () => {
+  test("an fyi cannot be answered, and its lane can withdraw it while unseen", () => {
     const r = rig();
     const { ask } = r.ask({ kind: "fyi", question: "Deployed.", files: [] });
     const error = refusal(() =>
@@ -38,7 +38,7 @@ describe("fyis", () => {
     expect(r.core.withdraw(PERSON, { id: ask.id }).state).toBe("withdrawn");
   });
 
-  test("F1: an fyi takes files, but no note and no choices", () => {
+  test("an fyi takes files, but no note and no choices", () => {
     const r = rig();
     const { ask } = r.ask({ kind: "fyi", question: "Level 3 is blocked out." });
     expect(ask.files).toHaveLength(1);
@@ -48,7 +48,7 @@ describe("fyis", () => {
     ).toBe("invalid");
   });
 
-  test("F2: an fyi longer than 280 characters is refused", () => {
+  test("an fyi longer than 280 characters is refused", () => {
     const r = rig();
     const error = refusal(() => r.ask({ kind: "fyi", question: "x".repeat(281), files: [] }));
     expect(error.code).toBe("invalid");
@@ -56,7 +56,7 @@ describe("fyis", () => {
     expect(r.ask({ kind: "fyi", question: "x".repeat(280), files: [] }).ask.state).toBe("unseen");
   });
 
-  test("F2: an fyi with the same thing replaces the lane's unseen one, never an ask", () => {
+  test("an fyi with the same thing replaces the lane's unseen one, never an ask", () => {
     const r = rig();
     const asked = r.ask({ thing: "deploy" }).ask;
     const first = r.ask({ kind: "fyi", question: "Deploying.", thing: "deploy", files: [] }).ask;
@@ -71,7 +71,7 @@ describe("fyis", () => {
     expect(third.replaced).toEqual([]);
   });
 
-  test("F3: seeing the fyis marks them seen, up to an id when given", () => {
+  test("seeing the fyis marks them seen, up to an id when given", () => {
     const r = rig();
     const a = r.ask({ kind: "fyi", question: "One.", files: [] }).ask;
     const b = r.ask({ kind: "fyi", question: "Two.", files: [] }).ask;
@@ -85,7 +85,7 @@ describe("fyis", () => {
     expect(history).toEqual(["ask.created", "ask.seen"]);
   });
 
-  test("F3: the record lists only fyis, or only asks, when asked", () => {
+  test("the record lists only fyis, or only asks, when asked", () => {
     const r = rig();
     r.ask({ thing: "one" });
     r.ask({ kind: "fyi", question: "Done.", files: [] });
@@ -95,7 +95,7 @@ describe("fyis", () => {
 });
 
 describe("asking in words", () => {
-  test("A10: an ask with choices needs no file, and costs what a picture does", () => {
+  test("an ask with choices needs no file, and costs what a picture does", () => {
     const r = rig();
     const { ask } = r.ask({
       question: "Ship it today?",
@@ -106,7 +106,7 @@ describe("asking in words", () => {
     expect(ask).toMatchObject({ state: "open", place: "window", files: [], price: 5 });
   });
 
-  test("A10: an ask with neither files nor choices is refused with the ways out", () => {
+  test("an ask with neither files nor choices is refused with the ways out", () => {
     const r = rig();
     const error = refusal(() => r.ask({ question: "Thoughts?", files: [] }));
     expect(error.code).toBe("invalid");
@@ -114,13 +114,13 @@ describe("asking in words", () => {
     expect(error.hint).toContain("showby fyi");
   });
 
-  test("A3: the lane limit's refusal says the person can raise it", () => {
+  test("the lane limit's refusal says the person can raise it", () => {
     const r = rig();
     for (let i = 0; i < 4; i++) r.ask({ thing: `t${i}` });
     expect(refusal(() => r.ask({ thing: "t9" })).hint).toContain("settings set laneLimit");
   });
 
-  test("A5: withdrawing a returned ask says it needs nothing more", () => {
+  test("withdrawing a returned ask says it needs nothing more", () => {
     const r = rig();
     r.core.putSettings(PERSON, { heldLanes: ["default/lane-a"] });
     const { ask } = r.ask({ thing: "x" });

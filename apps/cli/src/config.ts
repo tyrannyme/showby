@@ -57,7 +57,7 @@ export interface Server {
   url: string;
   token?: string;
   /**
-   * The port to start Showby on when nothing answers (U1): set when the server
+   * The port to start Showby on when nothing answers: set when the server
    * is a plain http address on this machine and no token is used.
    */
   startPort?: number;

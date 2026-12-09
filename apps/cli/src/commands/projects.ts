@@ -1,4 +1,4 @@
-// Projects: list them, pause and resume one, and focus on one (J4, J5).
+// Projects: list them, pause and resume one, and focus on one.
 import type { ProjectSummary, ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
@@ -37,7 +37,7 @@ function describe(p: ProjectSummary): string {
   return `${p.name}${state}: ${count(p.open, "open ask")}, ${p.inWindow} in the window${held}, ${iconMark(p)}`;
 }
 
-/** Whether a project has an icon (J9), and whose choice it is. */
+/** Whether a project has an icon, and whose choice it is. */
 function iconMark(p: ProjectSummary): string {
   if (p.icon)
     return p.icon.setBy === "person" ? "icon chosen by the person" : "icon set by an agent";

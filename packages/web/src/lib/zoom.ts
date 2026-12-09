@@ -1,5 +1,5 @@
-// The maths of the full-size view (R1): fit, zoom towards a point, pan clamped
-// to the picture, pinch, and a view that survives moving to another file (R2).
+// The maths of the full-size view: fit, zoom towards a point, pan clamped
+// to the picture, pinch, and a view that survives moving to another file.
 // Pure, so it is tested without a browser.
 
 export interface Size {

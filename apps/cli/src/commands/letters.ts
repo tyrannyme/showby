@@ -1,4 +1,4 @@
-// answers and wait: print each undelivered letter, then ack it (B2).
+// answers and wait: print each undelivered letter, then ack it.
 import type { Letter, ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { resolveWhere, where, type Where } from "../config.ts";
@@ -17,7 +17,7 @@ export function printLetters(ctx: Context, letters: Letter[], asJson: boolean): 
   line(ctx.stdout, letters.map(formatLetter).join("\n\n"));
 }
 
-/** B2: the letters are printed before they are acked, so a crash in between repeats them. */
+/** The letters are printed before they are acked, so a crash in between repeats them. */
 export async function ackPrinted(client: ShowbyClient, letters: Letter[]): Promise<void> {
   if (letters.length > 0) await client.ack({ ids: letters.map((letter) => letter.id) });
 }

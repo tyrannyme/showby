@@ -104,7 +104,7 @@ describe("ask", () => {
     expect(input.files.map((f) => f.label)).toEqual(["warm", "cool"]);
   });
 
-  test("A3: a full lane prints the server's message and hint and exits 2", async () => {
+  test("a full lane prints the server's message and hint and exits 2", async () => {
     const cwd = files({ "a.png": "a" });
     const client = fakeClient({
       hasBlob: () => true,
@@ -118,7 +118,7 @@ describe("ask", () => {
     expect(h.err()).toContain("Withdraw one first.");
   });
 
-  test("B5: the wake command never appears in any request", async () => {
+  test("the wake command never appears in any request", async () => {
     const cwd = files({ "a.png": "a" });
     const client = askClient();
     const h = harness(client, { cwd });
@@ -130,7 +130,7 @@ describe("ask", () => {
     expect(wakes[0]?.wake).toMatchObject({ askId: 7, project: "test", lane: "lane", cwd });
   });
 
-  test("B3: ask --wake on a remote Showby starts a background waker when none is running", async () => {
+  test("ask --wake on a remote Showby starts a background waker when none is running", async () => {
     const cwd = files({ "a.png": "a" });
     const h = harness(askClient(), {
       cwd,

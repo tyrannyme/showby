@@ -1,5 +1,5 @@
 // What every take shares: one transport per ask, which every file with a
-// clock follows (R2), one file's view, and the transport bar of the full-size view.
+// clock follows, one file's view, and the transport bar of the full-size view.
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { Pause, Play, Repeat } from "lucide-react";

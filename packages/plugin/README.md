@@ -2,7 +2,7 @@
 
 The types a Showby plugin is written against, and a ten-minute guide to writing one.
 
-A plugin adds to the page: a **viewer** for a new kind of file, a **control** that plays, inspects or answers an ask, or a **panel**. It is a folder with a manifest, `showby.json`, and a plain ES module. The page loads the module from `/plugins/<id>/<entry>` and calls its mount functions with a DOM element, so you can use any framework or none. Showby works the same on a person's machine and on Cloudflare, because no plugin code ever runs on the server (X5).
+A plugin adds to the page: a **viewer** for a new kind of file, a **control** that plays, inspects or answers an ask, or a **panel**. It is a folder with a manifest, `showby.json`, and a plain ES module. The page loads the module from `/plugins/<id>/<entry>` and calls its mount functions with a DOM element, so you can use any framework or none. Showby works the same on a person's machine and on Cloudflare, because no plugin code ever runs on the server.
 
 To act on the queue from outside the page (notifications, checks, custom wakes), write an outside program instead: see [docs/plugins.md](../../docs/plugins.md) and [plugins/examples/notify](../../plugins/examples/notify).
 

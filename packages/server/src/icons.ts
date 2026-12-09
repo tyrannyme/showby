@@ -1,4 +1,4 @@
-// Project icons over HTTP (J9). Setting one sniffs the uploaded bytes here,
+// Project icons over HTTP. Setting one sniffs the uploaded bytes here,
 // because the core never sees bytes; serving one uses the same protections as
 // a take's file, so an SVG icon can never run script or be a page at
 // Showby's address.

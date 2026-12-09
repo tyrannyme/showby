@@ -88,13 +88,13 @@ export type Core = {
     ): { blob: string; mime: string; name: string; size: number } | null;
     /**
      * The blob and sniffed type behind a project's icon, with its version, when
-     * the actor may read the project's name; null otherwise (J9).
+     * the actor may read the project's name; null otherwise.
      */
     projectIconBlob(
       actor: Actor,
       project: string,
     ): { blob: string; mime: string; size: number; version: number } | null;
-    /** The blob and sniffed type behind a scheme's current backdrop, with its version (T3). */
+    /** The blob and sniffed type behind a scheme's current backdrop, with its version. */
     backdropBlob(
       scheme: string,
     ): { blob: string; mime: string; size: number; version: number } | null;

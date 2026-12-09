@@ -12,7 +12,7 @@ function project(r: Rig, name: string) {
 }
 
 describe("projects", () => {
-  test("J1: an ask belongs to a project and a lane within it; no project means default", () => {
+  test("an ask belongs to a project and a lane within it; no project means default", () => {
     const r = rig();
     const game = r.ask({ project: "game", lane: "main" }).ask;
     expect(game).toMatchObject({ project: "game", lane: "main" });
@@ -25,7 +25,7 @@ describe("projects", () => {
     expect(r.ask({ project: "  tool  " }).ask.project).toBe("tool");
   });
 
-  test("J1: a project name has 1 to 100 characters and no slash or star", () => {
+  test("a project name has 1 to 100 characters and no slash or star", () => {
     const r = rig();
     for (const name of ["", "  ", "a/b", "ga*me", "x".repeat(101)]) {
       expect(refusal(() => r.ask({ project: name })).code).toBe("invalid");
@@ -33,7 +33,7 @@ describe("projects", () => {
     expect(r.ask({ project: "x".repeat(100) }).ask.state).toBe("open");
   });
 
-  test("J1: the lane limit, replacement and letters are per lane within its project", () => {
+  test("the lane limit, replacement and letters are per lane within its project", () => {
     const r = rig();
     for (let i = 0; i < 4; i++) r.ask({ project: "game", lane: "main", thing: `t${i}` });
     const full = refusal(() => r.ask({ project: "game", lane: "main", thing: "t4" }));
@@ -60,14 +60,14 @@ describe("projects", () => {
     expect(r.core.inbox(PERSON, { lane: "main" }).letters).toEqual([]);
   });
 
-  test("J1: events carry the project and the lane", () => {
+  test("events carry the project and the lane", () => {
     const r = rig();
     const ask = r.ask({ project: "game", lane: "art" }).ask;
     const [created] = r.core.events(PERSON, undefined).events;
     expect(created).toMatchObject({ askId: ask.id, project: "game", lane: "art" });
   });
 
-  test("J2: a project exists from its first ask and is listed with its counts", () => {
+  test("a project exists from its first ask and is listed with its counts", () => {
     const r = rig();
     expect(r.core.listProjects(PERSON, undefined).projects).toEqual([]);
     expect(refusal(() => r.core.setProject(PERSON, { name: "game", paused: true })).code).toBe(
@@ -92,7 +92,7 @@ describe("projects", () => {
     ]);
   });
 
-  test("J3: one window serves every project, in order of age", () => {
+  test("one window serves every project, in order of age", () => {
     const r = rig();
     const a = r.ask({ project: "game" }).ask;
     r.advance(1);
@@ -111,7 +111,7 @@ describe("projects", () => {
 });
 
 describe("pause", () => {
-  test("J4: a paused project's asks wait out of the window, and new ones are still taken", () => {
+  test("a paused project's asks wait out of the window, and new ones are still taken", () => {
     const r = rig();
     const game = r.ask({ project: "game" }).ask;
     const tool = r.ask({ project: "tool" }).ask;
@@ -131,7 +131,7 @@ describe("pause", () => {
     expect(refusal(() => r.ask({ project: "game", thing: "5" })).code).toBe("lane_full");
   });
 
-  test("J4: resuming keeps each ask's age, so it rejoins the line where its age puts it", () => {
+  test("resuming keeps each ask's age, so it rejoins the line where its age puts it", () => {
     const r = rig();
     r.core.putSettings(PERSON, { windowSeconds: 5 });
     const old = r.ask({ project: "game" }).ask;
@@ -147,7 +147,7 @@ describe("pause", () => {
     expect(r.core.getAsk(PERSON, { id: newer.id }).ask.place).toBe("queued");
   });
 
-  test("J4: pausing and resuming are recorded once each", () => {
+  test("pausing and resuming are recorded once each", () => {
     const r = rig();
     r.ask({ project: "game" });
     r.core.setProject(PERSON, { name: "game", paused: true });
@@ -160,7 +160,7 @@ describe("pause", () => {
     ]);
   });
 
-  test("J4: a paused project's letters still reach its agent", () => {
+  test("a paused project's letters still reach its agent", () => {
     const r = rig();
     const open = r.ask({ project: "game", lane: "a" }).ask;
     r.core.putSettings(PERSON, { heldLanes: ["game/b"] });
@@ -172,7 +172,7 @@ describe("pause", () => {
     expect(r.core.inbox(PERSON, { project: "game", lane: "b" }).letters).toHaveLength(1);
   });
 
-  test("J4: setting a project needs the answer scope", () => {
+  test("setting a project needs the answer scope", () => {
     const r = rig();
     r.ask({ project: "game" });
     const watcher: Actor = { scopes: ["watch"] };
@@ -185,7 +185,7 @@ describe("pause", () => {
 });
 
 describe("focus", () => {
-  test("J5: with a focus, only that project's asks enter the window until it is lifted", () => {
+  test("with a focus, only that project's asks enter the window until it is lifted", () => {
     const r = rig();
     const game = r.ask({ project: "game" }).ask;
     const tool = r.ask({ project: "tool" }).ask;
@@ -209,14 +209,14 @@ describe("focus", () => {
     ]);
   });
 
-  test("J5: a focus names a project that has asked", () => {
+  test("a focus names a project that has asked", () => {
     const r = rig();
     expect(refusal(() => r.core.setFocus(PERSON, { project: "game" })).code).toBe("not_found");
     expect(r.core.setFocus(PERSON, { project: null })).toEqual({ focus: null });
     expect(r.core.events(PERSON, undefined).events).toEqual([]);
   });
 
-  test("J4 J5: pausing the focused project lifts the focus, so the window does not go empty", () => {
+  test("pausing the focused project lifts the focus, so the window does not go empty", () => {
     const r = rig();
     const game = r.ask({ project: "game" }).ask;
     const tool = r.ask({ project: "tool" }).ask;
@@ -229,7 +229,7 @@ describe("focus", () => {
     expect(r.core.getAsk(PERSON, { id: game.id }).ask.place).toBe("paused");
   });
 
-  test("J4 J5: focusing a paused project resumes it", () => {
+  test("focusing a paused project resumes it", () => {
     const r = rig();
     const game = r.ask({ project: "game" }).ask;
     r.ask({ project: "tool" });
@@ -243,7 +243,7 @@ describe("focus", () => {
 });
 
 describe("the record and tokens by project", () => {
-  test("J7: the record can be read by project", () => {
+  test("the record can be read by project", () => {
     const r = rig();
     const a = r.ask({ project: "game", lane: "main" }).ask;
     const b = r.ask({ project: "tool", lane: "main" }).ask;
@@ -254,7 +254,7 @@ describe("the record and tokens by project", () => {
     expect(byProject("none")).toEqual([]);
   });
 
-  test("J7: held lanes match <project>/<lane>, so a pattern holds a project or some of its lanes", () => {
+  test("held lanes match <project>/<lane>, so a pattern holds a project or some of its lanes", () => {
     const r = rig();
     r.core.putSettings(PERSON, { heldLanes: ["game/art*", "tool/*"] });
     expect(r.ask({ project: "game", lane: "art-ui" }).ask.state).toBe("held");
@@ -263,7 +263,7 @@ describe("the record and tokens by project", () => {
     expect(r.ask({ project: "default", lane: "tool" }).ask.state).toBe("open");
   });
 
-  test("J7: a token limited to a project may only ask, withdraw, read and ack within it", () => {
+  test("a token limited to a project may only ask, withdraw, read and ack within it", () => {
     const r = rig();
     const agent: Actor = { scopes: ["ask"], project: "game" };
     const mine = r.ask({ project: "game", lane: "walk" }, agent).ask;
@@ -285,7 +285,7 @@ describe("the record and tokens by project", () => {
     expect(r.core.inbox(PERSON, { project: "tool", lane: "walk" }).letters).toHaveLength(1);
   });
 
-  test("J7: a project pattern and a lane pattern together limit a token to some lanes of some projects", () => {
+  test("a project pattern and a lane pattern together limit a token to some lanes of some projects", () => {
     const r = rig();
     const agent: Actor = { scopes: ["ask"], project: "ga*", lane: "art*" };
     expect(r.ask({ project: "game", lane: "art-ui" }, agent).ask.state).toBe("open");
@@ -296,7 +296,7 @@ describe("the record and tokens by project", () => {
     expect(refusal(() => r.core.withdraw(agent, { id: theirs.id })).code).toBe("not_found");
   });
 
-  test("J7: a token keeps its project pattern and says so", () => {
+  test("a token keeps its project pattern and says so", () => {
     const r = rig();
     const { token, secret } = r.core.createToken(PERSON, {
       name: "agent",
@@ -364,7 +364,7 @@ function oldDatabase() {
 }
 
 describe("the migration to projects", () => {
-  test("J1: existing lanes split at their first slash into project and lane", () => {
+  test("existing lanes split at their first slash into project and lane", () => {
     const sql = oldDatabase();
     const core = createCore({ sql, now: () => new Date("2026-11-28T00:00:00.000Z") });
     core.migrate();
@@ -410,7 +410,7 @@ describe("the migration to projects", () => {
     expect(core.queue(PERSON, undefined).window.map((a) => a.id)).toEqual([1, 3, 4, 5]);
   });
 
-  test("J1: the migration runs once; running it again changes nothing", () => {
+  test("the migration runs once; running it again changes nothing", () => {
     const sql = oldDatabase();
     const core = createCore({ sql, now: () => new Date() });
     core.migrate();

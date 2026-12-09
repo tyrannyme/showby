@@ -1,4 +1,4 @@
-// The one transport per ask (R2). Every viewer with a clock joins it; the
+// The one transport per ask. Every viewer with a clock joins it; the
 // transport keeps its own clock and drives the members, so several files play
 // in step. Members that report their own time are nudged back when they drift.
 import type { Playback } from "@showby/plugin";

@@ -1,4 +1,4 @@
-// The short code a person types to sign in (D1), and the name a new device
+// The short code a person types to sign in, and the name a new device
 // gives itself. Pure, so it is tested without a browser.
 import { CODE_ALPHABET, normalizeCode } from "@showby/protocol";
 

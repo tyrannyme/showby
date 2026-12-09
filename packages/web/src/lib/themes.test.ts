@@ -34,13 +34,13 @@ const dusk: Theme = {
 };
 
 describe("themes", () => {
-  test("T2: unknown tokens are ignored and unsafe values dropped", () => {
+  test("unknown tokens are ignored and unsafe values dropped", () => {
     expect(
       themeProperties({ background: "#000", glow: "1", foreground: "red; color: blue" }),
     ).toEqual({ "--background": "#000" });
   });
 
-  test("T1: a custom theme sets its tokens; missing ones fall back to its scheme", () => {
+  test("a custom theme sets its tokens; missing ones fall back to its scheme", () => {
     const root = fakeRoot();
     applyTheme(root, dusk);
     expect(root.dataset.scheme).toBe("dark");
@@ -51,7 +51,7 @@ describe("themes", () => {
     expect(root.values.has("--foreground")).toBe(false);
   });
 
-  test("T1: switching to a built-in theme clears the custom tokens", () => {
+  test("switching to a built-in theme clears the custom tokens", () => {
     const root = fakeRoot();
     applyTheme(root, dusk);
     applyTheme(root, { id: "paper", name: "Paper", scheme: "light", tokens: {}, builtin: true });
@@ -59,7 +59,7 @@ describe("themes", () => {
     expect(root.values.size).toBe(0);
   });
 
-  test("T1: the active theme follows the setting and the system", () => {
+  test("the active theme follows the setting and the system", () => {
     const settings = { ...DEFAULT_SETTINGS.theme, dark: "dusk" };
     expect(activeTheme(settings, [dusk], true).id).toBe("dusk");
     expect(activeTheme(settings, [dusk], false).id).toBe("paper");
@@ -68,7 +68,7 @@ describe("themes", () => {
     expect(activeTheme({ ...settings, dark: "gone" }, [dusk], true).id).toBe("room");
   });
 
-  test("T1: a pasted theme can be JSON or CSS custom properties", () => {
+  test("a pasted theme can be JSON or CSS custom properties", () => {
     expect(parseThemeText(JSON.stringify(dusk)).tokens.accent).toBe("#5fb3ff");
     expect(parseThemeText(JSON.stringify(dusk)).scheme).toBe("dark");
     expect(parseThemeText('{"background":"#fff"}').tokens).toEqual({ background: "#fff" });

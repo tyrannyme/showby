@@ -1,7 +1,7 @@
 // The bookkeeping of live sockets, kept apart from the Durable Object so it
 // can be tested without the Workers runtime. Each socket carries tags: what
 // its browser shows the person, and the access that opened it; its attachment
-// carries the device's name and whether the person is at that page (N2).
+// carries the device's name and whether the person is at that page.
 import { type LiveBeat, readBeat } from "@showby/protocol";
 import {
   type Looking,

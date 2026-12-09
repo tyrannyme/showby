@@ -5,7 +5,7 @@ import { SCHEMA_VERSION } from "../src/schema.ts";
 import { memorySql, refusal, rig } from "./helpers.ts";
 
 describe("the record", () => {
-  test("H2: every change appends an event, and an ask's history is readable", () => {
+  test("every change appends an event, and an ask's history is readable", () => {
     const r = rig();
     const first = r.ask({ thing: "logo" }).ask;
     r.core.answer(PERSON, { id: first.id, verdict: { kind: "not_now" } });
@@ -36,7 +36,7 @@ describe("the record", () => {
     expect(detail.ask.verdict).toEqual(detail.verdicts[0]);
   });
 
-  test("H2: listAsks filters by lane, state and thing and pages backwards", () => {
+  test("listAsks filters by lane, state and thing and pages backwards", () => {
     const r = rig();
     for (let i = 0; i < 5; i++) r.ask({ lane: `l${i % 2}`, thing: `t${i}` });
     expect(r.core.listAsks(PERSON, { lane: "l0" }).asks.map((a) => a.id)).toEqual([5, 3, 1]);
@@ -104,7 +104,7 @@ describe("themes", () => {
     tokens: { background: "#101010", accent: "oklch(0.7 0.1 250)" },
   };
 
-  test("T1: the person adds, lists, replaces and deletes their own themes", () => {
+  test("the person adds, lists, replaces and deletes their own themes", () => {
     const r = rig();
     expect(r.core.listThemes(PERSON, undefined).themes).toEqual([]);
     expect(r.core.putTheme(PERSON, theme)).toEqual(theme);
@@ -119,14 +119,14 @@ describe("themes", () => {
     ]);
   });
 
-  test("T1: the built-in themes room and paper cannot be stored", () => {
+  test("the built-in themes room and paper cannot be stored", () => {
     const r = rig();
     for (const id of ["room", "paper"]) {
       expect(refusal(() => r.core.putTheme(PERSON, { ...theme, id })).code).toBe("invalid");
     }
   });
 
-  test("T2: a theme holds only custom property values, never rules", () => {
+  test("a theme holds only custom property values, never rules", () => {
     const r = rig();
     for (const tokens of <Record<string, string>[]>[
       { "Bad Name": "red" },
@@ -138,7 +138,7 @@ describe("themes", () => {
     expect(r.core.putTheme(PERSON, { ...theme, builtin: true }).builtin).toBeUndefined();
   });
 
-  test("T2: a new theme with an unknown token or a wrong value is refused, naming each", () => {
+  test("a new theme with an unknown token or a wrong value is refused, naming each", () => {
     const r = rig();
     const error = refusal(() =>
       r.core.putTheme(PERSON, {
@@ -154,7 +154,7 @@ describe("themes", () => {
     expect(r.core.listThemes(PERSON, undefined).themes).toEqual([]);
   });
 
-  test("T2: a theme stored before the token check stays readable", () => {
+  test("a theme stored before the token check stays readable", () => {
     const r = rig();
     const old = { ...theme, id: "old", tokens: { border: "#ccc", background: "#111" } };
     r.sql.run("INSERT INTO themes (id, value) VALUES (?, ?)", old.id, JSON.stringify(old));
@@ -163,7 +163,7 @@ describe("themes", () => {
 });
 
 describe("plugins", () => {
-  test("X5: a plugin is a manifest plus registered files, off until the person turns it on", () => {
+  test("a plugin is a manifest plus registered files, off until the person turns it on", () => {
     const r = rig();
     const entry = r.file("index.js", { blobMime: "text/javascript" });
     const style = r.file("style.css");
@@ -207,7 +207,7 @@ describe("plugins", () => {
     ).toBe("not_found");
   });
 
-  test("X5: a plugin's files must be uploaded, with safe paths, and include its entry", () => {
+  test("a plugin's files must be uploaded, with safe paths, and include its entry", () => {
     const r = rig();
     const manifest = { id: "p", name: "P", version: "1" };
     const blob = r.file("a.js").blob;

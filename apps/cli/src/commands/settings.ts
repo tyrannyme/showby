@@ -187,7 +187,7 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
       const state = device.failed ? "gone: subscribe again from that device" : `told about ${told}`;
       line(ctx.stdout, `${String(device.id).padStart(4)}  ${device.label}  (${state})`);
     }
-    // Who holds notifications back right now (N2).
+    // Who holds notifications back right now.
     if (looking.length === 0) {
       line(ctx.stdout, "nobody is using Showby right now, so arrivals notify");
     }

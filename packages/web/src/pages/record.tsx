@@ -1,4 +1,4 @@
-// The record (H1, H2): every ask, filterable and paged, and one ask's page with
+// The record: every ask, filterable and paged, and one ask's page with
 // its take, verdicts, history and the chain of takes of the same thing.
 import { AskState, type Ask, type AskDetail, type Verdict } from "@showby/protocol";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -388,7 +388,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
       </>
     );
 
-  // The desk: the take on the left; the column holds its facts, verdicts and history (H2).
+  // The desk: the take on the left; the column holds its facts, verdicts and history.
   return (
     <>
       <FullView stage={stage} />
@@ -549,7 +549,7 @@ function timeOf(iso: string): string {
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** One ask's page on the deck: its take, question, links, verdicts and history (H2). */
+/** One ask's page on the deck: its take, question, links, verdicts and history. */
 function DeckRecordAsk({ detail, stage }: { detail: AskDetail; stage: StageState }) {
   const { ask, verdicts, history, takes } = detail;
   const root = useRef<HTMLDivElement>(null);

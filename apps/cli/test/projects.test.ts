@@ -22,7 +22,7 @@ const forbidden = () => {
 };
 
 describe("projects on the command line", () => {
-  test("J3: showby projects lists each project with its counts, pause and focus", async () => {
+  test("showby projects lists each project with its counts, pause and focus", async () => {
     const client = fakeClient({
       listProjects: () => ({
         projects: [
@@ -46,7 +46,7 @@ describe("projects on the command line", () => {
     expect(empty.out()).toContain("a project starts with its first ask");
   });
 
-  test("J4: showby pause and resume set the project and say what happens next", async () => {
+  test("showby pause and resume set the project and say what happens next", async () => {
     const client = fakeClient({
       queue: () => ({ focus: "game" }),
       setProject: (input: { name: string; paused: boolean }) =>
@@ -68,7 +68,7 @@ describe("projects on the command line", () => {
     expect(again.out()).toContain("resumed game");
   });
 
-  test("J4: pausing needs a project name and the answer scope", async () => {
+  test("pausing needs a project name and the answer scope", async () => {
     const none = harness(fakeClient({}));
     expect(await none.run(["pause"])).toBe(1);
     expect(none.err()).toContain("showby projects");
@@ -77,7 +77,7 @@ describe("projects on the command line", () => {
     expect(refused.err()).toContain('"answer" scope');
   });
 
-  test("J5: showby focus sets the focus and showby focus --off lifts it", async () => {
+  test("showby focus sets the focus and showby focus --off lifts it", async () => {
     const client = fakeClient({
       setFocus: (input: { project: string | null }) => ({ focus: input.project }),
     });
@@ -93,7 +93,7 @@ describe("projects on the command line", () => {
     expect(await harness(client).run(["focus", "tool", "--off"])).toBe(1);
   });
 
-  test("J7: showby token new --project limits the token to a project", async () => {
+  test("showby token new --project limits the token to a project", async () => {
     const client = fakeClient({
       createToken: (input: object) => ({
         token: { id: 3, name: "agent", scopes: ["ask"], createdAt: "", ...input },
@@ -122,13 +122,13 @@ describe("projects on the command line", () => {
     });
   });
 
-  test("J7: showby hold refuses a pattern with no project part and says what to type", async () => {
+  test("showby hold refuses a pattern with no project part and says what to type", async () => {
     const h = harness(fakeClient({}));
     expect(await h.run(["hold", "intern"])).toBe(1);
     expect(h.err()).toContain('showby hold "intern/*"');
   });
 
-  test("J1: ask sends the project from --project and prints <project>/<lane>", async () => {
+  test("ask sends the project from --project and prints <project>/<lane>", async () => {
     const dir = tempDir();
     writeFileSync(join(dir, "a.png"), "a");
     const client = fakeClient({
@@ -148,7 +148,7 @@ describe("projects on the command line", () => {
     expect(h.out()).toContain("  lane: game/lane");
   });
 
-  test("J1: a project name the server would refuse is refused before anything is sent", async () => {
+  test("a project name the server would refuse is refused before anything is sent", async () => {
     const client = fakeClient({});
     const h = harness(client, { env: { SHOWBY_PROJECT: "a/b" } });
     expect(await h.run(["answers"])).toBe(1);
@@ -156,7 +156,7 @@ describe("projects on the command line", () => {
     expect(client.calls).toEqual([]);
   });
 
-  test("J1: wait --ask waits in the ask's own project and lane", async () => {
+  test("wait --ask waits in the ask's own project and lane", async () => {
     const client = fakeClient({
       getAsk: () => ({ ask: makeAsk({ project: "game", lane: "art" }) }),
       inbox: () => ({ letters: [makeLetter({ project: "game", lane: "art" })] }),
@@ -174,7 +174,7 @@ describe("projects on the command line", () => {
     expect(h.out()).toContain("lane: game/art");
   });
 
-  test("J1: status lists the asks of the project and lane", async () => {
+  test("status lists the asks of the project and lane", async () => {
     const client = fakeClient({
       listAsks: () => ({ asks: [makeAsk({ project: "test", lane: "lane" })] }),
     });

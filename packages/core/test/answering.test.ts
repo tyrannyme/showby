@@ -25,7 +25,7 @@ const REVIEW: PluginManifest = {
 };
 
 describe("answering", () => {
-  test("R3: a choice answers the ask and its letter carries the choice's label", () => {
+  test("a choice answers the ask and its letter carries the choice's label", () => {
     const r = rig();
     const ask = withChoices(r);
     const answered = r.core.answer(PERSON, {
@@ -45,7 +45,7 @@ describe("answering", () => {
     expect(letter!.verdict?.id).toBe(answered.verdict!.id);
   });
 
-  test("R3: none and text are answers that write letters", () => {
+  test("none and text are answers that write letters", () => {
     const r = rig();
     const a = r.ask({ thing: "a" }).ask;
     const b = r.ask({ thing: "b" }).ask;
@@ -56,7 +56,7 @@ describe("answering", () => {
     expect(letters[0]!.choiceLabel).toBeUndefined();
   });
 
-  test("R3: not now puts the ask back for a while, is not an answer and writes no letter", () => {
+  test("not now puts the ask back for a while, is not an answer and writes no letter", () => {
     const r = rig();
     const a = r.ask({}).ask;
     const snoozed = r.core.answer(PERSON, { id: a.id, verdict: { kind: "not_now" } });
@@ -71,7 +71,7 @@ describe("answering", () => {
     ).toBeUndefined();
   });
 
-  test("R3: not now is at most a year, and a huge one never brings the ask straight back", () => {
+  test("not now is at most a year, and a huge one never brings the ask straight back", () => {
     const r = rig();
     const a = r.ask({}).ask;
     for (const minutes of [1e12, Number.MAX_VALUE, 365 * 24 * 60 + 1]) {
@@ -100,7 +100,7 @@ describe("answering", () => {
     expect(r.core.queue(PERSON, undefined).window.map((ask) => ask.id)).not.toContain(b.id);
   });
 
-  test("R3: a choice must exist", () => {
+  test("a choice must exist", () => {
     const r = rig();
     const ask = withChoices(r);
     expect(
@@ -117,7 +117,7 @@ describe("answering", () => {
     );
   });
 
-  test("R3: answering an answered ask is refused with conflict, and verdicts keep a table of their own", () => {
+  test("answering an answered ask is refused with conflict, and verdicts keep a table of their own", () => {
     const r = rig();
     const a = r.ask({}).ask;
     r.core.answer(PERSON, { id: a.id, verdict: { kind: "none" } });
@@ -127,7 +127,7 @@ describe("answering", () => {
     expect(r.core.getAsk(PERSON, { id: a.id }).verdicts).toHaveLength(1);
   });
 
-  test("R7: a verdict on a superseded ask is refused and names the replacement", () => {
+  test("a verdict on a superseded ask is refused and names the replacement", () => {
     const r = rig();
     const first = r.ask({ thing: "logo" }).ask;
     const second = r.ask({ thing: "logo" }).ask;
@@ -138,7 +138,7 @@ describe("answering", () => {
     }
   });
 
-  test("R7: a verdict on a held, withdrawn or returned ask is refused with conflict", () => {
+  test("a verdict on a held, withdrawn or returned ask is refused with conflict", () => {
     const r = rig();
     r.core.putSettings(PERSON, { heldLanes: ["default/lane-a"] });
     const held = r.ask({ thing: "h" }).ask;
@@ -154,7 +154,7 @@ describe("answering", () => {
     }
   });
 
-  test("X2: a custom verdict through an enabled plugin's answering control reaches the lane", () => {
+  test("a custom verdict through an enabled plugin's answering control reaches the lane", () => {
     const r = rig();
     r.core.putPlugin(PERSON, { manifest: REVIEW, files: [] });
     const a = r.ask({}).ask;
@@ -175,7 +175,7 @@ describe("answering", () => {
 });
 
 describe("answers back", () => {
-  test("B1: a lane checks its inbox, optionally for one ask", () => {
+  test("a lane checks its inbox, optionally for one ask", () => {
     const r = rig();
     const a = r.ask({ thing: "a" }).ask;
     const b = r.ask({ thing: "b" }).ask;
@@ -192,7 +192,7 @@ describe("answers back", () => {
     expect(r.core.inbox(PERSON, { lane: "other", wait: 30 }).letters).toEqual([]);
   });
 
-  test("B2: a letter comes back until it is acked, and acking twice counts once", () => {
+  test("a letter comes back until it is acked, and acking twice counts once", () => {
     const r = rig();
     const a = r.ask({}).ask;
     r.core.answer(PERSON, { id: a.id, verdict: { kind: "none" } });

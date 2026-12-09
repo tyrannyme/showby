@@ -1,4 +1,4 @@
-// The keyboard map (R4). Every answer and every control has a key. The keys
+// The keyboard map. Every answer and every control has a key. The keys
 // that answer are shown beside their answers; every key is listed in the keys
 // sheet, which is built here from the same map (keySheet), so it cannot drift.
 // Pure, so it is tested without a browser.
@@ -194,7 +194,7 @@ export interface ViewContext {
  * The view takes only the keys it needs: the one that opened it closes it, the
  * zoom keys, and the arrows, which flip files or, when the take plays, seek as
  * on the page. Everything else,
- * the answers and the file numbers included, falls through to the page (R4).
+ * the answers and the file numbers included, falls through to the page.
  */
 export function viewActionFor(press: KeyPress, context: ViewContext): ViewAction | null {
   if (press.ctrlKey || press.metaKey || press.altKey) return null;

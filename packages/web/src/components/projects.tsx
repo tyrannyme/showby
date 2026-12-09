@@ -1,4 +1,4 @@
-// Projects (J4, J5, J9): every project with its icon and what waits in it, a
+// Projects: every project with its icon and what waits in it, a
 // pause or resume on each, and a focus, in the menu on the desk and the deck.
 // The person may give a project an icon here, or remove one.
 import type { Me, ProjectSummary } from "@showby/protocol";
@@ -51,7 +51,7 @@ function standing(row: ProjectRow): string {
   return row.counts;
 }
 
-/** Upload a picture and make it the project's icon, as the person's choice (J9). */
+/** Upload a picture and make it the project's icon, as the person's choice. */
 async function setIcon(project: string, file: File) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const sha256 = await sha256Hex(bytes);
@@ -171,7 +171,7 @@ export function ProjectList({
 }
 
 /**
- * Under a project, a quiet line about its icon (J9): with none, the command an
+ * Under a project, a quiet line about its icon: with none, the command an
  * agent can run, with a copy control; with one, who set it. The person may
  * choose a picture, or remove the icon; a refusal is shown as it comes.
  */

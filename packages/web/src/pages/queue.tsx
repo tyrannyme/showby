@@ -1,4 +1,4 @@
-// The queue (R1–R4, R7, Q4): the first ask in the window at full size, the
+// The queue: the first ask in the window at full size, the
 // rest of the window as a thin strip, and every answer by keyboard.
 import { ShowbyError, type Ask, type VerdictInput } from "@showby/protocol";
 import { cn } from "cn";
@@ -151,7 +151,7 @@ export function QueuePage() {
   }, [current?.id]);
   useEffect(() => () => setDeck({ onScreen: null }), []);
 
-  // R7: the ask on screen was replaced. Say so and show its replacement. An
+  // the ask on screen was replaced. Say so and show its replacement. An
   // agent sending a new version is news, not a failure; only an answer that
   // could not be sent needs saying so.
   const handled = useRef(new Set<number>());
@@ -183,7 +183,7 @@ export function QueuePage() {
     () =>
       onEvent((event) => {
         // A pause or a focus decides what may be on screen: an ask kept from
-        // outside the window gives way, so a stale copy never shows (J4, J5).
+        // outside the window gives way, so a stale copy never shows.
         if (event.type.startsWith("project.") || event.type === "focus.changed") {
           setOutside(null);
           return;
@@ -266,7 +266,7 @@ export function QueuePage() {
   });
 
   // The ask that comes up after this one is fetched while this one is looked
-  // at, a moment after it is on screen so its own files go first (R1).
+  // at, a moment after it is on screen so its own files go first.
   const following = screen ? followingAsk(screen.strip, screen.index) : null;
   const ahead = useRef({ following, current });
   ahead.current = { following, current };
@@ -380,7 +380,7 @@ async function takeWayOut(way: WayOut, openProjects: () => void) {
   else openProjects();
 }
 
-/** Why nothing is in front, when pause or focus keeps it back (J4, J5). */
+/** Why nothing is in front, when pause or focus keeps it back. */
 function useEmptyWords(screen: QueueScreen) {
   const me = useMe();
   const watch = can(me.data?.scopes, "watch");
@@ -641,7 +641,7 @@ function AskScreen({
 }
 
 /**
- * The desk's answers, at the foot of the column (R3, R4): a row per choice
+ * The desk's answers, at the foot of the column: a row per choice
  * with its key, then None of these, the line, and Not now; a plugin's
  * controls above them; "? all keys" under them.
  */
@@ -952,7 +952,7 @@ const LineField = forwardRef<
 const keepFocus = (event: React.PointerEvent | React.MouseEvent) => event.preventDefault();
 
 /**
- * The answers under the thumb (R3): a row per choice, then None of these,
+ * The answers under the thumb: a row per choice, then None of these,
  * Write a line and Not now. While writing, the field sits above the keyboard
  * with the choices beside it, so a line can go with a choice. The field stays
  * in place throughout, so focusing it from a tap opens the keyboard at once.
@@ -1110,7 +1110,7 @@ const DeckAnswers = forwardRef<HTMLTextAreaElement, DeckAnswersProps>(
 const PEEK = 76;
 
 /**
- * Nothing in front (T3): the person's own page. Their backdrop and words in
+ * Nothing in front: the person's own page. Their backdrop and words in
  * the area where a take would be, and beside it (under it, on a phone) what
  * was put back, what waits for a second look and their last answers.
  */

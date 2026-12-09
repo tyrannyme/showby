@@ -1,4 +1,4 @@
-// Turning notifications on and off for this device (N1): the browser's
+// Turning notifications on and off for this device: the browser's
 // permission, its push subscription, and telling the server. With `?mock`
 // the browser's half is pretended, so the flow runs on sample data anywhere.
 // What the browser holds and what the server has are kept the same by the

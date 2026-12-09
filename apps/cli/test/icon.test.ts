@@ -30,7 +30,7 @@ function picture(dir: string, name = "a.png") {
 }
 
 describe("project icons on the command line", () => {
-  test("J9: asking in a project with no icon suggests one on stderr, once a day, never on stdout", async () => {
+  test("asking in a project with no icon suggests one on stderr, once a day, never on stdout", async () => {
     let status: Status = "none";
     const h = harness(askingClient(() => status));
     picture(h.ctx.cwd);
@@ -57,7 +57,7 @@ describe("project icons on the command line", () => {
     expect(h.err()).not.toContain("other has no icon");
   });
 
-  test("J9: the hint comes back after a day, and stays silent once the person removed the icon", async () => {
+  test("the hint comes back after a day, and stays silent once the person removed the icon", async () => {
     let status: Status = "none";
     const h = harness(askingClient(() => status));
     picture(h.ctx.cwd);
@@ -79,13 +79,13 @@ describe("project icons on the command line", () => {
     expect(quiet.err()).not.toContain("no icon");
   });
 
-  test("J9: showby try suggests an icon after its own output", async () => {
+  test("showby try suggests an icon after its own output", async () => {
     const h = harness(askingClient(() => "none"));
     expect(await h.run(["try"])).toBe(0);
     expect(h.err().trimEnd().split("\n").at(-1)).toBe(iconHint("test"));
   });
 
-  test("J9: showby project icon uploads the file and sets it as an agent's choice for the resolved project", async () => {
+  test("showby project icon uploads the file and sets it as an agent's choice for the resolved project", async () => {
     const puts: string[] = [];
     const client = fakeClient({
       hasBlob: () => false,
@@ -117,7 +117,7 @@ describe("project icons on the command line", () => {
     expect(h.out()).toContain("removed the icon of test");
   });
 
-  test("J9: a file too large, a missing file and a refusal each say what to do", async () => {
+  test("a file too large, a missing file and a refusal each say what to do", async () => {
     const client = fakeClient({
       hasBlob: () => true,
       setProjectIcon: () => {
@@ -149,7 +149,7 @@ describe("project icons on the command line", () => {
     expect(await h.run(["project", "logo"])).toBe(1);
   });
 
-  test("J9: the help says what makes a good icon", async () => {
+  test("the help says what makes a good icon", async () => {
     const h = harness(fakeClient({}));
     expect(await h.run(["project", "--help"])).toBe(0);
     expect(h.out()).toContain("square, simple and readable at 20 pixels");

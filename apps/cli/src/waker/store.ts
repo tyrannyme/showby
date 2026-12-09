@@ -1,4 +1,4 @@
-// Wakes are files, so they survive restarts (B3). The command stays here (B5).
+// Wakes are files, so they survive restarts. The command stays here.
 //
 //   wakes/<key>.json                 waiting for its letter
 //   wakes/running/<pid>~<key>.json   claimed by a waker, by atomic rename

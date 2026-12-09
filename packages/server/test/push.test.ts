@@ -133,7 +133,7 @@ async function refused(work: Promise<unknown>): Promise<ShowbyError> {
 }
 
 describe("the operations", () => {
-  test("N1: an ask-only token can do none of the six push operations", async () => {
+  test("an ask-only token can do none of the six push operations", async () => {
     const r = rig();
     const agent = await r.token("ask");
     const sub = await r.service.subscribe();
@@ -148,7 +148,7 @@ describe("the operations", () => {
     for (const call of calls) expect((await refused(call())).code).toBe("forbidden");
   });
 
-  test("N1: answer or review is enough; the device keeps the caller's scopes; removing by id needs admin", async () => {
+  test("answer or review is enough; the device keeps the caller's scopes; removing by id needs admin", async () => {
     const r = rig();
     const reviewer = await r.token("review", "watch");
     const answerer = await r.token("answer");
@@ -178,7 +178,7 @@ describe("the operations", () => {
     expect((await r.person.listPushDevices()).devices).toHaveLength(1);
   });
 
-  test("N4: an endpoint that is not https on a public name is refused", async () => {
+  test("an endpoint that is not https on a public name is refused", async () => {
     const r = rig();
     const sub = await r.service.subscribe();
     for (const endpoint of [
@@ -191,7 +191,7 @@ describe("the operations", () => {
     }
   });
 
-  test("N1: testPush sends a test to that one device, with VAPID for its origin and the page as sub", async () => {
+  test("testPush sends a test to that one device, with VAPID for its origin and the page as sub", async () => {
     const r = rig();
     const one = await r.device();
     const other = await r.device();
@@ -222,7 +222,7 @@ describe("the operations", () => {
 });
 
 describe("when to send", () => {
-  test("N2: a burst of five asks sends one message, and the rest go together when the gap ends", async () => {
+  test("a burst of five asks sends one message, and the rest go together when the gap ends", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     // The host sends the first at once; the other four arrive during the gap.
@@ -254,7 +254,7 @@ describe("when to send", () => {
     expect(r.service.received).toHaveLength(2);
   });
 
-  test("N2: nothing while the person is looking, and what they saw is not sent later", async () => {
+  test("nothing while the person is looking, and what they saw is not sent later", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     r.watching.answer = true;
@@ -275,7 +275,7 @@ describe("when to send", () => {
     expect(r.service.received[0]!.payload.title).toBe("3 asks are waiting");
   });
 
-  test("N2: after the page lets go of its socket, the next arrival notifies, still subject to the gap", async () => {
+  test("after the page lets go of its socket, the next arrival notifies, still subject to the gap", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     await r.ask("Before?");
@@ -318,7 +318,7 @@ describe("when to send", () => {
     expect(r.service.to(endpoint)).toHaveLength(3);
   });
 
-  test("N2: when the window empties because the person answered, the next arrival notifies again", async () => {
+  test("when the window empties because the person answered, the next arrival notifies again", async () => {
     const r = rig();
     await r.device();
     const first = await r.ask();
@@ -334,7 +334,7 @@ describe("when to send", () => {
     expect(r.service.received[1]!.payload.body).toBe("Next? (under a minute)");
   });
 
-  test("N2: an ask answered during the gap is not announced when the gap ends", async () => {
+  test("an ask answered during the gap is not announced when the gap ends", async () => {
     const r = rig();
     await r.device();
     await r.ask();
@@ -348,7 +348,7 @@ describe("when to send", () => {
     expect(r.service.received).toHaveLength(1);
   });
 
-  test('N2: an ask back from "not now" notifies on the tick, at the time nextTick named', async () => {
+  test('an ask back from "not now" notifies on the tick, at the time nextTick named', async () => {
     const r = rig();
     await r.device();
     const ask = await r.ask();
@@ -362,7 +362,7 @@ describe("when to send", () => {
     expect(r.app.nextTick()).toBeNull();
   });
 
-  test("N2: nothing at all while notifications are off", async () => {
+  test("nothing at all while notifications are off", async () => {
     const r = rig();
     await r.device();
     await r.person.putSettings({ notify: { enabled: false, minGapMinutes: 5, held: true } });
@@ -378,7 +378,7 @@ describe("when to send", () => {
     });
   });
 
-  test("N3: with held asks turned off, a held ask notifies nobody and an ask to answer still does", async () => {
+  test("with held asks turned off, a held ask notifies nobody and an ask to answer still does", async () => {
     const r = rig();
     await r.person.putSettings({
       heldLanes: ["intern/*"],
@@ -400,7 +400,7 @@ describe("when to send", () => {
     expect(r.service.to(device.endpoint).map((m) => m.payload.kind)).toEqual(["queue"]);
   });
 
-  test("N3: held asks go only to review devices, and asks to answer only to answer devices", async () => {
+  test("held asks go only to review devices, and asks to answer only to answer devices", async () => {
     const r = rig();
     await r.person.putSettings({ heldLanes: ["intern/*"] });
     const reviewer = await r.device(await r.token("review"));
@@ -425,7 +425,7 @@ describe("when to send", () => {
     expect(r.service.to(reviewer.endpoint)).toHaveLength(1);
   });
 
-  test("N3: nothing for held asks while a reviewer is looking", async () => {
+  test("nothing for held asks while a reviewer is looking", async () => {
     const r = rig();
     await r.person.putSettings({ heldLanes: ["intern/*"] });
     await r.device(await r.token("review"));
@@ -435,7 +435,7 @@ describe("when to send", () => {
     expect(r.service.received).toHaveLength(0);
   });
 
-  test("N5: the badge a push sets counts as the open page does", async () => {
+  test("the badge a push sets counts as the open page does", async () => {
     const r = rig();
     // A window too small for two: the first ask enters alone, the next two wait.
     await r.person.putSettings({ heldLanes: ["intern/*"], windowSeconds: 1 });
@@ -468,7 +468,7 @@ describe("when to send", () => {
     expect(r.service.to(both.endpoint).at(-1)!.payload.waiting).toBe(3);
   });
 
-  test("J6: a paused project's asks notify no one, and resuming it notifies, naming it", async () => {
+  test("a paused project's asks notify no one, and resuming it notifies, naming it", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     await r.ask("Walk A?", "game/walk");
@@ -494,7 +494,7 @@ describe("when to send", () => {
     expect(last.waiting).toBe(2);
   });
 
-  test("J6: with a focus, only the focused project's asks notify, and the badge leaves the rest out", async () => {
+  test("with a focus, only the focused project's asks notify, and the badge leaves the rest out", async () => {
     const r = rig();
     await r.ask("Tool first?", "tool/main");
     await r.person.setFocus({ project: "tool" });
@@ -516,7 +516,7 @@ describe("when to send", () => {
     expect((await r.person.queue()).paused).toBe(1);
   });
 
-  test("J6: a window of several projects names none", async () => {
+  test("a window of several projects names none", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     await r.ask("Game?", "game/main");
@@ -531,7 +531,7 @@ describe("when to send", () => {
     ]);
   });
 
-  test("N1: a service worker's own calls, with the page's Origin and the cookie, are accepted", async () => {
+  test("a service worker's own calls, with the page's Origin and the cookie, are accepted", async () => {
     const r = rig();
     const sub = await r.service.subscribe("A worker");
     const call = (name: string, body: unknown, cookie = `showby_session=${PERSON_TOKEN}`) =>
@@ -555,7 +555,7 @@ describe("when to send", () => {
     expect(expired.status).toBe(401);
   });
 
-  test("N1: a 410 marks the device failed and it is not used again", async () => {
+  test("a 410 marks the device failed and it is not used again", async () => {
     const r = rig();
     const gone = await r.device();
     const fine = await r.device();
@@ -578,7 +578,7 @@ describe("when to send", () => {
     expect((await r.person.listPushDevices()).devices[0]!.failed).toBeUndefined();
   });
 
-  test("N1: a brand-new subscription's early 410 is tried again within seconds, so a test right after turning on arrives", async () => {
+  test("a brand-new subscription's early 410 is tried again within seconds, so a test right after turning on arrives", async () => {
     const r = rig();
     const fresh = await r.device();
     // FCM answers 410 for a few seconds after Chrome subscribes.
@@ -596,7 +596,7 @@ describe("when to send", () => {
     expect((await r.person.listPushDevices()).devices[0]!.failed).toBe(true);
   });
 
-  test("N1: a new subscription still gone after the quick tries is marked failed", async () => {
+  test("a new subscription still gone after the quick tries is marked failed", async () => {
     const r = rig();
     const dead = await r.device();
     r.service.answer(dead.endpoint, 410, 404, 410, 410);
@@ -605,7 +605,7 @@ describe("when to send", () => {
     expect((await r.person.listPushDevices()).devices[0]!.failed).toBe(true);
   });
 
-  test("N1: a 429 or 5xx is tried again later, not at once", async () => {
+  test("a 429 or 5xx is tried again later, not at once", async () => {
     const r = rig();
     const busy = await r.device();
     r.service.answer(busy.endpoint, 503, 429);
@@ -625,7 +625,7 @@ describe("when to send", () => {
     expect(r.app.nextTick()).toBeNull();
   });
 
-  test("N2: a restart neither repeats a notification nor loses one waiting for the gap", async () => {
+  test("a restart neither repeats a notification nor loses one waiting for the gap", async () => {
     const sql = memorySql();
     const clock = { at: Date.parse("2026-11-28T09:00:00.000Z") };
     const before = rig({ sql, clock });
@@ -665,7 +665,7 @@ describe("when to send", () => {
 });
 
 describe("delivery after a change", () => {
-  test("N1: a notification is decided inside the request, and the host is told it is due now", async () => {
+  test("a notification is decided inside the request, and the host is told it is due now", async () => {
     const r = rig();
     await r.device();
     const before = r.scheduled;
@@ -679,7 +679,7 @@ describe("delivery after a change", () => {
     expect(r.service.received).toHaveLength(1);
   });
 
-  test("N1: at a host that restarts after the ask and again after a failed send, the notification still arrives on the retry, and is not stale", async () => {
+  test("at a host that restarts after the ask and again after a failed send, the notification still arrives on the retry, and is not stale", async () => {
     const sql = memorySql();
     const clock = { at: Date.parse("2026-11-28T09:00:00.000Z") };
     const service = pushService();
@@ -716,7 +716,7 @@ describe("delivery after a change", () => {
     ]);
   });
 
-  test("N1: a push service that never answers is given up on in time, and holds back nothing after it", async () => {
+  test("a push service that never answers is given up on in time, and holds back nothing after it", async () => {
     const r = rig({ timeoutMs: 20 });
     const { endpoint } = await r.device();
     r.service.answer(endpoint, 0);
@@ -734,7 +734,7 @@ describe("delivery after a change", () => {
     expect(r.service.to(endpoint).map((m) => m.payload.body)).toEqual(["Next? (under a minute)"]);
   });
 
-  test("N2: an ask answered before its retry is not sent: nothing stale goes out", async () => {
+  test("an ask answered before its retry is not sent: nothing stale goes out", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     r.service.answer(endpoint, 503);
@@ -749,7 +749,7 @@ describe("delivery after a change", () => {
     expect(last).toMatchObject({ kind: "queue", outcome: "nothing", attempt: 2, asks: 0 });
   });
 
-  test('N2: a retry and the end of a "not now" share the one alarm, and neither is lost', async () => {
+  test('a retry and the end of a "not now" share the one alarm, and neither is lost', async () => {
     const r = rig();
     const { endpoint } = await r.device();
     const later = await r.ask("Later?", "a");
@@ -784,7 +784,7 @@ describe("delivery after a change", () => {
 });
 
 describe("the notification log", () => {
-  test("N1: it says why each notification was or was not sent, newest first, and only to admin", async () => {
+  test("it says why each notification was or was not sent, newest first, and only to admin", async () => {
     const r = rig();
     // No device yet.
     await r.ask("Nobody?", "a");
@@ -847,7 +847,7 @@ describe("the notification log", () => {
     expect((await r.person.pushLog({ limit: 2 })).entries).toHaveLength(2);
   });
 
-  test("N1: it keeps the newest 200 lines", async () => {
+  test("it keeps the newest 200 lines", async () => {
     const r = rig();
     await r.device();
     for (let i = 0; i < 205; i++) await r.person.testPush({});
@@ -859,7 +859,7 @@ describe("the notification log", () => {
 });
 
 describe("someone at the page", () => {
-  test("N2: an ask held back while someone seemed to be looking is due when their presence lapses, unused", async () => {
+  test("an ask held back while someone seemed to be looking is due when their presence lapses, unused", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     // A beat at 09:00 is believed until 09:01:15.
@@ -883,7 +883,7 @@ describe("someone at the page", () => {
     expect(r.service.to(endpoint)).toHaveLength(1);
   });
 
-  test("N2: closing the page right after an ask arrived makes it due at once", async () => {
+  test("closing the page right after an ask arrived makes it due at once", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     r.watching.answer = true;
@@ -899,7 +899,7 @@ describe("someone at the page", () => {
     expect(r.service.to(endpoint)).toHaveLength(1);
   });
 
-  test('N2: an "away" beat reports the last input, so an ask seen before leaving stays seen', async () => {
+  test('an "away" beat reports the last input, so an ask seen before leaving stays seen', async () => {
     const r = rig();
     const { endpoint } = await r.device();
     r.watching.answer = true;
@@ -923,7 +923,7 @@ describe("someone at the page", () => {
     expect(r.service.received[0]!.payload.title).toBe("2 asks are waiting");
   });
 
-  test("N2: one held back and then answered is not sent when presence ends", async () => {
+  test("one held back and then answered is not sent when presence ends", async () => {
     const r = rig();
     await r.device();
     r.watching.answer = true;
@@ -939,7 +939,7 @@ describe("someone at the page", () => {
     expect(r.service.received).toHaveLength(0);
   });
 
-  test("N2: one held back is due again only after the gap", async () => {
+  test("one held back is due again only after the gap", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     await r.ask("First?");
@@ -961,7 +961,7 @@ describe("someone at the page", () => {
     expect(r.service.to(endpoint)).toHaveLength(2);
   });
 
-  test("N2: the log names the device that was in use", async () => {
+  test("the log names the device that was in use", async () => {
     const r = rig();
     await r.device();
     r.watching.answer = true;
@@ -971,7 +971,7 @@ describe("someone at the page", () => {
     expect(entry).toMatchObject({ outcome: "looking", viewer: "Chrome on Linux", asks: 1 });
   });
 
-  test("N2: the device list says which devices are in use right now", async () => {
+  test("the device list says which devices are in use right now", async () => {
     const r = rig();
     await r.device(r.person, "Phone");
     expect((await r.person.listPushDevices()).looking).toEqual([]);
@@ -991,7 +991,7 @@ describe("project icons on notifications", () => {
     return (await r.person.setProjectIcon({ project, blob })).icon!.url;
   }
 
-  test("J9: a message about one project carries its icon; one about several carries none", async () => {
+  test("a message about one project carries its icon; one about several carries none", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     const icon = await withIcon(r, "game");
@@ -1004,7 +1004,7 @@ describe("project icons on notifications", () => {
     expect(r.service.to(endpoint).at(-1)!.payload.icon).toBeUndefined();
   });
 
-  test("J9: a retry carries the icon of the window as it is when it goes", async () => {
+  test("a retry carries the icon of the window as it is when it goes", async () => {
     const one = rig();
     const first = await one.device();
     one.service.answer(first.endpoint, 503);

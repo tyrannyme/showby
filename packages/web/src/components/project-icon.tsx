@@ -1,4 +1,4 @@
-// A project's icon (J9), wherever the project is named: its picture when it
+// A project's icon, wherever the project is named: its picture when it
 // has one, else a neutral tile with its initial, the same size. Shown only
 // through <img>, never fetched and inlined, so an SVG icon cannot run.
 import { cn } from "cn";

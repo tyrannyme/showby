@@ -12,21 +12,21 @@ const manifest: PluginManifest = {
   panels: [{ id: "side", name: "Side", slot: "queue.side" }],
 };
 
-test("X1: definePlugin is optional sugar: the plain object is the same module", () => {
+test("definePlugin is optional sugar: the plain object is the same module", () => {
   const plain = { controls: { rate: () => {} }, panels: { side: () => {} } };
   expect(definePlugin(plain)).toBe(plain);
   expect(toPluginModule({ default: plain })).toBe(plain);
   expect(moduleProblems(manifest, toPluginModule({ default: plain }))).toEqual([]);
 });
 
-test("X1: a plugin kind is named after its plugin", () => {
+test("a plugin kind is named after its plugin", () => {
   expect(fullKind("tools", "doc")).toBe("tools/doc");
   expect(splitKind("tools/doc")).toEqual({ pluginId: "tools", name: "doc" });
   expect(splitKind("clip")).toBeUndefined();
   expect(splitKind("/doc")).toBeUndefined();
 });
 
-test("X6: problems with a module are named in plain words", () => {
+test("problems with a module are named in plain words", () => {
   expect(moduleProblems(manifest, null)).toEqual([
     'The module of "tools" exports no plugin object.',
   ]);

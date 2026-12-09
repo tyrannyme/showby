@@ -1,4 +1,4 @@
-// Settings, Empty queue (T3): the person chooses a backdrop for each scheme,
+// Settings, Empty queue: the person chooses a backdrop for each scheme,
 // sees it at the real proportions of the empty area with the words over it,
 // sets how it is shown, and writes their own words.
 import {

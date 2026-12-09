@@ -114,7 +114,7 @@ async function lastLog(): Promise<{ outcome: string; viewer?: string }> {
 let lane = 0;
 const next = () => ask(`lane-${++lane}`);
 
-test("N2: a page in use holds the queue's notification back, and the log names its device", async () => {
+test("a page in use holds the queue's notification back, and the log names its device", async () => {
   await fresh();
   const ws = await page();
   beat(ws, "here");
@@ -132,7 +132,7 @@ test("N2: a page in use holds the queue's notification back, and the log names i
   expect(sent).toEqual([]);
 });
 
-test("N2: an open page that sends no beats is not looking", async () => {
+test("an open page that sends no beats is not looking", async () => {
   await fresh();
   const ws = await page();
   await next();
@@ -141,7 +141,7 @@ test("N2: an open page that sends no beats is not looking", async () => {
   ws.close();
 });
 
-test("N2: a page whose last input is past the idle limit is not looking", async () => {
+test("a page whose last input is past the idle limit is not looking", async () => {
   await fresh();
   const ws = await page();
   beat(ws, "here", 3_500);
@@ -152,7 +152,7 @@ test("N2: a page whose last input is past the idle limit is not looking", async 
   ws.close();
 });
 
-test('N2: "away" (the window lost focus or the page was hidden) ends presence at once', async () => {
+test('"away" (the window lost focus or the page was hidden) ends presence at once', async () => {
   await fresh();
   const ws = await page();
   beat(ws, "here");
@@ -164,7 +164,7 @@ test('N2: "away" (the window lost focus or the page was hidden) ends presence at
   ws.close();
 });
 
-test("N2: an ask held back for a page whose beats stop is sent when the presence lapses", async () => {
+test("an ask held back for a page whose beats stop is sent when the presence lapses", async () => {
   await fresh();
   const ws = await page();
   beat(ws, "here");
@@ -178,7 +178,7 @@ test("N2: an ask held back for a page whose beats stop is sent when the presence
   ws.close();
 });
 
-test("N2: the waker's socket never holds a notification back, even if it beats", async () => {
+test("the waker's socket never holds a notification back, even if it beats", async () => {
   await fresh();
   const waker = await openSocket({});
   beat(waker, "here");
@@ -189,7 +189,7 @@ test("N2: the waker's socket never holds a notification back, even if it beats",
   waker.close();
 });
 
-test("N2: the device list says which devices are in use", async () => {
+test("the device list says which devices are in use", async () => {
   await fresh();
   const ws = await page();
   expect(((await post("listPushDevices")) as { looking: unknown[] }).looking).toEqual([]);

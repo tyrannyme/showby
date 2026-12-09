@@ -1,6 +1,6 @@
 # notify
 
-An outside program (X4). It follows Showby's feed and posts a short message to a webhook when an ask enters the queue: when it is created open, or when a reviewer releases it. It uses only `fetch`, so it runs on Bun as it is and ports to any language that speaks HTTP.
+An outside program. It follows Showby's feed and posts a short message to a webhook when an ask enters the queue: when it is created open, or when a reviewer releases it. It uses only `fetch`, so it runs on Bun as it is and ports to any language that speaks HTTP.
 
 ```sh
 showby token new notify --scope watch          # prints the token once

@@ -1,4 +1,4 @@
-// The browser tab shows what waits for the person (N5): the icon gets a dot
+// The browser tab shows what waits for the person: the icon gets a dot
 // and the title a count, "(3) Showby", from the same count as the app icon's
 // badge and notifications (badgeCount), so they never disagree.
 //

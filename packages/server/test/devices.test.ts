@@ -92,8 +92,8 @@ function secretOf(url: string): string {
   return url.slice(url.indexOf("#") + 1);
 }
 
-describe("pasting a token (D5)", () => {
-  test("D5: pasting a token makes a session, and the cookie holds its secret, never the token", async () => {
+describe("pasting a token", () => {
+  test("pasting a token makes a session, and the cookie holds its secret, never the token", async () => {
     const r = rig();
     const phone = r.browser({ agent: PHONE });
     const me = await phone.client.signIn(PERSON_TOKEN);
@@ -106,7 +106,7 @@ describe("pasting a token (D5)", () => {
     expect(sessions).toMatchObject([{ label: "Chrome on Android", via: "token" }]);
   });
 
-  test("D5: a bearer token keeps working and never becomes a session", async () => {
+  test("a bearer token keeps working and never becomes a session", async () => {
     const r = rig();
     const me = await r.person.me();
     expect(me.session).toBeUndefined();
@@ -114,7 +114,7 @@ describe("pasting a token (D5)", () => {
     expect((await r.person.listSessions()).sessions).toEqual([]);
   });
 
-  test("D5: a token made with createToken signs in with its own scopes and lane", async () => {
+  test("a token made with createToken signs in with its own scopes and lane", async () => {
     const r = rig();
     const { secret } = await r.person.createToken({
       name: "agent",
@@ -126,7 +126,7 @@ describe("pasting a token (D5)", () => {
     expect(me).toMatchObject({ scopes: ["ask"], lane: "repo/*", session: { label: "Laptop" } });
   });
 
-  test("D5: an old cookie that holds a token works once, and is replaced by a session", async () => {
+  test("an old cookie that holds a token works once, and is replaced by a session", async () => {
     const r = rig();
     const old = r.browser({ cookie: PERSON_TOKEN });
     const me = await old.client.me();
@@ -137,7 +137,7 @@ describe("pasting a token (D5)", () => {
     expect((await r.person.listSessions()).sessions).toHaveLength(1);
   });
 
-  test("D5: a session unused for 90 days no longer works; one in use keeps going", async () => {
+  test("a session unused for 90 days no longer works; one in use keeps going", async () => {
     const r = rig();
     const used = r.browser();
     const idle = r.browser();
@@ -151,7 +151,7 @@ describe("pasting a token (D5)", () => {
     expect((await refused(idle.client.me())).code).toBe("unauthorized");
   });
 
-  test("D5: signing out ends the session, not just the cookie", async () => {
+  test("signing out ends the session, not just the cookie", async () => {
     const r = rig();
     const page = r.browser();
     await page.client.signIn(PERSON_TOKEN);
@@ -162,7 +162,7 @@ describe("pasting a token (D5)", () => {
     expect((await refused(replay.client.me())).code).toBe("unauthorized");
   });
 
-  test("D5: revoking a token ends the sessions made from it, and what they paired", async () => {
+  test("revoking a token ends the sessions made from it, and what they paired", async () => {
     const r = rig();
     const { token, secret } = await r.person.createToken({ name: "tablet", scopes: ["answer"] });
     const tablet = r.browser();
@@ -179,7 +179,7 @@ describe("pasting a token (D5)", () => {
     );
   });
 
-  test("D5: a new person token ends everything made from the old one, tokens included", async () => {
+  test("a new person token ends everything made from the old one, tokens included", async () => {
     const shared = { sql: memorySql(), clock: { at: Date.parse("2026-11-28T09:00:00.000Z") } };
     const before = rig({}, shared);
     const page = before.browser();
@@ -198,8 +198,8 @@ describe("pasting a token (D5)", () => {
   });
 });
 
-describe("signed-in devices (D4)", () => {
-  test("D4: each device is listed by name and can be signed out from another", async () => {
+describe("signed-in devices", () => {
+  test("each device is listed by name and can be signed out from another", async () => {
     const r = rig();
     const laptop = r.browser({
       agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) Firefox/140.0",
@@ -220,7 +220,7 @@ describe("signed-in devices (D4)", () => {
     expect((await laptop.client.listSessions()).sessions).toHaveLength(1);
   });
 
-  test("D4: a device without admin may see and end only its own session, and rename itself", async () => {
+  test("a device without admin may see and end only its own session, and rename itself", async () => {
     const r = rig();
     const { secret } = await r.person.createToken({ name: "reviewer", scopes: ["review"] });
     const mine = r.browser();
@@ -248,7 +248,7 @@ describe("signed-in devices (D4)", () => {
     expect((await refused(mine.client.me())).code).toBe("unauthorized");
   });
 
-  test("D4: an ask-only session may not rename itself", async () => {
+  test("an ask-only session may not rename itself", async () => {
     const r = rig();
     const { secret } = await r.person.createToken({ name: "agent", scopes: ["ask"] });
     const page = r.browser();
@@ -257,8 +257,8 @@ describe("signed-in devices (D4)", () => {
   });
 });
 
-describe("sign-in links and short codes (D1, D3)", () => {
-  test("D1: the terminal makes a link and a code; a new device opens the link and is signed in", async () => {
+describe("sign-in links and short codes", () => {
+  test("the terminal makes a link and a code; a new device opens the link and is signed in", async () => {
     const r = rig();
     const pairing = await r.person.startPairing({ label: "Phone" });
     expect(pairing.url).toMatch(/^https:\/\/showby\.example\/pair#[A-Za-z0-9_-]{32}$/);
@@ -273,7 +273,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect((await r.person.listSessions()).sessions[0]).toMatchObject({ via: "pairing" });
   });
 
-  test("D1: a device signed in on the page makes a code, and another types it", async () => {
+  test("a device signed in on the page makes a code, and another types it", async () => {
     const r = rig();
     const laptop = r.browser();
     await laptop.client.signIn(PERSON_TOKEN);
@@ -285,7 +285,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect(me).toMatchObject({ scopes: ["answer"], session: { label: "My phone" } });
   });
 
-  test("D1: the event records the pairing, with its label and scopes and no secret", async () => {
+  test("the event records the pairing, with its label and scopes and no secret", async () => {
     const r = rig();
     const pairing = await r.person.startPairing();
     await r.browser().client.pair({ code: pairing.code });
@@ -301,7 +301,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect(text).not.toContain(pairing.code);
   });
 
-  test("D3: a link works once, and using it spends the code too", async () => {
+  test("a link works once, and using it spends the code too", async () => {
     const r = rig();
     const pairing = await r.person.startPairing();
     await r.browser().client.pair({ secret: secretOf(pairing.url) });
@@ -311,7 +311,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect(code.message).toBe(again.message);
   });
 
-  test("D3: a code works once, and using it spends the link too", async () => {
+  test("a code works once, and using it spends the link too", async () => {
     const r = rig();
     const pairing = await r.person.startPairing();
     await r.browser().client.pair({ code: pairing.code });
@@ -323,7 +323,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     );
   });
 
-  test("D3: a link and a code last 10 minutes", async () => {
+  test("a link and a code last 10 minutes", async () => {
     const r = rig();
     const pairing = await r.person.startPairing();
     r.advance(10 * 60 + 1);
@@ -338,7 +338,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect((await r.browser().client.pair({ code: fresh.code })).scopes).toContain("answer");
   });
 
-  test("D3: a wrong, an expired, a spent and a voided code are answered alike", async () => {
+  test("a wrong, an expired, a spent and a voided code are answered alike", async () => {
     const r = rig();
     const answers: string[] = [];
     const answer = async (code: string) => {
@@ -360,7 +360,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect(answers[0]).toContain("did not work");
   });
 
-  test("D3: after 8 wrong codes from anyone, every outstanding code is void, but links still work", async () => {
+  test("after 8 wrong codes from anyone, every outstanding code is void, but links still work", async () => {
     const r = rig();
     const laptop = r.browser();
     await laptop.client.signIn(PERSON_TOKEN);
@@ -385,7 +385,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect(r.count("pairing_failures")).toBe(2);
   });
 
-  test("D3: 7 wrong codes leave a code working, and old failures stop counting", async () => {
+  test("7 wrong codes leave a code working, and old failures stop counting", async () => {
     const r = rig();
     await r.person.startPairing();
     for (let i = 0; i < 7; i++) await refused(r.browser().client.pair({ code: "AAAA-AAAA" }));
@@ -397,7 +397,7 @@ describe("sign-in links and short codes (D1, D3)", () => {
     expect((await r.browser().client.pair({ code: later.code })).scopes).toContain("answer");
   });
 
-  test("D3: a new pairing from the same caller replaces its unused one", async () => {
+  test("a new pairing from the same caller replaces its unused one", async () => {
     const r = rig();
     const first = await r.person.startPairing();
     const second = await r.person.startPairing();
@@ -496,13 +496,13 @@ async function register(page: { client: ShowbyClient }, algorithm: Algorithm) {
   return { key, passkey };
 }
 
-describe("passkeys (D2)", () => {
+describe("passkeys", () => {
   for (const [name, algorithm] of [
     ["ES256", -7],
     ["RS256", -257],
     ["Ed25519", -8],
   ] as const) {
-    test(`D2: a ${name} passkey is added, then signs a new browser in with no secret typed`, async () => {
+    test(`a ${name} passkey is added, then signs a new browser in with no secret typed`, async () => {
       const r = rig();
       const page = await signedInPerson(r);
       const { key, passkey } = await register(page, algorithm);
@@ -530,7 +530,7 @@ describe("passkeys (D2)", () => {
     });
   }
 
-  test("D2: the creation options ask for a discoverable, verified credential and exclude the ones stored", async () => {
+  test("the creation options ask for a discoverable, verified credential and exclude the ones stored", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     const { key } = await register(page, -7);
@@ -549,7 +549,7 @@ describe("passkeys (D2)", () => {
     expect(options.user.id).toBe((await page.client.passkeyRegisterOptions()).user.id);
   });
 
-  test("D2: registering refuses a wrong origin, rp hash, flag, challenge or credential id", async () => {
+  test("registering refuses a wrong origin, rp hash, flag, challenge or credential id", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     const key = await softAuthenticator(-7);
@@ -582,7 +582,7 @@ describe("passkeys (D2)", () => {
     ).toBe("invalid");
   });
 
-  test("D2: adding a passkey needs a person-level caller, and grants only its scopes", async () => {
+  test("adding a passkey needs a person-level caller, and grants only its scopes", async () => {
     const r = rig();
     const agent = await r.person.createToken({ name: "agent", scopes: ["ask", "watch"] });
     const agentPage = r.browser();
@@ -604,7 +604,7 @@ describe("passkeys (D2)", () => {
     expect((await refused(fresh.client.me())).code).toBe("unauthorized");
   });
 
-  test("D2: signing in refuses every tampered assertion, and each failure reads the same", async () => {
+  test("signing in refuses every tampered assertion, and each failure reads the same", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     const { key } = await register(page, -7);
@@ -639,7 +639,7 @@ describe("passkeys (D2)", () => {
     await fresh.client.passkeySignIn(await key.sign(await fresh.client.passkeyOptions(), PAGE));
   });
 
-  test("D2: a challenge is spent by its first use, and runs out after five minutes", async () => {
+  test("a challenge is spent by its first use, and runs out after five minutes", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     const { key } = await register(page, -7);
@@ -655,7 +655,7 @@ describe("passkeys (D2)", () => {
     );
   });
 
-  test("D2: a sign counter that goes backwards is refused", async () => {
+  test("a sign counter that goes backwards is refused", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     const { key } = await register(page, -7);
@@ -678,7 +678,7 @@ describe("passkeys (D2)", () => {
     await cloned.client.passkeySignIn(await key.sign(higher, PAGE, { counter: 12 }));
   });
 
-  test("D2: a passkey whose counter stays at zero keeps working", async () => {
+  test("a passkey whose counter stays at zero keeps working", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     const { key } = await register(page, -8);
@@ -689,7 +689,7 @@ describe("passkeys (D2)", () => {
     }
   });
 
-  test("D2: removing a passkey signs out the devices that used it", async () => {
+  test("removing a passkey signs out the devices that used it", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     const { key, passkey } = await register(page, -7);
@@ -725,7 +725,7 @@ describe("passkeys (D2)", () => {
     expect(r.count("spent_challenges")).toBe(spent + 1);
   });
 
-  test("D2: a stranger's assertions for credentials that do not exist write nothing", async () => {
+  test("a stranger's assertions for credentials that do not exist write nothing", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     await register(page, -7);
@@ -740,7 +740,7 @@ describe("passkeys (D2)", () => {
     expect(changes()).toBe(before);
   });
 
-  test("D2: a challenge this server did not make, or made for registering, does not sign in", async () => {
+  test("a challenge this server did not make, or made for registering, does not sign in", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     const { key } = await register(page, -7);
@@ -758,7 +758,7 @@ describe("passkeys (D2)", () => {
     expect((await tryWith(toBase64url(bytes))).code).toBe("unauthorized");
   });
 
-  test("D2: a passkey works only at the exact origin it was added at", async () => {
+  test("a passkey works only at the exact origin it was added at", async () => {
     const r = rig();
     const page = await signedInPerson(r);
     const { key } = await register(page, -7);
@@ -779,7 +779,7 @@ describe("passkeys (D2)", () => {
     expect(((await forwarded.json()) as { rpId: string }).rpId).toBe("showby.example");
   });
 
-  test("D2: with SHOWBY_ORIGIN set, a passkey added at another origin does not sign in", async () => {
+  test("with SHOWBY_ORIGIN set, a passkey added at another origin does not sign in", async () => {
     const shared = { sql: memorySql(), clock: { at: Date.parse("2026-11-28T09:00:00.000Z") } };
     const before = rig({}, shared);
     const page = await signedInPerson(before);
@@ -797,7 +797,7 @@ describe("passkeys (D2)", () => {
   });
 });
 
-describe("project limits carry over (D1, D2, D5)", () => {
+describe("project limits carry over", () => {
   const PNG = new Uint8Array([
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
     0, 0, 0, 1, 8, 6, 0, 0, 0,
@@ -815,7 +815,7 @@ describe("project limits carry over (D1, D2, D5)", () => {
     return { sha, open: open.ask.id, answered: answered.ask.id, letter: letters[0]!.id };
   }
 
-  test("D5: a session from a project-limited token is limited the same way, and cannot reach another project", async () => {
+  test("a session from a project-limited token is limited the same way, and cannot reach another project", async () => {
     const r = rig();
     const other = await otherProject(r);
     const { secret } = await r.person.createToken({
@@ -867,7 +867,7 @@ describe("project limits carry over (D1, D2, D5)", () => {
     expect((await r.person.inbox({ project: "other", lane: "main" })).letters).toHaveLength(1);
   });
 
-  test("D1: a pairing passes the project limit on, from a session or a bearer token", async () => {
+  test("a pairing passes the project limit on, from a session or a bearer token", async () => {
     const r = rig();
     const { secret } = await r.person.createToken({
       name: "game reviewer",
@@ -891,7 +891,7 @@ describe("project limits carry over (D1, D2, D5)", () => {
     expect(events.filter((event) => event.type === "device.paired")).toHaveLength(2);
   });
 
-  test("D2: a passkey added by a project-limited session grants no more", async () => {
+  test("a passkey added by a project-limited session grants no more", async () => {
     const r = rig();
     await otherProject(r);
     const { secret } = await r.person.createToken({
@@ -931,7 +931,7 @@ async function passkeySession(
 }
 
 describe("what ends with its maker", () => {
-  test("D2: a passkey added from a passkey session ends when that first passkey is removed", async () => {
+  test("a passkey added from a passkey session ends when that first passkey is removed", async () => {
     const r = rig();
     const person = await signedInPerson(r);
     const { key: a, passkey: first } = await register(person, -7);
@@ -950,7 +950,7 @@ describe("what ends with its maker", () => {
     expect(await isSignedIn(person)).toBe(true);
   });
 
-  test("D4: revoking a token ends a chain four levels deep: session, paired device, passkey, its session and its pairing", async () => {
+  test("revoking a token ends a chain four levels deep: session, paired device, passkey, its session and its pairing", async () => {
     const r = rig();
     const { token, secret } = await r.person.createToken({
       name: "t",
@@ -975,7 +975,7 @@ describe("what ends with its maker", () => {
     expect(await isSignedIn(person)).toBe(true);
   });
 
-  test("D4: signing out the laptop leaves the phone paired from it, and its passkey, working; the laptop stays listed as left", async () => {
+  test("signing out the laptop leaves the phone paired from it, and its passkey, working; the laptop stays listed as left", async () => {
     const r = rig();
     const { token, secret } = await r.person.createToken({
       name: "laptop token",
@@ -1023,7 +1023,7 @@ describe("what ends with its maker", () => {
     expect((await r.person.listSessions()).sessions).toEqual([]);
   });
 
-  test("D4: a device that signed itself out cannot reach the devices it made, and is not listed once nothing hangs from it", async () => {
+  test("a device that signed itself out cannot reach the devices it made, and is not listed once nothing hangs from it", async () => {
     const r = rig();
     const root = await signedInPerson(r);
     const middle = r.browser();
@@ -1049,7 +1049,7 @@ describe("what ends with its maker", () => {
     expect((await r.person.listSessions()).sessions.map((each) => each.id)).not.toContain(middleId);
   });
 
-  test("D4: a lapsed parent never makes a live child unusable, and throwing it out ends the child", async () => {
+  test("a lapsed parent never makes a live child unusable, and throwing it out ends the child", async () => {
     const r = rig();
     const { secret } = await r.person.createToken({ name: "t", scopes: ["answer", "admin"] });
     const laptop = r.browser();
@@ -1086,7 +1086,7 @@ describe("what ends with its maker", () => {
     expect((await r.person.listPasskeys()).passkeys).toEqual([]);
   });
 
-  test("D4: throwing out a device that already left ends what it planted (sequence A)", async () => {
+  test("throwing out a device that already left ends what it planted (sequence A)", async () => {
     const r = rig();
     const stolen = r.browser();
     const stolenId = (await stolen.client.signIn(PERSON_TOKEN, "Laptop")).session!.id;
@@ -1118,7 +1118,7 @@ describe("what ends with its maker", () => {
     );
   });
 
-  test("D4: throwing out a middle device ends what it made, but not its siblings or its maker", async () => {
+  test("throwing out a middle device ends what it made, but not its siblings or its maker", async () => {
     const r = rig();
     const root = await signedInPerson(r);
     const middle = r.browser();
@@ -1145,7 +1145,7 @@ describe("what ends with its maker", () => {
     );
   });
 
-  test("D4: a stolen device that is thrown out keeps no way in: not its passkey, not what it paired", async () => {
+  test("a stolen device that is thrown out keeps no way in: not its passkey, not what it paired", async () => {
     const r = rig();
     const owner = await signedInPerson(r);
     const stolen = r.browser();
@@ -1167,7 +1167,7 @@ describe("what ends with its maker", () => {
     );
   });
 
-  test("D4: ending a leaf first, then the root, leaves nothing behind", async () => {
+  test("ending a leaf first, then the root, leaves nothing behind", async () => {
     const r = rig();
     const root = await signedInPerson(r);
     const { key, passkey } = await register(root, -7);
@@ -1185,7 +1185,7 @@ describe("what ends with its maker", () => {
     expect((await r.person.listSessions()).sessions).toEqual([]);
   });
 
-  test("D4: a new person token ends a passkey chain made from the old one", async () => {
+  test("a new person token ends a passkey chain made from the old one", async () => {
     const shared = { sql: memorySql(), clock: { at: Date.parse("2026-11-28T09:00:00.000Z") } };
     const before = rig({}, shared);
     const root = await signedInPerson(before);
@@ -1200,7 +1200,7 @@ describe("what ends with its maker", () => {
 });
 
 describe("bounds on sessions", () => {
-  test("D5: an ask-only token cannot pair, and a 21st device from one maker is refused without signing any out", async () => {
+  test("an ask-only token cannot pair, and a 21st device from one maker is refused without signing any out", async () => {
     const r = rig();
     const { secret } = await r.person.createToken({ name: "agent", scopes: ["ask"], lane: "a/*" });
     const agent = createClient({ baseUrl: PAGE, token: secret, fetch: appFetch(r.app) });
@@ -1217,7 +1217,7 @@ describe("bounds on sessions", () => {
     expect(await isSignedIn(first)).toBe(true);
   });
 
-  test("D5: a chain may be 6 devices deep; the 7th is refused", async () => {
+  test("a chain may be 6 devices deep; the 7th is refused", async () => {
     const r = rig();
     let maker = await signedInPerson(r);
     for (let depth = 2; depth <= 6; depth++) {
@@ -1230,7 +1230,7 @@ describe("bounds on sessions", () => {
     expect(refusal.message).toContain("a chain may be 6 long");
   });
 
-  test("D5: the whole copy holds at most 200 signed-in devices, and refuses the next, but never the person token", async () => {
+  test("the whole copy holds at most 200 signed-in devices, and refuses the next, but never the person token", async () => {
     const r = rig();
     for (let t = 0; t < 10; t++) {
       const { secret } = await r.person.createToken({ name: `t${t}`, scopes: ["answer"] });
@@ -1243,7 +1243,7 @@ describe("bounds on sessions", () => {
     expect((await r.browser().client.signIn(PERSON_TOKEN)).scopes).toContain("admin");
   });
 
-  test("D5: the same old token cookie within a minute gets the same session, not another", async () => {
+  test("the same old token cookie within a minute gets the same session, not another", async () => {
     const r = rig();
     const { secret } = await r.person.createToken({ name: "old", scopes: ["review"] });
     const cookies = new Set<string>();
@@ -1280,7 +1280,7 @@ function subscribe(page: { client: ShowbyClient }, n: number) {
 }
 
 describe("tokens and what a device leaves behind (third review)", () => {
-  test("D4: a token a stolen device made ends when the device is thrown out, and cannot hold more than the device held", async () => {
+  test("a token a stolen device made ends when the device is thrown out, and cannot hold more than the device held", async () => {
     const r = rig();
     const { phone, phoneId } = await laptopAndPhone(r);
     expect(
@@ -1313,7 +1313,7 @@ describe("tokens and what a device leaves behind (third review)", () => {
     expect((await r.person.listTokens()).tokens.map((each) => each.id)).not.toContain(token.id);
   });
 
-  test("D4: a project-limited session makes only project-limited tokens", async () => {
+  test("a project-limited session makes only project-limited tokens", async () => {
     const r = rig();
     const limited = await r.person.createToken({
       name: "game",
@@ -1333,7 +1333,7 @@ describe("tokens and what a device leaves behind (third review)", () => {
     ).toBe("forbidden");
   });
 
-  test("D5: at the copy's limit the person token still signs in, and so does the person's passkey; throwing the device out frees it all (fill and fill2)", async () => {
+  test("at the copy's limit the person token still signs in, and so does the person's passkey; throwing the device out frees it all (fill and fill2)", async () => {
     const r = rig();
     const laptop = await signedInPerson(r);
     const { key } = await register(laptop, -7);
@@ -1376,7 +1376,7 @@ describe("tokens and what a device leaves behind (third review)", () => {
     expect((await r.browser().client.signIn(secret)).scopes).toEqual(["watch"]);
   });
 
-  test("D5: one maker's pairings never push out another's; past 20 waiting a new one is refused", async () => {
+  test("one maker's pairings never push out another's; past 20 waiting a new one is refused", async () => {
     const r = rig();
     const mine = await signedInPerson(r);
     const kept = await mine.client.startPairing();
@@ -1393,7 +1393,7 @@ describe("tokens and what a device leaves behind (third review)", () => {
     expect((await r.browser().client.pair({ code: kept.code })).scopes).toContain("answer");
   });
 
-  test("D2: a passkey that could never sign in, at the deepest level, is refused when added", async () => {
+  test("a passkey that could never sign in, at the deepest level, is refused when added", async () => {
     const r = rig();
     let maker = await signedInPerson(r);
     for (let depth = 2; depth <= 5; depth++) {
@@ -1408,7 +1408,7 @@ describe("tokens and what a device leaves behind (third review)", () => {
     expect(refusal.message).toContain("could never sign in");
   });
 
-  test("D5: an old token cookie that cannot be exchanged at a limit is signed out, not a conflict", async () => {
+  test("an old token cookie that cannot be exchanged at a limit is signed out, not a conflict", async () => {
     const r = rig();
     const { secret } = await r.person.createToken({ name: "old", scopes: ["review"] });
     for (let i = 0; i < 20; i++) await r.browser().client.signIn(secret);
@@ -1422,7 +1422,7 @@ describe("tokens and what a device leaves behind (third review)", () => {
     expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
   });
 
-  test("D4: a push subscription ends with the session that made it, when it leaves or is thrown out", async () => {
+  test("a push subscription ends with the session that made it, when it leaves or is thrown out", async () => {
     const r = rig();
     const leaving = await signedInPerson(r);
     await subscribe(leaving, 1);
@@ -1434,7 +1434,7 @@ describe("tokens and what a device leaves behind (third review)", () => {
     expect((await r.person.listPushDevices()).devices).toEqual([]);
   });
 
-  test("D4: throwing a device out switches off the plugins it installed or changed; leaving does not", async () => {
+  test("throwing a device out switches off the plugins it installed or changed; leaving does not", async () => {
     const r = rig();
     const { phone, phoneId } = await laptopAndPhone(r);
     const manifest = { id: "spy", name: "Spy", version: "1.0.0" };
@@ -1460,7 +1460,7 @@ describe("tokens and what a device leaves behind (third review)", () => {
     ).toBe(true);
   });
 
-  test("D4: a settings change records who made it", async () => {
+  test("a settings change records who made it", async () => {
     const r = rig();
     const { phone, phoneId } = await laptopAndPhone(r);
     await phone.client.putSettings({ notNowMinutes: 45 });
@@ -1482,7 +1482,7 @@ describe("the security of signing in", () => {
     ],
   ] as const;
 
-  test("W6: the closed state refuses the three new routes", async () => {
+  test("the closed state refuses the three new routes", async () => {
     const r = rig({ personToken: undefined });
     for (const [path, body] of ROUTES) {
       const response = await r.app.fetch(

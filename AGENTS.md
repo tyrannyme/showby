@@ -36,7 +36,6 @@ bun test
 - **No one-shot package runners.** Do not use `bunx`, `npx` or `pnpm dlx`. Add a tool as a dev dependency and run it from a package script.
 - **The core stays pure.** `packages/core` and `packages/protocol` import nothing from Bun, Node or Cloudflare, so the same rules run on every host.
 - **One way in.** Everything talks to Showby through the operations in `packages/protocol`. Do not add a second path to the data.
-- **Tests carry requirement ids.** A test that covers a product requirement starts its name with the id, such as `A3: a fifth ask from one lane is refused`.
 - **shadcn uses Base UI.** Add components with `bun run --filter @showby/web shadcn add <name>`; the style is `base-nova`.
 - **Internal packages ship source.** They export `./src/index.ts` and have no build step.
 - **Plain words.** Messages a person or an agent reads say what happened and what to do next.

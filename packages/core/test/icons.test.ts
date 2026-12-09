@@ -5,9 +5,9 @@ import { memorySql } from "./helpers.ts";
 const bytes = (value: string) => new TextEncoder().encode(value);
 
 describe("project icons in the core", () => {
-  test("J9: a database from before icons gains them, and its projects have none", () => {
+  test("a database from before icons gains them, and its projects have none", () => {
     const sql = memorySql();
-    // Icons came two migrations before the latest; backdrops (T3) came after them.
+    // Icons came two migrations before the latest; backdrops came after them.
     migrate(sql, SCHEMA_VERSION - 2);
     sql.run("INSERT INTO projects (name, paused, created_at) VALUES ('game', 0, '2026-11-01')");
     const core = createCore({ sql, now: () => new Date("2026-11-29T00:00:00.000Z") });
@@ -26,7 +26,7 @@ describe("project icons in the core", () => {
     });
   });
 
-  test("J9: an icon's address names the project safely and changes with the icon", () => {
+  test("an icon's address names the project safely and changes with the icon", () => {
     const sql = memorySql();
     const core = createCore({ sql, now: () => new Date() });
     core.migrate();
@@ -48,7 +48,7 @@ describe("project icons in the core", () => {
     expect(core.projectIconBlob(PERSON, "my game?#")).toMatchObject({ mime: "image/webp" });
   });
 
-  test("J9: the type is read from the bytes alone", () => {
+  test("the type is read from the bytes alone", () => {
     expect(iconType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(
       "image/png",
     );

@@ -12,7 +12,7 @@ function isFinder(matrix: boolean[][], top: number, left: number): boolean {
   return true;
 }
 
-test("D1: a sign-in link becomes a square QR code with its three finder patterns", () => {
+test("a sign-in link becomes a square QR code with its three finder patterns", () => {
   const link = `https://showby.example/pair#${"A".repeat(32)}`;
   const matrix = qr(link);
   const size = matrix.length;
@@ -28,7 +28,7 @@ test("D1: a sign-in link becomes a square QR code with its three finder patterns
   expect(matrix[0]![0]).toBe(true);
 });
 
-test("D1: the same text always makes the same code", () => {
+test("the same text always makes the same code", () => {
   expect(qr("XXXX-XXXX")).toEqual(qr("XXXX-XXXX"));
   expect(qr("a")).not.toEqual(qr("b"));
 });

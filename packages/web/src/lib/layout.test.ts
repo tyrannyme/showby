@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { deskColumn, paneGrid, layoutMode, sidewaysWidth, stageHeight } from "./layout.ts";
 
 describe("layoutMode", () => {
-  test("M1: a phone in portrait gets the deck", () => {
+  test("a phone in portrait gets the deck", () => {
     expect(layoutMode({ width: 390, height: 844, coarse: true })).toBe("deck");
     expect(layoutMode({ width: 430, height: 932, coarse: true })).toBe("deck");
   });
 
-  test("M1: a phone on its side gets the deck laid out sideways", () => {
+  test("a phone on its side gets the deck laid out sideways", () => {
     expect(layoutMode({ width: 844, height: 390, coarse: true })).toBe("deck-landscape");
     expect(layoutMode({ width: 932, height: 430, coarse: true })).toBe("deck-landscape");
   });
@@ -63,28 +63,28 @@ describe("the desk's column", () => {
 const clips = (n: number) => Array.from({ length: n }, () => 16 / 9);
 
 describe("several files on the desk's stage", () => {
-  test("R2: two clips sit side by side", () => {
+  test("two clips sit side by side", () => {
     expect(paneGrid({ width: 1000, height: 790 }, clips(2))).toEqual({ cols: 2, rows: 1 });
   });
 
-  test("R2: three clips go two over one where three across would be small (1440 x 900)", () => {
+  test("three clips go two over one where three across would be small (1440 x 900)", () => {
     expect(paneGrid({ width: 1004, height: 794 }, clips(3))).toEqual({ cols: 2, rows: 2 });
   });
 
-  test("R2: and at 1920 x 1080 and in a narrow desk window", () => {
+  test("and at 1920 x 1080 and in a narrow desk window", () => {
     expect(paneGrid({ width: 1484, height: 974 }, clips(3))).toEqual({ cols: 2, rows: 2 });
     expect(paneGrid({ width: 756, height: 690 }, clips(3))).toEqual({ cols: 2, rows: 2 });
   });
 
-  test("R2: three clips go across a stage wide enough for each to be a useful size", () => {
+  test("three clips go across a stage wide enough for each to be a useful size", () => {
     expect(paneGrid({ width: 2400, height: 700 }, clips(3))).toEqual({ cols: 3, rows: 1 });
   });
 
-  test("R2: three tall pictures go across almost anywhere", () => {
+  test("three tall pictures go across almost anywhere", () => {
     expect(paneGrid({ width: 1004, height: 794 }, [0.6, 0.6, 0.6])).toEqual({ cols: 3, rows: 1 });
   });
 
-  test("R2: four pictures make two rows of two, never a row left empty", () => {
+  test("four pictures make two rows of two, never a row left empty", () => {
     expect(paneGrid({ width: 1004, height: 794 }, [1.5, 1.5, 1.5, 1.5])).toEqual({
       cols: 2,
       rows: 2,

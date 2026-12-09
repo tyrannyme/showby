@@ -6,7 +6,7 @@ afterEach(() => {
   for (const server of servers.splice(0)) server.stop(true);
 });
 
-test("X4: notify follows the feed with a watch token and posts when an ask enters the queue", async () => {
+test("notify follows the feed with a watch token and posts when an ask enters the queue", async () => {
   const feed = [
     { seq: 1, at: "", type: "ask.created", askId: 1, project: "default", lane: "old" },
     { seq: 2, at: "", type: "ask.created", askId: 2, project: "site", lane: "main" },
@@ -90,7 +90,7 @@ test("X4: notify follows the feed with a watch token and posts when an ask enter
   ]);
 });
 
-test("X4: notify stops with a plain message when the token is refused", async () => {
+test("notify stops with a plain message when the token is refused", async () => {
   const showby = Bun.serve({
     port: 0,
     fetch: () =>

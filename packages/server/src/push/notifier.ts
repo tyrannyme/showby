@@ -1,4 +1,4 @@
-// When to send (N2, N3). The notifier works in two steps.
+// When to send. The notifier works in two steps.
 //
 // `decide` runs inside the request that made a change, synchronously, right
 // after the core's transaction: it looks at the window and the held asks and
@@ -592,7 +592,7 @@ function retryAfter(attempts: number, asked: number, now: Date): string {
 }
 
 /**
- * A title that names the project when every ask belongs to the same one (J6),
+ * A title that names the project when every ask belongs to the same one,
  * such as "game: 3 asks are waiting". The default project is not named, so a
  * Showby that never uses projects reads as before.
  */
@@ -605,7 +605,7 @@ function named(asks: readonly Ask[], title: string): string {
   return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
-/** The project's icon (J9), when every ask belongs to one project that has one. */
+/** The project's icon, when every ask belongs to one project that has one. */
 function iconOf(core: Core, asks: readonly Ask[]): { icon?: string } {
   const projects = new Set(asks.map((ask) => ask.project));
   const [only] = projects;

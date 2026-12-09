@@ -1,4 +1,4 @@
-// The fyi list's rules (F3), apart from the page so they can be tested alone.
+// The fyi list's rules, apart from the page so they can be tested alone.
 import type { Ask } from "@showby/protocol";
 
 /** What the list shows: an fyi replaced by a newer one, or taken back, is only in the record. */

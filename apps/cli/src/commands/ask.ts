@@ -114,7 +114,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   if (request.after !== undefined) input.after = request.after;
   if (request.choices.length > 0) input.choices = request.choices;
 
-  // The wake command is kept out of `input` on purpose: it never leaves this machine (B5).
+  // The wake command is kept out of `input` on purpose: it never leaves this machine.
   const result = await client.ask(input);
   const created = result.ask;
   if (input.kind === "fyi" && created.kind !== "fyi") {

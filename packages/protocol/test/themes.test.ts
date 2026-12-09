@@ -42,25 +42,25 @@ describe("the token list", () => {
   const room = { ...shared, ...declared(css, (s) => s.includes('[data-scheme="dark"]')) };
   const paper = { ...shared, ...declared(css, (s) => s.includes('[data-scheme="light"]')) };
 
-  test("T1: names exactly the tokens the built-in themes in styles.css define", () => {
+  test("names exactly the tokens the built-in themes in styles.css define", () => {
     const names = THEME_TOKENS.map((t) => t.name).toSorted();
     expect(Object.keys(room).toSorted()).toEqual(names);
     expect(Object.keys(paper).toSorted()).toEqual(names);
   });
 
-  test("T1: gives each token its value in room and in paper", () => {
+  test("gives each token its value in room and in paper", () => {
     expect(builtinTokens("dark")).toEqual(room);
     expect(builtinTokens("light")).toEqual(paper);
   });
 
-  test("T1: is the list the page applies", () => {
+  test("is the list the page applies", () => {
     const page = readFileSync(join(web, "src", "lib", "themes.ts"), "utf8");
     const list = /THEME_TOKENS = \[([\s\S]*?)\]/.exec(page)?.[1] ?? "";
     const names = [...list.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
     expect(names).toEqual(THEME_TOKENS.map((t) => t.name));
   });
 
-  test("T1: every token says what it does and is of a known kind", () => {
+  test("every token says what it does and is of a known kind", () => {
     for (const token of THEME_TOKENS) {
       expect(token.about.length).toBeGreaterThan(5);
       expect(["colour", "font family", "length"]).toContain(token.kind);
@@ -69,7 +69,7 @@ describe("the token list", () => {
 });
 
 describe("refusals", () => {
-  test("T2: an unknown token is named, with the nearest real one", () => {
+  test("an unknown token is named, with the nearest real one", () => {
     expect(themeProblems({ border: "#ccc" })).toEqual([
       '"border" is not a theme token. Did you mean "line"?',
     ]);
@@ -82,14 +82,14 @@ describe("refusals", () => {
     expect(themeProblems({ zzzzzzzz: "1" })[0]).toContain("A theme sets only these: background");
   });
 
-  test("T2: a value of the wrong kind is refused", () => {
+  test("a value of the wrong kind is refused", () => {
     expect(themeProblems({ accent: "Inter" })[0]).toStartWith('"accent" is a colour, but "Inter"');
     expect(themeProblems({ radius: "large" })[0]).toStartWith('"radius" is a length');
     expect(themeProblems({ radius: "12" })).toHaveLength(1);
     expect(themeProblems({ background: "" })).toHaveLength(1);
   });
 
-  test("T2: real values pass, and a theme may set only some tokens", () => {
+  test("real values pass, and a theme may set only some tokens", () => {
     expect(
       themeProblems({
         background: "#fff",
@@ -109,7 +109,7 @@ describe("refusals", () => {
     expect(themeProblems({})).toEqual([]);
   });
 
-  test("T2: the old character rules still hold", () => {
+  test("the old character rules still hold", () => {
     expect(themeProblems({ "Bad Name": "red" })).toHaveLength(1);
     expect(themeProblems({ background: "red; display: none" })[0]).toContain('";"');
   });
@@ -166,7 +166,7 @@ describe("the docs", () => {
   const table = rows(themeTokenTable());
 
   for (const file of ["docs/themes.md", "packages/web/THEMES.md"]) {
-    test(`T1: ${file} prints the token table from the list`, () => {
+    test(`${file} prints the token table from the list`, () => {
       const text = readFileSync(join(import.meta.dir, "..", "..", "..", file), "utf8");
       const found = rows(text);
       const at = found.indexOf(table[0]!);
@@ -175,7 +175,7 @@ describe("the docs", () => {
     });
   }
 
-  test("T1: the worked examples in docs/themes.md are themes that add cleanly", () => {
+  test("the worked examples in docs/themes.md are themes that add cleanly", () => {
     const text = readFileSync(join(import.meta.dir, "..", "..", "..", "docs", "themes.md"), "utf8");
     const examples = [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!));
     expect(examples.map((each) => each.scheme).toSorted()).toEqual(["dark", "light"]);

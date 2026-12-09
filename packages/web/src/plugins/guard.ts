@@ -1,6 +1,6 @@
 // Wrappers that stand between the page and a plugin's code. Every call into a
 // plugin, and every callback a plugin hands the page, goes through one of
-// these, so a throw is reported instead of breaking the page (X6).
+// these, so a throw is reported instead of breaking the page.
 import type { Playback, Unmount } from "@showby/plugin";
 
 export type OnError = (error: unknown) => void;

@@ -21,7 +21,7 @@ describe("the full-size view grows from the picture's own place", () => {
     expect(rect.left).toBe(375);
   });
 
-  test("R1: a small picture stays centred at native size on the stage", () => {
+  test("a small picture stays centred at native size on the stage", () => {
     expect(
       containedRect({ left: 0, top: 0, width: 900, height: 600 }, { width: 400, height: 200 }),
     ).toEqual({

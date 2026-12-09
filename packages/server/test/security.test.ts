@@ -194,7 +194,7 @@ describe("request bodies", () => {
 describe("the closed state", () => {
   const closed = { open: false, personToken: undefined, assets: async () => new Response("page") };
 
-  test("W6: a browser opening the page gets a page that says how to set the token", async () => {
+  test("a browser opening the page gets a page that says how to set the token", async () => {
     const { app } = setup(closed);
     const navigations: Record<string, string>[] = [
       { "Sec-Fetch-Dest": "document" },
@@ -211,7 +211,7 @@ describe("the closed state", () => {
     }
   });
 
-  test("W6: API requests still get the JSON error", async () => {
+  test("API requests still get the JSON error", async () => {
     const { app } = setup(closed);
     const response = await app.fetch(
       new Request(`${ORIGIN}/api/me`, {
@@ -263,7 +263,7 @@ describe("a page take in the page's frame", () => {
   const PAGE = "<!doctype html><title>t</title><p>long</p>";
   const style = new TextDecoder().decode(FRAME_STYLE);
 
-  test("R1: gets thin, neutral scrollbars after its own bytes, which its own styles override", async () => {
+  test("gets thin, neutral scrollbars after its own bytes, which its own styles override", async () => {
     const { app } = await withPage(PAGE);
     const response = await get(app, "/api/files/1/0", DESTINATIONS.iframe);
     const text = await response.text();
@@ -274,7 +274,7 @@ describe("a page take in the page's frame", () => {
     expect(response.headers.get("content-security-policy")).toBe("sandbox allow-scripts");
   });
 
-  test("R1: a download, a fetch, a range and anything but a page are served exactly as stored", async () => {
+  test("a download, a fetch, a range and anything but a page are served exactly as stored", async () => {
     const { app } = await withPage(PAGE);
     for (const dest of ["document", "fetch", "image"] as const) {
       expect(await (await get(app, "/api/files/1/0", DESTINATIONS[dest])).text()).toBe(PAGE);
@@ -289,7 +289,7 @@ describe("a page take in the page's frame", () => {
     expect(await (await get(wide.app, "/api/files/1/0", DESTINATIONS.iframe)).text()).toBe(PAGE);
   });
 
-  test("R1: HEAD gives the length the frame will get", async () => {
+  test("HEAD gives the length the frame will get", async () => {
     const { app } = await withPage(PAGE);
     const head = await app.fetch(
       new Request(`${ORIGIN}/api/files/1/0`, { method: "HEAD", headers: DESTINATIONS.iframe }),

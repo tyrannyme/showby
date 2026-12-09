@@ -849,7 +849,7 @@ const STATE_HINT: Record<string, string> = {
   blocked: "Blocked in this browser",
 };
 
-/** Settings on a phone: grouped rows, this device first (N1); each part opens its own page. */
+/** Settings on a phone: grouped rows, this device first; each part opens its own page. */
 function DeckSettings({
   admin,
   watch,

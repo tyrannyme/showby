@@ -1,5 +1,5 @@
 // The built-in viewers: clip, picture, sound, page, and a plain file. Each one
-// with a clock joins the ask's transport, so every file plays in step (R2).
+// with a clock joins the ask's transport, so every file plays in step.
 import type { Playback } from "@showby/plugin";
 import type { Ask, TakeFile } from "@showby/protocol";
 import { cn } from "cn";
@@ -285,7 +285,7 @@ const FRAME = "border-0 bg-stage [color-scheme:dark]";
 /**
  * A page take in a sandbox. Clicking into it sends keys to the page, which is
  * how the person uses it on purpose; when the pointer leaves it, focus comes
- * back so every answer works by keyboard again (R4).
+ * back so every answer works by keyboard again.
  */
 export function PageViewer({ file, url, pageWidth }: ViewerProps) {
   const box = useRef<HTMLDivElement>(null);

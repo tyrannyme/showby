@@ -74,7 +74,7 @@ function held(url: string, headers: Record<string, string>) {
 }
 
 describe("a request held open cannot outlast a sign-out", () => {
-  test("D4: a stolen session holding startPairing open while the person signs it out gets no pairing (sequence C)", async () => {
+  test("a stolen session holding startPairing open while the person signs it out gets no pairing (sequence C)", async () => {
     const h = await start();
     const stolen = await h.call("/api/session", { token: PERSON_TOKEN });
     const pending = held(`${h.host.url}/api/startPairing`, {
@@ -93,7 +93,7 @@ describe("a request held open cannot outlast a sign-out", () => {
     expect(answer.body.url).toBeUndefined();
   });
 
-  test("D4: a session holding startPairing open while it signs itself out gets no pairing (sequence B)", async () => {
+  test("a session holding startPairing open while it signs itself out gets no pairing (sequence B)", async () => {
     const h = await start();
     const made = await h.call(
       "/api/createToken",
@@ -115,7 +115,7 @@ describe("a request held open cannot outlast a sign-out", () => {
     expect(answer.body.url).toBeUndefined();
   });
 
-  test("D2: a stolen token holding passkeyRegister open while it is revoked adds no passkey (sequence D)", async () => {
+  test("a stolen token holding passkeyRegister open while it is revoked adds no passkey (sequence D)", async () => {
     const h = await start();
     const made = await h.call(
       "/api/createToken",
@@ -140,7 +140,7 @@ describe("a request held open cannot outlast a sign-out", () => {
     expect(signIn.status).toBe(401);
   });
 
-  test("D4: a live socket whose session lapses is closed when the lapse is noticed", async () => {
+  test("a live socket whose session lapses is closed when the lapse is noticed", async () => {
     const h = await start();
     const page = await h.call("/api/session", { token: PERSON_TOKEN });
     const ws = new WebSocket(`${h.host.url.replace("http", "ws")}/api/live`, {

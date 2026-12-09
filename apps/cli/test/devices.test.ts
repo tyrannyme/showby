@@ -26,7 +26,7 @@ function pairing() {
 }
 
 describe("showby signin", () => {
-  test("D1: prints the link, the short code, how long they last and the picture", async () => {
+  test("prints the link, the short code, how long they last and the picture", async () => {
     const client = fakeClient({ me: () => PERSON_ME, startPairing: pairing });
     const h = harness(client);
     expect(await h.run(["signin", "--label", "Phone"])).toBe(0);
@@ -43,7 +43,7 @@ describe("showby signin", () => {
     expect(out).toContain("▀");
   });
 
-  test("D1: --admin adds admin to the scopes the device gets", async () => {
+  test("--admin adds admin to the scopes the device gets", async () => {
     const client = fakeClient({ me: () => PERSON_ME, startPairing: pairing });
     const h = harness(client);
     expect(await h.run(["signin", "--admin", "--no-qr"])).toBe(0);
@@ -53,7 +53,7 @@ describe("showby signin", () => {
     expect(h.out()).toContain("able to: review, answer, watch, admin.");
   });
 
-  test("D1: --no-qr leaves the picture out, and --scope is passed on", async () => {
+  test("--no-qr leaves the picture out, and --scope is passed on", async () => {
     const client = fakeClient({ me: () => PERSON_ME, startPairing: pairing });
     const h = harness(client);
     expect(await h.run(["signin", "--no-qr", "--scope", "answer"])).toBe(0);
@@ -62,7 +62,7 @@ describe("showby signin", () => {
     expect(h.out()).toContain("able to: answer.");
   });
 
-  test("D1: a scope that does not exist is refused before asking", async () => {
+  test("a scope that does not exist is refused before asking", async () => {
     const client = fakeClient({});
     const h = harness(client);
     expect(await h.run(["signin", "--scope", "everything"])).toBe(1);
@@ -70,14 +70,14 @@ describe("showby signin", () => {
     expect(client.calls).toEqual([]);
   });
 
-  test("D1: open mode says there is nothing to sign in to", async () => {
+  test("open mode says there is nothing to sign in to", async () => {
     const client = fakeClient({ me: () => ({ ...PERSON_ME, open: true }) });
     const h = harness(client);
     expect(await h.run(["signin"])).toBe(1);
     expect(h.err()).toContain("open mode");
   });
 
-  test("D1: the picture has a quiet zone and its two rows per line match the code", () => {
+  test("the picture has a quiet zone and its two rows per line match the code", () => {
     const text = "https://showby.example/pair#abc";
     const modules = qr(text);
     const lines = drawQr(text)
@@ -120,7 +120,7 @@ describe("showby devices", () => {
     },
   ];
 
-  test("D4: lists signed-in devices and passkeys by name", async () => {
+  test("lists signed-in devices and passkeys by name", async () => {
     const client = fakeClient({
       listSessions: () => ({ sessions }),
       listPasskeys: () => ({ passkeys }),
@@ -132,7 +132,7 @@ describe("showby devices", () => {
     expect(h.out()).toContain("   1  Laptop  answer  added 2026-11-28T09:00:00.000Z, never used");
   });
 
-  test("D4: a device's project and lane limits are shown where it has them", async () => {
+  test("a device's project and lane limits are shown where it has them", async () => {
     const client = fakeClient({
       listSessions: () => ({ sessions: [{ ...sessions[0], project: "game", lane: "main" }] }),
       listPasskeys: () => ({ passkeys: [{ ...passkeys[0], project: "game" }] }),
@@ -143,7 +143,7 @@ describe("showby devices", () => {
     expect(h.out()).toContain("Laptop  answer  project game  added");
   });
 
-  test("D4: a device that signed out is marked, with what still hangs from it", async () => {
+  test("a device that signed out is marked, with what still hangs from it", async () => {
     const client = fakeClient({
       listSessions: () => ({ sessions: [{ ...sessions[0], state: "left" }] }),
       listPasskeys: () => ({ passkeys: [] }),
@@ -154,7 +154,7 @@ describe("showby devices", () => {
     expect(h.out()).toContain("(2 more end with it)");
   });
 
-  test("D4: revoke signs a device out by its id", async () => {
+  test("revoke signs a device out by its id", async () => {
     const client = fakeClient({
       revokeSession: () => ({ revoked: true, ended: 2, pluginsOff: 1 }),
     });
@@ -167,7 +167,7 @@ describe("showby devices", () => {
     expect(h.out()).toContain("switched off 1 plugin it had installed or changed");
   });
 
-  test("D4: remove-passkey says how many others ended with it", async () => {
+  test("remove-passkey says how many others ended with it", async () => {
     const client = fakeClient({
       removePasskey: () => ({ removed: true, ended: 1, pluginsOff: 0 }),
     });
@@ -179,7 +179,7 @@ describe("showby devices", () => {
     expect(h.out()).not.toContain("plugin");
   });
 
-  test("D4: without admin the listing is refused with exit 2", async () => {
+  test("without admin the listing is refused with exit 2", async () => {
     const client = fakeClient({ listSessions: forbidden, listPasskeys: forbidden });
     const h = harness(client);
     expect(await h.run(["devices"])).toBe(2);
@@ -188,7 +188,7 @@ describe("showby devices", () => {
 });
 
 describe("showby token", () => {
-  test("D4: token list shows what made each token, and revoke says what ended with it", async () => {
+  test("token list shows what made each token, and revoke says what ended with it", async () => {
     const client = fakeClient({
       listTokens: () => ({
         tokens: [

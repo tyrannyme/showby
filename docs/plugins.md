@@ -2,10 +2,10 @@
 
 A plugin is an addition the person turns on. Showby has two kinds, and both talk to Showby the same way everything else does: through the operations in `packages/protocol`.
 
-1. **Modules the page loads.** A folder with a manifest (`showby.json`) and a plain ES module. The page loads the module and hands it a DOM element and a context, to show a new kind of file (X1), to add a control to an ask (X2) or to add a panel (X3).
-2. **Outside programs that follow the feed.** Anything that would run on a server (a notification, a check, a custom wake) is a separate program. It follows `events` and calls operations with a token (X4).
+1. **Modules the page loads.** A folder with a manifest (`showby.json`) and a plain ES module. The page loads the module and hands it a DOM element and a context, to show a new kind of file, to add a control to an ask or to add a panel.
+2. **Outside programs that follow the feed.** Anything that would run on a server (a notification, a check, a custom wake) is a separate program. It follows `events` and calls operations with a token.
 
-No plugin code runs on the server. A plugin's files are stored in the record like a take's bytes and served from `/plugins/<id>/`, so plugins work the same on a person's machine and on Cloudflare (X5).
+No plugin code runs on the server. A plugin's files are stored in the record like a take's bytes and served from `/plugins/<id>/`, so plugins work the same on a person's machine and on Cloudflare.
 
 The guide to writing one is [packages/plugin/README.md](../packages/plugin/README.md). The first-party plugins are in [plugins/](../plugins): `markdown` (a viewer with its own price), `rating` (a control that answers), `loop` (a control that only inspects), `lane-history` (a panel), and [examples/notify](../plugins/examples/notify) (an outside program).
 
@@ -62,7 +62,7 @@ It leaves the moment an ask arrives, with the backdrop, so nothing of it is ever
 
 ## When a plugin fails
 
-A plugin can never break the page (X6). The page loads each enabled plugin's module once, with a 10-second limit. If the module fails to load, is late, does not export what its manifest declares, or throws while mounting, while unmounting, from a listener it gave the page, or later from its own timers and handlers, the page marks the plugin failed for the rest of the visit:
+A plugin can never break the page. The page loads each enabled plugin's module once, with a 10-second limit. If the module fails to load, is late, does not export what its manifest declares, or throws while mounting, while unmounting, from a listener it gave the page, or later from its own timers and handlers, the page marks the plugin failed for the rest of the visit:
 
 - a viewer shows the built-in view of the file, with a small note naming the plugin;
 - its controls and panels disappear;

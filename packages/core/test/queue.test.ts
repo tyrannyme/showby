@@ -7,7 +7,7 @@ function windowIds(r: Rig) {
 }
 
 describe("pricing", () => {
-  test("Q1: each file has a price by its kind, and an ask's price is the sum", () => {
+  test("each file has a price by its kind, and an ask's price is the sum", () => {
     const r = rig();
     const ask = r.ask({
       files: [
@@ -30,7 +30,7 @@ describe("pricing", () => {
     expect(ask.price).toBe(17 + 5 + 8.5 + 60 + 30 + 30);
   });
 
-  test("Q1: kind, mime and duration from the ask win over the blob record and the name", () => {
+  test("kind, mime and duration from the ask win over the blob record and the name", () => {
     const r = rig();
     const ask = r.ask({
       files: [
@@ -46,7 +46,7 @@ describe("pricing", () => {
     expect(ask.files[3]).toMatchObject({ duration: 2, price: 7 });
   });
 
-  test("Q1: prices follow the settings", () => {
+  test("prices follow the settings", () => {
     const r = rig();
     r.core.putSettings(PERSON, {
       price: { clipExtra: 1, soundExtra: 2, picture: 3, page: 4, unknown: 9 },
@@ -55,7 +55,7 @@ describe("pricing", () => {
     expect(ask.price).toBe(11 + 3);
   });
 
-  test("Q1: setDuration records a clip's real length and reprices the ask", () => {
+  test("setDuration records a clip's real length and reprices the ask", () => {
     const r = rig();
     const ask = r.ask({ files: [r.file("c.mp4", { blobMime: "video/mp4" })] }).ask;
     expect(ask.price).toBe(30);
@@ -64,7 +64,7 @@ describe("pricing", () => {
     expect(after.price).toBe(9);
   });
 
-  test("Q1: a changed price writes ask.repriced with the old and new price; an unchanged one does not", () => {
+  test("a changed price writes ask.repriced with the old and new price; an unchanged one does not", () => {
     const r = rig();
     const ask = r.ask({ files: [r.file("c.mp4", { blobMime: "video/mp4" })] }).ask;
     const repriced = () =>
@@ -77,7 +77,7 @@ describe("pricing", () => {
     expect(repriced()).toHaveLength(1);
   });
 
-  test("X1: an enabled plugin's kind matches by extension or mime and carries its price", () => {
+  test("an enabled plugin's kind matches by extension or mime and carries its price", () => {
     const r = rig();
     r.core.putPlugin(PERSON, {
       manifest: {
@@ -108,7 +108,7 @@ describe("pricing", () => {
 });
 
 describe("the window", () => {
-  test("Q1: the window holds candidates while the total stays within windowSeconds", () => {
+  test("the window holds candidates while the total stays within windowSeconds", () => {
     const r = rig();
     const a = r.ask({ lane: "a", files: [clip(r, 295)] }).ask; // 300
     r.advance(1);
@@ -122,7 +122,7 @@ describe("the window", () => {
     expect(r.core.getAsk(PERSON, { id: c.id }).ask.place).toBe("queued");
   });
 
-  test("Q1: the window never skips ahead to fit a cheaper ask", () => {
+  test("the window never skips ahead to fit a cheaper ask", () => {
     const r = rig();
     const a = r.ask({ lane: "a", files: [clip(r, 395)] }).ask; // 400
     r.advance(1);
@@ -132,7 +132,7 @@ describe("the window", () => {
     expect(windowIds(r)).toEqual([a.id]);
   });
 
-  test("Q1: a lane's later asks share the window, oldest first", () => {
+  test("a lane's later asks share the window, oldest first", () => {
     const r = rig();
     const a1 = r.ask({ lane: "a", thing: "1" }).ask;
     r.advance(1);
@@ -142,7 +142,7 @@ describe("the window", () => {
     expect(windowIds(r)).toEqual([a1.id, a2.id, b1.id]);
   });
 
-  test("Q2: an ask longer than the window enters an empty window alone", () => {
+  test("an ask longer than the window enters an empty window alone", () => {
     const r = rig();
     const big = r.ask({ lane: "a", files: [clip(r, 900)] }).ask;
     r.advance(1);
@@ -153,7 +153,7 @@ describe("the window", () => {
     expect(r.core.getAsk(PERSON, { id: small.id }).ask.place).toBe("queued");
   });
 
-  test("Q2: an oversize ask waits for the window to empty", () => {
+  test("an oversize ask waits for the window to empty", () => {
     const r = rig();
     const small = r.ask({ lane: "a" }).ask;
     r.advance(1);
@@ -163,7 +163,7 @@ describe("the window", () => {
     expect(windowIds(r)).toEqual([big.id]);
   });
 
-  test("Q3: oldest first by the time each joined the line", () => {
+  test("oldest first by the time each joined the line", () => {
     const r = rig();
     r.core.putSettings(PERSON, { windowSeconds: 5 });
     const ids = ["c", "a", "b"].map((lane) => {
@@ -176,7 +176,7 @@ describe("the window", () => {
     }
   });
 
-  test("Q3: a released ask counts from its release", () => {
+  test("a released ask counts from its release", () => {
     const r = rig();
     r.core.putSettings(PERSON, { windowSeconds: 5, heldLanes: ["held/*"] });
     const held = r.ask({ project: "held", lane: "x" }).ask;
@@ -189,7 +189,7 @@ describe("the window", () => {
     expect(windowIds(r)).toEqual([open.id]);
   });
 
-  test("Q4: the queue reports what waits, what is snoozed and what is held", () => {
+  test("the queue reports what waits, what is snoozed and what is held", () => {
     const r = rig();
     r.core.putSettings(PERSON, { windowSeconds: 20, heldLanes: ["default/h"] });
     r.ask({ lane: "h" });

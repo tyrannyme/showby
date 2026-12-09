@@ -1,4 +1,4 @@
-// Presence: whether a person is actually at a page (N2). A page that is merely
+// Presence: whether a person is actually at a page. A page that is merely
 // open, or visible on another monitor, is not someone looking at the queue.
 //
 // A page counts as looking only while it is visible, its window has focus and

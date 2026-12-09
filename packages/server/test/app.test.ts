@@ -194,7 +194,7 @@ describe("open mode", () => {
 describe("remote mode", () => {
   const remote = { open: false, personToken: PERSON_TOKEN, host: "cloudflare" as const };
 
-  test("W5: nothing is asked, shown or answered without a token", async () => {
+  test("nothing is asked, shown or answered without a token", async () => {
     const { app } = setup(remote);
     for (const name of ["ask", "queue", "answer", "getAsk", "me"]) {
       const response = await post(app, name, {});
@@ -206,7 +206,7 @@ describe("remote mode", () => {
     expect((await call(app, `/api/blobs/${"a".repeat(64)}`, { method: "HEAD" })).status).toBe(401);
   });
 
-  test("W5: the person's token holds every scope and an agent's token only its own", async () => {
+  test("the person's token holds every scope and an agent's token only its own", async () => {
     const { app } = setup(remote);
     const person = createClient({ baseUrl: ORIGIN, token: PERSON_TOKEN, fetch: appFetch(app) });
     expect((await person.me()).scopes).toEqual(["ask", "review", "answer", "watch", "admin"]);
@@ -229,7 +229,7 @@ describe("remote mode", () => {
     expect((await stranger.me().catch((caught) => caught)).code).toBe("unauthorized");
   });
 
-  test("W5: remote mode serves any Host", async () => {
+  test("remote mode serves any Host", async () => {
     const { app } = setup(remote);
     const response = await post(app, "queue", undefined, {
       Authorization: `Bearer ${PERSON_TOKEN}`,
@@ -251,7 +251,7 @@ describe("remote mode", () => {
     "change-me-change-me-change-me",
     "replace-with-a-long-secret-value",
   ]) {
-    test(`W6: with person token ${JSON.stringify(personToken)} everything is closed`, async () => {
+    test(`with person token ${JSON.stringify(personToken)} everything is closed`, async () => {
       const { app } = setup({ ...remote, personToken, assets: async () => new Response("page") });
       for (const [path, init] of [
         ["/", {}],
@@ -525,7 +525,7 @@ describe("assets", () => {
 });
 
 describe("waiting", () => {
-  test("B1: a waiting inbox returns as soon as an answer arrives", async () => {
+  test("a waiting inbox returns as soon as an answer arrives", async () => {
     const { app } = setup();
     const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
     const changes: number[] = [];
@@ -540,7 +540,7 @@ describe("waiting", () => {
     expect(changes).toEqual([1]);
   });
 
-  test("B1: a waiting inbox returns empty when the time runs out", async () => {
+  test("a waiting inbox returns empty when the time runs out", async () => {
     const { app } = setup();
     const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
     const started = Date.now();
@@ -549,7 +549,7 @@ describe("waiting", () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(190);
   });
 
-  test("B1: a change for another lane does not end the wait early", async () => {
+  test("a change for another lane does not end the wait early", async () => {
     const { app, state } = setup();
     const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
     const waiting = client.inbox({ project: "other", lane: "lane", wait: 0.3 });
@@ -559,7 +559,7 @@ describe("waiting", () => {
     expect(state.calls.filter((entry) => entry.name === "inbox").length).toBeGreaterThanOrEqual(2);
   });
 
-  test("B1: a waiting events call wakes on the next event", async () => {
+  test("a waiting events call wakes on the next event", async () => {
     const { app } = setup();
     const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
     const waiting = client.events({ after: 0, wait: 10 });

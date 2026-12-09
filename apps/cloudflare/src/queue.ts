@@ -174,7 +174,7 @@ export class Queue extends DurableObject<ShowbyEnv> {
   }
 
   /**
-   * The page's only message: a beat saying whether the person is at it (N2).
+   * The page's only message: a beat saying whether the person is at it.
    * Each one wakes this object, so the page sends them only while someone is
    * actually there, about every 30 seconds, and stops when they leave.
    */

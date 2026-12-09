@@ -1,4 +1,4 @@
-// Project icons (J9): set one from a file, remove one, and a gentle nudge after
+// Project icons: set one from a file, remove one, and a gentle nudge after
 // asking in a project that has none.
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

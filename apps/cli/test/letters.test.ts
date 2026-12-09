@@ -3,7 +3,7 @@ import type { Letter } from "@showby/protocol";
 import { fakeClient, harness, makeLetter } from "./helpers.ts";
 
 describe("answers", () => {
-  test("B2: each letter is printed before it is acked", async () => {
+  test("each letter is printed before it is acked", async () => {
     const events: string[] = [];
     const letters = [
       makeLetter(),
@@ -26,7 +26,7 @@ describe("answers", () => {
     expect(h.out()).toContain("ask 8: returned by the reviewer: Too dark");
   });
 
-  test("B2: when printing fails, nothing is acked", async () => {
+  test("when printing fails, nothing is acked", async () => {
     const client = fakeClient({
       inbox: () => ({ letters: [makeLetter()] }),
       ack: () => ({ acked: 1 }),

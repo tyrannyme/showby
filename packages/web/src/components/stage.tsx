@@ -43,7 +43,7 @@ export interface StageState {
    * still on screen, so it can measure where its picture is and go back from there.
    */
   beforeClose: React.RefObject<(() => void) | null>;
-  /** The zoom and spot of the full-size view, kept while moving between files (R2). */
+  /** The zoom and spot of the full-size view, kept while moving between files. */
   view: View;
   setView: (view: View) => void;
   toggleLayout: () => void;
@@ -73,7 +73,7 @@ export function useStage(ask: Ask): StageState {
       const file = ask.files[index];
       if (!file || !hasFullView(file.kind)) return;
       setFocus(index);
-      // Opening starts fitted; moving to another file inside keeps the view (R2).
+      // Opening starts fitted; moving to another file inside keeps the view.
       if (full === null) setView(FIT);
       setFull(index);
     },

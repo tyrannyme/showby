@@ -16,7 +16,7 @@ describe("first-party plugins", () => {
   });
 
   for (const id of ids) {
-    test(`X5: ${id}'s manifest is valid and its module exports what it declares`, async () => {
+    test(`${id}'s manifest is valid and its module exports what it declares`, async () => {
       const raw: unknown = await Bun.file(`${import.meta.dir}/${id}/showby.json`).json();
       const manifest = PluginManifest.parse(raw);
       expect(manifest.id).toBe(id);
@@ -29,7 +29,7 @@ describe("first-party plugins", () => {
     });
   }
 
-  test("X1: the markdown kind has its own price", async () => {
+  test("the markdown kind has its own price", async () => {
     const manifest = PluginManifest.parse(
       await Bun.file(`${import.meta.dir}/markdown/showby.json`).json(),
     );
@@ -37,7 +37,7 @@ describe("first-party plugins", () => {
     expect(manifest.kinds?.[0]?.match.ext).toContain(".md");
   });
 
-  test("X2: the rating control answers and the loop control only inspects", async () => {
+  test("the rating control answers and the loop control only inspects", async () => {
     const rating = PluginManifest.parse(
       await Bun.file(`${import.meta.dir}/rating/showby.json`).json(),
     );
@@ -48,13 +48,13 @@ describe("first-party plugins", () => {
 });
 
 describe("markdown", () => {
-  test("X1: raw HTML stays text", () => {
+  test("raw HTML stays text", () => {
     expect(parse("<script>alert(1)</script>")).toEqual([
       { type: "paragraph", children: [{ type: "text", text: "<script>alert(1)</script>" }] },
     ]);
   });
 
-  test("X1: only http, https and mailto links are kept, and pictures become links", () => {
+  test("only http, https and mailto links are kept, and pictures become links", () => {
     expect(safeHref("javascript:alert(1)")).toBeNull();
     expect(safeHref(" https://example.com ")).toBe("https://example.com");
     expect(inline("[x](javascript:alert(1))")).toEqual([
@@ -69,7 +69,7 @@ describe("markdown", () => {
     ]);
   });
 
-  test("X1: headings, lists, code, quotes and tables", () => {
+  test("headings, lists, code, quotes and tables", () => {
     const doc = parse(
       [
         "# Title",
@@ -130,7 +130,7 @@ describe("markdown", () => {
     expect(doc[6]).toMatchObject({ align: ["left", "right"] });
   });
 
-  test("X1: snake_case words are not emphasis", () => {
+  test("snake_case words are not emphasis", () => {
     expect(inline("a snake_case_name here")).toEqual([
       { type: "text", text: "a snake_case_name here" },
     ]);
@@ -138,7 +138,7 @@ describe("markdown", () => {
 });
 
 describe("loop and lane history", () => {
-  test("X2: the loop jumps back to its start at its end, and only while playing", () => {
+  test("the loop jumps back to its start at its end, and only while playing", () => {
     const loop = { start: 1, end: 3 };
     expect(loopSeek(loop, 3.01, true)).toBe(1);
     expect(loopSeek(loop, 2, true)).toBeNull();
@@ -147,7 +147,7 @@ describe("loop and lane history", () => {
     expect(clock(62.5)).toBe("1:02.50");
   });
 
-  test("X3: lane history says how each ask ended", () => {
+  test("lane history says how each ask ended", () => {
     const base = {
       id: 1,
       kind: "ask" as const,
@@ -177,7 +177,7 @@ describe("loop and lane history", () => {
     expect(outcome({ ...base, state: "open" })).toBe("");
   });
 
-  test("J1: lane history follows the lane within its own project only", () => {
+  test("lane history follows the lane within its own project only", () => {
     const ask = { project: "game", lane: "main" };
     expect(sameLane({ project: "game", lane: "main" }, ask)).toBe(true);
     expect(sameLane({ project: "tool", lane: "main" }, ask)).toBe(false);

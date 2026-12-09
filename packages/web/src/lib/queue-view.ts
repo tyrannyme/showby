@@ -1,5 +1,5 @@
 // Shapes the server's QueueView into what the queue page draws: the ask on
-// screen, the strip of the rest of the window, and the counts (Q4).
+// screen, the strip of the rest of the window, and the counts.
 import type { Ask, QueueView } from "@showby/protocol";
 import { rough } from "./format.ts";
 
@@ -18,7 +18,7 @@ export interface QueueScreen {
     /** Held back by a paused project or another project's focus. */
     paused: number;
     held: number;
-    /** Fyis the person has not seen yet (F3). */
+    /** Fyis the person has not seen yet. */
     fyi: number;
     /** A rough time for what waits behind the window. */
     waitingTime: string;
@@ -28,7 +28,7 @@ export interface QueueScreen {
 /**
  * Which ask to show. The one the person was looking at stays on screen while
  * it is in the window; when it leaves (answered, put back), the next one in its
- * place takes over. An ask shown from outside the window (a replacement, R7)
+ * place takes over. An ask shown from outside the window (a replacement)
  * stays until the person moves on.
  */
 export function shapeQueue(
@@ -40,7 +40,7 @@ export function shapeQueue(
   const window = view.window;
   let index = focusId === null ? -1 : window.findIndex((ask) => ask.id === focusId);
   let current: Ask | null = index >= 0 ? window[index]! : null;
-  // An ask from outside the window never shows one that pause or focus keeps back (J4, J5).
+  // An ask from outside the window never shows one that pause or focus keeps back.
   const allowed =
     !!outside &&
     outside.place !== "paused" &&
@@ -83,7 +83,7 @@ export function noticeShows(
   return notice.after === undefined || notice.after !== onScreen;
 }
 
-/** What the line says when the ask on screen gives way to a new version of it (R7). */
+/** What the line says when the ask on screen gives way to a new version of it. */
 export function replacedWords(oldId: number, newId: number, answering: boolean): string {
   return answering
     ? `Your answer to #${oldId} was not sent: its agent had just sent a new version. This is it, #${newId}.`

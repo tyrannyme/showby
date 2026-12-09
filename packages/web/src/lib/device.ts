@@ -169,7 +169,7 @@ function safePath(url: unknown): string {
   return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") ? url : "/";
 }
 
-/** A project's icon on this site (J9), or the app's own. */
+/** A project's icon on this site, or the app's own. */
 function iconOf(url: unknown): string {
   return typeof url === "string" && url.startsWith("/api/projects/") && !url.includes("..")
     ? url

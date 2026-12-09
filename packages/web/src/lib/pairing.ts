@@ -1,4 +1,4 @@
-// Signing in another device from this one (D1, D3, D4): the panel that shows
+// Signing in another device from this one: the panel that shows
 // a QR code, a short code and a link, and the facts about signed-in devices
 // and passkeys the Devices settings show. Pure, so it is tested without a
 // browser.
@@ -363,7 +363,7 @@ export function thrownOutMaker(madeBy: unknown): string | null {
 // ---------------------------------------------------------------- what a new device may do
 
 /**
- * The scopes to ask for a new device (D1): the caller's own without `ask`,
+ * The scopes to ask for a new device: the caller's own without `ask`,
  * and without `admin` unless the person lets it change settings too.
  */
 export function pairingScopes<S extends string>(
