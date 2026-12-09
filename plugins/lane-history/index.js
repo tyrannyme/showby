@@ -55,6 +55,20 @@ export function sameLane(event, ask) {
   return event.project === ask.project && event.lane === ask.lane;
 }
 
+/**
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {K} tag
+ * @param {string} [className]
+ * @param {string} [text]
+ * @returns {HTMLElementTagNameMap[K]}
+ */
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
 /** @type {import("@showby/plugin").PluginModule} */
 export default {
   panels: {
@@ -62,13 +76,10 @@ export default {
       const { ask, client } = context;
       if (!ask) return;
 
-      const root = document.createElement("div");
-      root.className = "sby-history";
-      const style = document.createElement("style");
-      style.textContent = STYLE;
-      const title = document.createElement("h2");
-      title.textContent = `Earlier in ${ask.project}/${ask.lane}`;
-      const list = document.createElement("ol");
+      const root = el("div", "sby-history");
+      const style = el("style", "", STYLE);
+      const title = el("h2", "", `Earlier in ${ask.project}/${ask.lane}`);
+      const list = el("ol");
       root.append(style, title, list);
       element.append(root);
 
@@ -86,48 +97,37 @@ export default {
           if (!alive) return;
           const earlier = asks.filter((a) => a.id !== ask?.id).slice(0, SHOW);
           if (earlier.length === 0) {
-            const empty = document.createElement("p");
-            empty.className = "empty";
-            empty.textContent = "Nothing else from this lane yet.";
             list.replaceChildren();
-            root.replaceChildren(style, title, empty);
+            root.replaceChildren(
+              style,
+              title,
+              el("p", "empty", "Nothing else from this lane yet."),
+            );
             return;
           }
           root.replaceChildren(style, title, list);
           list.replaceChildren(
             ...earlier.map((a) => {
-              const item = document.createElement("li");
-              const id = document.createElement("span");
-              id.className = "id";
-              id.textContent = `#${a.id}`;
-              const body = document.createElement("span");
+              const item = el("li");
+              const body = el("span");
               body.style.minWidth = "0";
-              const question = document.createElement("span");
-              question.className = "question";
+              const question = el("span", "question", a.question);
               question.style.display = "block";
-              question.textContent = a.question;
               question.title = a.question;
               body.append(question);
               const said = outcome(a);
               if (said) {
-                const answer = document.createElement("span");
-                answer.className = "answer";
-                answer.textContent = said;
+                const answer = el("span", "answer", said);
                 answer.title = said;
                 body.append(answer);
               }
-              const state = document.createElement("span");
-              state.className = "state";
-              state.textContent = a.state;
-              item.append(id, body, state);
+              item.append(el("span", "id", `#${a.id}`), body, el("span", "state", a.state));
               return item;
             }),
           );
         } catch {
           if (!alive) return;
-          const note = document.createElement("p");
-          note.className = "empty";
-          note.textContent = "The lane's history could not be loaded.";
+          const note = el("p", "empty", "The lane's history could not be loaded.");
           root.replaceChildren(style, title, note);
         }
       }

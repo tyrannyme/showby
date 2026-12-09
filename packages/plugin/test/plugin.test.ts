@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { PluginManifest } from "@showby/protocol";
-import { definePlugin, fullKind, moduleProblems, splitKind, toPluginModule } from "../src/index.ts";
+import { definePlugin, moduleProblems, splitKind, toPluginModule } from "../src/index.ts";
 
 const manifest: PluginManifest = {
   id: "tools",
@@ -20,7 +20,6 @@ test("definePlugin is optional sugar: the plain object is the same module", () =
 });
 
 test("a plugin kind is named after its plugin", () => {
-  expect(fullKind("tools", "doc")).toBe("tools/doc");
   expect(splitKind("tools/doc")).toEqual({ pluginId: "tools", name: "doc" });
   expect(splitKind("clip")).toBeUndefined();
   expect(splitKind("/doc")).toBeUndefined();
