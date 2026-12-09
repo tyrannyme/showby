@@ -58,14 +58,19 @@ function writeAtomic(path: string, value: unknown): void {
   renameSync(tmp, path);
 }
 
-function readWake(path: string): Wake | undefined {
+function attempt<T>(fn: () => T, fallback: T): T {
   try {
-    const wake = JSON.parse(readFileSync(path, "utf8")) as Wake;
-    return typeof wake.project === "string" ? wake : { ...wake, ...splitLane(wake.lane) };
+    return fn();
   } catch {
-    return undefined;
+    return fallback;
   }
 }
+
+const readWake = (path: string): Wake | undefined =>
+  attempt(() => {
+    const wake = JSON.parse(readFileSync(path, "utf8")) as Wake;
+    return typeof wake.project === "string" ? wake : { ...wake, ...splitLane(wake.lane) };
+  }, undefined);
 
 /** A wake from before projects names a lane like "game/main": split at its first slash, or default. */
 export function splitLane(lane: string): { project: string; lane: string } {
@@ -105,13 +110,7 @@ export function listFinished(stateDir: string, folder: "done" | "failed" | "drop
 }
 
 function readFolder(dir: string): Stored[] {
-  let names: string[];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return [];
-  }
-  return names
+  return attempt(() => readdirSync(dir), [])
     .filter((name) => name.endsWith(".json"))
     .flatMap((name) => {
       const wake = readWake(join(dir, name));
@@ -171,14 +170,8 @@ export function isAlive(pid: number): boolean {
 
 export function recover(stateDir: string): number {
   const running = join(wakesDir(stateDir), "running");
-  let names: string[];
-  try {
-    names = readdirSync(running);
-  } catch {
-    return 0;
-  }
   let count = 0;
-  for (const name of names) {
+  for (const name of attempt(() => readdirSync(running), [])) {
     const match = /^(\d+)~(.+\.json)$/.exec(name);
     if (!match?.[1] || !match[2] || isAlive(Number(match[1]))) continue;
     try {
@@ -194,12 +187,8 @@ export function recover(stateDir: string): number {
 const LOCK = "waker.lock";
 
 export function lockHolder(stateDir: string): number | undefined {
-  try {
-    const pid = Number(readFileSync(join(stateDir, LOCK), "utf8").trim());
-    return isAlive(pid) ? pid : undefined;
-  } catch {
-    return undefined;
-  }
+  const pid = attempt(() => Number(readFileSync(join(stateDir, LOCK), "utf8").trim()), NaN);
+  return isAlive(pid) ? pid : undefined;
 }
 
 export function takeLock(stateDir: string): (() => void) | undefined {
@@ -210,21 +199,14 @@ export function takeLock(stateDir: string): (() => void) | undefined {
       const fd = openSync(path, "wx");
       writeFileSync(fd, String(process.pid));
       closeSync(fd);
-      return () => {
-        try {
+      return () =>
+        attempt(() => {
           if (readFileSync(path, "utf8").trim() === String(process.pid)) unlinkSync(path);
-        } catch {
-          // already gone
-        }
-      };
+        }, undefined);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       if (lockHolder(stateDir) !== undefined) return undefined;
-      try {
-        unlinkSync(path); // left by a waker that died
-      } catch {
-        // someone else cleared it
-      }
+      attempt(() => unlinkSync(path), undefined); // left by a dead waker, unless someone cleared it
     }
   }
   return undefined;
