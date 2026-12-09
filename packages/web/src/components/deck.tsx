@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import {
   AudioLines,
+  Check,
   ChevronLeft,
   ChevronRight,
   Columns3,
@@ -278,7 +279,6 @@ export function FocusBar({ focus, paused }: { focus: string | null; paused: numb
  */
 export type NoticeTone = "plain" | "news" | "warn";
 
-/** A slim line at the top saying what just happened, with what can be done about it. */
 export function DeckNotice({
   tone,
   children,
@@ -316,7 +316,7 @@ export function DeckNotice({
       ) : tone === "news" ? (
         <RefreshCw className="size-4 shrink-0 text-dim" />
       ) : (
-        <CheckMark />
+        <Check className="size-4 shrink-0" />
       )}
       <span
         key={textKey}
@@ -340,14 +340,6 @@ export function DeckNotice({
         </IconButton>
       )}
     </div>
-  );
-}
-
-function CheckMark() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor">
-      <path d="M20 6 9 17l-5-5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 
@@ -807,15 +799,6 @@ function MenuItem({
   );
 }
 
-/** A count beside a place: the asks held, the fyis not seen. */
-export function Badge({ n }: { n: number }) {
-  return (
-    <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
-      {n}
-    </span>
-  );
-}
-
 export interface Place {
   href: string;
   icon: React.ReactNode;
@@ -901,6 +884,9 @@ export function MenuSheet({
     setDeck({ menu: true, keys: false });
   });
 
+  const held = view && (
+    <Count n={view.held} label="held" sub={view.held ? "second look" : "none"} />
+  );
   const counts = view && (
     <div
       className={cn(
@@ -936,10 +922,10 @@ export function MenuSheet({
       {desk &&
         (review ? (
           <Link href="/review" onClick={close} className="text-left">
-            <Count n={view.held} label="held" sub={view.held ? "second look" : "none"} />
+            {held}
           </Link>
         ) : (
-          <Count n={view.held} label="held" sub={view.held ? "second look" : "none"} />
+          held
         ))}
     </div>
   );
@@ -1045,7 +1031,9 @@ export function MenuSheet({
                       <span className="font-mono text-[13px] text-dim">#{onScreen} on screen</span>
                     ) : undefined
                   ) : place.count ? (
-                    <Badge n={place.count} />
+                    <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
+                      {place.count}
+                    </span>
                   ) : undefined
                 }
               />
