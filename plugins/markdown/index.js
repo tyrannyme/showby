@@ -49,6 +49,9 @@ function h(tag, children = []) {
   return node;
 }
 
+/** @param {string} text */
+const note = (text) => Object.assign(h("p", [text]), { className: "sby-md-note" });
+
 /**
  * @param {Inline[]} nodes
  * @returns {Node[]}
@@ -136,8 +139,7 @@ export default {
       const root = h("div");
       root.className = "sby-md";
       const style = h("style", [STYLE]);
-      const article = h("article", [h("p", ["Loading…"])]);
-      article.firstElementChild?.classList.add("sby-md-note");
+      const article = h("article", [note("Loading…")]);
       root.append(style, article);
       element.append(root);
 
@@ -149,17 +151,11 @@ export default {
           const cut = text.length > LIMIT;
           if (cut) text = text.slice(0, LIMIT);
           article.replaceChildren(...render(parse(text)));
-          if (cut) {
-            const note = h("p", ["This file is long, so only its first 2 MB is shown."]);
-            note.className = "sby-md-note";
-            article.append(note);
-          }
+          if (cut) article.append(note("This file is long, so only its first 2 MB is shown."));
         })
         .catch((error) => {
           if (stop.signal.aborted) return;
-          const note = h("p", [error instanceof Error ? error.message : String(error)]);
-          note.className = "sby-md-note";
-          article.replaceChildren(note);
+          article.replaceChildren(note(error instanceof Error ? error.message : String(error)));
         });
 
       return () => {

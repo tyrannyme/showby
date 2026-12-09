@@ -83,6 +83,8 @@ export default {
       root.append(style, title, list);
       element.append(root);
 
+      const say = (/** @type {string} */ text) =>
+        root.replaceChildren(style, title, el("p", "empty", text));
       let alive = true;
       /** @type {ReturnType<typeof setTimeout> | undefined} */
       let timer;
@@ -96,15 +98,7 @@ export default {
           });
           if (!alive) return;
           const earlier = asks.filter((a) => a.id !== ask?.id).slice(0, SHOW);
-          if (earlier.length === 0) {
-            list.replaceChildren();
-            root.replaceChildren(
-              style,
-              title,
-              el("p", "empty", "Nothing else from this lane yet."),
-            );
-            return;
-          }
+          if (earlier.length === 0) return say("Nothing else from this lane yet.");
           root.replaceChildren(style, title, list);
           list.replaceChildren(
             ...earlier.map((a) => {
@@ -126,9 +120,7 @@ export default {
             }),
           );
         } catch {
-          if (!alive) return;
-          const note = el("p", "empty", "The lane's history could not be loaded.");
-          root.replaceChildren(style, title, note);
+          if (alive) say("The lane's history could not be loaded.");
         }
       }
 
