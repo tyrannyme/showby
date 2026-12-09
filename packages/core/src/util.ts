@@ -11,7 +11,6 @@ export function present<T extends object>(fields: T): Present<T> {
   ) as Present<T>;
 }
 
-/** True when `text` matches `pattern`, where `*` matches any run of characters. */
 export function matchesPattern(pattern: string, text: string): boolean {
   const source = pattern
     .split("*")
@@ -43,7 +42,6 @@ interface Schema<T> {
     | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
 }
 
-/** Parse with a zod schema, refusing with "invalid" and a readable message. */
 export function parse<T>(schema: Schema<T>, input: unknown): T {
   const result = schema.safeParse(input);
   if (result.success) return result.data;
@@ -54,7 +52,6 @@ export function parse<T>(schema: Schema<T>, input: unknown): T {
   throw new ShowbyError("invalid", `The request is not valid. ${lines.join("; ")}.`);
 }
 
-/** The lower-case extension with its dot, or "" when the name has none. */
 export function extensionOf(name: string): string {
   const base = name.slice(name.lastIndexOf("/") + 1);
   const dot = base.lastIndexOf(".");

@@ -1,7 +1,3 @@
-// Project icons: a small picture per project, shown wherever it is named.
-// An agent may set one and is encouraged to; the person may replace or remove
-// it, and an agent never replaces the person's. Every change is a row, so the
-// old bytes stay in the record and the history shows each change.
 import {
   type Actor,
   type BlobRecord,
@@ -33,13 +29,11 @@ export const ICON_TABLES = [
   `CREATE INDEX project_icons_project ON project_icons (project, id)`,
 ];
 
-/** The limits, said the same way wherever an icon is refused. */
 export const ICON_LIMITS = "An icon is a PNG, JPEG, WebP or SVG file of at most 256 KB.";
 
 /** An SVG's root element, after any XML declaration, comments and a doctype without a subset. */
 const SVG_ROOT = /^(?:\s+|<\?xml[^>]*\?>|<!--[\s\S]*?-->|<!doctype\s+svg[^>[]*>)*<svg[\s>/]/i;
 
-/** A project icon's type from its bytes alone, or undefined when it is not one Showby accepts. */
 export function iconType(bytes: Uint8Array): IconType | undefined {
   const raster = backdropType(bytes);
   if (raster === "image/png" || raster === "image/jpeg" || raster === "image/webp") return raster;
@@ -67,13 +61,11 @@ interface IconRow {
 
 type Emit = (type: EventType, at: string, extra?: { project?: string; data?: unknown }) => void;
 
-/** What a project's icon looks like in a summary. */
 export interface IconFields {
   icon?: ProjectIcon;
   iconRemovedAt?: string;
 }
 
-/** A caller who may read every project's name: the person, a reviewer, a watcher. */
 function readsAllProjects(actor: Actor): boolean {
   return actor.scopes.some((scope) => scope !== "ask");
 }
@@ -207,7 +199,6 @@ export function createIcons(deps: {
   return {
     handlers,
 
-    /** The icon fields of every project that has had an icon, by name. */
     fieldsByProject(): Map<string, IconFields> {
       const out = new Map<string, IconFields>();
       for (const row of sql.all<IconRow>(
@@ -218,7 +209,6 @@ export function createIcons(deps: {
       return out;
     },
 
-    /** Whether a project has an icon, for an agent that just asked there. */
     status(project: string): "agent" | "person" | "none" | "removed" {
       const row = current(project);
       if (!row) return "none";

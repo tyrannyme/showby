@@ -1,6 +1,3 @@
-// The empty queue: a backdrop per scheme and the person's own words. Only
-// the person sets them, since it is their page. Every change is a row, so a
-// replaced picture's bytes stay in the record and the history shows each change.
 import {
   BACKDROP_DEFAULTS,
   BACKDROP_LIMITS,
@@ -42,7 +39,6 @@ export const BACKDROP_TABLES = [
   )`,
 ];
 
-/** A backdrop's type from its bytes alone, or undefined when it is not one Showby accepts. */
 export function backdropType(bytes: Uint8Array): BackdropType | undefined {
   const is = (offset: number, ...values: number[]) =>
     values.every((value, i) => bytes[offset + i] === value);
@@ -178,7 +174,6 @@ export function createBackdrops(deps: {
     });
   }
 
-  /** The uploaded picture, if it is one Showby takes as a backdrop. */
   function uploaded(sha256: string): { blob: string; mime: BackdropType; size: number } {
     const blob = deps.getBlob(sha256);
     if (!blob) {
@@ -280,7 +275,6 @@ export function createBackdrops(deps: {
   return {
     handlers,
 
-    /** The bytes behind a scheme's current backdrop, with its version; null when there is none. */
     backdropFile(
       scheme: string,
     ): { blob: string; mime: BackdropType; size: number; version: number } | null {
@@ -294,7 +288,6 @@ export function createBackdrops(deps: {
   };
 }
 
-/** The latest answered asks, the latest answer first. */
 export function lastAnsweredIds(sql: Sql, limit: number): number[] {
   return sql
     .all<{ id: number }>(

@@ -1,5 +1,3 @@
-// Which open asks are in front of the person. Pure: it takes the open asks,
-// the settings and which projects may be seen, and returns every ask's place.
 import type { Place, Settings } from "@showby/protocol";
 
 export interface OpenAsk {
@@ -12,7 +10,6 @@ export interface OpenAsk {
 }
 
 export interface WindowView {
-  /** Ids in front of the person, oldest first. */
   window: number[];
   windowPrice: number;
   places: Map<number, Place>;
@@ -23,10 +20,8 @@ function byLine(a: OpenAsk, b: OpenAsk): number {
   return a.id - b.id;
 }
 
-/** Which projects may put asks in the window. */
 export interface Visibility {
   paused: ReadonlySet<string>;
-  /** When set, only this project's asks enter. */
   focus: string | null;
 }
 

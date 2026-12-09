@@ -1,7 +1,4 @@
-// The tables, as a list of migrations. Each migration is a list of single
-// statements, or a step that runs single statements, so it runs on Bun's
-// SQLite and a Durable Object's alike. Add a new migration at the end; never
-// change one that has shipped.
+// Add a new migration at the end; never change one that has shipped.
 import { DEVICE_TABLES, DEVICE_TABLES_ENDED, DEVICE_TABLES_TREE } from "./devices.ts";
 import { ICON_TABLES } from "./icons.ts";
 import { BACKDROP_TABLES } from "./backdrops.ts";

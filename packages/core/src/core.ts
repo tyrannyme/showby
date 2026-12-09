@@ -1,5 +1,3 @@
-// The rules. Every operation checks the actor's scope, parses its input, and
-// runs in one transaction against the Sql port. Refusals are ShowbyErrors.
 import {
   DEFAULT_SETTINGS,
   NOT_NOW_MAX_MINUTES,
@@ -52,11 +50,7 @@ import { computeWindow, type OpenAsk, type Visibility, type WindowView } from ".
 import { mimeFromName } from "./probe/index.ts";
 
 type Parsed<K extends OperationName> = ReturnType<(typeof OPERATIONS)[K]["input"]["parse"]>;
-/**
- * The rules. One synchronous method per operation; each checks the actor's
- * scope, runs in a transaction, and throws ShowbyError to refuse. `inbox`
- * and `events` return at once here: the server does the waiting.
- */
+/** `inbox` and `events` return at once here: the server does the waiting. */
 export type Core = ReturnType<typeof createCore>;
 type Operations = {
   [K in CoreOperationName]: (actor: Actor, input: Input<K>) => Output<K>;
@@ -151,7 +145,6 @@ interface PushRow {
   failed_at: string | null;
 }
 
-/** How many lines of the notification log are kept. */
 export const PUSH_LOG_KEEP = 200;
 
 interface PushLogRow {
@@ -177,7 +170,6 @@ function toPushLogEntry(row: PushLogRow): PushLogEntry {
   return present({ id, at, kind, outcome, device, ...rest });
 }
 
-/** The scopes a push device can be told about. */
 const PUSH_SCOPES = ["answer", "review"] as const;
 
 interface PluginRow {
@@ -276,12 +268,10 @@ interface LanePlace {
   lane: string;
 }
 
-/** The project and lane of a row, for an event. */
 function whereOf(row: LanePlace): LanePlace {
   return { project: row.project, lane: row.lane };
 }
 
-/** Whether a token restricted to a project or lane pattern can see this lane. */
 function canSeeLane(actor: Actor, where: LanePlace): boolean {
   return (
     (actor.project === undefined || matchesPattern(actor.project, where.project)) &&
@@ -725,7 +715,6 @@ export function createCore(deps: CoreDeps) {
     return { rows, replaced, missed };
   }
 
-  /** Store a new ask or fyi with its files, supersede what it replaces, and answer as `ask` does. */
   function create(
     input: Parsed<"ask">,
     files: TakeFile[],
@@ -734,7 +723,6 @@ export function createCore(deps: CoreDeps) {
     warnings: string[],
     now: string,
   ): Output<"ask"> {
-    // A project exists from its first ask.
     sql.run(
       "INSERT INTO projects (name, paused, created_at) VALUES (?, 0, ?) ON CONFLICT (name) DO NOTHING",
       input.project,
@@ -798,12 +786,6 @@ export function createCore(deps: CoreDeps) {
     };
   }
 
-  /**
-   * An fyi: one short line, perhaps with files, that the person only looks
-   * at. It never enters the window, is never held, writes no letter and does
-   * not count against the lane's limit. One with the same thing, or named by
-   * `after`, replaces the lane's unseen fyi about it.
-   */
   function postFyi(input: Parsed<"ask">, files: TakeFile[], now: string): Output<"ask"> {
     if (input.question.length > FYI_MAX_CHARS) {
       throw new ShowbyError(
@@ -832,8 +814,6 @@ export function createCore(deps: CoreDeps) {
     const made = { state: "unseen" as const, price: 0, choices: [], snoozedUntil: null };
     return create(input, files, made, replaced, warnings, now);
   }
-
-  // ---------------------------------------------------------------- operations
 
   const handlers: Handlers = {
     me(actor) {
@@ -866,7 +846,6 @@ export function createCore(deps: CoreDeps) {
       });
       if (input.kind === "fyi") return postFyi(input, files, now);
       const choices = input.choices ?? [];
-      // A decision in words needs no file, but it must offer its choices.
       if (files.length === 0 && choices.length === 0) {
         throw new ShowbyError("invalid", "An ask with no files must offer choices.", {
           hint: 'Add the file the question is about, or offer the answers with --choice, such as --choice Yes --choice No. To tell the person something with nothing to answer, send an fyi: showby fyi "<line>"',
@@ -1411,8 +1390,6 @@ export function createCore(deps: CoreDeps) {
       return { tokens: rows.map(describedToken) };
     },
 
-    // A token joins the tree: it records its maker, gets no more than its
-    // maker holds, and ends when its maker is thrown out.
     createToken(actor, input, now) {
       const secret = TOKEN_PREFIX + base64url(random(32));
       const scopes = [...new Set(input.scopes)];
@@ -1522,17 +1499,13 @@ export function createCore(deps: CoreDeps) {
     ...devices.handlers,
   };
 
-  // ---------------------------------------------------------------- the core
-
   const core = {
     ...devices.methods,
 
-    /** Create or upgrade the tables. Call once before anything else. */
     migrate() {
       migrate(sql);
     },
 
-    /** Record a blob the server has stored, so `ask` and `putPlugin` accept it. */
     registerBlob(record: BlobRecord) {
       sql.transaction(() => {
         sql.run(
@@ -1550,7 +1523,6 @@ export function createCore(deps: CoreDeps) {
 
     getBlob,
 
-    /** The actor for a token secret, or null. Records the token's last use. */
     authenticate(secret: string) {
       if (!secret.startsWith(TOKEN_PREFIX)) return null;
       return sql.transaction(() => {
@@ -1571,7 +1543,6 @@ export function createCore(deps: CoreDeps) {
       });
     },
 
-    /** The blob and type behind a take's file, for serving it. */
     fileBlob(askId: number, index: number) {
       return (
         get<{ blob: string; mime: string; name: string; size: number }>(
@@ -1585,7 +1556,6 @@ export function createCore(deps: CoreDeps) {
     projectIconBlob: icons.iconFile,
     backdropBlob: backdrops.backdropFile,
 
-    /** The blob and type behind an enabled plugin's file. */
     pluginBlob(pluginId: string, path: string) {
       return (
         get<{ blob: string; mime: string; size: number }>(
@@ -1604,7 +1574,6 @@ export function createCore(deps: CoreDeps) {
     /** A value only the server reads, such as the VAPID key pair. No operation exposes these. */
     getPrivate,
 
-    /** Store a private value; null removes it. */
     setPrivate(key: string, value: string | null) {
       sql.transaction(() => {
         if (value === null) sql.run("DELETE FROM private WHERE key = ?", key);
@@ -1618,7 +1587,6 @@ export function createCore(deps: CoreDeps) {
       });
     },
 
-    /** Devices that may be told about `scope`, leaving out any whose subscription is gone. */
     pushTargets(scope: "answer" | "review") {
       return (
         sql
@@ -1643,7 +1611,6 @@ export function createCore(deps: CoreDeps) {
       });
     },
 
-    /** Add a line to the notification log, keeping the newest PUSH_LOG_KEEP. */
     logPush(entry: Omit<PushLogEntry, "id" | "at">) {
       sql.transaction(() => {
         sql.run(
@@ -1670,7 +1637,6 @@ export function createCore(deps: CoreDeps) {
       });
     },
 
-    /** When the earliest "not now" ends, or null when nothing is snoozed. */
     nextSnoozeEnd() {
       return (
         get<{ at: string | null }>(

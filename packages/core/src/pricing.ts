@@ -53,7 +53,6 @@ export function priceOf(
   }
 }
 
-/** A take's file from what the asker sent and what the server stored. */
 export function describeFile(
   input: FileInput,
   index: number,
