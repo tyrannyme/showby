@@ -310,28 +310,18 @@ export function createApp(deps: AppDeps): App {
     requireActor(c.req.raw, ["ask", "answer", "admin"]);
     const sha256 = blobName(c.req.param("sha256"));
     const body = c.req.raw.body ?? new Blob([]).stream();
-    if (c.req.query("part") !== undefined) {
-      const stored = await blobs.head(sha256);
-      if (c.req.method === "HEAD") return new Response(null, { status: stored ? 200 : 404 });
-      if (stored) {
-        await body.cancel();
-        return Response.json({ sha256, size: stored.size } satisfies BlobRecord);
-      }
-      return Response.json(await storeBlob(sha256, body, { register: false }));
-    }
-    const existing = core.getBlob(sha256);
+    const part = c.req.query("part") !== undefined;
+    const stored = part ? await blobs.head(sha256) : null;
+    const existing: BlobRecord | null = part
+      ? stored && { sha256, size: stored.size }
+      : core.getBlob(sha256);
     if (c.req.method === "HEAD") return new Response(null, { status: existing ? 200 : 404 });
     if (existing) {
       await body.cancel();
       return Response.json(existing);
     }
-    return Response.json(
-      await storeBlob(sha256, body, {
-        register: true,
-        declared: declaredType(c.req.raw),
-        request: c.req.raw,
-      }),
-    );
+    const options = { register: !part, declared: declaredType(c.req.raw), request: c.req.raw };
+    return Response.json(await storeBlob(sha256, body, options));
   });
 
   // Join parts uploaded with `?part` into one blob, in order. Nothing is kept
