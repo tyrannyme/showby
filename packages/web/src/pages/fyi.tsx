@@ -1,6 +1,3 @@
-// The fyis: what the agents did, one line each, newest first. Looking at
-// the list marks them seen; the ones that were new keep their dot for this visit.
-// grouped by day and by runs of one lane, so each row is only its time and line.
 import type { Ask } from "@showby/protocol";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { cn } from "cn";

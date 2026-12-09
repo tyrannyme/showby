@@ -1,10 +1,5 @@
-// The full-size view: one file over the page on a dark surround, with a bar for
-// the files, the zoom and the answers. Moving between files keeps the zoom and
-// the spot, and the answer keys keep working. The maths is in lib/zoom.ts.
-//
-// Opened with a click or a tap, a picture grows from its place on the stage and
-// goes back to wherever that place is now; with a key, it is there or gone at
-// once (lib/fly.ts).
+// Opened with a click or a tap, a picture grows from its place on the stage and goes back
+// to wherever that place is now; with a key, it is there or gone at once (lib/fly.ts).
 import { Dialog } from "@base-ui/react/dialog";
 import { cn } from "cn";
 import { X } from "lucide-react";
@@ -46,13 +41,7 @@ import { Key } from "./key";
 import type { StageState } from "./stage";
 import { FileTabs, FileView, fileTitle, TransportBar, useTransportState } from "./take";
 
-/** An answer shown in the bar: its key, what it is called, and what it does. */
-export interface ViewAnswer {
-  k: string;
-  label: string;
-  act: () => void;
-  quiet?: boolean;
-}
+type ViewAnswer = { k: string; label: string; act: () => void; quiet?: boolean };
 
 export function FullView({
   stage,
@@ -75,7 +64,6 @@ export function FullView({
     if (open) setGhost(null);
   }, [open]);
   useBackCloses(open, stage.closeFull);
-  // The text line's key closes the view and goes there.
   const onText = textInput
     ? () => {
         toText.current = true;
@@ -131,7 +119,6 @@ export function FullView({
   );
 }
 
-/** What the view leaves behind as it closes, to finish going back. */
 interface Ghost {
   mode: "fly" | "fade";
   ms: number;
@@ -140,9 +127,7 @@ interface Ghost {
   picture?: {
     url: string;
     image: Size;
-    /** Where it is now, in the window: a transform from its top left corner. */
     from: Transform;
-    /** Where it goes: its place on the stage, when it flies. */
     to?: Transform;
     crisp: boolean;
     /** The stage picture, hidden until this one lands on it. */
@@ -169,12 +154,10 @@ function holdHidden(element: HTMLElement): () => void {
   };
 }
 
-/** The stage's own picture of a file, where the view grows from and goes back to. */
 function stagePicture(url: string): HTMLImageElement | null {
   return document.querySelector<HTMLImageElement>(`img[data-stage-picture="${CSS.escape(url)}"]`);
 }
 
-/** Where the stage shows its picture now: the picture's rectangle inside its box. */
 function stageRect(element: HTMLImageElement): Rect | null {
   const box = element.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0 || !element.naturalWidth) return null;
@@ -185,11 +168,7 @@ function overWindow(rect: Rect, image: Size): Transform {
   return transformOver(rect, { left: 0, top: 0, width: innerWidth, height: innerHeight }, image);
 }
 
-/**
- * The view going back. Flying, the surround fades as the picture lands on its
- * place. Fading, the surround stays opaque while the picture fades, then goes,
- * so the stage's copy never shows beside it.
- */
+/** The view going back. Fading, the surround stays opaque until the picture has gone, so the stage's copy never shows beside it. */
 function GhostView({ ghost, onDone }: { ghost: Ghost; onDone: () => void }) {
   const surround = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
@@ -287,7 +266,6 @@ function Room({
   box: React.RefObject<HTMLDivElement | null>;
   stage: StageState;
   index: number;
-  /** The input that opened the view: a key opens it at once. */
   openedBy: InputKind;
   onGhost: (ghost: Ghost) => void;
   answers: ViewAnswer[];
@@ -488,7 +466,6 @@ function Room({
           ) : null,
         )}
       </div>
-      {/* The thin bar: the files, the zoom and the picture's size, the answers, and close. */}
       <div
         ref={bar}
         className="relative flex shrink-0 flex-col gap-1 border-t border-line/60 bg-stage pr-[max(env(safe-area-inset-right),0.75rem)] pb-[max(env(safe-area-inset-bottom),0.375rem)] pl-[max(env(safe-area-inset-left),0.75rem)] pt-1.5 text-xs"
@@ -562,7 +539,6 @@ interface Gesture {
   moved: boolean;
 }
 
-/** How close in time and place two taps must be to count as a double tap. */
 const DOUBLE_MS = 300;
 const DOUBLE_PX = 30;
 

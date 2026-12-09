@@ -1,6 +1,3 @@
-// Settings, Empty queue: the person chooses a backdrop for each scheme,
-// sees it at the real proportions of the empty area with the words over it,
-// sets how it is shown, and writes their own words.
 import {
   type Backdrop,
   type BackdropAnchor,
@@ -30,7 +27,6 @@ type SetInput = Payload<"setBackdrop">;
 
 const saved = (page: EmptyPage) => queryClient.setQueryData(keys.emptyPage, page);
 
-/** Upload a picture and make it a scheme's backdrop. */
 async function choosePicture(scheme: BackdropScheme, file: File) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const sha256 = await sha256Hex(bytes);
@@ -38,7 +34,6 @@ async function choosePicture(scheme: BackdropScheme, file: File) {
   return client.setBackdrop({ scheme, blob: sha256 });
 }
 
-/** The size of the area the empty queue fills on this device now. */
 function useEmptyArea(deck: boolean): { width: number; height: number } {
   const [size, setSize] = useState(() => ({ width: innerWidth, height: innerHeight }));
   useEffect(() => {
@@ -116,7 +111,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 const SELECT =
   "h-9 rounded-md border border-line bg-raised px-2 text-sm text-foreground disabled:opacity-50";
 
-/** The options of one scheme's picture, as simple controls. */
 function Options({
   backdrop,
   look,
@@ -242,7 +236,6 @@ function Options({
   );
 }
 
-/** The empty queue's section of Settings. */
 export function EmptySection({ canChange }: { canChange: boolean }) {
   const page = useEmptyPage();
   const current = useScheme();
@@ -356,7 +349,6 @@ export function EmptySection({ canChange }: { canChange: boolean }) {
   );
 }
 
-/** The headline and the line under it, plain text, with the built-in ones as defaults. */
 function Words({ page, canChange }: { page: EmptyPage | undefined; canChange: boolean }) {
   const [headline, setHeadline] = useState(page?.headline ?? "");
   const [line, setLine] = useState(page?.line ?? "");

@@ -1,6 +1,3 @@
-// Projects: every project with its icon and what waits in it, a
-// pause or resume on each, and a focus, in the menu on the desk and the deck.
-// The person may give a project an icon here, or remove one.
 import type { ProjectSummary } from "@showby/protocol";
 import { useMutation } from "@tanstack/react-query";
 import { cn } from "cn";
@@ -26,14 +23,12 @@ export function FocusWords({ focus, paused }: { focus: string; paused: number })
   );
 }
 
-/** What a row says beside its counts: paused, or kept out by the focus. */
 function standing(row: ProjectRow): string {
   if (row.paused) return `paused · ${row.counts}`;
   if (row.outOfFocus) return `out of focus · ${row.counts}`;
   return row.counts;
 }
 
-/** Upload a picture and make it the project's icon, as the person's choice. */
 async function setIcon(project: string, file: File) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const sha256 = await sha256Hex(bytes);
@@ -47,10 +42,6 @@ async function clearIcon(project: string) {
 
 const done = () => queryClient.invalidateQueries({ queryKey: keys.projects });
 
-/**
- * The projects as rows: the name in the mono face, what waits in it, and
- * pause or resume and focus. `deck` makes every row and button thumb-sized.
- */
 export function ProjectList({
   answer,
   deck,
@@ -143,11 +134,6 @@ export function ProjectList({
   );
 }
 
-/**
- * Under a project, a quiet line about its icon: with none, the command an
- * agent can run, with a copy control; with one, who set it. The person may
- * choose a picture, or remove the icon; a refusal is shown as it comes.
- */
 function IconLine({
   project,
   answer,

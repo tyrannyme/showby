@@ -1,6 +1,3 @@
-// What the queue, the second look and the record share: the state of an ask's
-// take (its transport, layout, focus and full-size view) and the keys that
-// play and inspect it.
 import type { Ask } from "@showby/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyAction } from "@/lib/keys";
@@ -137,7 +134,6 @@ export function useStage(ask: Ask): StageState {
   };
 }
 
-/** Listen to keys on the window, skipping ones typed into other controls. */
 export function useKeys(handler: (event: KeyboardEvent, inText: boolean) => void) {
   const [current] = useState(() => ({ handler }));
   current.handler = handler;

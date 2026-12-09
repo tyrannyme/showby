@@ -1,6 +1,3 @@
-// Signing this device in: a short code from a device that is
-// already signed in, or a pasted token as the fallback; and /pair, which a
-// sign-in link or its QR code opens.
 import { Collapsible } from "@base-ui/react/collapsible";
 import { type Me, ShowbyError } from "@showby/protocol";
 import { cn } from "cn";
@@ -42,7 +39,7 @@ function Logo() {
   );
 }
 
-/** Eight characters in two groups of four, large; sends itself when whole. */
+/** Sends itself when whole. */
 function CodeField({
   deck,
   busy,
@@ -105,7 +102,6 @@ function CodeField({
   );
 }
 
-/** The fallback: a pasted token, folded away until asked for. */
 function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }) {
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState("");
@@ -136,7 +132,6 @@ function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }
     }
     field.current?.focus();
   };
-  // Folded away until asked for; it then opens to its height, and the button that opened it goes.
   return (
     <Collapsible.Root open={open} onOpenChange={setOpen} className="flex flex-col">
       {!open && (
@@ -199,7 +194,6 @@ function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }
   );
 }
 
-/** Sign in with a passkey: first, and large, where this browser and address allow it. */
 function PasskeyButton({
   deck,
   busy,

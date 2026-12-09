@@ -1,4 +1,3 @@
-// Screens outside the signed-in frame: sign-in, /pair, offline and errors.
 import { useVisualViewport } from "@/lib/use-layout";
 
 /** A deck screen outside the signed-in frame: sign-in and offline. */

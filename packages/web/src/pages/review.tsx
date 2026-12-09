@@ -1,5 +1,3 @@
-// Second look: held asks, each shown as on the queue, released
-// (optionally reworded) or returned with a reason, by keyboard too.
 import type { Ask } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
@@ -135,7 +133,6 @@ export function ReviewPage() {
   );
 }
 
-/** The ask's choices in one line, for reading: it is not answered here. */
 function ChoiceWords({ ask, className, deck }: { ask: Ask; className: string; deck?: boolean }) {
   return (
     <p className={cn("text-[13px] text-dim", className)}>

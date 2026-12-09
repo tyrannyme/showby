@@ -1,5 +1,3 @@
-// The built-in viewers: clip, picture, sound, page, and a plain file. Each one
-// with a clock joins the ask's transport, so every file plays in step.
 import type { Playback } from "@showby/plugin";
 import type { Ask, TakeFile } from "@showby/protocol";
 import { cn } from "cn";
@@ -15,19 +13,14 @@ export interface ViewerProps {
   url: string;
   playback: Playback;
   focused: boolean;
-  /** Pictures: a click opens the full-size view. */
   onOpen?: () => void;
-  /** The real length of a clip or sound, once known. */
   onDuration?: (seconds: number) => void;
-  /** The natural size of a clip or picture, once known, so the stage can hug it. */
   onShape?: (width: number, height: number) => void;
   /** Pages: draw the page this many CSS pixels wide and scale it to fit. */
   pageWidth?: number;
-  /** A clip or sound waits for data to play on (`waiting`), or plays on again. */
   onStall?: (waiting: boolean) => void;
 }
 
-/** The media events that say it waits for data, and the ones that say it no longer does. */
 function stallHandlers(onStall?: (waiting: boolean) => void) {
   if (!onStall) return {};
   const on = () => onStall(true);
@@ -46,7 +39,6 @@ function reportShape(width: number, height: number, onShape?: ViewerProps["onSha
   if (onShape && width > 0 && height > 0) onShape(width, height);
 }
 
-/** A media element as a member of the transport. */
 function mediaMember(element: HTMLMediaElement) {
   return {
     get duration() {
@@ -70,7 +62,6 @@ function mediaMember(element: HTMLMediaElement) {
   };
 }
 
-/** Join the transport once the element knows its length. */
 function useJoin(
   ref: React.RefObject<HTMLMediaElement | null>,
   playback: Playback,
@@ -282,11 +273,7 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
  */
 const FRAME = "border-0 bg-stage [color-scheme:dark]";
 
-/**
- * A page take in a sandbox. Clicking into it sends keys to the page, which is
- * how the person uses it on purpose; when the pointer leaves it, focus comes
- * back so every answer works by keyboard again.
- */
+/** A page take in a sandbox. Keys go to it once clicked into; the pointer leaving gives them back. */
 export function PageViewer({ file, url, pageWidth }: ViewerProps) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -371,7 +358,6 @@ export function FileViewer({ file, url }: ViewerProps) {
   );
 }
 
-/** The built-in view of a file, by kind; anything unknown is a plain file. */
 export function BuiltinViewer(props: ViewerProps) {
   switch (props.file.kind) {
     case "clip":

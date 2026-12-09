@@ -1,4 +1,3 @@
-// Settings: the desk's sections, and the deck's grouped rows with large targets.
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import { Link } from "wouter";
@@ -15,7 +14,6 @@ export function Group({ title, children }: { title: string; children: React.Reac
   );
 }
 
-/** One row of the deck's settings: a name, a hint, and a value, a switch or a way in. */
 export function Row({
   name,
   hint,
@@ -69,7 +67,6 @@ export function Row({
   return <label className={row}>{body}</label>;
 }
 
-/** A part of the desk's settings: a title, a line about it, and what it holds. */
 export function Section({
   title,
   note,
@@ -95,7 +92,6 @@ export function Section({
   );
 }
 
-/** What went wrong, in plain words, and what to do about it. */
 export function Problem({
   error,
   className = "error-in text-xs",

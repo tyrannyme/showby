@@ -1,10 +1,7 @@
 import { cn } from "cn";
 import type { ComponentProps } from "react";
 
-/**
- * A key drawn as a key. `next` marks what the keyboard does next, in the accent.
- * A touch screen hides key caps: they mean nothing to a thumb.
- */
+/** `next` marks what the keyboard does next, in the accent. */
 export function Key({ className, next, ...props }: ComponentProps<"kbd"> & { next?: boolean }) {
   return (
     <kbd

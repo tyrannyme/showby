@@ -1,5 +1,3 @@
-// What every take shares: one transport per ask, which every file with a
-// clock follows, one file's view, and the transport bar of the full-size view.
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { Pause, Play, Repeat } from "lucide-react";
@@ -26,7 +24,7 @@ export function useTransportState(transport: Transport) {
   );
 }
 
-/** The shapes of an ask's files: those learned while it waited next, then each as it loads. */
+/** The shapes of an ask's files: those learned while it waited next, then as each loads. */
 export function useShapes(ask: Ask) {
   const [shapes, setShapes] = useState(() => knownShapes(ask, client.fileUrl));
   const onShape = (at: number, width: number, height: number) =>
@@ -46,8 +44,7 @@ export function fileTitle(ask: Ask, index: number) {
   return choice >= 0 && title === String.fromCharCode(65 + choice) ? file.name : title;
 }
 
-/** Looking at a file keeps the ask's transport and answers in place. On the deck,
- * holding a tab briefly shows that file until the finger lifts. */
+/** On the deck, holding a tab shows that file until the finger lifts. */
 export function FileTabs({
   ask,
   selected,
@@ -131,7 +128,6 @@ export function FileTabs({
   );
 }
 
-/** One file of a take: a plugin's viewer for its kind when one is on, else the built-in one. */
 export function FileView({
   ask,
   index,
@@ -146,7 +142,6 @@ export function FileView({
   index: number;
   transport: Transport;
   focused: boolean;
-  /** A click on a picture opens it full size. */
   onOpen?: () => void;
   onDuration?: (index: number, seconds: number) => void;
   onShape?: (index: number, width: number, height: number) => void;
@@ -182,21 +177,15 @@ export function FileView({
   );
 }
 
-/** A clip that has waited for data this long says so. */
 const BUFFERING_MS = 400;
 
-/**
- * "buffering", beside the transport's time, while a clip has waited for data
- * for over 400 ms. Words, at once, in the dim colour: never a spinner, since
- * nothing loops while a take is on screen.
- */
+/** Words, never a spinner: nothing loops while a take is on screen. */
 export function Buffering({ transport }: { transport: Transport }) {
   useTransportState(transport);
   const shown = useDelayed(transport.stalled, BUFFERING_MS);
   return shown ? <span className="font-sans text-dim"> buffering</span> : null;
 }
 
-/** The playhead as a bar to press or drag. The deck draws it heavier, for a thumb. */
 export function Scrubber({
   transport,
   deck,
@@ -253,7 +242,6 @@ export function Scrubber({
   );
 }
 
-/** The full-size view's transport: play, the playhead, a scrubber, rate and loop; only Space drawn as a key. */
 export function TransportBar({ transport }: { transport: Transport }) {
   useTransportState(transport);
   const { playing, time, duration, rate, loop } = transport;

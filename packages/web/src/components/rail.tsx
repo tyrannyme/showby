@@ -1,7 +1,3 @@
-// The desk's rail: the places, always in view down the left edge, so moving
-// around a desktop is one click. The menu button at its top opens the sheet
-// with the counts, what is in front and the projects. Icons only, with their
-// names in a tooltip, until the window is wide enough to name them too.
 import type { Me } from "@showby/protocol";
 import { cn } from "cn";
 import { Link } from "wouter";
