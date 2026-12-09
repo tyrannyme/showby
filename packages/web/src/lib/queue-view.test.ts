@@ -50,10 +50,14 @@ function view(ids: number[]): QueueView {
 }
 
 describe("shaping the queue", () => {
-  test("the first ask in the window is on screen by default", () => {
+  test("the ask on screen: the first by default, the one in focus while in the window, the next in its place after an answer", () => {
     const screen = shapeQueue(view([3, 4, 5]), null);
     expect(screen.current?.id).toBe(3);
     expect(screen.strip.map((a) => a.id)).toEqual([3, 4, 5]);
+    expect(shapeQueue(view([3, 4, 5]), 4).current?.id).toBe(4);
+    expect(shapeQueue(view([3, 5]), 4, 1).current?.id).toBe(5);
+    expect(shapeQueue(view([3]), 4, 1).current?.id).toBe(3);
+    expect(shapeQueue(view([]), 4, 1).current).toBeNull();
   });
 
   test("counts and a rough time for what waits", () => {
@@ -69,34 +73,16 @@ describe("shaping the queue", () => {
     });
   });
 
-  test("the ask in focus stays while it is in the window", () => {
-    expect(shapeQueue(view([3, 4, 5]), 4).current?.id).toBe(4);
-  });
-
-  test("after an answer, the next ask takes the same place", () => {
-    const screen = shapeQueue(view([3, 5]), 4, 1);
-    expect(screen.current?.id).toBe(5);
-    expect(shapeQueue(view([3]), 4, 1).current?.id).toBe(3);
-    expect(shapeQueue(view([]), 4, 1).current).toBeNull();
-  });
-
-  test("a replacing ask outside the window stays on screen", () => {
+  test("a replacing ask from outside the window stays on screen, unless focus or a pause keeps it back", () => {
     const replacement = ask(9);
     const screen = shapeQueue(view([3]), 9, 0, replacement);
     expect(screen.current?.id).toBe(9);
     expect(screen.index).toBe(-1);
-  });
-
-  test("a replacing ask from outside the focus is not kept on screen", () => {
-    const replacement = { ...ask(9), project: "site" };
     const focused = { ...view([3]), focus: "game" };
-    expect(shapeQueue(focused, 9, 0, replacement).current?.id).toBe(3);
+    expect(shapeQueue(focused, 9, 0, { ...replacement, project: "site" }).current?.id).toBe(3);
     expect(shapeQueue(focused, 9, 0, { ...replacement, project: "game" }).current?.id).toBe(9);
-  });
-
-  test("a replacing ask that now waits paused is not kept on screen", () => {
-    const replacement = { ...ask(9), place: "paused" as const };
-    expect(shapeQueue(view([3]), 9, 0, replacement).current?.id).toBe(3);
+    const paused = { ...replacement, place: "paused" as const };
+    expect(shapeQueue(view([3]), 9, 0, paused).current?.id).toBe(3);
   });
 
   test("moving along the strip wraps round", () => {
@@ -133,30 +119,21 @@ describe("shaping the queue", () => {
 });
 
 describe("the line saying what just happened", () => {
-  test('"Answered #131" waits while #131 is still on screen', () => {
+  test("the line saying what happened waits for its ask to leave, and arrives with the next; one about no answer shows at once", () => {
     expect(noticeShows({ after: 131 }, 131)).toBe(false);
-  });
-
-  test("it arrives with the ask that follows", () => {
     expect(noticeShows({ after: 131 }, 132)).toBe(true);
     // The window emptied: it shows over the empty room.
     expect(noticeShows({ after: 131 }, null)).toBe(true);
-  });
-
-  test("a line about no answer, as an error, shows at once", () => {
     expect(noticeShows({}, 131)).toBe(true);
     expect(noticeShows(null, 131)).toBe(false);
   });
 });
 
 describe("a new version of the ask on screen", () => {
-  test("an agent's new version is news in plain words, not a failure", () => {
+  test("a new version of the ask on screen is news in plain words, and an answer refused for it says it was not sent", () => {
     const words = replacedWords(68, 72, false);
     expect(words).toBe("The agent sent a new version of #68. This is it, #72.");
     expect(words).not.toMatch(/error|fail|replaced/i);
-  });
-
-  test("an answer refused because of a new version says it was not sent", () => {
     expect(replacedWords(68, 72, true)).toBe(
       "Your answer to #68 was not sent: its agent had just sent a new version. This is it, #72.",
     );

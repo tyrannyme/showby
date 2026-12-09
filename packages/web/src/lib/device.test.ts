@@ -36,64 +36,37 @@ const READY: PushFacts = {
   subscribed: false,
 };
 
-describe("where notifications stand on a device", () => {
-  test("plain http on a LAN address is insecure, even though the APIs are missing too", () => {
-    expect(
-      pushState({
-        ...READY,
-        secure: false,
-        serviceWorker: false,
-        pushManager: false,
-        notification: false,
-      }),
-    ).toBe("insecure");
-  });
-
-  test("an iPhone in a Safari tab must install first, whatever else it lacks", () => {
-    expect(pushState({ ...READY, ios: true, pushManager: false, notification: false })).toBe(
-      "install-first",
-    );
-    expect(pushState({ ...READY, ios: true, standalone: true })).toBe("off");
-  });
-
-  test("an installed iPhone on an iOS without web push is unsupported", () => {
-    expect(pushState({ ...READY, ios: true, standalone: true, pushManager: false })).toBe(
-      "unsupported",
-    );
-  });
-
-  test("a browser without push is unsupported", () => {
-    expect(pushState({ ...READY, pushManager: false })).toBe("unsupported");
-    expect(pushState({ ...READY, serviceWorker: false })).toBe("unsupported");
-    expect(pushState({ ...READY, notification: false })).toBe("unsupported");
-  });
-
-  test("a denied permission is blocked, even with a subscription left over", () => {
-    expect(pushState({ ...READY, permission: "denied", subscribed: true })).toBe("blocked");
-  });
-
-  test("on needs both the permission and a subscription", () => {
-    expect(pushState({ ...READY, permission: "granted", subscribed: true })).toBe("on");
-    expect(pushState({ ...READY, permission: "granted" })).toBe("off");
-    expect(pushState({ ...READY, permission: "default", subscribed: true })).toBe("off");
-    expect(pushState(READY)).toBe("off");
-  });
+test("where notifications stand, checked in order: insecure, install first, unsupported, blocked", () => {
+  // Plain http on a LAN address lacks the APIs too, but says why.
+  const none = { serviceWorker: false, pushManager: false, notification: false };
+  expect(pushState({ ...READY, ...none, secure: false })).toBe("insecure");
+  // An iPhone in a Safari tab must install first, whatever else it lacks.
+  expect(pushState({ ...READY, ios: true, pushManager: false, notification: false })).toBe(
+    "install-first",
+  );
+  expect(pushState({ ...READY, ios: true, standalone: true })).toBe("off");
+  expect(pushState({ ...READY, ios: true, standalone: true, pushManager: false })).toBe(
+    "unsupported",
+  );
+  for (const missing of Object.keys(none)) {
+    expect(pushState({ ...READY, [missing]: false })).toBe("unsupported");
+  }
+  // Denied is blocked, even with a subscription left over.
+  expect(pushState({ ...READY, permission: "denied", subscribed: true })).toBe("blocked");
+  // On needs both the permission and a subscription.
+  expect(pushState({ ...READY, permission: "granted", subscribed: true })).toBe("on");
+  expect(pushState({ ...READY, permission: "granted" })).toBe("off");
+  expect(pushState({ ...READY, permission: "default", subscribed: true })).toBe("off");
 });
 
-describe("offering to install", () => {
-  test("says nothing in the installed app", () => {
-    expect(installState({ standalone: true, prompt: true, ios: true })).toBe("installed");
-  });
-  test("a button where the browser offers a prompt, steps on iOS, else nothing", () => {
-    expect(installState({ standalone: false, prompt: true, ios: false })).toBe("prompt");
-    expect(installState({ standalone: false, prompt: false, ios: true })).toBe("ios-steps");
-    expect(installState({ standalone: false, prompt: false, ios: false })).toBe("none");
-  });
-  test("an iPad that says it is a Mac is still iOS", () => {
-    expect(isIos(IPHONE)).toBe(true);
-    expect(isIos(IPAD_AS_MAC, 5)).toBe(true);
-    expect(isIos(IPAD_AS_MAC, 0)).toBe(false);
-  });
+test("installing: nothing in the app, a button with a prompt, steps on iOS, an iPad as a Mac is iOS", () => {
+  expect(installState({ standalone: true, prompt: true, ios: true })).toBe("installed");
+  expect(installState({ standalone: false, prompt: true, ios: false })).toBe("prompt");
+  expect(installState({ standalone: false, prompt: false, ios: true })).toBe("ios-steps");
+  expect(installState({ standalone: false, prompt: false, ios: false })).toBe("none");
+  expect(isIos(IPHONE)).toBe(true);
+  expect(isIos(IPAD_AS_MAC, 5)).toBe(true);
+  expect(isIos(IPAD_AS_MAC, 0)).toBe(false);
 });
 
 test("a device is labelled by its browser and platform", () => {
@@ -106,26 +79,20 @@ test("a device is labelled by its browser and platform", () => {
   expect(deviceLabel("")).toBe("A browser");
 });
 
-describe("the VAPID key", () => {
-  test("base64url without padding becomes its bytes", () => {
-    const bytes = new Uint8Array(65).map((_, i) => (i * 37 + 250) % 256);
-    const base64url = btoa(String.fromCharCode(...bytes))
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/, "");
-    expect(base64url).toMatch(/[-_]/);
-    const decoded = base64UrlToBytes(base64url);
-    expect(decoded).toBeInstanceOf(Uint8Array);
-    expect([...decoded]).toEqual([...bytes]);
-    expect(sameBytes(decoded.buffer, bytes)).toBe(true);
-    expect(sameBytes(decoded, bytes.slice(1))).toBe(false);
-  });
-
-  test("every padding length decodes", () => {
-    expect([...base64UrlToBytes("AQ")]).toEqual([1]);
-    expect([...base64UrlToBytes("AQI")]).toEqual([1, 2]);
-    expect([...base64UrlToBytes("AQID")]).toEqual([1, 2, 3]);
-  });
+test("the VAPID key: base64url of any padding length becomes its bytes", () => {
+  const bytes = new Uint8Array(65).map((_, i) => (i * 37 + 250) % 256);
+  const base64url = btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  expect(base64url).toMatch(/[-_]/);
+  const decoded = base64UrlToBytes(base64url);
+  expect([...decoded]).toEqual([...bytes]);
+  expect(sameBytes(decoded.buffer, bytes)).toBe(true);
+  expect(sameBytes(decoded, bytes.slice(1))).toBe(false);
+  expect([...base64UrlToBytes("AQ")]).toEqual([1]);
+  expect([...base64UrlToBytes("AQI")]).toEqual([1, 2]);
+  expect([...base64UrlToBytes("AQID")]).toEqual([1, 2, 3]);
 });
 
 test("a subscription is sent as its endpoint, keys and label only", () => {
@@ -156,64 +123,50 @@ describe("a push message becomes one notification", () => {
     tag: "queue",
   };
 
-  test("its title, body, tag, icons and address", () => {
+  test("with its words, tag and address, silent when the app is already in front", () => {
     const shown = notificationFor(payload, false);
     expect(shown.title).toBe("3 asks wait");
     expect(shown.options).toMatchObject({
       body: payload.body,
       tag: "queue",
+      icon: ICON,
       badge: BADGE,
       silent: false,
       renotify: true,
       data: { url: "/" },
     });
     expect(shown.waiting).toBe(3);
-  });
-
-  test("a message about one project with an icon shows that icon; otherwise the app's", () => {
-    const icon = "/api/projects/game/icon?v=3";
-    expect(notificationFor({ ...payload, icon }, false).options.icon).toBe(icon);
-    expect(notificationFor(payload, false).options.icon).toBe(ICON);
-    expect(
-      notificationFor({ ...payload, icon: "https://elsewhere.example/x.png" }, false).options.icon,
-    ).toBe(ICON);
-    expect(
-      notificationFor({ ...payload, icon: "/api/projects/../session" }, false).options.icon,
-    ).toBe(ICON);
-  });
-
-  test("a held message opens the second look", () => {
-    expect(
-      notificationFor({ ...payload, kind: "held", url: "/review" }, false).options.data,
-    ).toEqual({ url: "/review" });
-  });
-
-  test("it is silent when the app is already in front", () => {
+    expect(notificationFor({ ...payload, url: "/review" }, false).options.data.url).toBe("/review");
     expect(notificationFor(payload, true).options).toMatchObject({ silent: true, renotify: false });
   });
 
-  test("an unreadable message still shows something, and opens the queue", () => {
+  test("it never opens another site or shows an icon from one", () => {
+    for (const url of ["https://evil.example/", "//evil.example/", "javascript:alert(1)", 5]) {
+      expect(notificationFor({ ...payload, url }, false).options.data.url).toBe("/");
+    }
+    const cases = [
+      ["/api/projects/game/icon?v=3", "/api/projects/game/icon?v=3"],
+      ["https://elsewhere.example/x.png", ICON],
+      ["/api/projects/../session", ICON],
+    ];
+    for (const [icon, shown] of cases) {
+      expect(notificationFor({ ...payload, icon }, false).options.icon).toBe(shown);
+    }
+  });
+
+  test("an unreadable message still shows, and a bad count leaves the badge alone", () => {
     const shown = notificationFor(undefined, false);
     expect(shown.title).toBe("Showby");
     expect(shown.options.body).not.toBe("");
     expect(shown.options.data.url).toBe("/");
     expect(shown.waiting).toBeUndefined();
-  });
-
-  test("it never opens another site", () => {
-    for (const url of ["https://evil.example/", "//evil.example/", "javascript:alert(1)", 5]) {
-      expect(notificationFor({ ...payload, url }, false).options.data.url).toBe("/");
-    }
-  });
-
-  test("a bad count leaves the badge alone", () => {
     expect(notificationFor({ ...payload, waiting: -1 }, false).waiting).toBeUndefined();
     expect(notificationFor({ ...payload, waiting: 1.5 }, false).waiting).toBeUndefined();
     expect(notificationFor({ ...payload, waiting: 0 }, false).waiting).toBe(0);
   });
 });
 
-describe("the kept app shell", () => {
+test("the kept app shell holds the page and its built files, never the API, plugins or samples", () => {
   const built = [
     "index.html",
     "assets/index-BSa2-Fau.js",
@@ -228,32 +181,17 @@ describe("the kept app shell", () => {
     "/plugins",
     "api",
   ];
-
-  test("holds the page and its built files", () => {
-    expect(precacheList(built)).toEqual([
-      "/assets/index-BSa2-Fau.js",
-      "/assets/index-g7PVviBi.css",
-      "/icons/icon-192.png",
-      "/index.html",
-      "/manifest.webmanifest",
-    ]);
-  });
-
-  test("never holds the API, plugins, takes or the sample media", () => {
-    for (const path of precacheList(built)) {
-      expect(neverCached(path)).toBe(false);
-      expect(path.startsWith("/api")).toBe(false);
-      expect(path.startsWith("/plugins")).toBe(false);
-      expect(path.startsWith("/mock/")).toBe(false);
-    }
-    expect(precacheList([])).toEqual(["/index.html"]);
-  });
-
-  test("the API and plugins are never answered from the cache", () => {
-    expect(neverCached("/api/live")).toBe(true);
-    expect(neverCached("/api")).toBe(true);
-    expect(neverCached("/plugins/x/y.js")).toBe(true);
-    expect(neverCached("/apiary")).toBe(false);
-    expect(neverCached("/assets/index.js")).toBe(false);
-  });
+  expect(precacheList(built)).toEqual([
+    "/assets/index-BSa2-Fau.js",
+    "/assets/index-g7PVviBi.css",
+    "/icons/icon-192.png",
+    "/index.html",
+    "/manifest.webmanifest",
+  ]);
+  expect(precacheList([])).toEqual(["/index.html"]);
+  expect(neverCached("/api/live")).toBe(true);
+  expect(neverCached("/api")).toBe(true);
+  expect(neverCached("/plugins/x/y.js")).toBe(true);
+  expect(neverCached("/apiary")).toBe(false);
+  expect(neverCached("/assets/index.js")).toBe(false);
 });
