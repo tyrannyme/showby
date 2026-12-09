@@ -1,7 +1,4 @@
-// "Recent notifications" in Settings, for admin: what was sent, and
-// why anything was not, so "why did I not get a notification?" has an answer.
-// Read when opened, and again on a change to the settings or the queue while
-// open (stale.ts); never polled.
+// Read when opened, and again on a change while open (stale.ts); never polled.
 import { Collapsible } from "@base-ui/react/collapsible";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";

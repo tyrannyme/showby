@@ -1,6 +1,3 @@
-// Projects: every project with its icon and what waits in it, a
-// pause or resume on each, and a focus, in the menu on the desk and the deck.
-// The person may give a project an icon here, or remove one.
 import type { ProjectSummary } from "@showby/protocol";
 import { useMutation } from "@tanstack/react-query";
 import { cn } from "cn";
@@ -26,31 +23,21 @@ export function FocusWords({ focus, paused }: { focus: string; paused: number })
   );
 }
 
-/** What a row says beside its counts: paused, or kept out by the focus. */
 function standing(row: ProjectRow): string {
   if (row.paused) return `paused · ${row.counts}`;
   if (row.outOfFocus) return `out of focus · ${row.counts}`;
   return row.counts;
 }
 
-/** Upload a picture and make it the project's icon, as the person's choice. */
-async function setIcon(project: string, file: File) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const sha256 = await sha256Hex(bytes);
+/** Uploads a picture unless the server has it already; its hash names it. */
+export async function putPicture(file: File) {
+  const sha256 = await sha256Hex(new Uint8Array(await file.arrayBuffer()));
   if (!(await client.hasBlob(sha256))) await client.putBlob(sha256, file);
-  await client.setProjectIcon({ project, blob: sha256, by: "person" });
-}
-
-async function clearIcon(project: string) {
-  await client.clearProjectIcon({ project });
+  return sha256;
 }
 
 const done = () => queryClient.invalidateQueries({ queryKey: keys.projects });
 
-/**
- * The projects as rows: the name in the mono face, what waits in it, and
- * pause or resume and focus. `deck` makes every row and button thumb-sized.
- */
 export function ProjectList({
   answer,
   deck,
@@ -63,6 +50,7 @@ export function ProjectList({
   const change = useMutation({ mutationFn: (what: Change) => changeProjects(what) });
   const rows = shapeProjects(projects.data ?? []);
   const act = (what: Change) => change.mutate(what);
+  const note = cn("text-dim", deck ? "px-5 py-3" : "px-3 py-2");
   const button = cn(
     "shrink-0 rounded-lg border border-line bg-raised text-foreground hover:border-dim disabled:opacity-50 aria-pressed:border-foreground",
     deck ? "min-h-11 min-w-[76px] px-3 text-sm" : "h-7 min-w-16 px-2 text-xs",
@@ -70,20 +58,10 @@ export function ProjectList({
 
   return (
     <div className="flex flex-col">
-      {projects.isPending && (
-        <Waiting className={cn("text-dim", deck ? "px-5 py-3" : "px-3 py-2")}>
-          Reading the projects…
-        </Waiting>
-      )}
-      {projects.isError && (
-        <p className={cn("text-dim", deck ? "px-5 py-3" : "px-3 py-2")}>
-          {describe(projects.error).message}
-        </p>
-      )}
+      {projects.isPending && <Waiting className={note}>Reading the projects…</Waiting>}
+      {projects.isError && <p className={note}>{describe(projects.error).message}</p>}
       {projects.isSuccess && rows.length === 0 && (
-        <p className={cn("text-dim", deck ? "px-5 py-3" : "px-3 py-2")}>
-          No projects yet. One appears with its first ask.
-        </p>
+        <p className={note}>No projects yet. One appears with its first ask.</p>
       )}
       <ul className="flex flex-col">
         {rows.map((row) => (
@@ -143,11 +121,6 @@ export function ProjectList({
   );
 }
 
-/**
- * Under a project, a quiet line about its icon: with none, the command an
- * agent can run, with a copy control; with one, who set it. The person may
- * choose a picture, or remove the icon; a refusal is shown as it comes.
- */
 function IconLine({
   project,
   answer,
@@ -160,10 +133,18 @@ function IconLine({
   const file = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
   const set = useMutation({
-    mutationFn: (picked: File) => setIcon(project.name, picked),
+    mutationFn: async (picked: File) =>
+      client.setProjectIcon({
+        project: project.name,
+        blob: await putPicture(picked),
+        by: "person",
+      }),
     onSuccess: done,
   });
-  const clear = useMutation({ mutationFn: () => clearIcon(project.name), onSuccess: done });
+  const clear = useMutation({
+    mutationFn: () => client.clearProjectIcon({ project: project.name }),
+    onSuccess: done,
+  });
   const problem = set.error ?? clear.error;
   const command = iconCommand(project.name);
   const link = cn(

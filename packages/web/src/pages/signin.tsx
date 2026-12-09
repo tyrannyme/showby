@@ -1,8 +1,5 @@
-// Signing this device in: a short code from a device that is
-// already signed in, or a pasted token as the fallback; and /pair, which a
-// sign-in link or its QR code opens.
 import { Collapsible } from "@base-ui/react/collapsible";
-import { type Me, ShowbyError } from "@showby/protocol";
+import { ShowbyError } from "@showby/protocol";
 import { cn } from "cn";
 import { Check, ChevronDown, ClipboardPaste, Fingerprint } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -28,8 +25,6 @@ function framed(): boolean {
   }
 }
 
-const SIGNED_OUT_LINE = "This device was signed out. Sign in again to carry on.";
-
 function Logo() {
   return (
     <img
@@ -42,18 +37,16 @@ function Logo() {
   );
 }
 
-/** Eight characters in two groups of four, large; sends itself when whole. */
-function CodeField({
-  deck,
-  busy,
-  onCode,
-}: {
-  deck: boolean;
-  busy: boolean;
-  onCode: (code: string) => void;
-}) {
+export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
+  const deck = useDeck();
+  const [busy, setBusy] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeySaid, setPasskeySaid] = useState<{ text: string; quiet: boolean } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [hint, setHint] = useState<string | null>(null);
+  const passkeys = passkeysHere() === "ok";
+  const waiting = busy || passkeyBusy;
   const typed = readCode(text);
   // What was typed is kept tidy: upper case, the dash in place, refused look-alikes left out.
   const take = (value: string) => {
@@ -61,214 +54,6 @@ function CodeField({
     setText(read.tooLong ? value : formatCode(read.code));
     setHint(codeHint(read));
   };
-  // Each whole code is sent once by itself; a refused one waits for a change.
-  const sent = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isWholeCode(typed) || busy || sent.current === typed.code) return;
-    sent.current = typed.code;
-    onCode(typed.code);
-  }, [typed, busy, onCode]);
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor="code" className="text-sm font-medium">
-        Enter a code
-      </label>
-      <input
-        id="code"
-        value={text}
-        onChange={(event) => take(event.target.value)}
-        disabled={busy}
-        inputMode="text"
-        autoCapitalize="characters"
-        autoComplete="one-time-code"
-        autoCorrect="off"
-        spellCheck={false}
-        enterKeyHint="go"
-        maxLength={40}
-        placeholder="XXXX-XXXX"
-        aria-describedby="code-how"
-        className={cn(
-          "w-full rounded-lg border border-line bg-raised text-center font-mono tracking-[0.18em] uppercase tabular outline-none placeholder:text-dim/60 focus:border-key disabled:opacity-60",
-          deck ? "h-16 text-[28px]" : "h-14 text-2xl",
-        )}
-      />
-      {hint && (
-        <p className="error-in text-sm text-danger" role="status">
-          {hint}
-        </p>
-      )}
-      <p id="code-how" className={cn("text-dim", deck ? "text-[13px] leading-normal" : "text-xs")}>
-        On a device that is signed in: Settings, Devices, Sign in another device. Or run{" "}
-        <code className="font-mono text-foreground">showby signin</code> in a terminal.
-      </p>
-    </div>
-  );
-}
-
-/** The fallback: a pasted token, folded away until asked for. */
-function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }) {
-  const [open, setOpen] = useState(false);
-  const [token, setToken] = useState("");
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  const canPaste = typeof navigator.clipboard?.readText === "function";
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!token.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      onDone(await client.signIn(token.trim(), thisDeviceLabel()));
-    } catch (problem) {
-      setError(problem);
-    } finally {
-      setBusy(false);
-    }
-  };
-  // A token is long: it is pasted, not typed.
-  const paste = async () => {
-    try {
-      const text = (await navigator.clipboard.readText()).trim();
-      if (text) setToken(text);
-    } catch {
-      // Refused: the field still takes a long press and paste.
-    }
-    field.current?.focus();
-  };
-  // Folded away until asked for; it then opens to its height, and the button that opened it goes.
-  return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} className="flex flex-col">
-      {!open && (
-        <Collapsible.Trigger
-          className={cn(
-            "flex items-center gap-1.5 self-start text-dim hover:text-foreground",
-            deck ? "min-h-11 text-[15px]" : "text-sm",
-          )}
-        >
-          <ChevronDown className="size-4" />
-          Use a token instead
-        </Collapsible.Trigger>
-      )}
-      <Collapsible.Panel className="fold">
-        <form className="flex flex-col gap-2" onSubmit={submit}>
-          <p className={cn("text-dim", deck ? "text-[13px] leading-normal" : "text-xs")}>
-            Paste the person token, or one made with{" "}
-            <code className="font-mono text-foreground">showby token new</code>.
-          </p>
-          <div
-            className={cn(
-              "flex items-center gap-2 rounded-lg border border-line bg-raised pr-1.5 pl-3.5 focus-within:border-key",
-              deck ? "min-h-[52px]" : "min-h-11",
-            )}
-          >
-            <input
-              ref={field}
-              type="password"
-              autoFocus
-              autoComplete="current-password"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              placeholder="sby_…"
-              aria-label="Token"
-              className="h-11 min-w-0 flex-1 bg-transparent font-mono text-base outline-none placeholder:text-dim"
-            />
-            {canPaste && (
-              <button
-                type="button"
-                onClick={paste}
-                className="flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm text-foreground"
-              >
-                <ClipboardPaste className="size-4" />
-                Paste
-              </button>
-            )}
-          </div>
-          <Button
-            type="submit"
-            variant="outline"
-            className={cn("rounded-lg bg-raised", deck ? "h-[52px] text-base" : "h-11")}
-            disabled={busy || !token.trim()}
-          >
-            {busy ? "Signing in…" : "Sign in with the token"}
-          </Button>
-          <Problem error={error} className="error-in text-sm" />
-        </form>
-      </Collapsible.Panel>
-    </Collapsible.Root>
-  );
-}
-
-/** Sign in with a passkey: first, and large, where this browser and address allow it. */
-function PasskeyButton({
-  deck,
-  busy,
-  onBusy,
-}: {
-  deck: boolean;
-  busy: boolean;
-  onBusy: (busy: boolean) => void;
-}) {
-  const [said, setSaid] = useState<{ text: string; quiet: boolean } | null>(null);
-  const [working, setWorking] = useState(false);
-  const run = async () => {
-    setWorking(true);
-    onBusy(true);
-    setSaid(null);
-    try {
-      signedIn(await signInWithPasskey(), "passkey");
-    } catch (error) {
-      const problem = passkeyProblem(error, "sign-in");
-      setSaid({
-        text: problem.message,
-        quiet: problem.kind === "cancelled" || problem.kind === "none-here",
-      });
-    } finally {
-      setWorking(false);
-      onBusy(false);
-    }
-  };
-  return (
-    <div className="flex flex-col gap-2">
-      <Button
-        className={cn(
-          "gap-2 rounded-lg bg-key text-key-foreground hover:bg-key/90",
-          deck ? "h-14 text-[17px]" : "h-12 text-base",
-        )}
-        disabled={busy}
-        onClick={() => void run()}
-      >
-        <Fingerprint className="size-5" />
-        {working ? "Waiting for the passkey…" : "Sign in with a passkey"}
-      </Button>
-      {said && (
-        <p
-          role="status"
-          className={cn("error-in text-sm", said.quiet ? "text-dim" : "text-danger")}
-        >
-          {said.text}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function Or() {
-  return (
-    <div className="flex items-center gap-3 text-xs text-dim">
-      <span className="h-px flex-1 bg-line" />
-      or
-      <span className="h-px flex-1 bg-line" />
-    </div>
-  );
-}
-
-export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
-  const deck = useDeck();
-  const [busy, setBusy] = useState(false);
-  const [passkeyBusy, setPasskeyBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const passkeys = passkeysHere() === "ok";
   const sendCode = async (code: string) => {
     setBusy(true);
     setProblem(null);
@@ -285,21 +70,130 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
       setBusy(false);
     }
   };
+  // Each whole code is sent once by itself; a refused one waits for a change.
+  const sent = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isWholeCode(typed) || waiting || sent.current === typed.code) return;
+    sent.current = typed.code;
+    void sendCode(typed.code);
+  });
+  const withPasskey = async () => {
+    setPasskeyBusy(true);
+    setPasskeySaid(null);
+    try {
+      signedIn(await signInWithPasskey(), "passkey");
+    } catch (error) {
+      const failed = passkeyProblem(error, "sign-in");
+      setPasskeySaid({
+        text: failed.message,
+        quiet: failed.kind === "cancelled" || failed.kind === "none-here",
+      });
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
 
+  const [fold, setFold] = useState(false);
+  const [token, setToken] = useState("");
+  const [tokenError, setTokenError] = useState<unknown>(null);
+  const [tokenBusy, setTokenBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const canPaste = typeof navigator.clipboard?.readText === "function";
+  const submitToken = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!token.trim()) return;
+    setTokenBusy(true);
+    setTokenError(null);
+    try {
+      signedIn(await client.signIn(token.trim(), thisDeviceLabel()), "token");
+    } catch (failed) {
+      setTokenError(failed);
+    } finally {
+      setTokenBusy(false);
+    }
+  };
+  const paste = async () => {
+    try {
+      const pasted = (await navigator.clipboard.readText()).trim();
+      if (pasted) setToken(pasted);
+    } catch {
+      // Refused: the field still takes a long press and paste.
+    }
+    field.current?.focus();
+  };
   const body = (
     <>
       {signedOut && (
         <p role="status" className="rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm">
-          {SIGNED_OUT_LINE}
+          This device was signed out. Sign in again to carry on.
         </p>
       )}
       {passkeys && (
         <>
-          <PasskeyButton deck={deck} busy={busy || passkeyBusy} onBusy={setPasskeyBusy} />
-          <Or />
+          <div className="flex flex-col gap-2">
+            <Button
+              className={cn(
+                "gap-2 rounded-lg bg-key text-key-foreground hover:bg-key/90",
+                deck ? "h-14 text-[17px]" : "h-12 text-base",
+              )}
+              disabled={waiting}
+              onClick={() => void withPasskey()}
+            >
+              <Fingerprint className="size-5" />
+              {passkeyBusy ? "Waiting for the passkey…" : "Sign in with a passkey"}
+            </Button>
+            {passkeySaid && (
+              <p
+                role="status"
+                className={cn("error-in text-sm", passkeySaid.quiet ? "text-dim" : "text-danger")}
+              >
+                {passkeySaid.text}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-3 text-xs text-dim">
+            <span className="h-px flex-1 bg-line" />
+            or
+            <span className="h-px flex-1 bg-line" />
+          </div>
         </>
       )}
-      <CodeField deck={deck} busy={busy || passkeyBusy} onCode={(code) => void sendCode(code)} />
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="code" className="text-sm font-medium">
+          Enter a code
+        </label>
+        <input
+          id="code"
+          value={text}
+          onChange={(event) => take(event.target.value)}
+          disabled={waiting}
+          inputMode="text"
+          autoCapitalize="characters"
+          autoComplete="one-time-code"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="go"
+          maxLength={40}
+          placeholder="XXXX-XXXX"
+          aria-describedby="code-how"
+          className={cn(
+            "w-full rounded-lg border border-line bg-raised text-center font-mono tracking-[0.18em] uppercase tabular outline-none placeholder:text-dim/60 focus:border-key disabled:opacity-60",
+            deck ? "h-16 text-[28px]" : "h-14 text-2xl",
+          )}
+        />
+        {hint && (
+          <p className="error-in text-sm text-danger" role="status">
+            {hint}
+          </p>
+        )}
+        <p
+          id="code-how"
+          className={cn("text-dim", deck ? "text-[13px] leading-normal" : "text-xs")}
+        >
+          On a device that is signed in: Settings, Devices, Sign in another device. Or run{" "}
+          <code className="font-mono text-foreground">showby signin</code> in a terminal.
+        </p>
+      </div>
       {busy && <p className="text-sm text-dim">Signing in…</p>}
       {problem && (
         <p className="error-in text-sm text-danger" role="alert">
@@ -307,7 +201,64 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
         </p>
       )}
       <div className="border-t border-line pt-3">
-        <TokenFold deck={deck} onDone={(me) => signedIn(me, "token")} />
+        <Collapsible.Root open={fold} onOpenChange={setFold} className="flex flex-col">
+          {!fold && (
+            <Collapsible.Trigger
+              className={cn(
+                "flex items-center gap-1.5 self-start text-dim hover:text-foreground",
+                deck ? "min-h-11 text-[15px]" : "text-sm",
+              )}
+            >
+              <ChevronDown className="size-4" />
+              Use a token instead
+            </Collapsible.Trigger>
+          )}
+          <Collapsible.Panel className="fold">
+            <form className="flex flex-col gap-2" onSubmit={submitToken}>
+              <p className={cn("text-dim", deck ? "text-[13px] leading-normal" : "text-xs")}>
+                Paste the person token, or one made with{" "}
+                <code className="font-mono text-foreground">showby token new</code>.
+              </p>
+              <div
+                className={cn(
+                  "flex items-center gap-2 rounded-lg border border-line bg-raised pr-1.5 pl-3.5 focus-within:border-key",
+                  deck ? "min-h-[52px]" : "min-h-11",
+                )}
+              >
+                <input
+                  ref={field}
+                  type="password"
+                  autoFocus
+                  autoComplete="current-password"
+                  value={token}
+                  onChange={(event) => setToken(event.target.value)}
+                  placeholder="sby_…"
+                  aria-label="Token"
+                  className="h-11 min-w-0 flex-1 bg-transparent font-mono text-base outline-none placeholder:text-dim"
+                />
+                {canPaste && (
+                  <button
+                    type="button"
+                    onClick={paste}
+                    className="flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm text-foreground"
+                  >
+                    <ClipboardPaste className="size-4" />
+                    Paste
+                  </button>
+                )}
+              </div>
+              <Button
+                type="submit"
+                variant="outline"
+                className={cn("rounded-lg bg-raised", deck ? "h-[52px] text-base" : "h-11")}
+                disabled={tokenBusy || !token.trim()}
+              >
+                {tokenBusy ? "Signing in…" : "Sign in with the token"}
+              </Button>
+              <Problem error={tokenError} className="error-in text-sm" />
+            </form>
+          </Collapsible.Panel>
+        </Collapsible.Root>
       </div>
     </>
   );

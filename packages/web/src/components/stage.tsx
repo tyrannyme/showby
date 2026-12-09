@@ -1,8 +1,5 @@
-// What the queue, the second look and the record share: the state of an ask's
-// take (its transport, layout, focus and full-size view) and the keys that
-// play and inspect it.
 import type { Ask } from "@showby/protocol";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyAction } from "@/lib/keys";
 import { stepRate, Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
@@ -26,33 +23,10 @@ function rememberLayout(shape: string, layout: Layout) {
   }
 }
 
-export interface StageState {
-  ask: Ask;
-  transport: Transport;
-  layout: Layout;
-  focus: number;
-  setFocus: (index: number) => void;
-  /** The file shown in the full-size view, or null while it is closed. */
-  full: number | null;
-  /** Open the full-size view on a file, when its kind has one. */
-  openFull: (index: number) => void;
-  closeFull: () => void;
-  /**
-   * Set by the open full-size view: called as it is about to close, while it is
-   * still on screen, so it can measure where its picture is and go back from there.
-   */
-  beforeClose: React.RefObject<(() => void) | null>;
-  /** The zoom and spot of the full-size view, kept while moving between files. */
-  view: View;
-  setView: (view: View) => void;
-  toggleLayout: () => void;
-  /** Handle the keys that play and inspect; false when the action is not one of them. */
-  handle: (action: KeyAction) => boolean;
-}
+export type StageState = ReturnType<typeof useStage>;
 
 /** Render the component that calls this with `key={ask.id}`, so a new ask starts fresh. */
-export function useStage(ask: Ask): StageState {
-  // One transport per ask, disposed when the ask leaves the screen.
+export function useStage(ask: Ask) {
   const transport = useMemo(() => new Transport(), [ask.id]);
   useEffect(() => () => transport.dispose(), [transport]);
   const shape = askShape(ask);
@@ -80,6 +54,8 @@ export function useStage(ask: Ask): StageState {
     },
     [ask, full],
   );
+  // Set by the open full-size view, and called while it is still on screen, so it can
+  // measure where its picture is and go back from there.
   const beforeClose = useRef<(() => void) | null>(null);
   const closeFull = useCallback(() => {
     beforeClose.current?.();
@@ -87,37 +63,23 @@ export function useStage(ask: Ask): StageState {
   }, []);
 
   const handle = (action: KeyAction): boolean => {
-    switch (action.type) {
-      case "playPause":
-        transport.toggle();
-        return true;
-      case "seek":
-        transport.seek(transport.time + action.by);
-        return true;
-      case "step":
-        transport.pause();
-        transport.seek(transport.time + action.frames / 30);
-        return true;
-      case "rate":
-        transport.setRate(stepRate(transport.rate, action.by));
-        return true;
-      case "loop":
-        transport.setLoop(!transport.loop);
-        return true;
-      case "file":
-        if (action.index < ask.files.length) setFocus(action.index);
-        if (full !== null && ask.files[action.index]) setFull(action.index);
-        return true;
-      case "layout":
-        toggleLayout();
-        return true;
-      case "full":
-        if (full !== null) closeFull();
-        else openFull(focus);
-        return true;
-      default:
-        return false;
-    }
+    const { type } = action;
+    if (type === "playPause") transport.toggle();
+    else if (type === "seek") transport.seek(transport.time + action.by);
+    else if (type === "step") {
+      transport.pause();
+      transport.seek(transport.time + action.frames / 30);
+    } else if (type === "rate") transport.setRate(stepRate(transport.rate, action.by));
+    else if (type === "loop") transport.setLoop(!transport.loop);
+    else if (type === "file") {
+      if (action.index < ask.files.length) setFocus(action.index);
+      if (full !== null && ask.files[action.index]) setFull(action.index);
+    } else if (type === "layout") toggleLayout();
+    else if (type === "full") {
+      if (full !== null) closeFull();
+      else openFull(focus);
+    } else return false;
+    return true;
   };
 
   return {
@@ -137,7 +99,6 @@ export function useStage(ask: Ask): StageState {
   };
 }
 
-/** Listen to keys on the window, skipping ones typed into other controls. */
 export function useKeys(handler: (event: KeyboardEvent, inText: boolean) => void) {
   const [current] = useState(() => ({ handler }));
   current.handler = handler;
@@ -171,4 +132,21 @@ export function useArriving(arrives: boolean, ms: number): boolean {
     };
   }, [arriving, ms]);
   return arriving;
+}
+
+/** A value every component that reads it shares, kept outside React. */
+export function shared<T>(value: T) {
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  };
+  return {
+    get: () => value,
+    set(next: T) {
+      value = next;
+      for (const listener of listeners) listener();
+    },
+    useValue: () => useSyncExternalStore(subscribe, () => value),
+  };
 }

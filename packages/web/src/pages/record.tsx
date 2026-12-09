@@ -1,5 +1,3 @@
-// The record: every ask, filterable and paged, and one ask's page with
-// its take, verdicts, history and the chain of takes of the same thing.
 import { AskState, type Ask, type AskDetail, type Verdict } from "@showby/protocol";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
@@ -10,7 +8,7 @@ import { DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
 import { ColumnQuestion, ColumnTop, DeskFrame, DeskTake, KeysFoot } from "@/components/desk";
 import { ProjectIcon } from "@/components/project-icon";
 import { FullView } from "@/components/full-view";
-import { useKeys, useStage, type StageState } from "@/components/stage";
+import { useKeys, useStage } from "@/components/stage";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { describe, keys, useProjects } from "@/lib/data";
@@ -21,19 +19,17 @@ import { Failed, Waiting } from "@/components/waiting";
 
 const STATES = AskState.options;
 
+const STATE_TONE: Partial<Record<Ask["state"], string>> = {
+  answered: "text-ok",
+  returned: "text-danger",
+  withdrawn: "text-dim",
+  superseded: "text-dim",
+  seen: "text-dim",
+};
+
 function StateMark({ state }: { state: Ask["state"] }) {
   return (
-    <span
-      className={cn(
-        "font-mono text-xs",
-        (state === "open" || state === "held" || state === "unseen") && "text-foreground",
-        state === "answered" && "text-ok",
-        state === "returned" && "text-danger",
-        (state === "withdrawn" || state === "superseded" || state === "seen") && "text-dim",
-      )}
-    >
-      {state}
-    </span>
+    <span className={cn("font-mono text-xs", STATE_TONE[state] ?? "text-foreground")}>{state}</span>
   );
 }
 
@@ -44,7 +40,6 @@ const options = (values: readonly string[]) =>
     </option>
   ));
 
-/** What an entry in an ask's history says happened. */
 function historyWords(ask: Ask, type: string, told: string, asked: string): string {
   return type === "ask.created"
     ? `${ask.kind === "fyi" ? told : asked} by ${lanePath(ask)}`
@@ -54,18 +49,12 @@ function historyWords(ask: Ask, type: string, told: string, asked: string): stri
 function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): string {
   const answer = verdict.answer;
   const line = "text" in answer && answer.text ? ` “${answer.text}”` : "";
-  switch (answer.kind) {
-    case "choice":
-      return `${choiceKey(answer.choice)}: ${choiceName(ask, answer.choice) || "?"}${line}`;
-    case "none":
-      return `None of these${line}`;
-    case "text":
-      return `“${answer.text}”`;
-    case "custom":
-      return `${answer.control}: ${JSON.stringify(answer.value)}${line}`;
-    case "not_now":
-      return "Not now";
-  }
+  if (answer.kind === "choice")
+    return `${choiceKey(answer.choice)}: ${choiceName(ask, answer.choice) || "?"}${line}`;
+  if (answer.kind === "none") return `None of these${line}`;
+  if (answer.kind === "text") return `“${answer.text}”`;
+  if (answer.kind === "custom") return `${answer.control}: ${JSON.stringify(answer.value)}${line}`;
+  return "Not now";
 }
 
 export function RecordPage() {
@@ -103,6 +92,22 @@ export function RecordPage() {
   const names = (projects.data ?? []).map((project) => project.name).toSorted();
   // A project named in the address but not (yet) listed still shows as chosen.
   if (filters.project && !names.includes(filters.project)) names.push(filters.project);
+  const pickState = (event: React.ChangeEvent<HTMLSelectElement>) =>
+    apply({ state: (event.target.value || undefined) as Ask["state"] | undefined });
+  const older = list.hasNextPage && (
+    <button
+      type="button"
+      onClick={() => void list.fetchNextPage()}
+      disabled={list.isFetchingNextPage}
+      className={
+        deck
+          ? "m-4 min-h-11 rounded-lg border border-line bg-raised px-4"
+          : "self-start rounded-md border border-line bg-raised px-3 py-1.5 hover:border-dim"
+      }
+    >
+      {list.isFetchingNextPage ? "Loading…" : "Older asks"}
+    </button>
+  );
 
   if (deck) {
     const searched =
@@ -157,9 +162,7 @@ export function RecordPage() {
             <select
               aria-label="State"
               value={filters.state ?? ""}
-              onChange={(event) =>
-                apply({ state: (event.target.value || undefined) as Ask["state"] | undefined })
-              }
+              onChange={pickState}
               className="absolute inset-0 opacity-0"
             >
               <option value="">any</option>
@@ -196,16 +199,7 @@ export function RecordPage() {
               </li>
             ))}
           </ul>
-          {list.hasNextPage && (
-            <button
-              type="button"
-              onClick={() => void list.fetchNextPage()}
-              disabled={list.isFetchingNextPage}
-              className="m-4 min-h-11 rounded-lg border border-line bg-raised px-4"
-            >
-              {list.isFetchingNextPage ? "Loading…" : "Older asks"}
-            </button>
-          )}
+          {older}
         </div>
       </>
     );
@@ -257,9 +251,7 @@ export function RecordPage() {
               State
               <select
                 value={filters.state ?? ""}
-                onChange={(event) =>
-                  apply({ state: (event.target.value || undefined) as Ask["state"] | undefined })
-                }
+                onChange={pickState}
                 className="h-9 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
               >
                 <option value="">any</option>
@@ -333,16 +325,7 @@ export function RecordPage() {
             </tbody>
           </table>
           {list.isSuccess && asks.length === 0 && <p className="text-dim">No asks match.</p>}
-          {list.hasNextPage && (
-            <button
-              type="button"
-              onClick={() => void list.fetchNextPage()}
-              disabled={list.isFetchingNextPage}
-              className="self-start rounded-md border border-line bg-raised px-3 py-1.5 hover:border-dim"
-            >
-              {list.isFetchingNextPage ? "Loading…" : "Older asks"}
-            </button>
-          )}
+          {older}
         </div>
       </div>
     </>
@@ -360,6 +343,8 @@ function AskRecord({ detail }: { detail: AskDetail }) {
   const { ask, verdicts, history, takes } = detail;
   const stage = useStage(ask);
   const deck = useDeck();
+  const root = useRef<HTMLDivElement>(null);
+  const room = useSize(root);
   useKeys((event, inText) => {
     const action = actionFor(event, {
       choices: 0,
@@ -370,15 +355,170 @@ function AskRecord({ detail }: { detail: AskDetail }) {
     if (action && stage.handle(action)) event.preventDefault();
   });
 
+  // The deck draws each fact as a row with its time first; the desk as a plain list.
+  const row = "flex gap-3 border-b border-line py-2 text-sm";
+  const time = "w-11 shrink-0 pt-0.5 font-mono text-xs text-dim";
+  const part = (title: string, body: React.ReactNode) => (
+    <section className={deck ? "mt-4" : "flex flex-col gap-2"}>
+      <h2
+        className={cn("text-xs text-dim", deck && "mb-1 font-semibold tracking-[0.08em] uppercase")}
+      >
+        {title}
+      </h2>
+      {body}
+    </section>
+  );
+  const facts = (
+    <>
+      {ask.choices.length > 0 &&
+        part(
+          "Choices",
+          <ol className={cn(!deck && "flex flex-col gap-1")}>
+            {ask.choices.map((_, i) => (
+              <li key={i} className={deck ? row : "flex gap-2"}>
+                <span className={deck ? "w-11 font-mono text-key" : "font-mono text-dim"}>
+                  {choiceKey(i)}
+                </span>
+                {choiceName(ask, i)}
+              </li>
+            ))}
+          </ol>,
+        )}
+      {!deck &&
+        (links(ask).length > 0 || ask.returnReason) &&
+        part(
+          "Links",
+          <>
+            {links(ask).map(([words, id]) => (
+              <p key={words}>
+                {words}{" "}
+                <Link className="font-mono underline" href={`/record/${id}`}>
+                  #{id}
+                </Link>
+              </p>
+            ))}
+            {ask.returnReason && <p>Returned: {ask.returnReason}</p>}
+          </>,
+        )}
+      {part(
+        "Verdicts",
+        ask.kind === "fyi" || verdicts.length === 0 ? (
+          <p className={cn("text-dim", deck && "py-2 text-sm")}>
+            {ask.kind === "fyi" ? "An fyi: nothing to answer." : "None yet."}
+          </p>
+        ) : (
+          <ol className={cn(!deck && "flex flex-col gap-1.5")}>
+            {verdicts.map((verdict) => (
+              <li
+                key={verdict.id}
+                className={cn(
+                  deck && row,
+                  verdict.id !== ask.verdict?.id && "text-dim line-through",
+                )}
+              >
+                {deck && <span className={time}>{timeOf(verdict.at)}</span>}
+                <span>{verdictText(ask, verdict)}</span>
+                {!deck && <span className="ml-2 text-xs text-dim">{relative(verdict.at)}</span>}
+              </li>
+            ))}
+          </ol>
+        ),
+      )}
+      {part(
+        "History",
+        <ol className={cn(!deck && "flex flex-col gap-1 font-mono text-xs")}>
+          {history.map((entry) => (
+            <li key={entry.seq} className={deck ? row : "flex gap-3"}>
+              <span className={deck ? time : "w-20 shrink-0 text-dim"}>
+                {deck ? timeOf(entry.at) : relative(entry.at)}
+              </span>
+              <span>
+                {historyWords(ask, entry.type, deck ? "Told" : "told", deck ? "Asked" : "asked")}
+              </span>
+            </li>
+          ))}
+        </ol>,
+      )}
+      {takes.length > 1 &&
+        part(
+          `Takes of ${ask.thing ?? "this thing"}`,
+          <ol
+            className={cn(
+              "flex flex-wrap font-mono text-sm tabular",
+              deck ? "gap-x-1" : "gap-x-3 gap-y-1",
+            )}
+          >
+            {takes.map((take) => (
+              <li key={take}>
+                {take === ask.id ? (
+                  <span
+                    className={
+                      deck
+                        ? "flex min-h-11 items-center px-2 underline"
+                        : "border-b-2 border-foreground"
+                    }
+                  >
+                    #{take}
+                  </span>
+                ) : (
+                  <Link
+                    href={`/record/${take}`}
+                    className={
+                      deck
+                        ? "flex min-h-11 items-center px-2 text-dim"
+                        : "text-dim hover:text-foreground"
+                    }
+                  >
+                    #{take}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ol>,
+        )}
+    </>
+  );
+
   if (deck)
     return (
       <>
         <FullView stage={stage} />
-        <DeckRecordAsk detail={detail} stage={stage} />
+        <PlainTop title={`#${ask.id}`} back="/record" right={<StateMark state={ask.state} />} />
+        <div ref={root} className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">
+          <DeckStage
+            stage={stage}
+            limit={{ width: room.width, height: Math.max(0, room.height * 0.6) }}
+          />
+          <div className="px-4 pt-3">
+            <Meta ask={ask} />
+            <h1 className="mt-1 text-lg leading-[1.3] font-medium">{ask.question}</h1>
+            {ask.note && <p className="mt-[3px] text-sm leading-[1.4] text-dim">{ask.note}</p>}
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              {links(ask).map(([words, id]) => (
+                <span key={words} className="flex items-center">
+                  <span className="text-dim">{words}</span>
+                  <Link
+                    href={`/record/${id}`}
+                    className="flex min-h-11 items-center px-1 font-mono underline underline-offset-[3px]"
+                  >
+                    #{id}
+                  </Link>
+                </span>
+              ))}
+              {ask.thing && (
+                <span className="flex min-h-11 items-center gap-4">
+                  <span className="text-dim">Thing</span>
+                  <span className="font-mono">{ask.thing}</span>
+                </span>
+              )}
+            </div>
+            {ask.returnReason && <p className="mt-1 text-sm">Returned: {ask.returnReason}</p>}
+            {facts}
+          </div>
+        </div>
       </>
     );
 
-  // The desk: the take on the left; the column holds its facts, verdicts and history.
   return (
     <>
       <FullView stage={stage} />
@@ -415,80 +555,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                     )}
                   </p>
                 )}
-                {ask.choices.length > 0 && (
-                  <Section title="Choices">
-                    <ol className="flex flex-col gap-1">
-                      {ask.choices.map((_, i) => (
-                        <li key={i} className="flex gap-2">
-                          <span className="font-mono text-dim">{choiceKey(i)}</span>
-                          {choiceName(ask, i)}
-                        </li>
-                      ))}
-                    </ol>
-                  </Section>
-                )}
-                {(links(ask).length > 0 || ask.returnReason) && (
-                  <Section title="Links">
-                    {links(ask).map(([words, id]) => (
-                      <p key={words}>
-                        {words}{" "}
-                        <Link className="font-mono underline" href={`/record/${id}`}>
-                          #{id}
-                        </Link>
-                      </p>
-                    ))}
-                    {ask.returnReason && <p>Returned: {ask.returnReason}</p>}
-                  </Section>
-                )}
-                <Section title="Verdicts">
-                  {ask.kind === "fyi" ? (
-                    <p className="text-dim">An fyi: nothing to answer.</p>
-                  ) : verdicts.length === 0 ? (
-                    <p className="text-dim">None yet.</p>
-                  ) : (
-                    <ol className="flex flex-col gap-1.5">
-                      {verdicts.map((verdict) => (
-                        <li
-                          key={verdict.id}
-                          className={cn(verdict.id !== ask.verdict?.id && "text-dim line-through")}
-                        >
-                          {verdictText(ask, verdict)}
-                          <span className="ml-2 text-xs text-dim">{relative(verdict.at)}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </Section>
-                <Section title="History">
-                  <ol className="flex flex-col gap-1 font-mono text-xs">
-                    {history.map((entry) => (
-                      <li key={entry.seq} className="flex gap-3">
-                        <span className="w-20 shrink-0 text-dim">{relative(entry.at)}</span>
-                        <span>{historyWords(ask, entry.type, "told", "asked")}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </Section>
-                {takes.length > 1 && (
-                  <Section title={`Takes of ${ask.thing ?? "this thing"}`}>
-                    <ol className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-sm tabular">
-                      {takes.map((take) => (
-                        <li key={take}>
-                          {take === ask.id ? (
-                            <span className="border-b-2 border-foreground">#{take}</span>
-                          ) : (
-                            <Link
-                              href={`/record/${take}`}
-                              className="text-dim hover:text-foreground"
-                            >
-                              #{take}
-                            </Link>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
-                  </Section>
-                )}
+                {facts}
               </div>
             </div>
             <div className="shrink-0 pb-3">
@@ -508,15 +575,6 @@ function AskRecord({ detail }: { detail: AskDetail }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-xs text-dim">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
 /** The asks this one replaces and is replaced by, as far as there are any. */
 function links(ask: Ask): [string, number][] {
   return [
@@ -531,119 +589,4 @@ function timeOf(iso: string): string {
   if (Number.isNaN(date.getTime())) return iso;
   if (Date.now() - date.getTime() > 86_400_000) return relative(iso);
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-/** One ask's page on the deck: its take, question, links, verdicts and history. */
-function DeckRecordAsk({ detail, stage }: { detail: AskDetail; stage: StageState }) {
-  const { ask, verdicts, history, takes } = detail;
-  const root = useRef<HTMLDivElement>(null);
-  const room = useSize(root);
-  return (
-    <>
-      <PlainTop title={`#${ask.id}`} back="/record" right={<StateMark state={ask.state} />} />
-      <div ref={root} className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">
-        <DeckStage
-          stage={stage}
-          limit={{ width: room.width, height: Math.max(0, room.height * 0.6) }}
-        />
-        <div className="px-4 pt-3">
-          <Meta ask={ask} />
-          <h1 className="mt-1 text-lg leading-[1.3] font-medium">{ask.question}</h1>
-          {ask.note && <p className="mt-[3px] text-sm leading-[1.4] text-dim">{ask.note}</p>}
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            {links(ask).map(([words, id]) => (
-              <span key={words} className="flex items-center">
-                <span className="text-dim">{words}</span>
-                <Link
-                  href={`/record/${id}`}
-                  className="flex min-h-11 items-center px-1 font-mono underline underline-offset-[3px]"
-                >
-                  #{id}
-                </Link>
-              </span>
-            ))}
-            {ask.thing && (
-              <span className="flex min-h-11 items-center gap-4">
-                <span className="text-dim">Thing</span>
-                <span className="font-mono">{ask.thing}</span>
-              </span>
-            )}
-          </div>
-          {ask.returnReason && <p className="mt-1 text-sm">Returned: {ask.returnReason}</p>}
-          {ask.choices.length > 0 && (
-            <DeckSection title="Choices">
-              {ask.choices.map((_, i) => (
-                <div key={i} className="flex gap-3 border-b border-line py-2 text-sm">
-                  <span className="w-11 font-mono text-key">{choiceKey(i)}</span>
-                  {choiceName(ask, i)}
-                </div>
-              ))}
-            </DeckSection>
-          )}
-          <DeckSection title="Verdicts">
-            {ask.kind === "fyi" ? (
-              <p className="py-2 text-sm text-dim">An fyi: nothing to answer.</p>
-            ) : verdicts.length === 0 ? (
-              <p className="py-2 text-sm text-dim">None yet.</p>
-            ) : (
-              verdicts.map((verdict) => (
-                <div
-                  key={verdict.id}
-                  className={cn(
-                    "flex gap-3 border-b border-line py-2 text-sm",
-                    verdict.id !== ask.verdict?.id && "text-dim line-through",
-                  )}
-                >
-                  <span className="w-11 shrink-0 pt-0.5 font-mono text-xs text-dim">
-                    {timeOf(verdict.at)}
-                  </span>
-                  <span>{verdictText(ask, verdict)}</span>
-                </div>
-              ))
-            )}
-          </DeckSection>
-          <DeckSection title="History">
-            {history.map((entry) => (
-              <div key={entry.seq} className="flex gap-3 border-b border-line py-2 text-sm">
-                <span className="w-11 shrink-0 pt-0.5 font-mono text-xs text-dim">
-                  {timeOf(entry.at)}
-                </span>
-                <span>{historyWords(ask, entry.type, "Told", "Asked")}</span>
-              </div>
-            ))}
-          </DeckSection>
-          {takes.length > 1 && (
-            <DeckSection title={`Takes of ${ask.thing ?? "this thing"}`}>
-              <div className="flex flex-wrap gap-x-1 font-mono text-sm tabular">
-                {takes.map((take) =>
-                  take === ask.id ? (
-                    <span key={take} className="flex min-h-11 items-center px-2 underline">
-                      #{take}
-                    </span>
-                  ) : (
-                    <Link
-                      key={take}
-                      href={`/record/${take}`}
-                      className="flex min-h-11 items-center px-2 text-dim"
-                    >
-                      #{take}
-                    </Link>
-                  ),
-                )}
-              </div>
-            </DeckSection>
-          )}
-        </div>
-      </div>
-    </>
-  );
-}
-
-function DeckSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="mt-4">
-      <h2 className="mb-1 text-xs font-semibold tracking-[0.08em] text-dim uppercase">{title}</h2>
-      {children}
-    </section>
-  );
 }

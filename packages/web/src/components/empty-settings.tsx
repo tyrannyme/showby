@@ -1,6 +1,3 @@
-// Settings, Empty queue: the person chooses a backdrop for each scheme,
-// sees it at the real proportions of the empty area with the words over it,
-// sets how it is shown, and writes their own words.
 import {
   type Backdrop,
   type BackdropAnchor,
@@ -15,80 +12,26 @@ import {
 } from "@showby/protocol";
 import { useMutation } from "@tanstack/react-query";
 import { cn } from "cn";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { client } from "@/lib/client";
 import { Problem } from "./rows";
 import { keys, queryClient } from "@/lib/data";
 import { deskColumn, deskRail } from "@/lib/layout";
-import { sha256Hex } from "@/lib/sha256";
 import { useDeck, useSize } from "@/lib/use-layout";
+import { subscribeWidth } from "./desk";
+import { putPicture } from "./projects";
 import { type BackdropLook, EmptyScene, personWords, useEmptyPage, useScheme } from "./empty";
 
 type SetInput = Payload<"setBackdrop">;
 
 const saved = (page: EmptyPage) => queryClient.setQueryData(keys.emptyPage, page);
 
-/** Upload a picture and make it a scheme's backdrop. */
-async function choosePicture(scheme: BackdropScheme, file: File) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const sha256 = await sha256Hex(bytes);
-  if (!(await client.hasBlob(sha256))) await client.putBlob(sha256, file);
-  return client.setBackdrop({ scheme, blob: sha256 });
-}
-
-/** The size of the area the empty queue fills on this device now. */
 function useEmptyArea(deck: boolean): { width: number; height: number } {
-  const [size, setSize] = useState(() => ({ width: innerWidth, height: innerHeight }));
-  useEffect(() => {
-    const update = () => setSize({ width: innerWidth, height: innerHeight });
-    addEventListener("resize", update);
-    return () => removeEventListener("resize", update);
-  }, []);
-  return deck
-    ? size
-    : { width: size.width - deskColumn(size.width) - deskRail(size.width), height: size.height };
-}
-
-/** The empty queue as it will look, scaled down to the width there is. */
-function Preview({
-  backdrop,
-  page,
-  onLook,
-}: {
-  backdrop: Backdrop | undefined;
-  page: EmptyPage | undefined;
-  onLook: (look: BackdropLook) => void;
-}) {
-  const deck = useDeck();
-  const area = useEmptyArea(deck);
-  const frame = useRef<HTMLDivElement>(null);
-  const room = useSize(frame);
-  const scale = room.width > 0 ? room.width / area.width : 0;
-  const words = personWords(page);
-  return (
-    <div
-      ref={frame}
-      className="relative w-full max-w-xl overflow-hidden rounded-md border border-line"
-      style={{ aspectRatio: `${area.width} / ${area.height}`, maxHeight: deck ? 420 : undefined }}
-      aria-label="How the empty queue will look"
-    >
-      {scale > 0 && (
-        <div
-          className="absolute top-0 left-0 flex origin-top-left"
-          style={{ width: area.width, height: area.height, transform: `scale(${scale})` }}
-        >
-          <EmptyScene
-            backdrop={backdrop}
-            words={{ headline: words.headline, line: words.line }}
-            deck={deck}
-            onLook={onLook}
-          />
-        </div>
-      )}
-    </div>
-  );
+  const width = useSyncExternalStore(subscribeWidth, () => innerWidth);
+  const height = useSyncExternalStore(subscribeWidth, () => innerHeight);
+  return { width: deck ? width : width - deskColumn(width) - deskRail(width), height };
 }
 
 const ANCHOR_NAMES: Record<BackdropAnchor, string> = {
@@ -116,7 +59,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 const SELECT =
   "h-9 rounded-md border border-line bg-raised px-2 text-sm text-foreground disabled:opacity-50";
 
-/** The options of one scheme's picture, as simple controls. */
 function Options({
   backdrop,
   look,
@@ -242,7 +184,6 @@ function Options({
   );
 }
 
-/** The empty queue's section of Settings. */
 export function EmptySection({ canChange }: { canChange: boolean }) {
   const page = useEmptyPage();
   const current = useScheme();
@@ -254,7 +195,8 @@ export function EmptySection({ canChange }: { canChange: boolean }) {
   const falls = tab === "light" && !data?.light && !!data?.dark;
 
   const pick = useMutation({
-    mutationFn: (file: File) => choosePicture(tab, file),
+    mutationFn: async (file: File) =>
+      client.setBackdrop({ scheme: tab, blob: await putPicture(file) }),
     onSuccess: saved,
   });
   const change = useMutation({
@@ -267,6 +209,11 @@ export function EmptySection({ canChange }: { canChange: boolean }) {
     onSuccess: saved,
   });
   const busy = pick.isPending || change.isPending || remove.isPending;
+  const deck = useDeck();
+  const area = useEmptyArea(deck);
+  const frame = useRef<HTMLDivElement>(null);
+  const room = useSize(frame);
+  const scale = room.width > 0 ? room.width / area.width : 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -292,7 +239,21 @@ export function EmptySection({ canChange }: { canChange: boolean }) {
           </button>
         ))}
       </div>
-      <Preview backdrop={shown} page={data} onLook={setLook} />
+      <div
+        ref={frame}
+        className="relative w-full max-w-xl overflow-hidden rounded-md border border-line"
+        style={{ aspectRatio: `${area.width} / ${area.height}`, maxHeight: deck ? 420 : undefined }}
+        aria-label="How the empty queue will look"
+      >
+        {scale > 0 && (
+          <div
+            className="absolute top-0 left-0 flex origin-top-left"
+            style={{ width: area.width, height: area.height, transform: `scale(${scale})` }}
+          >
+            <EmptyScene backdrop={shown} words={personWords(data)} deck={deck} onLook={setLook} />
+          </div>
+        )}
+      </div>
       {tab !== current && (
         <p className="text-xs text-dim">
           Shown in the theme in use now. The {tab} theme lays its own colour under the words.
@@ -356,7 +317,6 @@ export function EmptySection({ canChange }: { canChange: boolean }) {
   );
 }
 
-/** The headline and the line under it, plain text, with the built-in ones as defaults. */
 function Words({ page, canChange }: { page: EmptyPage | undefined; canChange: boolean }) {
   const [headline, setHeadline] = useState(page?.headline ?? "");
   const [line, setLine] = useState(page?.line ?? "");

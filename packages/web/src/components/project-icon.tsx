@@ -1,12 +1,9 @@
-// A project's icon, wherever the project is named: its picture when it
-// has one, else a neutral tile with its initial, the same size. Shown only
-// through <img>, never fetched and inlined, so an SVG icon cannot run.
+// Shown only through <img>, never fetched and inlined, so an SVG icon cannot run.
 import { cn } from "cn";
 import { useState } from "react";
 import { can, useMe, useProjects } from "@/lib/data";
 import { iconLookup, projectInitial, type IconLookup } from "@/lib/projects";
 
-/** Every project's icon by name. Empty for a device that may not list projects. */
 export function useProjectIcons(): IconLookup {
   const me = useMe();
   const projects = useProjects(can(me.data?.scopes, "watch"));
@@ -19,7 +16,6 @@ export function ProjectIcon({
   className,
 }: {
   project: string;
-  /** Its side in CSS pixels: about 16 to 20 beside text, larger in the projects list. */
   size?: number;
   className?: string;
 }) {

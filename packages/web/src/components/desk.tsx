@@ -1,12 +1,9 @@
-// The desk: the take on the left on the dark stage, one column on the right with
-// the ask and every answer as a row. Only answer keys are drawn as keys; "? all
-// keys" opens a sheet of the rest.
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { playhead, relative } from "@/lib/format";
-import { actionFor, keySheet, KEYS, type SheetContext } from "@/lib/keys";
+import { actionFor, choiceKey, keySheet, KEYS, type SheetContext } from "@/lib/keys";
 import { deskColumn, paneGrid } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
 import { lanePath } from "@/lib/projects";
@@ -14,20 +11,17 @@ import { hasClock } from "@/lib/queue-view";
 import { useSize } from "@/lib/use-layout";
 import { motionMs } from "@/lib/motion";
 import { useChangedBy, usePresence } from "@/lib/use-motion";
-import { defaultAspect, setDeck, tabLetter, useDeckState } from "./deck";
+import { defaultAspect, noFiles, setDeck, useDeckState } from "./deck";
 import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
 import { Buffering, FileTabs, FileView, Scrubber, useShapes, useTransportState } from "./take";
 
-// ---------------------------------------------------------------- the frame
-
-function subscribeWidth(listener: () => void) {
+export function subscribeWidth(listener: () => void) {
   addEventListener("resize", listener);
   return () => removeEventListener("resize", listener);
 }
 
-/** The column's width for this window now (deskColumn). */
 export function useColumnWidth(): number {
   return useSyncExternalStore(
     subscribeWidth,
@@ -36,7 +30,6 @@ export function useColumnWidth(): number {
   );
 }
 
-/** The take on the left, the column on the right. */
 export function DeskFrame({ take, column }: { take: React.ReactNode; column: React.ReactNode }) {
   const width = useColumnWidth();
   return (
@@ -55,7 +48,6 @@ export function DeskFrame({ take, column }: { take: React.ReactNode; column: Rea
   );
 }
 
-/** The column's top: where the ask stands, and a count on the right. The rail holds the menu. */
 export function ColumnTop({
   children,
   right,
@@ -73,14 +65,12 @@ export function ColumnTop({
   );
 }
 
-/** Where the ask comes from and when, in the mono face, then its question and note. */
 export function ColumnQuestion({
   ask,
   id,
   children,
 }: {
   ask: Ask;
-  /** Name the ask by its number too, as the record does. */
   id?: boolean;
   children?: React.ReactNode;
 }) {
@@ -117,14 +107,11 @@ export function DeskRow({
   children: React.ReactNode;
   onClick: () => void;
   disabled?: boolean;
-  /** A mark after the key, such as Not now's clock. */
   icon?: React.ReactNode;
   /** The key in the accent: what the keyboard does next. */
   next?: boolean;
-  /** As tall as a choice. */
   tall?: boolean;
   className?: string;
-  /** The answer or action just taken, by key or by pointer: it looks pressed at once. */
   pressed?: boolean;
 }) {
   return (
@@ -149,12 +136,7 @@ export function DeskRow({
   );
 }
 
-// ---------------------------------------------------------------- the keys sheet
-
-/**
- * "? all keys" at the foot of the column, and the sheet it opens. `instead`
- * takes the line's place, at the same height, while it is given.
- */
+/** "? all keys" and the sheet it opens. `instead` takes the line's place, at the same height. */
 export function KeysFoot({
   context,
   instead,
@@ -167,6 +149,19 @@ export function KeysFoot({
   const instant = useChangedBy(open) === "keyboard";
   const sheet = usePresence(open, instant ? 0 : motionMs("fast"));
   const toggle = () => setDeck({ keys: !open });
+  const column = useColumnWidth();
+  const box = useRef<HTMLDivElement>(null);
+  const shown = sheet.mounted && !sheet.leaving;
+  useEffect(() => {
+    if (!shown) return;
+    const away = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (box.current?.contains(target) || target?.closest("[data-keys-toggle]")) return;
+      setDeck({ keys: false });
+    };
+    addEventListener("pointerdown", away);
+    return () => removeEventListener("pointerdown", away);
+  }, [shown]);
   useKeys((event, inText) => {
     if (event.repeat) return;
     const action = actionFor(event, { ...context, inText });
@@ -201,116 +196,57 @@ export function KeysFoot({
         </button>
       )}
       {sheet.mounted && (
-        <KeysSheet
-          context={context}
-          instant={instant}
-          leaving={sheet.leaving}
-          onClose={() => setDeck({ keys: false })}
-        />
+        <div
+          ref={box}
+          role="dialog"
+          aria-label="Keys"
+          aria-hidden={sheet.leaving || undefined}
+          data-instant={instant ? "" : undefined}
+          data-leaving={sheet.leaving ? "" : undefined}
+          className="keys-sheet fixed bottom-4 z-40 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-md border border-line bg-raised px-[18px] py-4 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          style={{ right: column - 8, width: `min(560px, calc(100vw - ${column + 8}px))` }}
+        >
+          <div className="mb-3 flex items-baseline">
+            <span className="font-medium">Keys</span>
+            <span className="ml-auto text-xs text-dim">Esc or ? to close</span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-3.5">
+            {keySheet(context).map((group) => (
+              <section key={group.title}>
+                <h2 className="mb-1.5 text-[11px] tracking-[0.07em] text-dim uppercase">
+                  {group.title}
+                </h2>
+                {group.rows.map((row) => (
+                  <div key={row.what} className="flex min-h-[26px] items-center gap-2.5">
+                    <span className="flex w-[92px] shrink-0 flex-wrap items-center gap-1">
+                      {row.keys.map((k) => (
+                        <Key key={k} next={row.answer}>
+                          {k}
+                        </Key>
+                      ))}
+                    </span>
+                    <span className="min-w-0">{row.what}</span>
+                  </div>
+                ))}
+              </section>
+            ))}
+          </div>
+        </div>
       )}
     </>
   );
 }
 
-/**
- * Every key, grouped and readable, beside the column at the foot of the take.
- * It covers no answer, and closes with Escape, "?" or a click elsewhere.
- */
-function KeysSheet({
-  context,
-  instant,
-  leaving,
-  onClose,
-}: {
-  context: SheetContext;
-  instant: boolean;
-  leaving: boolean;
-  onClose: () => void;
-}) {
-  const column = useColumnWidth();
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (leaving) return;
-    const away = (event: PointerEvent) => {
-      const target = event.target as Element | null;
-      if (box.current?.contains(target) || target?.closest("[data-keys-toggle]")) return;
-      onClose();
-    };
-    addEventListener("pointerdown", away);
-    return () => removeEventListener("pointerdown", away);
-  }, [onClose, leaving]);
-  const groups = keySheet(context);
-  return (
-    <div
-      ref={box}
-      role="dialog"
-      aria-label="Keys"
-      aria-hidden={leaving || undefined}
-      data-instant={instant ? "" : undefined}
-      data-leaving={leaving ? "" : undefined}
-      className="keys-sheet fixed bottom-4 z-40 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-md border border-line bg-raised px-[18px] py-4 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
-      style={{ right: column - 8, width: `min(560px, calc(100vw - ${column + 8}px))` }}
-    >
-      <div className="mb-3 flex items-baseline">
-        <span className="font-medium">Keys</span>
-        <span className="ml-auto text-xs text-dim">Esc or ? to close</span>
-      </div>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-3.5">
-        {groups.map((group) => (
-          <section key={group.title}>
-            <h2 className="mb-1.5 text-[11px] tracking-[0.07em] text-dim uppercase">
-              {group.title}
-            </h2>
-            {group.rows.map((row) => (
-              <div key={row.what} className="flex min-h-[26px] items-center gap-2.5">
-                <span className="flex w-[92px] shrink-0 flex-wrap items-center gap-1">
-                  {row.keys.map((k) => (
-                    <Key key={k} next={row.answer}>
-                      {k}
-                    </Key>
-                  ))}
-                </span>
-                <span className="min-w-0">{row.what}</span>
-              </div>
-            ))}
-          </section>
-        ))}
-      </div>
-    </div>
-  );
+/** The letter a file goes by: its choice's, or its number. */
+function tabLetter(ask: Ask, index: number): string {
+  const choice = ask.choices.findIndex((each) => each.file === index);
+  return choice >= 0 ? choiceKey(choice) : String(index + 1);
 }
 
-// ---------------------------------------------------------------- the take
-
-/** Space for each pane's letter above it, and between panes. */
 const LABEL = 26;
 const GAP = 10;
 
-/**
- * The take on the left. Side by side, files sit in the grid that gives each the
- * largest picture (paneGrid); by default, tabs show one at a time in one spot.
- */
-export function DeskTake(props: {
-  stage: StageState;
-  onDuration?: (index: number, seconds: number) => void;
-}) {
-  if (props.stage.ask.files.length === 0) return <NoFiles ask={props.stage.ask} />;
-  return <DeskTakeFiles {...props} />;
-}
-
-/** An ask with no files, or an fyi with none: its words stand where a take would be. */
-function NoFiles({ ask }: { ask: Ask }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-stage px-10 text-center">
-      <p className="max-w-[36ch] text-2xl leading-snug text-balance">{ask.question}</p>
-      <p className="text-sm text-dim">
-        {ask.kind === "fyi" ? "Nothing to answer." : "No files: answer from the words alone."}
-      </p>
-    </div>
-  );
-}
-
-function DeskTakeFiles({
+export function DeskTake({
   stage,
   onDuration,
 }: {
@@ -321,6 +257,14 @@ function DeskTakeFiles({
   const room = useRef<HTMLDivElement>(null);
   const size = useSize(room);
   const [shapes, onShape] = useShapes(ask);
+  if (ask.files.length === 0) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-stage px-10 text-center">
+        <p className="max-w-[36ch] text-2xl leading-snug text-balance">{ask.question}</p>
+        <p className="text-sm text-dim">{noFiles(ask)}</p>
+      </div>
+    );
+  }
   const n = ask.files.length;
   const several = n > 1;
   const side = several && stage.layout === "side";
@@ -422,7 +366,6 @@ function DeskTakeFiles({
   );
 }
 
-/** Play with Space, the playhead, the time and loop. The rest is in the keys sheet. */
 function DeskTransport({ transport }: { transport: Transport }) {
   useTransportState(transport);
   const { playing, time, duration, loop } = transport;

@@ -1,10 +1,5 @@
-// The full-size view: one file over the page on a dark surround, with a bar for
-// the files, the zoom and the answers. Moving between files keeps the zoom and
-// the spot, and the answer keys keep working. The maths is in lib/zoom.ts.
-//
-// Opened with a click or a tap, a picture grows from its place on the stage and
-// goes back to wherever that place is now; with a key, it is there or gone at
-// once (lib/fly.ts).
+// Opened with a click or a tap, a picture grows from its place on the stage and goes back
+// to wherever that place is now; with a key, it is there or gone at once (lib/fly.ts).
 import { Dialog } from "@base-ui/react/dialog";
 import { cn } from "cn";
 import { X } from "lucide-react";
@@ -46,13 +41,7 @@ import { Key } from "./key";
 import type { StageState } from "./stage";
 import { FileTabs, FileView, fileTitle, TransportBar, useTransportState } from "./take";
 
-/** An answer shown in the bar: its key, what it is called, and what it does. */
-export interface ViewAnswer {
-  k: string;
-  label: string;
-  act: () => void;
-  quiet?: boolean;
-}
+type ViewAnswer = { k: string; label: string; act: () => void; quiet?: boolean };
 
 export function FullView({
   stage,
@@ -75,7 +64,6 @@ export function FullView({
     if (open) setGhost(null);
   }, [open]);
   useBackCloses(open, stage.closeFull);
-  // The text line's key closes the view and goes there.
   const onText = textInput
     ? () => {
         toText.current = true;
@@ -131,7 +119,6 @@ export function FullView({
   );
 }
 
-/** What the view leaves behind as it closes, to finish going back. */
 interface Ghost {
   mode: "fly" | "fade";
   ms: number;
@@ -140,9 +127,7 @@ interface Ghost {
   picture?: {
     url: string;
     image: Size;
-    /** Where it is now, in the window: a transform from its top left corner. */
     from: Transform;
-    /** Where it goes: its place on the stage, when it flies. */
     to?: Transform;
     crisp: boolean;
     /** The stage picture, hidden until this one lands on it. */
@@ -152,10 +137,8 @@ interface Ghost {
 
 const holds = new WeakMap<HTMLElement, number>();
 
-/**
- * Hides the stage's picture while its copy moves over it, until every hold on
- * it is let go: a view closed while still opening hands its hold to the ghost.
- */
+// Hides the stage's picture while its copy moves over it, until every hold on it is let go:
+// a view closed while still opening hands its hold to the ghost.
 function holdHidden(element: HTMLElement): () => void {
   holds.set(element, (holds.get(element) ?? 0) + 1);
   element.style.visibility = "hidden";
@@ -169,12 +152,10 @@ function holdHidden(element: HTMLElement): () => void {
   };
 }
 
-/** The stage's own picture of a file, where the view grows from and goes back to. */
 function stagePicture(url: string): HTMLImageElement | null {
   return document.querySelector<HTMLImageElement>(`img[data-stage-picture="${CSS.escape(url)}"]`);
 }
 
-/** Where the stage shows its picture now: the picture's rectangle inside its box. */
 function stageRect(element: HTMLImageElement): Rect | null {
   const box = element.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0 || !element.naturalWidth) return null;
@@ -185,11 +166,7 @@ function overWindow(rect: Rect, image: Size): Transform {
   return transformOver(rect, { left: 0, top: 0, width: innerWidth, height: innerHeight }, image);
 }
 
-/**
- * The view going back. Flying, the surround fades as the picture lands on its
- * place. Fading, the surround stays opaque while the picture fades, then goes,
- * so the stage's copy never shows beside it.
- */
+/** The view going back. Fading, the surround stays opaque until the picture has gone, so the stage's copy never shows beside it. */
 function GhostView({ ghost, onDone }: { ghost: Ghost; onDone: () => void }) {
   const surround = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
@@ -287,7 +264,6 @@ function Room({
   box: React.RefObject<HTMLDivElement | null>;
   stage: StageState;
   index: number;
-  /** The input that opened the view: a key opens it at once. */
   openedBy: InputKind;
   onGhost: (ghost: Ghost) => void;
   answers: ViewAnswer[];
@@ -417,25 +393,16 @@ function Room({
   const actual = !!t && Math.abs(t.scale - 1) < 1e-6;
 
   const act = (action: ViewAction) => {
-    switch (action.type) {
-      case "close":
-        return stage.closeFull();
-      case "text":
-        return onText?.();
-      case "file":
-        return flip(stepFile(index, action.by, ask.files.length));
-      case "seek":
-        return transport.seek(transport.time + action.by);
-      case "zoom":
-        if (t && image)
-          apply(
-            zoomAt(t, stepScale(t.scale, action.by, fitScale(room, image)), centre, room, image),
-          );
-        return;
-      case "actual":
-        if (t && image)
-          apply(zoomAt(t, toggleScale(t.scale, fitScale(room, image)), centre, room, image));
-        return;
+    const { type } = action;
+    if (type === "close") stage.closeFull();
+    else if (type === "text") onText?.();
+    else if (type === "file") flip(stepFile(index, action.by, ask.files.length));
+    else if (type === "seek") transport.seek(transport.time + action.by);
+    else if (t && image) {
+      const fit = fitScale(room, image);
+      const scale =
+        type === "zoom" ? stepScale(t.scale, action.by, fit) : toggleScale(t.scale, fit);
+      apply(zoomAt(t, scale, centre, room, image));
     }
   };
 
@@ -467,18 +434,15 @@ function Room({
           each.kind === "picture" ? (
             <ZoomPicture
               key={at}
-              url={client.fileUrl(ask.id, at)}
-              alt={fileTitle(ask, at)}
+              stage={stage}
+              index={at}
               shown={at === index}
               room={room}
-              view={stage.view}
               image={sizes[at]}
               onImage={(size) => setSizes((current) => ({ ...current, [at]: size }))}
-              onView={stage.setView}
               imageRef={at === index ? shownPicture : undefined}
               stepping={at === index && stepping}
               onStep={(on) => (on ? step() : setStepping(false))}
-              onClose={stage.closeFull}
               onSwipe={several ? (by) => flip(stepFile(index, by, ask.files.length)) : undefined}
             />
           ) : at === index ? (
@@ -488,7 +452,6 @@ function Room({
           ) : null,
         )}
       </div>
-      {/* The thin bar: the files, the zoom and the picture's size, the answers, and close. */}
       <div
         ref={bar}
         className="relative flex shrink-0 flex-col gap-1 border-t border-line/60 bg-stage pr-[max(env(safe-area-inset-right),0.75rem)] pb-[max(env(safe-area-inset-bottom),0.375rem)] pl-[max(env(safe-area-inset-left),0.75rem)] pt-1.5 text-xs"
@@ -562,40 +525,35 @@ interface Gesture {
   moved: boolean;
 }
 
-/** How close in time and place two taps must be to count as a double tap. */
 const DOUBLE_MS = 300;
 const DOUBLE_PX = 30;
 
 function ZoomPicture({
-  url,
-  alt,
+  stage,
+  index,
   shown,
   room,
-  view,
   image,
   onImage,
-  onView,
   imageRef,
   stepping,
   onStep,
-  onClose,
   onSwipe,
 }: {
-  url: string;
-  alt: string;
+  stage: StageState;
+  index: number;
   shown: boolean;
   room: Size;
-  view: StageState["view"];
   image?: Size;
   onImage: (size: Size) => void;
-  onView: (view: StageState["view"]) => void;
   imageRef?: React.RefObject<HTMLImageElement | null>;
   /** A click's zoom step is moving: the picture eases to its new zoom. */
   stepping: boolean;
   onStep: (on: boolean) => void;
-  onClose: () => void;
   onSwipe?: (by: 1 | -1) => void;
 }) {
+  const { view, setView: onView, closeFull: onClose } = stage;
+  const url = client.fileUrl(stage.ask.id, index);
   const layer = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<Gesture | null>(null);
@@ -726,7 +684,6 @@ function ZoomPicture({
           }
           return;
         }
-        // A tap or a click.
         if (!onPicture(t, at, image)) return onClose();
         const previous = lastTap.current;
         const double =
@@ -748,7 +705,7 @@ function ZoomPicture({
       <img
         ref={imageRef}
         src={url}
-        alt={shown ? alt : ""}
+        alt={shown ? fileTitle(stage.ask, index) : ""}
         draggable={false}
         decoding="async"
         onLoad={(event) =>
