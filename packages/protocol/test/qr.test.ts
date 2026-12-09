@@ -12,7 +12,7 @@ function isFinder(matrix: boolean[][], top: number, left: number): boolean {
   return true;
 }
 
-test("a sign-in link becomes a square QR code with its three finder patterns", () => {
+test("a sign-in link always becomes the same square QR code with its three finder patterns", () => {
   const link = `https://showby.example/pair#${"A".repeat(32)}`;
   const matrix = qr(link);
   const size = matrix.length;
@@ -26,9 +26,6 @@ test("a sign-in link becomes a square QR code with its three finder patterns", (
   for (let x = 8; x < size - 8; x++) expect(matrix[6]![x]).toBe(x % 2 === 0);
   // There is no quiet zone; whoever draws it adds one.
   expect(matrix[0]![0]).toBe(true);
-});
-
-test("the same text always makes the same code", () => {
-  expect(qr("XXXX-XXXX")).toEqual(qr("XXXX-XXXX"));
+  expect(qr(link)).toEqual(matrix);
   expect(qr("a")).not.toEqual(qr("b"));
 });
