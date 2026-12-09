@@ -1,7 +1,7 @@
 // RFC 8292 VAPID: the server proves to a push service which key it holds, with
 // an ES256 JWT signed by Web Crypto.
-import { concat, fromBase64url, toBase64url, utf8, type Jwk } from "./bytes.ts";
-import { subtle } from "./webcrypto.ts";
+import { concat, fromBase64url, toBase64url, utf8 } from "./bytes.ts";
+import { type Jwk, subtle } from "./webcrypto.ts";
 import { pointToJwk } from "./encrypt.ts";
 
 /** What the core stores: the public key for browsers, the private key as a JWK. */

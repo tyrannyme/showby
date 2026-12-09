@@ -1,7 +1,7 @@
 // RFC 8291 message encryption for Web Push, with the aes128gcm content coding
 // of RFC 8188. Web Crypto only, so it runs on Bun and in a Durable Object.
-import { concat, fromBase64url, own, toBase64url, utf8, type Jwk } from "./bytes.ts";
-import { subtle, type KeyPair } from "./webcrypto.ts";
+import { concat, fromBase64url, toBase64url, utf8 } from "./bytes.ts";
+import { type Jwk, subtle, type KeyPair } from "./webcrypto.ts";
 
 /** One record holds the whole message: push services accept at most 4096 bytes. */
 export const RECORD_SIZE = 4096;
@@ -37,7 +37,7 @@ export async function importEcdhKeyPair(
       true,
       ["deriveBits"],
     ),
-    publicKey: await subtle.importKey("raw", own(publicKey), algorithm, true, []),
+    publicKey: await subtle.importKey("raw", new Uint8Array(publicKey), algorithm, true, []),
   };
 }
 
@@ -65,7 +65,7 @@ export async function encryptPayload(
 
   const uaKey = await subtle.importKey(
     "raw",
-    own(uaPublic),
+    new Uint8Array(uaPublic),
     { name: "ECDH", namedCurve: "P-256" },
     false,
     [],
@@ -101,9 +101,9 @@ async function hkdf(
   info: Uint8Array,
   bytes: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const key = await subtle.importKey("raw", own(ikm), "HKDF", false, ["deriveBits"]);
+  const key = await subtle.importKey("raw", new Uint8Array(ikm), "HKDF", false, ["deriveBits"]);
   const bits = await subtle.deriveBits(
-    { name: "HKDF", hash: "SHA-256", salt: own(salt), info: own(info) },
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(salt), info: new Uint8Array(info) },
     key,
     bytes * 8,
   );

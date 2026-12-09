@@ -29,6 +29,7 @@ import {
   toBase64url,
   verifySignature,
 } from "./webauthn.ts";
+import { concat, utf8 } from "./push/bytes.ts";
 
 /** Browsers keep a cookie at most 400 days; a session lapses sooner, after 90 unused. */
 const COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
@@ -62,32 +63,27 @@ export function clearedCookie(secure: boolean): string {
 }
 
 /** A name for a device from its User-Agent, such as "Chrome on Android". */
+const BROWSERS: [RegExp, string][] = [
+  [/Edg\//, "Edge"],
+  [/Firefox\/|FxiOS\//, "Firefox"],
+  [/Chrome\/|CriOS\//, "Chrome"],
+  [/Safari\//, "Safari"],
+];
+const SYSTEMS: [RegExp, string][] = [
+  [/Android/, "Android"],
+  [/iPhone/, "iPhone"],
+  [/iPad/, "iPad"],
+  [/Mac OS X|Macintosh/, "Mac"],
+  [/Windows/, "Windows"],
+  [/CrOS/, "ChromeOS"],
+  [/Linux/, "Linux"],
+];
+
+/** A name for a device from its User-Agent, such as "Chrome on Android". */
 export function deviceLabel(userAgent: string | null): string {
   const ua = userAgent ?? "";
-  const browser = /Edg\//.test(ua)
-    ? "Edge"
-    : /Firefox\/|FxiOS\//.test(ua)
-      ? "Firefox"
-      : /Chrome\/|CriOS\//.test(ua)
-        ? "Chrome"
-        : /Safari\//.test(ua)
-          ? "Safari"
-          : null;
-  const system = /Android/.test(ua)
-    ? "Android"
-    : /iPhone/.test(ua)
-      ? "iPhone"
-      : /iPad/.test(ua)
-        ? "iPad"
-        : /Mac OS X|Macintosh/.test(ua)
-          ? "Mac"
-          : /Windows/.test(ua)
-            ? "Windows"
-            : /CrOS/.test(ua)
-              ? "ChromeOS"
-              : /Linux/.test(ua)
-                ? "Linux"
-                : null;
+  const browser = BROWSERS.find(([pattern]) => pattern.test(ua))?.[1];
+  const system = SYSTEMS.find(([pattern]) => pattern.test(ua))?.[1];
   if (browser && system) return `${browser} on ${system}`;
   return browser ?? system ?? "A browser";
 }
@@ -156,11 +152,7 @@ function rpIdOf(pageOrigin: string): string {
 }
 
 function signed(kind: string, binding: string, body: Uint8Array): Uint8Array<ArrayBuffer> {
-  const label = new TextEncoder().encode(`${kind}\n${binding}\n`);
-  const message = new Uint8Array(label.length + body.length);
-  message.set(label);
-  message.set(body, label.length);
-  return message;
+  return concat(utf8(`${kind}\n${binding}\n`), body);
 }
 
 const NONCE_BYTES = 16;
@@ -211,13 +203,9 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
     const mac = new Uint8Array(
       await crypto.subtle.sign("HMAC", await key(), signed(kind, binding, body)),
     );
-    const out = new Uint8Array(body.length + MAC_BYTES);
-    out.set(body);
-    out.set(mac, body.length);
-    return toBase64url(out);
+    return toBase64url(concat(body, mac));
   }
 
-  /** True once for a challenge this server made for `kind` and `binding`, before it expires. */
   /** A challenge this server made for `kind` and `binding`, not yet expired: its nonce, or null. Writes nothing. */
   async function readChallenge(
     challenge: string,
@@ -241,16 +229,6 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
       nonce: toBase64url(body.slice(0, NONCE_BYTES)),
       expires: new Date(expires).toISOString(),
     };
-  }
-
-  /** True once for a challenge this server made for `kind` and `binding`, before it expires. */
-  async function spendChallenge(
-    challenge: string,
-    kind: "get" | "create",
-    binding: string,
-  ): Promise<boolean> {
-    const read = await readChallenge(challenge, kind, binding);
-    return read !== null && core.spendChallenge(read.nonce, read.expires);
   }
 
   // A sign-in link's secret or a short code. Needs no sign-in, so every
@@ -373,7 +351,8 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
     } catch (error) {
       throw refuse(error instanceof Error ? error.message : "its client data is not right");
     }
-    if (!(await spendChallenge(challenge, "create", parentOf(actor)))) {
+    const read = await readChallenge(challenge, "create", parentOf(actor));
+    if (!read || !core.spendChallenge(read.nonce, read.expires)) {
       throw refuse("its challenge was not made for this device, was used, or ran out");
     }
     try {
@@ -426,7 +405,6 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
       return origin(request) + path;
     },
 
-    origin,
     labelFor,
     signedIn,
     refuseInOpenMode: () => refuseInOpenMode(ctx.open),

@@ -1,7 +1,17 @@
 // The slice of Web Crypto that Web Push uses, typed once. Bun's and
 // Cloudflare's type definitions of `crypto.subtle` differ in detail, and the
 // same code must check against both, so it goes through this.
-import type { Jwk } from "./bytes.ts";
+
+/** A JSON Web Key for P-256, as Web Crypto imports and exports it. */
+export interface Jwk {
+  kty?: string;
+  crv?: string;
+  x?: string;
+  y?: string;
+  d?: string;
+  ext?: boolean;
+  key_ops?: string[];
+}
 
 /** A key Web Crypto made or imported; opaque here. */
 export interface Key {
