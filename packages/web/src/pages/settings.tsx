@@ -543,7 +543,13 @@ function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
                 <span className="flex flex-wrap items-baseline gap-x-3">
                   <span>{token.name}</span>
                   <span className="font-mono text-xs">{token.scopes.join(" ")}</span>
-                  <TokenLimits token={token} />
+                  {limitsOf(token) ? (
+                    <span className="font-mono text-xs text-dim">{limitsOf(token)}</span>
+                  ) : (
+                    token.scopes.includes("ask") && (
+                      <span className="text-xs text-dim">any project</span>
+                    )
+                  )}
                 </span>
                 <span className="text-xs text-dim">
                   {maker ? `made ${maker}, ` : "made "}
@@ -658,14 +664,6 @@ function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
       </form>
     </Section>
   );
-}
-
-function TokenLimits({ token }: { token: Token }) {
-  const limits = limitsOf(token);
-  if (limits) return <span className="font-mono text-xs text-dim">{limits}</span>;
-  return token.scopes.includes("ask") ? (
-    <span className="text-xs text-dim">any project</span>
-  ) : null;
 }
 
 function PluginsSection({ admin }: { admin: boolean }) {
@@ -799,6 +797,9 @@ function DeckSettings() {
   const s = settings.data;
   const all = allThemes(themes.data);
   const nameOf = (id: string) => all.find((theme) => theme.id === id)?.name ?? id;
+  const sessions = useSessions(admin && !open);
+  const passkeys = usePasskeys(admin && !open);
+  const live = sessions.data?.filter((row) => stateOf(row) === "live").length;
   const dark =
     typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
 
@@ -861,7 +862,27 @@ function DeckSettings() {
             The push service refused it. Turn notifications off and on again.
           </p>
         )}
-        {!open && me.data && <DeckSigningIn me={me.data} admin={admin} />}
+        {!open && me.data && (
+          <Group title="Signing in">
+            <Row
+              name={me.data.session?.label ?? "This device"}
+              hint="This device: rename it or sign it out"
+              href="/settings/devices"
+            />
+            {notified && (
+              <Row
+                name="Sign in another device"
+                hint="With a QR code or a short code"
+                href="/settings/devices"
+              />
+            )}
+            {admin && (
+              <Row name="Passkeys" value={passkeys.data?.length ?? "–"} href="/settings/devices" />
+            )}
+            {admin && <Row name="Signed-in devices" value={live ?? "–"} href="/settings/devices" />}
+            <Row name="Sign out" hint="Other devices stay signed in" danger onClick={signOut} />
+          </Group>
+        )}
         {watch && s && (
           <>
             <Group title="Pace">
@@ -917,33 +938,5 @@ function DeckSettings() {
         )}
       </div>
     </>
-  );
-}
-
-function DeckSigningIn({ me, admin }: { me: Me; admin: boolean }) {
-  const sessions = useSessions(admin);
-  const passkeys = usePasskeys(admin);
-  const pairs = can(me.scopes, "answer") || can(me.scopes, "review");
-  const live = sessions.data?.filter((row) => stateOf(row) === "live").length;
-  return (
-    <Group title="Signing in">
-      <Row
-        name={me.session?.label ?? "This device"}
-        hint="This device: rename it or sign it out"
-        href="/settings/devices"
-      />
-      {pairs && (
-        <Row
-          name="Sign in another device"
-          hint="With a QR code or a short code"
-          href="/settings/devices"
-        />
-      )}
-      {admin && (
-        <Row name="Passkeys" value={passkeys.data?.length ?? "–"} href="/settings/devices" />
-      )}
-      {admin && <Row name="Signed-in devices" value={live ?? "–"} href="/settings/devices" />}
-      <Row name="Sign out" hint="Other devices stay signed in" danger onClick={signOut} />
-    </Group>
   );
 }

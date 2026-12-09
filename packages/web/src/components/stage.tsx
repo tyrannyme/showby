@@ -64,37 +64,23 @@ export function useStage(ask: Ask) {
   }, []);
 
   const handle = (action: KeyAction): boolean => {
-    switch (action.type) {
-      case "playPause":
-        transport.toggle();
-        return true;
-      case "seek":
-        transport.seek(transport.time + action.by);
-        return true;
-      case "step":
-        transport.pause();
-        transport.seek(transport.time + action.frames / 30);
-        return true;
-      case "rate":
-        transport.setRate(stepRate(transport.rate, action.by));
-        return true;
-      case "loop":
-        transport.setLoop(!transport.loop);
-        return true;
-      case "file":
-        if (action.index < ask.files.length) setFocus(action.index);
-        if (full !== null && ask.files[action.index]) setFull(action.index);
-        return true;
-      case "layout":
-        toggleLayout();
-        return true;
-      case "full":
-        if (full !== null) closeFull();
-        else openFull(focus);
-        return true;
-      default:
-        return false;
-    }
+    const { type } = action;
+    if (type === "playPause") transport.toggle();
+    else if (type === "seek") transport.seek(transport.time + action.by);
+    else if (type === "step") {
+      transport.pause();
+      transport.seek(transport.time + action.frames / 30);
+    } else if (type === "rate") transport.setRate(stepRate(transport.rate, action.by));
+    else if (type === "loop") transport.setLoop(!transport.loop);
+    else if (type === "file") {
+      if (action.index < ask.files.length) setFocus(action.index);
+      if (full !== null && ask.files[action.index]) setFull(action.index);
+    } else if (type === "layout") toggleLayout();
+    else if (type === "full") {
+      if (full !== null) closeFull();
+      else openFull(focus);
+    } else return false;
+    return true;
   };
 
   return {
