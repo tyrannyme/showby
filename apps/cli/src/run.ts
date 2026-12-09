@@ -1,7 +1,7 @@
 // The command table, help text, and the one place errors become exit codes.
-import { FYI_MAX_CHARS } from "@showby/protocol";
+import { FYI_MAX_CHARS, ShowbyError } from "@showby/protocol";
 import { EXIT, Exit, line, type Context } from "./context.ts";
-import { describeError, exitCodeFor, isShowbyError } from "./session.ts";
+import { describeError, exitCodeFor } from "./session.ts";
 import { ask, fyi } from "./commands/ask.ts";
 import { answers, wait } from "./commands/letters.ts";
 import { files, held, release, returnAsk, show, status, withdraw } from "./commands/asks.ts";
@@ -29,66 +29,58 @@ const COMMANDS: Record<string, Command> = {
   serve: {
     usage: "showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]",
     about: "run Showby on this machine, with a waker in the same process",
-    details: [
-      "--remote requires a token on every request; the person's token comes from SHOWBY_PERSON_TOKEN.",
-      "SHOWBY_PUSH_CONTACT, if set, is the mailto: or https: contact push services see for notifications.",
-      "--host is the address to listen on, 127.0.0.1 unless given. Without --remote it must be loopback.",
-      "With --remote, other machines reach it only if --host is this machine's Tailscale or LAN",
-      "address, or if tailscale serve forwards to it.",
-      "--data defaults to the data folder in the state directory.",
-    ].join("\n"),
+    details: `--remote requires a token on every request; the person's token comes from SHOWBY_PERSON_TOKEN.
+SHOWBY_PUSH_CONTACT, if set, is the mailto: or https: contact push services see for notifications.
+--host is the address to listen on, 127.0.0.1 unless given. Without --remote it must be loopback.
+With --remote, other machines reach it only if --host is this machine's Tailscale or LAN
+address, or if tailscale serve forwards to it.
+--data defaults to the data folder in the state directory.`,
     run: serve,
   },
   ask: {
     usage:
       'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]\n           [--wake COMMAND] [--wait] [--json]',
     about: "show the person files and ask one question about them",
-    details: [
-      "--project P      the project; see the end of showby --help for where it comes from otherwise",
-      "--lane L         the lane within the project",
-      "--thing T        names what this is about; asking again with the same thing replaces the earlier ask",
-      "--after ID       replace that exact earlier ask",
-      "--options        make each file a choice, labelled A, B, C… or by --label in order",
-      "--label LABEL    a label per file, in order",
-      "--choice LABEL   add a named choice not tied to a file (repeatable)",
-      "--note TEXT      what the take is for",
-      "--wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server",
-      "--wait           then wait for the answer, like: showby wait --ask <id>",
-      "Files are needed unless the ask names its choices: a decision in words, such as",
-      '  showby ask "Ship it today?" --choice Yes --choice No',
-      "To report something with nothing to answer, use showby fyi instead.",
-      "Exits 2 when refused, such as when the lane already has its limit of asks.",
-    ].join("\n"),
+    details: `--project P      the project; see the end of showby --help for where it comes from otherwise
+--lane L         the lane within the project
+--thing T        names what this is about; asking again with the same thing replaces the earlier ask
+--after ID       replace that exact earlier ask
+--options        make each file a choice, labelled A, B, C… or by --label in order
+--label LABEL    a label per file, in order
+--choice LABEL   add a named choice not tied to a file (repeatable)
+--note TEXT      what the take is for
+--wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server
+--wait           then wait for the answer, like: showby wait --ask <id>
+Files are needed unless the ask names its choices: a decision in words, such as
+  showby ask "Ship it today?" --choice Yes --choice No
+To report something with nothing to answer, use showby fyi instead.
+Exits 2 when refused, such as when the lane already has its limit of asks.`,
     run: ask,
   },
   fyi: {
     usage:
       'showby fyi "<line>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--label LABEL]... [--json]',
     about: "tell the person what happened, in one line, with nothing to answer",
-    details: [
-      "An fyi is a heads-up: the person sees it in the FYI list and glances at it. It never enters",
-      "the window, nothing comes back, and it does not count against the lane's limit of asks.",
-      `The line is at most ${FYI_MAX_CHARS} characters. Files are optional, such as a screenshot of the result.`,
-      "--thing T        names what this is about; a new fyi with the same thing replaces the unseen one",
-      "--after ID       replace that exact unseen fyi",
-      "--label LABEL    a label per file, in order",
-      "Use it for progress the person may want to follow: merged, deployed, blocked, done.",
-      "Lead with what happened in a few words, then a colon and the one fact that matters, such as",
-      '  showby fyi "Title screen merged: loads in 0.4 s"',
-      "The FYI list shows the words before the colon in bold, so the person can scan.",
-      "Anything that needs a decision is an ask, not an fyi.",
-    ].join("\n"),
+    details: `An fyi is a heads-up: the person sees it in the FYI list and glances at it. It never enters
+the window, nothing comes back, and it does not count against the lane's limit of asks.
+The line is at most ${FYI_MAX_CHARS} characters. Files are optional, such as a screenshot of the result.
+--thing T        names what this is about; a new fyi with the same thing replaces the unseen one
+--after ID       replace that exact unseen fyi
+--label LABEL    a label per file, in order
+Use it for progress the person may want to follow: merged, deployed, blocked, done.
+Lead with what happened in a few words, then a colon and the one fact that matters, such as
+  showby fyi "Title screen merged: loads in 0.4 s"
+The FYI list shows the words before the colon in bold, so the person can scan.
+Anything that needs a decision is an ask, not an fyi.`,
     run: fyi,
   },
   try: {
     usage: "showby try [--project P] [--lane L] [--wait] [--json]",
     about: "make a first ask with three sample pictures, to see Showby work end to end",
-    details: [
-      "It draws three small pictures, offers them as options A, B and C, and asks about them through",
-      "the same path as showby ask. It prints where to answer and how the answer comes back.",
-      "--wait     then wait for the answer and print it",
-      'Running it again replaces the earlier sample ask (its thing is "showby-try").',
-    ].join("\n"),
+    details: `It draws three small pictures, offers them as options A, B and C, and asks about them through
+the same path as showby ask. It prints where to answer and how the answer comes back.
+--wait     then wait for the answer and print it
+Running it again replaces the earlier sample ask (its thing is "showby-try").`,
     run: tryCommand,
   },
   answers: {
@@ -119,11 +111,9 @@ const COMMANDS: Record<string, Command> = {
   files: {
     usage: "showby files <id> [--out DIR] [--json]",
     about: "save an ask's files exactly as they were sent, to open them",
-    details: [
-      "Each file is saved under its own name, with its index in front when two share a name.",
-      "--out DIR    where to save them; by default files/<id> in the state directory",
-      "Use it to look at what the person was shown, not whatever now has the same name on disk.",
-    ].join("\n"),
+    details: `Each file is saved under its own name, with its index in front when two share a name.
+--out DIR    where to save them; by default files/<id> in the state directory
+Use it to look at what the person was shown, not whatever now has the same name on disk.`,
     run: files,
   },
   projects: {
@@ -147,10 +137,8 @@ const COMMANDS: Record<string, Command> = {
   pause: {
     usage: "showby pause <project>",
     about: "keep a project's asks out of the window until it is resumed",
-    details: [
-      "Its agents can still ask, and answers already given still reach them.",
-      'Pausing the project that has the focus lifts the focus. Needs the "answer" scope.',
-    ].join("\n"),
+    details: `Its agents can still ask, and answers already given still reach them.
+Pausing the project that has the focus lifts the focus. Needs the "answer" scope.`,
     run: pause,
   },
   resume: {
@@ -162,10 +150,8 @@ const COMMANDS: Record<string, Command> = {
   focus: {
     usage: "showby focus <project>\nshowby focus --off",
     about: "let only one project's asks into the window, or lift the focus",
-    details: [
-      "Focusing a paused project resumes it. Asks from the other projects wait, and answers",
-      'already given still reach them. Needs the "answer" scope.',
-    ].join("\n"),
+    details: `Focusing a paused project resumes it. Asks from the other projects wait, and answers
+already given still reach them. Needs the "answer" scope.`,
     run: focus,
   },
   held: {
@@ -186,10 +172,8 @@ const COMMANDS: Record<string, Command> = {
   hold: {
     usage: "showby hold <project>/<lane pattern>",
     about: "hold new asks from matching lanes for a second look",
-    details: [
-      'A pattern is matched against <project>/<lane>, and * matches anything: "intern/*" holds every lane',
-      'of the project intern, and "game/art*" some lanes of game. Quote it so the shell leaves the * alone.',
-    ].join("\n"),
+    details: `A pattern is matched against <project>/<lane>, and * matches anything: "intern/*" holds every lane
+of the project intern, and "game/art*" some lanes of game. Quote it so the shell leaves the * alone.`,
     run: hold,
   },
   unhold: {
@@ -200,23 +184,19 @@ const COMMANDS: Record<string, Command> = {
   settings: {
     usage: "showby settings [--json]\nshowby settings set <key> <value>",
     about: "print the settings, or change one of the pace numbers",
-    details: [
-      "Keys: windowSeconds, laneLimit, notNowMinutes, and the prices",
-      "price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown, in seconds.",
-      'Held lanes change with "showby hold" and "showby unhold"; themes with "showby theme use".',
-    ].join("\n"),
+    details: `Keys: windowSeconds, laneLimit, notNowMinutes, and the prices
+price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown, in seconds.
+Held lanes change with "showby hold" and "showby unhold"; themes with "showby theme use".`,
     run: settings,
   },
   notify: {
     usage:
       "showby notify [--json]\nshowby notify on|off\nshowby notify held on|off\nshowby notify gap <minutes>\nshowby notify test\nshowby notify log [--json]",
     about: "print or change push notifications, and send a test to every device",
-    details: [
-      "Devices turn notifications on from the page. One notification says asks are waiting, and",
-      "another kind tells reviewers about held asks; neither comes while the page is open.",
-      'gap is the least time between two of one kind. "on", "off" and "gap" need the "admin" scope.',
-      'log shows the last 200 notifications sent or tried, and why any was not sent; it needs "admin".',
-    ].join("\n"),
+    details: `Devices turn notifications on from the page. One notification says asks are waiting, and
+another kind tells reviewers about held asks; neither comes while the page is open.
+gap is the least time between two of one kind. "on", "off" and "gap" need the "admin" scope.
+log shows the last 200 notifications sent or tried, and why any was not sent; it needs "admin".`,
     run: notify,
   },
   waker: {
@@ -233,13 +213,11 @@ const COMMANDS: Record<string, Command> = {
   signin: {
     usage: "showby signin [--label NAME] [--scope S]... [--admin] [--no-qr] [--json]",
     about: "sign in another device, such as a phone, with a link, a picture or a short code",
-    details: [
-      "Prints a link, its QR code and a short code. Each works once, for 10 minutes.",
-      "The device gets your scopes without ask and without admin, unless --scope names others you hold.",
-      "--admin adds admin, which lets it make tokens, install plugins and sign other devices out;",
-      "a phone rarely needs it, and a stolen phone is worse with it.",
-      "--label names the device; it can also name itself when it signs in.",
-    ].join("\n"),
+    details: `Prints a link, its QR code and a short code. Each works once, for 10 minutes.
+The device gets your scopes without ask and without admin, unless --scope names others you hold.
+--admin adds admin, which lets it make tokens, install plugins and sign other devices out;
+a phone rarely needs it, and a stolen phone is worse with it.
+--label names the device; it can also name itself when it signs in.`,
     run: signin,
   },
   devices: {
@@ -254,13 +232,11 @@ const COMMANDS: Record<string, Command> = {
     usage:
       "showby token new <name> --scope S... [--project PATTERN] [--lane PATTERN] [--json]\nshowby token list [--json]\nshowby token revoke <id>",
     about: "make, list and revoke tokens",
-    details: [
-      "Scopes: ask (ask, read and wait for answers, withdraw), review (held asks), answer (the queue),",
-      "watch (read every project's asks and the settings; needed by status and to clear stale wakes),",
-      "admin (settings, tokens, plugins, themes). An agent usually gets --scope ask --project NAME.",
-      "--project limits asking, answers and withdrawing to projects matching PATTERN (* matches anything).",
-      "--lane limits them to lanes, within the project, matching PATTERN.",
-    ].join("\n"),
+    details: `Scopes: ask (ask, read and wait for answers, withdraw), review (held asks), answer (the queue),
+watch (read every project's asks and the settings; needed by status and to clear stale wakes),
+admin (settings, tokens, plugins, themes). An agent usually gets --scope ask --project NAME.
+--project limits asking, answers and withdrawing to projects matching PATTERN (* matches anything).
+--lane limits them to lanes, within the project, matching PATTERN.`,
     run: token,
   },
   plugin: {
@@ -273,57 +249,49 @@ const COMMANDS: Record<string, Command> = {
   },
   theme: {
     lead: THEME_HELP,
-    usage: [
-      "showby theme new <id> --scheme light|dark [--name NAME] [<file> | -]",
-      "showby theme tokens [--json]",
-      "showby theme check <file> [--scheme light|dark]",
-      "showby theme add <file> [--scheme light|dark] [--json]",
-      "showby theme use <id>",
-      "showby theme preview <id | file> [--out FILE | --out -]",
-      "showby theme list [--json]",
-      "showby theme show <id> [--json]",
-      "showby theme remove <id>",
-    ].join("\n"),
+    usage: `showby theme new <id> --scheme light|dark [--name NAME] [<file> | -]
+showby theme tokens [--json]
+showby theme check <file> [--scheme light|dark]
+showby theme add <file> [--scheme light|dark] [--json]
+showby theme use <id>
+showby theme preview <id | file> [--out FILE | --out -]
+showby theme list [--json]
+showby theme show <id> [--json]
+showby theme remove <id>`,
     about: "give the page a new look: make, check, add and choose themes",
-    details: [
-      "tokens   every token, what it colours, its kind, and its value in room (dark) and paper (light)",
-      "new      writes <id>.json with every token at the built-in value for the scheme, ready to edit",
-      "check    validates a file without adding it, and warns about text that would be hard to read",
-      "add      refuses a token that does not exist or a value of the wrong kind (exit 2); else adds it",
-      "use      switches the page to the theme for its scheme, at once",
-      "preview  writes a page showing the theme, to ask the person about",
-      "remove   deletes a theme; if it was in use, its scheme goes back to the built-in theme",
-      "A file is JSON as new writes it, or CSS custom properties under :root (the file name gives the id,",
-      "and --scheme is required).",
-    ].join("\n"),
+    details: `tokens   every token, what it colours, its kind, and its value in room (dark) and paper (light)
+new      writes <id>.json with every token at the built-in value for the scheme, ready to edit
+check    validates a file without adding it, and warns about text that would be hard to read
+add      refuses a token that does not exist or a value of the wrong kind (exit 2); else adds it
+use      switches the page to the theme for its scheme, at once
+preview  writes a page showing the theme, to ask the person about
+remove   deletes a theme; if it was in use, its scheme goes back to the built-in theme
+A file is JSON as new writes it, or CSS custom properties under :root (the file name gives the id,
+and --scheme is required).`,
     run: theme,
   },
   backdrop: {
     lead: BACKDROP_HELP,
-    usage: [
-      "showby backdrop set <file> [--scheme dark|light|both] [--fit cover|contain] [--anchor A]",
-      "                    [--pixels crisp|smooth|auto] [--scrim 0..1] [--json]",
-      "showby backdrop show [--json]",
-      "showby backdrop clear [--scheme dark|light|both] [--json]",
-    ].join("\n"),
+    usage: `showby backdrop set <file> [--scheme dark|light|both] [--fit cover|contain] [--anchor A]
+                    [--pixels crisp|smooth|auto] [--scrim 0..1] [--json]
+showby backdrop show [--json]
+showby backdrop clear [--scheme dark|light|both] [--json]`,
     about:
       "give the empty queue a picture of the person's choosing; it only appears when nothing waits",
-    details: [
-      "set      a PNG, JPEG, WebP, AVIF or GIF of at most 8 MB, its type read from its bytes. Without",
-      "         a file, changes the options of the current picture.",
-      "--scheme both (the default) uses one picture in the dark and the light scheme; light or dark",
-      "         sets that scheme's own. With only the dark one set, the light scheme uses it too.",
-      "--fit    cover (the default) fills the area and crops; contain shows the whole picture.",
-      "--anchor where it is held when cropped: center (the default), top, bottom, left, right,",
-      "         top-left, top-right, bottom-left or bottom-right.",
-      "--pixels crisp for pixel art, smooth for photographs; auto (the default) decides from the",
-      "         picture's size and the area it fills.",
-      "--scrim  how strongly the room's colour is laid under the words, from 0 to 1. Leave it out and",
-      "         the page works it out from the picture, so the words read at 4.5:1.",
-      "show     what is set, for each scheme, and the words.",
-      "clear    removes the picture. Nothing is deleted: old pictures stay in the record.",
-      "The words themselves are changed on the page: Settings, Empty queue.",
-    ].join("\n"),
+    details: `set      a PNG, JPEG, WebP, AVIF or GIF of at most 8 MB, its type read from its bytes. Without
+         a file, changes the options of the current picture.
+--scheme both (the default) uses one picture in the dark and the light scheme; light or dark
+         sets that scheme's own. With only the dark one set, the light scheme uses it too.
+--fit    cover (the default) fills the area and crops; contain shows the whole picture.
+--anchor where it is held when cropped: center (the default), top, bottom, left, right,
+         top-left, top-right, bottom-left or bottom-right.
+--pixels crisp for pixel art, smooth for photographs; auto (the default) decides from the
+         picture's size and the area it fills.
+--scrim  how strongly the room's colour is laid under the words, from 0 to 1. Leave it out and
+         the page works it out from the picture, so the words read at 4.5:1.
+show     what is set, for each scheme, and the words.
+clear    removes the picture. Nothing is deleted: old pictures stay in the record.
+The words themselves are changed on the page: Settings, Empty queue.`,
     run: backdrop,
   },
   open: { usage: "showby open", about: "open the page in a browser", run: open },
@@ -396,7 +364,7 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
       line(ctx.stderr, error.message);
       return error.code;
     }
-    if (isShowbyError(error)) {
+    if (error instanceof ShowbyError) {
       line(ctx.stderr, describeError(error));
       return exitCodeFor(error);
     }

@@ -53,7 +53,7 @@ function inboxWith(letters: Letter[]) {
 }
 
 describe("waker", () => {
-  test("a stored wake survives a restart and runs once", async () => {
+  test("a stored wake survives a restart, runs once, and never leaves this machine", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     const runs: number[] = [];
@@ -75,6 +75,8 @@ describe("waker", () => {
     await runWaker({ stateDir, clientFor: () => client, once: true, exec });
     expect(runs).toEqual([7]);
     expect(client.calls.some((c) => c.method === "ack")).toBe(false);
+    // Its requests never carry the command.
+    expect(JSON.stringify(client.calls)).not.toContain("marker-5521");
   });
 
   test("two wakers never run the same wake twice", async () => {
@@ -93,14 +95,12 @@ describe("waker", () => {
       ),
     );
     expect(runs.toSorted()).toEqual([1, 2, 3]);
-  });
-
-  test("the waker's requests never carry the command", async () => {
-    const stateDir = tempDir();
-    addWake(stateDir, wake());
-    const client = inboxWith([makeLetter()]);
-    await runWaker({ stateDir, clientFor: () => client, once: true, exec: async () => 0 });
-    expect(JSON.stringify(client.calls)).not.toContain("marker-5521");
+    // Only one waker at a time holds the lock of a state directory.
+    const release = takeLock(stateDir);
+    expect(release).toBeDefined();
+    expect(takeLock(stateDir)).toBeUndefined();
+    release?.();
+    expect(existsSync(join(stateDir, "waker.lock"))).toBe(false);
   });
 
   test("a failing command is retried with backoff, then marked failed", async () => {
@@ -132,40 +132,37 @@ describe("waker", () => {
     expect(said).toContain("gave up");
   });
 
-  test("the command runs in the platform shell, in its folder, with SHOWBY_* set", async () => {
+  test("the command runs in the platform shell, in its folder, seeing the ask, project, lane, server and letter", async () => {
     const stateDir = tempDir();
     const cwd = tempDir();
-    addWake(stateDir, wake({ cwd, command: "echo woken > woken.txt" }));
+    await Bun.write(
+      join(cwd, "env.ts"),
+      `console.log(JSON.stringify({ ask: process.env.SHOWBY_ASK, project: process.env.SHOWBY_PROJECT, lane: process.env.SHOWBY_LANE, url: process.env.SHOWBY_URL, letter: JSON.parse(process.env.SHOWBY_LETTER ?? "null") }));`,
+    );
+    // The redirect needs the shell.
+    addWake(stateDir, wake({ cwd, command: `"${process.execPath}" env.ts > env.json` }));
     const result = await runWaker({
       stateDir,
       clientFor: () => inboxWith([makeLetter()]),
       once: true,
     });
     expect(result.ran).toBe(1);
-    expect(readFileSync(join(cwd, "woken.txt"), "utf8").trim()).toBe("woken");
-  });
-
-  test("the command sees the ask, project, lane, server and letter", async () => {
-    const stateDir = tempDir();
-    const cwd = tempDir();
-    const script = join(cwd, "env.ts");
-    await Bun.write(
-      script,
-      `await Bun.write("env.json", JSON.stringify({ ask: process.env.SHOWBY_ASK, project: process.env.SHOWBY_PROJECT, lane: process.env.SHOWBY_LANE, url: process.env.SHOWBY_URL, letter: JSON.parse(process.env.SHOWBY_LETTER ?? "null") }));`,
-    );
-    addWake(stateDir, wake({ cwd, command: `"${process.execPath}" env.ts` }));
-    await runWaker({ stateDir, clientFor: () => inboxWith([makeLetter()]), once: true });
     const seen = JSON.parse(readFileSync(join(cwd, "env.json"), "utf8"));
     expect(seen).toMatchObject({ ask: "7", project: "test", lane: "lane", url: SERVER });
     expect(seen.letter.choiceLabel).toBe("B");
   });
 
-  test("the waker reads the inbox of each lane within its project", async () => {
+  test("the waker reads each lane within its project, a wake written before projects too", async () => {
     const stateDir = tempDir();
-    addWake(stateDir, wake({ askId: 7, project: "game", lane: "main" }));
     addWake(stateDir, wake({ askId: 8, project: "tool", lane: "main" }));
+    // Written before projects: the lane names its project before the first slash.
+    const path = addWake(stateDir, wake({ askId: 7 }));
+    const old = JSON.parse(readFileSync(path, "utf8"));
+    delete old.project;
+    old.lane = "game/feature/x";
+    writeFileSync(path, JSON.stringify(old));
     const letters = [
-      makeLetter({ askId: 7, project: "game", lane: "main" }),
+      makeLetter({ askId: 7, project: "game", lane: "feature/x" }),
       makeLetter({ id: 2, askId: 8, project: "tool", lane: "main" }),
     ];
     const client = fakeClient({
@@ -176,48 +173,12 @@ describe("waker", () => {
     const runs: string[] = [];
     const exec = async (w: Wake) => (runs.push(`${w.project}/${w.lane}/${w.askId}`), 0);
     await runWaker({ stateDir, clientFor: () => client, once: true, exec });
-    expect(runs.toSorted()).toEqual(["game/main/7", "tool/main/8"]);
+    expect(runs.toSorted()).toEqual(["game/feature/x/7", "tool/main/8"]);
     const asked = client.calls.filter((c) => c.method === "inbox").map((c) => c.args[0]);
-    expect(asked).toContainEqual({ project: "game", lane: "main" });
+    expect(asked).toContainEqual({ project: "game", lane: "feature/x" });
     expect(asked).toContainEqual({ project: "tool", lane: "main" });
-  });
-
-  test("a wake written before projects is read by splitting its lane", async () => {
-    const stateDir = tempDir();
-    const path = addWake(stateDir, wake({ askId: 7 }));
-    const old = JSON.parse(readFileSync(path, "utf8"));
-    delete old.project;
-    old.lane = "game/feature/x";
-    writeFileSync(path, JSON.stringify(old));
-    expect(listWaiting(stateDir)[0]?.wake).toMatchObject({ project: "game", lane: "feature/x" });
-
-    const client = fakeClient({
-      inbox: (input: { project: string; lane: string }) => ({
-        letters:
-          input.project === "game" && input.lane === "feature/x"
-            ? [makeLetter({ project: "game", lane: "feature/x" })]
-            : [],
-      }),
-    });
-    const runs: Wake[] = [];
-    await runWaker({
-      stateDir,
-      clientFor: () => client,
-      once: true,
-      exec: async (w) => (runs.push(w), 0),
-    });
-    expect(runs.map((w) => [w.project, w.lane])).toEqual([["game", "feature/x"]]);
     expect(splitLane("loose")).toEqual({ project: "default", lane: "loose" });
     expect(splitLane("/odd")).toEqual({ project: "default", lane: "/odd" });
-  });
-
-  test("the waker lock is exclusive and released", () => {
-    const stateDir = tempDir();
-    const release = takeLock(stateDir);
-    expect(release).toBeDefined();
-    expect(takeLock(stateDir)).toBeUndefined();
-    release?.();
-    expect(existsSync(join(stateDir, "waker.lock"))).toBe(false);
   });
 
   test("without a live feed it long-polls the inbox and wakes when the letter arrives", async () => {
@@ -225,8 +186,9 @@ describe("waker", () => {
     addWake(stateDir, wake());
     let answered = false;
     const client = fakeClient({
-      inbox: async () => {
-        await Bun.sleep(10);
+      // A long-poll is held a little, as a server holds it.
+      inbox: async (input: { wait?: number }) => {
+        await Bun.sleep(input.wait ? 110 : 10);
         return { letters: answered ? [makeLetter()] : [] };
       },
     });
@@ -291,13 +253,12 @@ describe("waker", () => {
       exec: async (w) => (runs.push(w.askId), 0),
     });
     addWake(stateDir, wake({ server: url }));
-    await until(() => server.subscriberCount("live") > 0);
-    await Bun.sleep(200);
     const inboxCalls = () => client.calls.filter((c) => c.method === "inbox");
+    await until(() => server.subscriberCount("live") > 0 && inboxCalls().length > 0);
+    await Bun.sleep(50);
     const settled = inboxCalls().length;
-    expect(settled).toBeGreaterThan(0);
     // Quiet server: no more requests while nothing changes.
-    await Bun.sleep(300);
+    await Bun.sleep(150);
     expect(inboxCalls().length).toBe(settled);
     expect(runs).toEqual([]);
     answered = true;
@@ -310,7 +271,7 @@ describe("waker", () => {
     expect(inboxCalls().every((c) => !("wait" in (c.args[0] as object)))).toBe(true);
   });
 
-  test("a wake whose ask was withdrawn is moved to dropped, not deleted", async () => {
+  test("a wake whose ask was withdrawn is moved to dropped, not deleted; without watch, none is", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     const client = fakeClient({
@@ -329,9 +290,27 @@ describe("waker", () => {
     expect(dropped.map((d) => d.wake.askId)).toEqual([7]);
     expect(dropped[0]?.wake.droppedReason).toContain("withdrawn");
     expect(runs).toEqual([]);
+
+    // A token without the watch scope skips the ask check quietly.
+    addWake(stateDir, wake());
+    let said = "";
+    const blind = fakeClient({
+      inbox: () => ({ letters: [] }),
+      getAsk: () => {
+        throw new ShowbyError("forbidden", "This token may not do that.");
+      },
+    });
+    await runWaker({
+      stateDir,
+      clientFor: () => blind,
+      once: true,
+      log: { write: (text) => void (said += text) },
+    });
+    expect(listWaiting(stateDir)).toHaveLength(1);
+    expect(said).toBe("");
   });
 
-  test("a wake whose ask was superseded follows the ask that replaced it", async () => {
+  test("a wake whose ask was superseded follows the ask that replaced it, unless that has its own", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     const asks: Record<number, ReturnType<typeof makeAsk>> = {
@@ -359,24 +338,12 @@ describe("waker", () => {
     letters = [makeLetter({ askId: 12 })];
     await runWaker(options);
     expect(runs).toEqual([12]);
-  });
 
-  test("a superseded ask's wake is dropped when the new ask has a wake of its own", async () => {
-    const stateDir = tempDir();
+    // When the newer ask has a wake of its own, the old one is dropped instead.
     addWake(stateDir, wake());
-    addWake(stateDir, wake({ askId: 9, command: "the newer one" }));
-    const client = fakeClient({
-      inbox: () => ({ letters: [] }),
-      getAsk: (input: { id: number }) => ({
-        ask:
-          input.id === 7
-            ? makeAsk({ id: 7, state: "superseded", replacedBy: 9 })
-            : makeAsk({ id: 9 }),
-        files: [],
-        events: [],
-      }),
-    });
-    await runWaker({ stateDir, clientFor: () => client, once: true, exec: async () => 0 });
+    addWake(stateDir, wake({ askId: 12, command: "the newer one" }));
+    letters = [];
+    await runWaker(options);
     expect(listWaiting(stateDir).map((w) => w.wake.command)).toEqual(["the newer one"]);
     expect(listFinished(stateDir, "dropped").map((d) => d.wake.askId)).toEqual([7]);
   });
@@ -406,25 +373,5 @@ describe("waker", () => {
     expect(runs).toEqual([7]);
     expect(listWaiting(stateDir)).toHaveLength(0);
     expect(listFinished(stateDir, "dropped")[0]?.wake.droppedReason).toContain("already read");
-  });
-
-  test("a token without the watch scope skips the ask check quietly", async () => {
-    const stateDir = tempDir();
-    addWake(stateDir, wake());
-    let said = "";
-    const client = fakeClient({
-      inbox: () => ({ letters: [] }),
-      getAsk: () => {
-        throw new ShowbyError("forbidden", "This token may not do that.");
-      },
-    });
-    await runWaker({
-      stateDir,
-      clientFor: () => client,
-      once: true,
-      log: { write: (text) => void (said += text) },
-    });
-    expect(listWaiting(stateDir)).toHaveLength(1);
-    expect(said).toBe("");
   });
 });

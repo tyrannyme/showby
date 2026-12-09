@@ -25,7 +25,7 @@ function themeFile(dir: string, tokens: Record<string, string>, id = "calm"): st
 }
 
 describe("showby theme", () => {
-  test("--help leads with the recipe: new, edit, add then use", async () => {
+  test("--help leads with the recipe, and tokens lists what a theme may set", async () => {
     const h = harness(server().client);
     expect(await h.run(["theme", "--help"])).toBe(0);
     const help = h.out();
@@ -34,13 +34,12 @@ describe("showby theme", () => {
     expect(newAt).toBeLessThan(help.indexOf("showby theme add"));
     expect(help.indexOf("showby theme add")).toBeLessThan(help.indexOf("Usage:"));
     expect(help).toContain("showby theme use room");
-  });
 
-  test("tokens lists every token with its kind and both built-in values", async () => {
-    const h = harness(server().client);
-    expect(await h.run(["theme", "tokens"])).toBe(0);
-    for (const token of THEME_TOKENS) expect(h.out()).toContain(`${token.name}  (${token.kind})`);
-    expect(h.out()).toContain("room: #181818   paper: #ededed");
+    // tokens lists every token with its kind and both built-in values.
+    const t = harness(server().client);
+    expect(await t.run(["theme", "tokens"])).toBe(0);
+    for (const token of THEME_TOKENS) expect(t.out()).toContain(`${token.name}  (${token.kind})`);
+    expect(t.out()).toContain("room: #181818   paper: #ededed");
     const j = harness(server().client);
     await j.run(["theme", "tokens", "--json"]);
     expect(JSON.parse(j.out()).tokens).toEqual(THEME_TOKENS);
@@ -61,7 +60,7 @@ describe("showby theme", () => {
     expect(await out.run(["theme", "new", "room", "--scheme", "dark", "-"])).toBe(1);
   });
 
-  test("add refuses unknown tokens and wrong values, one line each, with exit 2", async () => {
+  test("check and add refuse unknown tokens and wrong values, one line each, with exit 2", async () => {
     const s = server();
     const dir = tempDir();
     const h = harness(s.client, { cwd: dir });
@@ -71,21 +70,18 @@ describe("showby theme", () => {
     expect(h.err()).toContain('"accent" is a colour, but "Inter" will not work');
     expect(h.err()).not.toContain('"background"');
     expect(s.themes.size).toBe(0);
-  });
 
-  test("check validates without adding and warns about hard-to-read pairs", async () => {
-    const s = server();
-    const dir = tempDir();
-    const h = harness(s.client, { cwd: dir });
-    expect(await h.run(["theme", "check", themeFile(dir, { dim: "#dddddd" })])).toBe(0);
-    expect(h.out()).toContain("1 of 15 tokens set, the rest from paper");
-    expect(h.out()).toMatch(
+    // check validates without adding, and warns about hard-to-read pairs.
+    const check = harness(s.client, { cwd: dir });
+    expect(await check.run(["theme", "check", themeFile(dir, { dim: "#dddddd" })])).toBe(0);
+    expect(check.out()).toContain("1 of 15 tokens set, the rest from paper");
+    expect(check.out()).toMatch(
       /dim on background \(secondary text on the page\) has a contrast of [\d.]+:1/,
     );
     expect(s.client.calls).toEqual([]);
   });
 
-  test("add then use switches the theme's scheme and says what comes next", async () => {
+  test("add, use, preview and remove a theme, each saying what comes next", async () => {
     const s = server();
     const dir = tempDir();
     const h = harness(s.client, { cwd: dir });
@@ -96,6 +92,18 @@ describe("showby theme", () => {
     expect(s.settings().theme).toEqual({ follow: "system", light: "calm", dark: "room" });
     expect(h.out()).toContain("Using calm for the light scheme. The page changes at once");
     expect(h.out()).toContain("Go back with: showby theme use paper");
+
+    // preview writes a page with the theme's tokens and the ask to make.
+    expect(await h.run(["theme", "preview", "calm"])).toBe(0);
+    const page = readFileSync(join(dir, "calm-preview.html"), "utf8");
+    expect(page).toContain("--accent: #0071e3;");
+    expect(page).toContain("--background: #ededed;");
+    expect(h.out()).toContain('showby ask "Keep the Calm theme?" calm-preview.html');
+
+    // Removing the theme in use puts its scheme back to the built-in one.
+    expect(await h.run(["theme", "remove", "calm"])).toBe(0);
+    expect(s.settings().theme.light).toBe("paper");
+    expect(s.themes.size).toBe(0);
   });
 
   test("the built-in themes can be used, shown and listed, but not removed", async () => {
@@ -106,27 +114,5 @@ describe("showby theme", () => {
     expect(await h.run(["theme", "show", "paper"])).toBe(0);
     expect(h.out()).toContain("  background: #ededed");
     expect(await h.run(["theme", "remove", "room"])).toBe(1);
-  });
-
-  test("removing the theme in use puts its scheme back to the built-in one", async () => {
-    const s = server();
-    const dir = tempDir();
-    const h = harness(s.client, { cwd: dir });
-    await h.run(["theme", "add", themeFile(dir, { accent: "#0071e3" })]);
-    await h.run(["theme", "use", "calm"]);
-    expect(await h.run(["theme", "remove", "calm"])).toBe(0);
-    expect(s.settings().theme.light).toBe("paper");
-    expect(s.themes.size).toBe(0);
-  });
-
-  test("preview writes a page with the theme's tokens and the ask to make", async () => {
-    const s = server();
-    const dir = tempDir();
-    const h = harness(s.client, { cwd: dir });
-    expect(await h.run(["theme", "preview", themeFile(dir, { accent: "#0071e3" })])).toBe(0);
-    const page = readFileSync(join(dir, "calm-preview.html"), "utf8");
-    expect(page).toContain("--accent: #0071e3;");
-    expect(page).toContain("--background: #ededed;");
-    expect(h.out()).toContain('showby ask "Keep the Calm theme?" calm-preview.html');
   });
 });

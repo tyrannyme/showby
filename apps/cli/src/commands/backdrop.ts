@@ -13,11 +13,10 @@ import {
   parseColour,
   type Rgba,
   safeScrim,
-  type ShowbyClient,
 } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
-import { connect, isShowbyError } from "../session.ts";
+import { connect, ifForbidden } from "../session.ts";
 import { checkFiles, uploadFiles } from "./ask.ts";
 
 export const BACKDROP_HELP = [
@@ -53,26 +52,12 @@ export function anyPictureScrim(): number {
   );
 }
 
-/** Refuse before uploading anything when this token is not the person's. */
-async function requireAnswer(client: ShowbyClient) {
-  const me = await client.me();
-  if (me.scopes.includes("answer")) return;
-  throw new Exit(EXIT.refused, refusedWords());
-}
-
-function refusedWords(): string {
-  return [
-    "The backdrop is the person's choice, and this token may only ask.",
-    "Ask the person which picture they would like, then they can run: showby backdrop set <file>",
-    "or choose one on the page, in Settings, under Empty queue.",
-  ].join("\n");
-}
-
-function forbidden(error: unknown): never {
-  if (isShowbyError(error) && error.code === "forbidden")
-    throw new Exit(EXIT.refused, refusedWords());
-  throw error;
-}
+const REFUSED = [
+  "The backdrop is the person's choice, and this token may only ask.",
+  "Ask the person which picture they would like, then they can run: showby backdrop set <file>",
+  "or choose one on the page, in Settings, under Empty queue.",
+].join("\n");
+const forbidden = ifForbidden(REFUSED);
 
 function describeBackdrop(picture: Backdrop): string {
   const scrim = picture.scrim === null ? "auto" : picture.scrim.toFixed(2);
@@ -151,7 +136,8 @@ export async function backdrop(argv: string[], ctx: Context): Promise<number> {
     throw new Exit(EXIT.error, "showby backdrop set takes one picture file.");
   }
   const { client } = await connect(ctx);
-  await requireAnswer(client);
+  // Refuse before uploading anything when this token is not the person's.
+  if (!(await client.me()).scopes.includes("answer")) throw new Exit(EXIT.refused, REFUSED);
   let blob: string | undefined;
   if (name) {
     const [path] = checkFiles(ctx.cwd, [name]);
@@ -173,10 +159,7 @@ export async function backdrop(argv: string[], ctx: Context): Promise<number> {
     );
   }
   const page = await client.setBackdrop({ ...options, blob }).catch(forbidden);
-  if (values.json) {
-    json(ctx.stdout, page);
-    return EXIT.done;
-  }
+  if (values.json) return json(ctx.stdout, page);
   const target = scheme === "light" ? page.light : page.dark;
   const where =
     scheme === "both" ? "for the empty queue" : `for the empty queue in the ${scheme} scheme`;

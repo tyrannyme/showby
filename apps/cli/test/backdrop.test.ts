@@ -48,13 +48,13 @@ describe("showby backdrop", () => {
     expect(h.out()).toContain("removed the dark backdrop");
   });
 
-  test("an ask-only token is refused in plain words, before anything is uploaded", async () => {
+  test("an ask-only token is refused in plain words, before anything is uploaded; wrong options too", async () => {
     const client = fakeClient({ me: me(["ask"]) });
-    const h = harness(client);
-    writeFileSync(join(h.ctx.cwd, "dusk.png"), "png");
-    expect(await h.run(["backdrop", "set", "dusk.png"])).toBe(2);
-    expect(h.err()).toContain("The backdrop is the person's choice");
-    expect(h.err()).toContain("showby backdrop set <file>");
+    const asker = harness(client);
+    writeFileSync(join(asker.ctx.cwd, "dusk.png"), "png");
+    expect(await asker.run(["backdrop", "set", "dusk.png"])).toBe(2);
+    expect(asker.err()).toContain("The backdrop is the person's choice");
+    expect(asker.err()).toContain("showby backdrop set <file>");
     expect(client.calls.map((call) => call.method)).toEqual(["me"]);
 
     const clearing = fakeClient({
@@ -65,11 +65,14 @@ describe("showby backdrop", () => {
     const c = harness(clearing);
     expect(await c.run(["backdrop", "clear"])).toBe(2);
     expect(c.err()).toContain("The backdrop is the person's choice");
-  });
 
-  test("wrong options and a faint scrim are said plainly", async () => {
-    const client = fakeClient({ me: me(["answer"]), hasBlob: () => true, setBackdrop: () => PAGE });
-    const h = harness(client);
+    // Wrong options and a faint scrim are said plainly.
+    const answering = fakeClient({
+      me: me(["answer"]),
+      hasBlob: () => true,
+      setBackdrop: () => PAGE,
+    });
+    const h = harness(answering);
     writeFileSync(join(h.ctx.cwd, "dusk.png"), "png");
     expect(await h.run(["backdrop", "set", "dusk.png", "--fit", "stretch"])).toBe(1);
     expect(h.err()).toContain("--fit is one of cover, contain");

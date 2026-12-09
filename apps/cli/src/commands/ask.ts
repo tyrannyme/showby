@@ -30,7 +30,6 @@ export function optionLabels(n: number, labels: string[] = []): string[] {
 }
 
 export interface UploadedFile {
-  path: string;
   input: FileInput;
   uploaded: boolean;
 }
@@ -51,25 +50,46 @@ export async function uploadFiles(
   for (const [i, path] of paths.entries()) {
     const sha = await sha256File(path);
     const file = Bun.file(path);
-    let uploaded = false;
-    if (!(await client.hasBlob(sha))) {
-      const name = basename(path);
+    const name = basename(path);
+    const uploaded = !(await client.hasBlob(sha));
+    if (uploaded) {
       const onProgress =
         progress && file.size >= SHOW_PROGRESS_BYTES
           ? ({ sent, total }: { sent: number; total: number }) =>
               line(progress, `uploading ${name}: ${mb(sent)} of ${mb(total)} MB`)
           : undefined;
       await client.putBlob(sha, file, onProgress ? { onProgress } : undefined);
-      uploaded = true;
     }
-    const input: FileInput = { name: basename(path), blob: sha };
+    const input: FileInput = { name, blob: sha };
     const mime = file.type.split(";")[0];
     if (mime && mime !== "application/octet-stream") input.mime = mime;
     const label = labels[i];
     if (label) input.label = label;
-    out.push({ path, input, uploaded });
+    out.push({ input, uploaded });
   }
   return out;
+}
+
+/** --after as an id, and the files' paths, with no more --label values than files. */
+function filesAndAfter(
+  ctx: Context,
+  what: "an ask id" | "an fyi's id",
+  names: string[],
+  values: { after?: string; label?: string[] },
+) {
+  const after = values.after === undefined ? undefined : Number(values.after);
+  if (after !== undefined && !Number.isInteger(after)) {
+    throw new Exit(EXIT.error, `--after takes ${what}, such as 12; got "${values.after}".`);
+  }
+  const paths = checkFiles(ctx.cwd, names);
+  const labels = values.label ?? [];
+  if (labels.length > paths.length) {
+    throw new Exit(
+      EXIT.error,
+      `There are ${count(labels.length, "--label value")} for ${count(paths.length, "file")}; give one per file at most.`,
+    );
+  }
+  return { after, paths, labels };
 }
 
 export function checkFiles(cwd: string, names: string[]): string[] {
@@ -151,8 +171,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
     wake: wakePath ? { file: wakePath } : undefined,
   };
   if (!request.json) {
-    line(ctx.stdout, askState(created));
-    line(ctx.stdout, `  lane: ${where(created)}`);
+    line(ctx.stdout, askState(created), `  lane: ${where(created)}`);
     if (created.choices.length > 0) {
       line(ctx.stdout, `  choices: ${choiceList(created.choices)}`);
     }
@@ -190,18 +209,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
   if (values.options && names.length === 0) {
     throw new Exit(EXIT.error, "--options makes each file a choice, but there are no files.");
   }
-  const after = values.after === undefined ? undefined : Number(values.after);
-  if (after !== undefined && !Number.isInteger(after)) {
-    throw new Exit(EXIT.error, `--after takes an ask id, such as 12; got "${values.after}".`);
-  }
-  const paths = checkFiles(ctx.cwd, names);
-  const labels = values.label ?? [];
-  if (labels.length > paths.length) {
-    throw new Exit(
-      EXIT.error,
-      `There are ${count(labels.length, "--label value")} for ${count(paths.length, "file")}; give one per file at most.`,
-    );
-  }
+  const { after, paths, labels } = filesAndAfter(ctx, "an ask id", names, values);
   const fileLabels = values.options ? optionLabels(paths.length, labels) : labels;
   const choices: Choice[] = values.options
     ? fileLabels.map((label, file) => ({ label: label as string, file }))
@@ -232,8 +240,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
       extra: summary,
     });
   }
-  if (values.json) json(ctx.stdout, summary);
-  return EXIT.done;
+  return values.json ? json(ctx.stdout, summary) : EXIT.done;
 }
 
 /** A question longer than this takes study, not a glance. */
@@ -277,18 +284,7 @@ export async function fyi(argv: string[], ctx: Context): Promise<number> {
       `An fyi is one line of at most ${FYI_MAX_CHARS} characters; this one has ${text.trim().length}. Say what happened in one short sentence, and show the rest as a file.`,
     );
   }
-  const after = values.after === undefined ? undefined : Number(values.after);
-  if (after !== undefined && !Number.isInteger(after)) {
-    throw new Exit(EXIT.error, `--after takes an fyi's id, such as 12; got "${values.after}".`);
-  }
-  const paths = checkFiles(ctx.cwd, names);
-  const labels = values.label ?? [];
-  if (labels.length > paths.length) {
-    throw new Exit(
-      EXIT.error,
-      `There are ${count(labels.length, "--label value")} for ${count(paths.length, "file")}; give one per file at most.`,
-    );
-  }
+  const { after, paths, labels } = filesAndAfter(ctx, "an fyi's id", names, values);
   const { summary } = await submitAsk(ctx, {
     where: resolveWhere(ctx, values),
     kind: "fyi",
@@ -300,6 +296,5 @@ export async function fyi(argv: string[], ctx: Context): Promise<number> {
     after,
     json: values.json ?? false,
   });
-  if (values.json) json(ctx.stdout, summary);
-  return EXIT.done;
+  return values.json ? json(ctx.stdout, summary) : EXIT.done;
 }

@@ -65,12 +65,8 @@ export interface Server {
 
 /** The port of an http://127.0.0.1 or http://localhost address, or undefined. */
 export function loopbackPort(url: string): number | undefined {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return undefined;
-  }
+  if (!URL.canParse(url)) return undefined;
+  const parsed = new URL(url);
   if (parsed.protocol !== "http:" || parsed.pathname.replace(/\/+$/, "") !== "") return undefined;
   if (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") return undefined;
   return parsed.port ? Number(parsed.port) : 80;
@@ -128,19 +124,14 @@ export function resolveProject(ctx: Pick<Context, "env" | "cwd">, flag?: string)
   return cleaned || DEFAULT_PROJECT;
 }
 
-/** --lane, then SHOWBY_LANE, then the branch inside a git checkout, then "main". */
-export function resolveLane(ctx: Pick<Context, "env" | "cwd">, flag?: string): string {
-  if (flag?.trim()) return flag.trim();
-  if (ctx.env.SHOWBY_LANE?.trim()) return ctx.env.SHOWBY_LANE.trim();
-  return findGit(ctx.cwd)?.branch ?? "main";
-}
-
-/** The project and the lane, each from its own flag, variable or the checkout. */
+/** The project, and the lane: --lane, then SHOWBY_LANE, then the branch inside a git checkout, then "main". */
 export function resolveWhere(
   ctx: Pick<Context, "env" | "cwd">,
   flags: { project?: string; lane?: string } = {},
 ): Where {
-  return { project: resolveProject(ctx, flags.project), lane: resolveLane(ctx, flags.lane) };
+  const project = resolveProject(ctx, flags.project);
+  const lane = flags.lane?.trim() || ctx.env.SHOWBY_LANE?.trim();
+  return { project, lane: lane || (findGit(ctx.cwd)?.branch ?? "main") };
 }
 
 function checkProject(name: string, from: string): string {

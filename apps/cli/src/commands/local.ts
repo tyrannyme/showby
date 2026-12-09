@@ -1,10 +1,11 @@
 // Commands about this machine: serve, waker, login, open.
 import { join, resolve } from "node:path";
+import { ShowbyError } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { normalizeUrl, resolveServer, saveLogin, stateDir, tokenFor } from "../config.ts";
 import { EXIT, Exit, line, type Context } from "../context.ts";
 import { count } from "../print.ts";
-import { connect, describeError, isShowbyError } from "../session.ts";
+import { connect, describeError } from "../session.ts";
 import { runWaker } from "../waker/run.ts";
 import pkg from "../../package.json" with { type: "json" };
 
@@ -54,39 +55,35 @@ export async function serve(argv: string[], ctx: Context): Promise<number> {
     );
   }
 
-  const makeClient = ctx.makeClient;
   const tokenOf = (server: string) => (server === own ? personToken : tokenFor(ctx, server));
-  const wakes = makeClient
-    ? runWaker({
-        stateDir: dir,
-        clientFor: (server) => makeClient({ baseUrl: server, token: tokenOf(server) }),
-        tokenFor: tokenOf,
-        signal: ctx.signal,
-        log: ctx.stderr,
-        env: ctx.env,
-      })
-    : Promise.resolve();
+  const wakes = ctx.makeClient ? startWaker(ctx, tokenOf) : Promise.resolve();
   await waitForAbort(ctx.signal);
   await host.stop();
   await wakes;
   return EXIT.done;
 }
 
-export async function waker(argv: string[], ctx: Context): Promise<number> {
-  const { values } = parse("waker", argv, { once: { type: "boolean" } });
+/** Runs the waker over the stored wakes, with each server's token from `tokenOf`. */
+function startWaker(ctx: Context, tokenOf: (server: string) => string | undefined, once = false) {
   const makeClient = ctx.makeClient;
   if (!makeClient) throw new Exit(EXIT.error, "No way to reach a server was set up.");
-  const dir = stateDir(ctx);
-  if (!values.once) line(ctx.stderr, `waker: following stored wakes in ${join(dir, "wakes")}`);
-  const result = await runWaker({
-    stateDir: dir,
-    clientFor: (server) => makeClient({ baseUrl: server, token: tokenFor(ctx, server) }),
-    tokenFor: (server) => tokenFor(ctx, server),
-    once: values.once ?? false,
+  return runWaker({
+    stateDir: stateDir(ctx),
+    clientFor: (server) => makeClient({ baseUrl: server, token: tokenOf(server) }),
+    tokenFor: tokenOf,
+    once,
     signal: ctx.signal,
     log: ctx.stderr,
     env: ctx.env,
   });
+}
+
+export async function waker(argv: string[], ctx: Context): Promise<number> {
+  const { values } = parse("waker", argv, { once: { type: "boolean" } });
+  if (!ctx.makeClient) throw new Exit(EXIT.error, "No way to reach a server was set up.");
+  const dir = stateDir(ctx);
+  if (!values.once) line(ctx.stderr, `waker: following stored wakes in ${join(dir, "wakes")}`);
+  const result = await startWaker(ctx, (server) => tokenFor(ctx, server), values.once);
   if (values.once) {
     line(ctx.stdout, `ran ${count(result.ran, "wake")}; gave up on ${result.failed}`);
   }
@@ -114,7 +111,7 @@ export async function login(argv: string[], ctx: Context): Promise<number> {
         : `this token has the scopes ${me.scopes.join(", ") || "(none)"}${limits(me)}`;
       line(ctx.stdout, `checked: Showby answers there, ${where}; ${may}`);
     } catch (error) {
-      const why = isShowbyError(error) ? describeError(error) : String(error);
+      const why = error instanceof ShowbyError ? describeError(error) : String(error);
       line(ctx.stderr, `warning: the login is saved, but checking it failed: ${why}`);
     }
   }

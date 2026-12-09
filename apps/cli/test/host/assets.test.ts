@@ -27,7 +27,7 @@ describe("page assets", () => {
       }),
     ],
   ] as const) {
-    test(`serves files from ${name} with the right caching`, async () => {
+    test(`serves files from ${name} with the right caching, and index.html for page routes`, async () => {
       const serve = createAssets(source);
       const index = await get(serve, "/");
       expect(await index!.text()).toContain("<title>page</title>");
@@ -40,10 +40,8 @@ describe("page assets", () => {
 
       const icon = await get(serve, "/favicon.svg");
       expect(icon!.headers.get("cache-control")).not.toContain("immutable");
-    });
 
-    test(`falls back to index.html for page routes from ${name}`, async () => {
-      const serve = createAssets(source);
+      // Page routes fall back to index.html.
       for (const path of ["/held", "/asks/12", "/settings/themes"]) {
         const response = await get(serve, path);
         expect(await response!.text()).toContain("<title>page</title>");

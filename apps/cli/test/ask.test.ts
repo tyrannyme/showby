@@ -19,6 +19,7 @@ function askClient(held: Set<string> = new Set()) {
     putBlob: (sha: string) => ({ sha256: sha, size: 1 }),
     ask: (input: AskInput) => ({
       ask: makeAsk({
+        project: input.project,
         lane: input.lane,
         question: input.question,
         choices: input.choices ?? [],
@@ -32,16 +33,13 @@ function askClient(held: Set<string> = new Set()) {
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 describe("ask", () => {
-  test("hashes a file with SHA-256 by streaming", async () => {
-    const dir = files({ "a.txt": "hello" });
-    expect(await sha256File(join(dir, "a.txt"))).toBe(sha("hello"));
-  });
-
-  test("uploads only the files the server lacks, then asks", async () => {
+  test("hashes each file by streaming, uploads only those the server lacks, then asks", async () => {
     const cwd = files({ "a.png": "aaa", "b.png": "bbb" });
+    expect(await sha256File(join(cwd, "a.png"))).toBe(sha("aaa"));
     const client = askClient(new Set([sha("aaa")]));
     const h = harness(client, { cwd });
-    expect(await h.run(["ask", "Which?", "a.png", "b.png", "--thing", "logo"])).toBe(0);
+    const args = ["ask", "Which?", "a.png", "b.png", "--thing", "logo", "--project", "game"];
+    expect(await h.run(args)).toBe(0);
     const puts = client.calls.filter((c) => c.method === "putBlob").map((c) => c.args[0]);
     expect(puts).toEqual([sha("bbb")]);
     const order = client.calls.map((c) => c.method);
@@ -49,15 +47,16 @@ describe("ask", () => {
     const input = client.calls.find((c) => c.method === "ask")?.args[0] as AskInput;
     expect(input.files.map((f) => f.blob)).toEqual([sha("aaa"), sha("bbb")]);
     expect(input).toMatchObject({
-      project: "test",
+      project: "game",
       lane: "lane",
       thing: "logo",
       question: "Which?",
     });
     expect(h.out()).toContain("ask 7 is open");
+    expect(h.out()).toContain("  lane: game/lane");
   });
 
-  test("--options makes each file a choice labelled A, B, C, and --choice adds named ones", async () => {
+  test("--options makes each file a choice labelled A, B, C or by --label, and --choice adds named ones", async () => {
     const cwd = files({ "1.png": "1", "2.png": "2", "3.png": "3" });
     const client = askClient();
     const h = harness(client, { cwd });
@@ -79,12 +78,8 @@ describe("ask", () => {
       { label: "C", file: 2 },
       { label: "Neither" },
     ]);
-  });
 
-  test("--label values name the options in order", async () => {
-    const cwd = files({ "1.png": "1", "2.png": "2" });
-    const client = askClient();
-    const h = harness(client, { cwd });
+    // --label values name the options in order.
     await h.run([
       "ask",
       "Pick",
@@ -96,15 +91,15 @@ describe("ask", () => {
       "--label",
       "cool",
     ]);
-    const input = client.calls.find((c) => c.method === "ask")?.args[0] as AskInput;
-    expect(input.choices).toEqual([
+    const labelled = client.calls.findLast((c) => c.method === "ask")?.args[0] as AskInput;
+    expect(labelled.choices).toEqual([
       { label: "warm", file: 0 },
       { label: "cool", file: 1 },
     ]);
-    expect(input.files.map((f) => f.label)).toEqual(["warm", "cool"]);
+    expect(labelled.files.map((f) => f.label)).toEqual(["warm", "cool"]);
   });
 
-  test("a full lane prints the server's message and hint and exits 2", async () => {
+  test("a full lane prints the server's message and hint and exits 2; --json prints JSON", async () => {
     const cwd = files({ "a.png": "a" });
     const client = fakeClient({
       hasBlob: () => true,
@@ -116,9 +111,19 @@ describe("ask", () => {
     expect(await h.run(["ask", "Q", "a.png", "--thing", "t"])).toBe(2);
     expect(h.err()).toContain("Lane is full.");
     expect(h.err()).toContain("Withdraw one first.");
+
+    // --json prints the result as JSON on stdout, and warnings on stderr.
+    const ok = fakeClient({
+      hasBlob: () => true,
+      ask: () => ({ ask: makeAsk(), replaced: [], warnings: ["no thing"] }),
+    });
+    const j = harness(ok, { cwd });
+    expect(await j.run(["ask", "Q", "a.png", "--json"])).toBe(0);
+    expect(JSON.parse(j.out()).ask.id).toBe(7);
+    expect(j.err()).toContain("warning: no thing");
   });
 
-  test("the wake command never appears in any request", async () => {
+  test("the wake command never appears in any request, and a waker is started for it", async () => {
     const cwd = files({ "a.png": "a" });
     const client = askClient();
     const h = harness(client, { cwd });
@@ -128,39 +133,25 @@ describe("ask", () => {
     const wakes = listWaiting(h.ctx.env.SHOWBY_HOME as string);
     expect(wakes.map((w) => w.wake.command)).toEqual([command]);
     expect(wakes[0]?.wake).toMatchObject({ askId: 7, project: "test", lane: "lane", cwd });
-  });
 
-  test("ask --wake on a remote Showby starts a background waker when none is running", async () => {
-    const cwd = files({ "a.png": "a" });
-    const h = harness(askClient(), {
+    // On a remote Showby it starts a background waker when none is running.
+    const remote = harness(askClient(), {
       cwd,
       env: { SHOWBY_URL: "http://showby.example.test:4747", SHOWBY_TOKEN: "t" },
     });
     const started: string[][] = [];
-    h.ctx.background = (args) => void started.push(args);
-    expect(await h.run(["ask", "Q", "a.png", "--wake", "true"])).toBe(0);
+    remote.ctx.background = (args) => void started.push(args);
+    expect(await remote.run(["ask", "Q", "a.png", "--wake", "true"])).toBe(0);
     expect(started).toEqual([["waker"]]);
-    expect(h.err()).toContain("Started a waker in the background");
-    expect(listWaiting(h.ctx.env.SHOWBY_HOME as string)[0]?.wake.server).toBe(
+    expect(remote.err()).toContain("Started a waker in the background");
+    expect(listWaiting(remote.ctx.env.SHOWBY_HOME as string)[0]?.wake.server).toBe(
       "http://showby.example.test:4747",
     );
 
     // With a waker already holding the lock, no second one starts.
-    const release = takeLock(h.ctx.env.SHOWBY_HOME as string);
-    expect(await h.run(["ask", "Q", "a.png", "--wake", "true"])).toBe(0);
+    const release = takeLock(remote.ctx.env.SHOWBY_HOME as string);
+    expect(await remote.run(["ask", "Q", "a.png", "--wake", "true"])).toBe(0);
     expect(started).toHaveLength(1);
     release?.();
-  });
-
-  test("--json prints the result as JSON on stdout and warnings on stderr", async () => {
-    const cwd = files({ "a.png": "a" });
-    const client = fakeClient({
-      hasBlob: () => true,
-      ask: () => ({ ask: makeAsk(), replaced: [], warnings: ["no thing"] }),
-    });
-    const h = harness(client, { cwd });
-    expect(await h.run(["ask", "Q", "a.png", "--json"])).toBe(0);
-    expect(JSON.parse(h.out()).ask.id).toBe(7);
-    expect(h.err()).toContain("warning: no thing");
   });
 });

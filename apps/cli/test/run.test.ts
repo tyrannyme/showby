@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { optionLabels } from "../src/commands/ask.ts";
 import { cssTokens } from "../src/commands/theme.ts";
 import { selfCommand } from "../src/platform.ts";
 import { shellArgv } from "../src/waker/run.ts";
 import { fakeClient, harness } from "./helpers.ts";
 
 describe("arguments", () => {
-  test("--help for the program and for each command", async () => {
+  test("--help for the program and each command; a wrong command, option, file or id exits 1 and says what to run", async () => {
     const h = harness(fakeClient({}));
     expect(await h.run(["--help"])).toBe(0);
     expect(h.out()).toContain("Commands:");
@@ -15,48 +14,33 @@ describe("arguments", () => {
       expect(await each.run([name, "--help"])).toBe(0);
       expect(each.out()).toContain(`showby ${name}`);
     }
-  });
+    const project = harness(fakeClient({}));
+    expect(await project.run(["project", "--help"])).toBe(0);
+    expect(project.out()).toContain("square, simple and readable at 20 pixels");
 
-  test("an unknown command or option exits 1 and says what to run", async () => {
-    const h = harness(fakeClient({}));
-    expect(await h.run(["nope"])).toBe(1);
-    expect(h.err()).toContain("showby --help");
-    const h2 = harness(fakeClient({}));
-    expect(await h2.run(["answers", "--bogus"])).toBe(1);
-    expect(h2.err()).toContain("showby answers --help");
-  });
-
-  test("ask without files exits 1", async () => {
-    const h = harness(fakeClient({}));
-    expect(await h.run(["ask", "Which?"])).toBe(1);
-    expect(h.err()).toContain("at least one file");
-  });
-
-  test("ids must be numbers", async () => {
-    const h = harness(fakeClient({}));
-    expect(await h.run(["show", "abc"])).toBe(1);
+    const bad = (argv: string[], says: string) => async () => {
+      const each = harness(fakeClient({}));
+      expect(await each.run(argv)).toBe(1);
+      expect(each.err()).toContain(says);
+    };
+    await bad(["nope"], "showby --help")();
+    await bad(["answers", "--bogus"], "showby answers --help")();
+    await bad(["ask", "Which?"], "at least one file")();
+    await bad(["show", "abc"], 'such as "showby show 12"')();
   });
 });
 
 describe("helpers", () => {
-  test("--options labels: A, B, C, or --label values in order", () => {
-    expect(optionLabels(3)).toEqual(["A", "B", "C"]);
-    expect(optionLabels(3, ["warm", "cool"])).toEqual(["warm", "cool", "C"]);
-  });
-
   test("CSS themes: custom properties under :root", () => {
     const css = `/* c */ :root { --background: #111; --accent: oklch(0.7 0.1 200); color: red }
       .x { --ignored: 1 }`;
     expect(cssTokens(css)).toEqual({ background: "#111", accent: "oklch(0.7 0.1 200)" });
   });
 
-  test("the platform shell", () => {
+  test("the platform shell, and re-running itself as a script under bun or a compiled binary", () => {
     expect(shellArgv("echo hi", "linux")).toEqual(["sh", "-c", "echo hi"]);
     expect(shellArgv("echo hi", "win32", {})).toEqual(["cmd.exe", "/d", "/s", "/c", '"echo hi"']);
     expect(shellArgv('"C:\\a b\\x.exe" go', "win32", {}).at(-1)).toBe('""C:\\a b\\x.exe" go"');
-  });
-
-  test("re-running itself: script under bun, or a compiled binary", () => {
     expect(selfCommand("/repo/apps/cli/src/main.ts", "/usr/bin/bun")).toEqual([
       "/usr/bin/bun",
       "/repo/apps/cli/src/main.ts",

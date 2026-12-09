@@ -55,6 +55,11 @@ describe("project icons on the command line", () => {
     status = "agent";
     expect(await h.run(["ask", "Which?", "a.png", "--project", "other"])).toBe(0);
     expect(h.err()).not.toContain("other has no icon");
+
+    // showby try suggests one after its own output.
+    const t = harness(askingClient(() => "none"));
+    expect(await t.run(["try"])).toBe(0);
+    expect(t.err().trimEnd().split("\n").at(-1)).toBe(iconHint("test"));
   });
 
   test("the hint comes back after a day, and stays silent once the person removed the icon", async () => {
@@ -79,13 +84,7 @@ describe("project icons on the command line", () => {
     expect(quiet.err()).not.toContain("no icon");
   });
 
-  test("showby try suggests an icon after its own output", async () => {
-    const h = harness(askingClient(() => "none"));
-    expect(await h.run(["try"])).toBe(0);
-    expect(h.err().trimEnd().split("\n").at(-1)).toBe(iconHint("test"));
-  });
-
-  test("showby project icon uploads the file and sets it as an agent's choice for the resolved project", async () => {
+  test("showby project icon uploads the file and sets it as an agent's choice, or refuses saying what to do", async () => {
     const puts: string[] = [];
     const client = fakeClient({
       hasBlob: () => false,
@@ -115,10 +114,9 @@ describe("project icons on the command line", () => {
       args: [{ project: "test" }],
     });
     expect(h.out()).toContain("removed the icon of test");
-  });
 
-  test("a file too large, a missing file and a refusal each say what to do", async () => {
-    const client = fakeClient({
+    // A file too large, a missing file and a refusal each say what to do.
+    const refusing = fakeClient({
       hasBlob: () => true,
       setProjectIcon: () => {
         throw new ShowbyError(
@@ -133,26 +131,19 @@ describe("project icons on the command line", () => {
         throw new ShowbyError("forbidden", "no");
       },
     });
-    const h = harness(client);
-    writeFileSync(join(h.ctx.cwd, "big.png"), new Uint8Array(256 * 1024 + 1));
-    expect(await h.run(["project", "icon", "big.png"])).toBe(2);
-    expect(h.err()).toContain(
+    const r = harness(refusing);
+    writeFileSync(join(r.ctx.cwd, "big.png"), new Uint8Array(256 * 1024 + 1));
+    expect(await r.run(["project", "icon", "big.png"])).toBe(2);
+    expect(r.err()).toContain(
       "big.png is 257 KB. An icon is a PNG, JPEG, WebP or SVG file of at most 256 KB.",
     );
-    expect(await h.run(["project", "icon", "nothing.png"])).toBe(1);
-    expect(h.err()).toContain("There is no file at nothing.png");
-    picture(h.ctx.cwd);
-    expect(await h.run(["project", "icon", "a.png"])).toBe(2);
-    expect(h.err()).toContain("The person chose the icon");
-    expect(await h.run(["project", "icon", "--clear"])).toBe(2);
-    expect(h.err()).toContain("Only the person removes an icon");
-    expect(await h.run(["project", "logo"])).toBe(1);
-  });
-
-  test("the help says what makes a good icon", async () => {
-    const h = harness(fakeClient({}));
-    expect(await h.run(["project", "--help"])).toBe(0);
-    expect(h.out()).toContain("square, simple and readable at 20 pixels");
-    expect(h.out()).toContain("Prefer the project's own icon, logo or favicon");
+    expect(await r.run(["project", "icon", "nothing.png"])).toBe(1);
+    expect(r.err()).toContain("There is no file at nothing.png");
+    picture(r.ctx.cwd);
+    expect(await r.run(["project", "icon", "a.png"])).toBe(2);
+    expect(r.err()).toContain("The person chose the icon");
+    expect(await r.run(["project", "icon", "--clear"])).toBe(2);
+    expect(r.err()).toContain("Only the person removes an icon");
+    expect(await r.run(["project", "logo"])).toBe(1);
   });
 });

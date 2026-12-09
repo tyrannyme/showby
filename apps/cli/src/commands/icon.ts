@@ -1,12 +1,12 @@
 // Project icons: set one from a file, remove one, and a gentle nudge after
 // asking in a project that has none.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AskResult, ICON_MAX_BYTES } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { resolveProject, stateDir } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
-import { connect, isShowbyError } from "../session.ts";
+import { connect, ifForbidden } from "../session.ts";
 import { checkFiles, uploadFiles } from "./ask.ts";
 
 /** What makes a good icon, said in the help and nowhere else. */
@@ -49,9 +49,9 @@ export function maybeHintIcon(
   const file = join(dir, HINTS_FILE);
   let seen: Record<string, string> = {};
   try {
-    if (existsSync(file)) seen = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
+    seen = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
   } catch {
-    seen = {};
+    // None yet, or unreadable: start again.
   }
   const key = `${server} ${project}`;
   const last = seen[key] ? Date.parse(seen[key]) : Number.NaN;
@@ -89,13 +89,13 @@ export async function projectCommand(argv: string[], ctx: Context): Promise<numb
       throw new Exit(EXIT.error, "showby project icon --clear takes no file; it removes the icon.");
     }
     const { client } = await connect(ctx);
-    const result = await client.clearProjectIcon({ project }).catch((error: unknown) => {
-      if (!isShowbyError(error) || error.code !== "forbidden") throw error;
-      throw new Exit(
-        EXIT.refused,
-        'Only the person removes an icon, so this needs a token with the "answer" scope, such as the person\'s token.',
+    const result = await client
+      .clearProjectIcon({ project })
+      .catch(
+        ifForbidden(
+          'Only the person removes an icon, so this needs a token with the "answer" scope, such as the person\'s token.',
+        ),
       );
-    });
     if (values.json) json(ctx.stdout, result);
     else line(ctx.stdout, `removed the icon of ${project}; agents will not be nudged to add one`);
     return EXIT.done;
@@ -121,15 +121,15 @@ export async function projectCommand(argv: string[], ctx: Context): Promise<numb
   // An agent runs this, often on the person's own machine where every request
   // is the person, so it sets the icon as an agent's choice unless told --person.
   const by = values.person ? "person" : "agent";
-  const result = await client
-    .setProjectIcon({ project, blob: uploaded!.input.blob, by })
-    .catch((error: unknown) => {
-      if (!values.person || !isShowbyError(error) || error.code !== "forbidden") throw error;
-      throw new Exit(
-        EXIT.refused,
+  let request = client.setProjectIcon({ project, blob: uploaded!.input.blob, by });
+  if (values.person) {
+    request = request.catch(
+      ifForbidden(
         'Only the person sets an icon with --person, so this needs a token with the "answer" scope.',
-      );
-    });
+      ),
+    );
+  }
+  const result = await request;
   if (values.json) json(ctx.stdout, result);
   else {
     const whose = result.icon?.setBy === "person" ? "the person's choice" : "an agent's choice";

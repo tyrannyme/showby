@@ -1,13 +1,13 @@
 // Admin commands: tokens and plugins. Themes are in theme.ts.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { PluginManifest, Scope } from "@showby/protocol";
-import { id, parse } from "../args.ts";
+import { PluginManifest } from "@showby/protocol";
+import { checkScopes, id, parse, zodMessage } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect } from "../session.ts";
 import { count } from "../print.ts";
 import { uploadFiles } from "./ask.ts";
-import { madeByWords, others, pluginsOffLine } from "./devices.ts";
+import { below, limits, madeByWords, others, sayPluginsOff } from "./devices.ts";
 
 function sub(command: string, argv: string[], verbs: string[]): [string, string[]] {
   const [verb, ...rest] = argv;
@@ -18,12 +18,6 @@ function sub(command: string, argv: string[], verbs: string[]): [string, string[
     );
   }
   return [verb, rest];
-}
-
-function zodMessage(error: unknown): string {
-  const issues = (error as { issues?: { path: PropertyKey[]; message: string }[] }).issues;
-  if (!issues) return error instanceof Error ? error.message : String(error);
-  return issues.map((issue) => `${issue.path.join(".") || "(top)"}: ${issue.message}`).join("; ");
 }
 
 export async function token(argv: string[], ctx: Context): Promise<number> {
@@ -43,15 +37,10 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
         "showby token new needs a name and at least one --scope, such as: showby token new agent --scope ask --project game",
       );
     }
-    for (const scope of scopes) {
-      if (!Scope.safeParse(scope).success) {
-        throw new Exit(EXIT.error, `"${scope}" is not a scope. Use ${Scope.options.join(", ")}.`);
-      }
-    }
     const { client } = await connect(ctx);
     const made = await client.createToken({
       name,
-      scopes: scopes as Scope[],
+      scopes: checkScopes(scopes),
       project: values.project,
       lane: values.lane,
     });
@@ -77,12 +66,9 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
       );
     } else {
       for (const t of tokens) {
-        const project = t.project ? `  project ${t.project}` : "";
-        const lane = t.lane ? `  lane ${t.lane}` : "";
-        const below = t.descendants ? `  (${t.descendants} more end with it)` : "";
         line(
           ctx.stdout,
-          `${String(t.id).padStart(4)}  ${t.name}  ${t.scopes.join(",")}${project}${lane}  ${madeByWords(t.madeBy)}${below}`,
+          `${String(t.id).padStart(4)}  ${t.name}  ${t.scopes.join(",")}${limits(t)}  ${madeByWords(t.madeBy)}${below(t.descendants)}`,
         );
       }
     }
@@ -98,8 +84,7 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
       ? `revoked token ${tokenId}${others(ended, "came from it")}`
       : `token ${tokenId} was already revoked`,
   );
-  const off = pluginsOffLine(pluginsOff);
-  if (off) line(ctx.stdout, off);
+  sayPluginsOff(ctx, pluginsOff);
   return EXIT.done;
 }
 

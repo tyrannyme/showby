@@ -54,20 +54,18 @@ function isPageRoute(path: string): boolean {
 }
 
 /**
- * The build's hashed files, such as /assets/index-B3xk9_aZ.js, never change.
- * Files from public/ keep their names across builds (icons, the manifest),
- * so they are only ever cached briefly.
+ * How long a file may be cached. The page itself, the service worker (a stale
+ * one keeps the installed app on an old build) and the manifest are checked on
+ * every load. The build's hashed files, such as /assets/index-B3xk9_aZ.js, never
+ * change. Files from public/ keep their names across builds, so are kept briefly.
  */
-function isHashed(path: string): boolean {
-  return path.startsWith("/assets/");
-}
-
-/**
- * Checked on every load: the page itself, the service worker (a stale one
- * keeps the installed app on an old build) and the app manifest.
- */
-function isAlwaysChecked(path: string): boolean {
-  return path === "/index.html" || path === "/sw.js" || path === "/manifest.webmanifest";
+function cacheControl(path: string): string {
+  if (path === "/index.html" || path === "/sw.js" || path === "/manifest.webmanifest") {
+    return "no-cache";
+  }
+  return path.startsWith("/assets/")
+    ? "public, max-age=31536000, immutable"
+    : "public, max-age=300";
 }
 
 /** Serve the page from `source`, falling back to index.html for page routes. */
@@ -102,27 +100,19 @@ export function createAssets(source: AssetSource | null) {
       headers: {
         "content-type": file.type || "application/octet-stream",
         "content-length": String(file.size),
-        "cache-control": isAlwaysChecked(name)
-          ? "no-cache"
-          : isHashed(name)
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=300",
+        "cache-control": cacheControl(name),
       },
     });
   };
 }
 
-/** True inside a binary made by `bun build --compile`. */
-export function isCompiled(): boolean {
-  return import.meta.url.includes("$bunfs") || import.meta.url.includes("~BUN");
-}
-
 /**
- * Where the page comes from: the files embedded in the binary, else
- * packages/web/dist next to this source, else null (the "not built" note).
+ * Where the page comes from: the files embedded in the binary (inside one made
+ * by `bun build --compile`), else packages/web/dist next to this source, else
+ * null (the "not built" note).
  */
 export async function pageSource(): Promise<AssetSource | null> {
-  if (isCompiled()) {
+  if (import.meta.url.includes("$bunfs") || import.meta.url.includes("~BUN")) {
     try {
       const { files } = await import("./embedded.generated.ts");
       if (Object.keys(files).length > 0) return mapSource(files);

@@ -4,7 +4,9 @@ import { join, resolve } from "node:path";
 import { id, parse } from "../args.ts";
 import { resolveWhere, stateDir, where } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
+import { ShowbyError } from "@showby/protocol";
 import { askRow, askState, count, formatAsk } from "../print.ts";
+import { connect } from "../session.ts";
 
 /**
  * Commands that name an ask by id take --project and --lane too, and ignore
@@ -14,7 +16,6 @@ const WHERE_IGNORED = {
   project: { type: "string" },
   lane: { type: "string" },
 } as const;
-import { connect, isShowbyError } from "../session.ts";
 
 export async function status(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("status", argv, {
@@ -29,9 +30,8 @@ export async function status(argv: string[], ctx: Context): Promise<number> {
     (result) => result.asks,
     async (error: unknown) => {
       // An ask-only token may read its answers but not list asks.
-      if (!isShowbyError(error) || error.code !== "forbidden" || !/watch/.test(error.message)) {
-        throw error;
-      }
+      const forbidden = error instanceof ShowbyError && error.code === "forbidden";
+      if (!forbidden || !/watch/.test(error.message)) throw error;
       const { letters } = await client.inbox(at);
       const unread =
         letters.length > 0
@@ -47,10 +47,7 @@ export async function status(argv: string[], ctx: Context): Promise<number> {
     .filter((ask) => ask.state === "open" || ask.state === "held")
     .toSorted((a, b) => a.id - b.id);
   const unseen = asks.filter((ask) => ask.state === "unseen").length;
-  if (values.json) {
-    json(ctx.stdout, { ...at, asks: waiting, unseenFyis: unseen });
-    return EXIT.done;
-  }
+  if (values.json) return json(ctx.stdout, { ...at, asks: waiting, unseenFyis: unseen });
   if (waiting.length === 0) line(ctx.stdout, `no unanswered asks in lane ${pair}`);
   else {
     line(ctx.stdout, `lane ${pair} has ${count(waiting.length, "unanswered ask")}:`);
@@ -68,10 +65,7 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
   const askId = id("show", positionals[0]);
   const { client } = await connect(ctx);
   const detail = await client.getAsk({ id: askId });
-  if (values.json) {
-    json(ctx.stdout, detail);
-    return EXIT.done;
-  }
+  if (values.json) return json(ctx.stdout, detail);
   line(ctx.stdout, formatAsk(detail.ask));
   if (detail.takes.length > 1) line(ctx.stdout, `  takes: ${detail.takes.join(" → ")}`);
   line(ctx.stdout, "  history:");
@@ -114,10 +108,7 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
     await Bun.write(path, response);
     saved.push({ index: file.index, path, blob: file.blob, kind: file.kind });
   }
-  if (values.json) {
-    json(ctx.stdout, { ask: ask.id, dir, files: saved });
-    return EXIT.done;
-  }
+  if (values.json) return json(ctx.stdout, { ask: ask.id, dir, files: saved });
   line(ctx.stdout, `saved ${count(saved.length, "file")} of ask ${ask.id} as sent:`);
   for (const file of saved) {
     const label = ask.files[file.index]?.label;
@@ -147,10 +138,7 @@ export async function held(argv: string[], ctx: Context): Promise<number> {
     (settings) => settings.heldLanes,
     () => undefined,
   );
-  if (values.json) {
-    json(ctx.stdout, { heldLanes, asks });
-    return EXIT.done;
-  }
+  if (values.json) return json(ctx.stdout, { heldLanes, asks });
   if (heldLanes) {
     line(
       ctx.stdout,

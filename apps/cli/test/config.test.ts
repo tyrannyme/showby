@@ -18,23 +18,21 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 describe("project and lane", () => {
-  test("--project wins over SHOWBY_PROJECT, and --lane over SHOWBY_LANE", () => {
+  test("--project wins over SHOWBY_PROJECT, and --lane over SHOWBY_LANE; a bad name is refused", () => {
     const env = { SHOWBY_PROJECT: "envp", SHOWBY_LANE: "envl" };
     expect(resolveWhere({ env, cwd: tempDir() }, { project: "flagp", lane: "flagl" })).toEqual({
       project: "flagp",
       lane: "flagl",
     });
     expect(resolveWhere({ env, cwd: tempDir() })).toEqual({ project: "envp", lane: "envl" });
-  });
-
-  test("a project name with a slash or star is refused with what to use instead", () => {
+    // A project name with a slash or star is refused with what to use instead.
     expect(() => resolveProject({ env: {}, cwd: tempDir() }, "a/b")).toThrow(/try "a-b"/);
     expect(() => resolveProject({ env: { SHOWBY_PROJECT: "x*" }, cwd: tempDir() })).toThrow(
       /SHOWBY_PROJECT/,
     );
   });
 
-  test("inside a git checkout the project is the repository's folder and the lane its branch", () => {
+  test("inside a git checkout the project is the repository's folder and the lane its branch, and outside it the folder and main", () => {
     const root = join(tempDir(), "myrepo");
     mkdirSync(join(root, ".git"), { recursive: true });
     mkdirSync(join(root, "src", "deep"), { recursive: true });
@@ -43,9 +41,8 @@ describe("project and lane", () => {
       project: "myrepo",
       lane: "feature/x",
     });
-  });
 
-  test("a linked worktree's project is the repository it belongs to, not its own folder", () => {
+    // A linked worktree's project is the repository it belongs to, not its own folder.
     const base = tempDir();
     const gitDir = join(base, "game", ".git", "worktrees", "wt");
     mkdirSync(gitDir, { recursive: true });
@@ -55,6 +52,19 @@ describe("project and lane", () => {
     mkdirSync(wt, { recursive: true });
     writeFileSync(join(wt, ".git"), `gitdir: ${gitDir}\n`);
     expect(resolveWhere({ env: {}, cwd: wt })).toEqual({ project: "game", lane: "topic" });
+
+    // A submodule is a project of its own.
+    const sub = join(base, "super", ".git", "modules", "lib");
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(sub, "HEAD"), "ref: refs/heads/main\n");
+    const lib = join(base, "super", "lib");
+    mkdirSync(lib, { recursive: true });
+    writeFileSync(join(lib, ".git"), `gitdir: ${sub}\n`);
+    expect(resolveWhere({ env: {}, cwd: lib })).toEqual({ project: "lib", lane: "main" });
+
+    const plain = join(tempDir(), "plainfolder");
+    mkdirSync(plain);
+    expect(resolveWhere({ env: {}, cwd: plain })).toEqual({ project: "plainfolder", lane: "main" });
   });
 
   test.skipIf(!Bun.which("git"))(
@@ -72,32 +82,12 @@ describe("project and lane", () => {
       expect(resolveWhere({ env: {}, cwd: repo })).toEqual({ project: "game", lane: "main" });
     },
   );
-
-  test("a submodule is a project of its own", () => {
-    const base = tempDir();
-    const gitDir = join(base, "super", ".git", "modules", "lib");
-    mkdirSync(gitDir, { recursive: true });
-    writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/main\n");
-    const lib = join(base, "super", "lib");
-    mkdirSync(lib, { recursive: true });
-    writeFileSync(join(lib, ".git"), `gitdir: ${gitDir}\n`);
-    expect(resolveWhere({ env: {}, cwd: lib })).toEqual({ project: "lib", lane: "main" });
-  });
-
-  test("outside git the project is the folder's name and the lane is main", () => {
-    const dir = join(tempDir(), "plainfolder");
-    mkdirSync(dir);
-    expect(resolveWhere({ env: {}, cwd: dir })).toEqual({ project: "plainfolder", lane: "main" });
-  });
 });
 
 describe("server and token", () => {
-  test("default is the local server, and only then may it be started", () => {
+  test("SHOWBY_URL, then the saved login, then the local server, which alone may be started", () => {
     const server = resolveServer({ env: { SHOWBY_HOME: tempDir() } });
     expect(server).toEqual({ url: DEFAULT_SERVER, token: undefined, startPort: 4747 });
-  });
-
-  test("SHOWBY_URL, then the saved login", () => {
     const home = tempDir();
     saveLogin(home, { url: "https://saved.example/", token: "sby_saved" });
     expect(resolveServer({ env: { SHOWBY_HOME: home } })).toEqual({
@@ -109,10 +99,7 @@ describe("server and token", () => {
       url: "https://env.example",
       token: "sby_env",
     });
-  });
-
-  test("a loopback SHOWBY_URL with no token may be started on its own port", () => {
-    const home = tempDir();
+    // A loopback SHOWBY_URL with no token may be started on its own port.
     const at = (url: string, token?: string) =>
       resolveServer({ env: { SHOWBY_HOME: home, SHOWBY_URL: url, SHOWBY_TOKEN: token } }).startPort;
     expect(at("http://127.0.0.1:4848")).toBe(4848);

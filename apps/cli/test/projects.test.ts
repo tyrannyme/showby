@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { ShowbyError, type ProjectSummary } from "@showby/protocol";
-import { fakeClient, harness, makeAsk, makeLetter, tempDir } from "./helpers.ts";
+import { fakeClient, harness } from "./helpers.ts";
 
 function summary(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
@@ -46,7 +44,7 @@ describe("projects on the command line", () => {
     expect(empty.out()).toContain("a project starts with its first ask");
   });
 
-  test("showby pause and resume set the project and say what happens next", async () => {
+  test("showby pause and resume set the project and say what happens next, with the answer scope", async () => {
     const client = fakeClient({
       queue: () => ({ focus: "game" }),
       setProject: (input: { name: string; paused: boolean }) =>
@@ -66,9 +64,8 @@ describe("projects on the command line", () => {
     expect(await again.run(["resume", "game"])).toBe(0);
     expect(client.calls.at(-1)?.args).toEqual([{ name: "game", paused: false }]);
     expect(again.out()).toContain("resumed game");
-  });
 
-  test("pausing needs a project name and the answer scope", async () => {
+    // Pausing needs a project name and the answer scope.
     const none = harness(fakeClient({}));
     expect(await none.run(["pause"])).toBe(1);
     expect(none.err()).toContain("showby projects");
@@ -91,96 +88,5 @@ describe("projects on the command line", () => {
     expect(off.out()).toContain("every project's asks may enter the window");
     expect(await harness(client).run(["focus"])).toBe(1);
     expect(await harness(client).run(["focus", "tool", "--off"])).toBe(1);
-  });
-
-  test("showby token new --project limits the token to a project", async () => {
-    const client = fakeClient({
-      createToken: (input: object) => ({
-        token: { id: 3, name: "agent", scopes: ["ask"], createdAt: "", ...input },
-        secret: "sby_secret",
-      }),
-    });
-    const h = harness(client);
-    expect(
-      await h.run([
-        "token",
-        "new",
-        "agent",
-        "--scope",
-        "ask",
-        "--project",
-        "game",
-        "--lane",
-        "art*",
-      ]),
-    ).toBe(0);
-    expect(client.calls[0]?.args[0]).toEqual({
-      name: "agent",
-      scopes: ["ask"],
-      project: "game",
-      lane: "art*",
-    });
-  });
-
-  test("showby hold refuses a pattern with no project part and says what to type", async () => {
-    const h = harness(fakeClient({}));
-    expect(await h.run(["hold", "intern"])).toBe(1);
-    expect(h.err()).toContain('showby hold "intern/*"');
-  });
-
-  test("ask sends the project from --project and prints <project>/<lane>", async () => {
-    const dir = tempDir();
-    writeFileSync(join(dir, "a.png"), "a");
-    const client = fakeClient({
-      hasBlob: () => true,
-      ask: (input: { project: string; lane: string }) => ({
-        ask: makeAsk({ project: input.project, lane: input.lane }),
-        replaced: [],
-        warnings: [],
-      }),
-    });
-    const h = harness(client, { cwd: dir });
-    expect(await h.run(["ask", "Q?", "a.png", "--thing", "t", "--project", "game"])).toBe(0);
-    expect(client.calls.find((c) => c.method === "ask")?.args[0]).toMatchObject({
-      project: "game",
-      lane: "lane",
-    });
-    expect(h.out()).toContain("  lane: game/lane");
-  });
-
-  test("a project name the server would refuse is refused before anything is sent", async () => {
-    const client = fakeClient({});
-    const h = harness(client, { env: { SHOWBY_PROJECT: "a/b" } });
-    expect(await h.run(["answers"])).toBe(1);
-    expect(h.err()).toContain('no "/" or "*"');
-    expect(client.calls).toEqual([]);
-  });
-
-  test("wait --ask waits in the ask's own project and lane", async () => {
-    const client = fakeClient({
-      getAsk: () => ({ ask: makeAsk({ project: "game", lane: "art" }) }),
-      inbox: () => ({ letters: [makeLetter({ project: "game", lane: "art" })] }),
-      ack: () => ({ acked: 1 }),
-    });
-    const h = harness(client, { env: { SHOWBY_PROJECT: "", SHOWBY_LANE: "" } });
-    delete h.ctx.env.SHOWBY_PROJECT;
-    delete h.ctx.env.SHOWBY_LANE;
-    expect(await h.run(["wait", "--ask", "7"])).toBe(0);
-    expect(client.calls.find((c) => c.method === "inbox")?.args[0]).toMatchObject({
-      project: "game",
-      lane: "art",
-      ask: 7,
-    });
-    expect(h.out()).toContain("lane: game/art");
-  });
-
-  test("status lists the asks of the project and lane", async () => {
-    const client = fakeClient({
-      listAsks: () => ({ asks: [makeAsk({ project: "test", lane: "lane" })] }),
-    });
-    const h = harness(client);
-    expect(await h.run(["status"])).toBe(0);
-    expect(client.calls[0]?.args[0]).toEqual({ project: "test", lane: "lane", limit: 200 });
-    expect(h.out()).toStartWith("lane test/lane has 1 unanswered ask:");
   });
 });

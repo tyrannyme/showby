@@ -28,76 +28,54 @@ const forbidden = (scope: string) => () => {
 };
 
 describe("hold, unhold and held", () => {
-  test("hold adds a lane pattern to heldLanes, once", async () => {
-    const s = settingsClient();
+  test("hold adds a lane pattern once, unhold removes it, and both need a pattern and admin", async () => {
+    const s = settingsClient({ heldLanes: ["bot/*"] });
     const h = harness(s.client);
     expect(await h.run(["hold", "intern/*"])).toBe(0);
-    expect(s.settings().heldLanes).toEqual(["intern/*"]);
+    expect(s.settings().heldLanes).toEqual(["bot/*", "intern/*"]);
     expect(h.out()).toContain('holding lanes matching "intern/*"');
-    const again = harness(s.client);
-    expect(await again.run(["hold", "intern/*"])).toBe(0);
-    expect(s.settings().heldLanes).toEqual(["intern/*"]);
-    expect(again.out()).toContain("already held");
-  });
-
-  test("unhold removes a pattern, and names the held ones when it is not there", async () => {
-    const s = settingsClient({ heldLanes: ["intern/*", "bot/*"] });
-    const h = harness(s.client);
+    expect(await h.run(["hold", "intern/*"])).toBe(0);
+    expect(s.settings().heldLanes).toEqual(["bot/*", "intern/*"]);
+    expect(h.out()).toContain("already held");
     expect(await h.run(["unhold", "intern/*"])).toBe(0);
     expect(s.settings().heldLanes).toEqual(["bot/*"]);
-    const miss = harness(s.client);
-    expect(await miss.run(["unhold", "x/*"])).toBe(1);
-    expect(miss.err()).toContain('Held now: "bot/*"');
+    expect(await h.run(["unhold", "x/*"])).toBe(1);
+    expect(h.err()).toContain('Held now: "bot/*"');
+    // A pattern with no project part matches nothing, so it says what to type.
+    for (const args of [["hold"], ["hold", "intern"]]) {
+      const bad = harness(s.client);
+      expect(await bad.run(args)).toBe(1);
+      expect(bad.err()).toContain('showby hold "intern/*"');
+    }
+    const refused = harness(fakeClient({ getSettings: forbidden("watch") }));
+    expect(await refused.run(["hold", "intern/*"])).toBe(2);
+    expect(refused.err()).toContain('"admin" scope');
   });
 
-  test("hold without a pattern says how to give one", async () => {
-    const h = harness(settingsClient().client);
-    expect(await h.run(["hold"])).toBe(1);
-    expect(h.err()).toContain('showby hold "intern/*"');
-  });
-
-  test("hold with a token lacking admin is refused with the scope named", async () => {
-    const client = fakeClient({ getSettings: forbidden("watch") });
-    const h = harness(client);
-    expect(await h.run(["hold", "intern/*"])).toBe(2);
-    expect(h.err()).toContain('"admin" scope');
-  });
-
-  test("held lists the held lane patterns, then the asks", async () => {
+  test("held lists the held lane patterns, then the asks, and only the asks for a review-only token", async () => {
     const h = harness(settingsClient({ heldLanes: ["intern/*"] }).client);
     expect(await h.run(["held"])).toBe(0);
     expect(h.out()).toMatch(/^held lanes: intern\/\*\n\s+9 {2}held {2}intern\/a/);
-  });
-
-  test("held still lists the asks for a review-only token", async () => {
     const client = fakeClient({ held: () => ({ asks: [] }), getSettings: forbidden("watch") });
-    const h = harness(client);
-    expect(await h.run(["held"])).toBe(0);
-    expect(h.out()).toBe("nothing is waiting for a second look\n");
+    const review = harness(client);
+    expect(await review.run(["held"])).toBe(0);
+    expect(review.out()).toBe("nothing is waiting for a second look\n");
   });
 });
 
 describe("settings", () => {
-  test("prints every setting, prices as price.<name>", async () => {
-    const h = harness(settingsClient({ heldLanes: ["intern/*"] }).client);
+  test("prints every setting, and set changes one number, saying what it was and keeping the rest", async () => {
+    const s = settingsClient({ heldLanes: ["intern/*"] });
+    const h = harness(s.client);
     expect(await h.run(["settings"])).toBe(0);
     expect(h.out()).toMatch(/^windowSeconds\s+600$/m);
     expect(h.out()).toMatch(/^price\.clipExtra\s+5$/m);
     expect(h.out()).toMatch(/^heldLanes\s+intern\/\*$/m);
-  });
-
-  test("set changes a pace number and says what it was", async () => {
-    const s = settingsClient();
-    const h = harness(s.client);
-    expect(await h.run(["settings", "set", "windowSeconds", "900"])).toBe(0);
+    const set = harness(s.client);
+    expect(await set.run(["settings", "set", "windowSeconds", "900"])).toBe(0);
     expect(s.settings().windowSeconds).toBe(900);
-    expect(h.out()).toBe("windowSeconds is now 900 (it was 600)\n");
-  });
-
-  test("set price.<name> keeps the other prices", async () => {
-    const s = settingsClient();
-    const h = harness(s.client);
-    expect(await h.run(["settings", "set", "price.clipExtra", "2"])).toBe(0);
+    expect(set.out()).toBe("windowSeconds is now 900 (it was 600)\n");
+    expect(await set.run(["settings", "set", "price.clipExtra", "2"])).toBe(0);
     expect(s.settings().price).toEqual({ ...DEFAULT_SETTINGS.price, clipExtra: 2 });
   });
 
@@ -142,72 +120,56 @@ function pluginClient() {
 }
 
 describe("plugin add", () => {
-  test("installs the plugin off and gives the command that turns it on", async () => {
+  test("installs the plugin off and gives the command that turns it on; --enable turns it on", async () => {
     const client = pluginClient();
     const h = harness(client, { cwd: pluginDir() });
     expect(await h.run(["plugin", "add", "p"])).toBe(0);
     expect(h.out()).toContain("(1 file)");
     expect(h.out()).toContain("showby plugin enable demo");
     expect(client.calls.some((c) => c.method === "setPluginEnabled")).toBe(false);
-  });
-
-  test("--enable installs and turns it on", async () => {
-    const client = pluginClient();
-    const h = harness(client, { cwd: pluginDir() });
-    expect(await h.run(["plugin", "add", "p", "--enable"])).toBe(0);
-    expect(client.calls.find((c) => c.method === "setPluginEnabled")?.args[0]).toEqual({
+    const on = pluginClient();
+    const h2 = harness(on, { cwd: pluginDir() });
+    expect(await h2.run(["plugin", "add", "p", "--enable"])).toBe(0);
+    expect(on.calls.find((c) => c.method === "setPluginEnabled")?.args[0]).toEqual({
       id: "demo",
       enabled: true,
     });
-    expect(h.out()).toContain("it is on");
+    expect(h2.out()).toContain("it is on");
   });
 });
 
 describe("status", () => {
-  test("lists the lane's unanswered asks", async () => {
+  test("lists the lane's unanswered asks; an ask-only token is told it needs watch, and how many answers wait", async () => {
     const client = fakeClient({ listAsks: () => ({ asks: [makeAsk()] }) });
     const h = harness(client);
     expect(await h.run(["status"])).toBe(0);
-    expect(h.out()).toContain("lane test/lane has 1 unanswered ask:");
-  });
-
-  test("an ask-only token is told it needs watch, and how many answers wait", async () => {
-    const client = fakeClient({
+    expect(client.calls[0]?.args[0]).toEqual({ project: "test", lane: "lane", limit: 200 });
+    expect(h.out()).toStartWith("lane test/lane has 1 unanswered ask:");
+    const askOnly = fakeClient({
       listAsks: forbidden("watch"),
       inbox: () => ({ letters: [makeLetter(), makeLetter({ id: 2 })] }),
     });
-    const h = harness(client);
-    expect(await h.run(["status"])).toBe(2);
-    expect(h.err()).toContain('needs the "watch" scope');
-    expect(h.err()).toContain("2 answers for lane test/lane not read yet");
-    expect(h.err()).toContain("--scope ask --scope watch");
+    const refused = harness(askOnly);
+    expect(await refused.run(["status"])).toBe(2);
+    expect(refused.err()).toContain('needs the "watch" scope');
+    expect(refused.err()).toContain("2 answers for lane test/lane not read yet");
+    expect(refused.err()).toContain("--scope ask --scope watch");
   });
 });
 
 describe("wording", () => {
-  test("withdraw says it once", async () => {
-    const client = fakeClient({ withdraw: () => makeAsk({ id: 4, state: "withdrawn" }) });
-    const h = harness(client);
-    expect(await h.run(["withdraw", "4"])).toBe(0);
-    expect(h.out()).toBe("withdrew ask 4 from lane test/lane\n");
-  });
-
-  test("login says what answered in words", async () => {
+  test("withdraw says it once, and login says what answered in words", async () => {
     const client = fakeClient({
+      withdraw: () => makeAsk({ id: 4, state: "withdrawn" }),
       me: () => ({ scopes: ["ask", "watch"], host: "cloudflare", open: false, version: "1.2.3" }),
     });
     const h = harness(client);
+    expect(await h.run(["withdraw", "4"])).toBe(0);
+    expect(h.out()).toBe("withdrew ask 4 from lane test/lane\n");
     expect(await h.run(["login", "https://showby.example.com", "--token", "t"])).toBe(0);
     expect(h.out()).toContain(
       "checked: Showby answers there, on Cloudflare; this token has the scopes ask, watch",
     );
-  });
-
-  test("a wait that times out counts seconds in the singular", async () => {
-    const client = fakeClient({ inbox: () => ({ letters: [] }) });
-    const h = harness(client);
-    expect(await h.run(["wait", "--timeout", "1"])).toBe(3);
-    expect(h.err()).toContain("within 1 second.");
   });
 });
 
@@ -229,10 +191,6 @@ describe("serve", () => {
     expect(h.err()).toContain("only this machine can reach it");
     expect(h.err()).toContain("--host");
     expect(h.err()).toContain("tailscale serve");
-  });
-
-  test("without --remote it says nothing more", async () => {
-    const h = await serve([]);
-    expect(h.err()).toBe("");
+    expect((await serve([])).err()).toBe("");
   });
 });

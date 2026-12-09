@@ -48,7 +48,7 @@ const LIVE_TOPIC = "live";
  * long, so one that never signs in cannot sit open. It is well past `wait`'s
  * 55 seconds, and an upload or a download is never idle.
  */
-export const REMOTE_IDLE_SECONDS = 120;
+const REMOTE_IDLE_SECONDS = 120;
 /** setTimeout's longest wait; a later tick is simply rescheduled. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
@@ -91,10 +91,10 @@ function plain(status: number, message: string): Response {
 }
 
 /** Owner-only, where the platform has such a thing. */
-function ownerOnly(path: string, mode: number) {
+function ownerOnly(path: string) {
   if (process.platform === "win32") return;
   try {
-    chmodSync(path, mode);
+    chmodSync(path, 0o600);
   } catch {
     // Not there yet, or not ours to change; SQLite creates it below.
   }
@@ -115,9 +115,10 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
   checkBinding(options);
   mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
   const lock = acquireLock(options.dataDir);
-  const cleanup: (() => void)[] = [() => lock.release()];
-  const undo = () => {
-    for (const step of cleanup.toReversed()) step();
+  // What to undo, in reverse, on a failed start or on stop.
+  const cleanup: (() => unknown)[] = [() => lock.release()];
+  const undo = async () => {
+    for (const step of cleanup.splice(0).toReversed()) await step();
   };
 
   try {
@@ -125,7 +126,7 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
     // Made owner-only before SQLite opens it, which gives its -wal and -shm
     // files the same mode. An older copy is tightened too.
     closeSync(openSync(dbPath, "a", 0o600));
-    for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) ownerOnly(path, 0o600);
+    for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) ownerOnly(path);
     const sql = openSql(dbPath);
     cleanup.push(() => sql.close());
     const core = createCore({ sql, now: () => new Date() });
@@ -263,7 +264,7 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       }
       throw error;
     }
-    cleanup.push(() => void server.stop(true));
+    cleanup.push(() => server.stop(true));
     // Anything that came due while Showby was not running goes out now.
     app.tick().catch(logFailure).finally(schedule);
 
@@ -273,26 +274,18 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
       server.publish(LIVE_TOPIC, JSON.stringify({ seq }));
     });
     // A sign-out, a revoked token or a removed passkey closes its live sockets at once.
-    const stopWatchingAccess = app.onAccessEnded(closeEnded);
+    cleanup.push(unsubscribe, app.onAccessEnded(closeEnded), () => {
+      stopping = true;
+      clearTimeout(timer);
+    });
 
     let stopped: Promise<void> | null = null;
     return {
       url: `http://${urlHost(options.hostname)}:${server.port}`,
-      stop() {
-        stopped ??= (async () => {
-          stopping = true;
-          clearTimeout(timer);
-          unsubscribe();
-          stopWatchingAccess();
-          await server.stop(true);
-          sql.close();
-          lock.release();
-        })();
-        return stopped;
-      },
+      stop: () => (stopped ??= undo()),
     };
   } catch (error) {
-    undo();
+    await undo();
     throw error;
   }
 }
