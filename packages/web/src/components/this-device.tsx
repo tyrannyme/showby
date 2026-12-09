@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { RecentNotifications } from "@/components/notify-log";
+import { Problem } from "@/components/rows";
 import { client } from "@/lib/client";
 import {
   can,
@@ -42,16 +43,6 @@ import { install, isIosDevice, isStandalone, useInstallPrompt } from "@/lib/pwa"
 function useInstall(): InstallState {
   const prompt = useInstallPrompt();
   return installState({ standalone: isStandalone(), prompt: !!prompt, ios: isIosDevice() });
-}
-
-function Problem({ error }: { error: unknown }) {
-  if (!error) return null;
-  const { message, hint } = describe(error);
-  return (
-    <p className="error-in text-xs text-danger">
-      {message} {hint}
-    </p>
-  );
 }
 
 const IOS_STEPS = (
@@ -479,11 +470,7 @@ export function FirstRunScreen() {
         <p className="text-[13px] text-dim">
           Turn them off any time in Settings, for this device only.
         </p>
-        {on.error ? (
-          <p className="text-sm text-danger">
-            {describe(on.error).message} {describe(on.error).hint}
-          </p>
-        ) : null}
+        <Problem error={on.error} className="text-sm" />
       </div>
       <div className="flex flex-col gap-2 pb-[calc(0.75rem+var(--deck-bottom))]">
         <Button

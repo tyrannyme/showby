@@ -7,6 +7,7 @@ import { cn } from "cn";
 import { Check, ChevronDown, ClipboardPaste, Fingerprint } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { navigate } from "wouter/use-browser-location";
+import { Problem } from "@/components/rows";
 import { DeckScreen, Plain } from "@/components/screens";
 import { Button } from "@/components/ui/button";
 import { client } from "@/lib/client";
@@ -191,11 +192,7 @@ function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }
           >
             {busy ? "Signing in…" : "Sign in with the token"}
           </Button>
-          {error !== null && (
-            <p className="error-in text-sm text-danger">
-              {describe(error).message} {describe(error).hint}
-            </p>
-          )}
+          <Problem error={error} className="error-in text-sm" />
         </form>
       </Collapsible.Panel>
     </Collapsible.Root>

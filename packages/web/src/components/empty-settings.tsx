@@ -19,23 +19,14 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { client } from "@/lib/client";
-import { describe, keys, queryClient } from "@/lib/data";
+import { Problem } from "./rows";
+import { keys, queryClient } from "@/lib/data";
 import { deskColumn, deskRail } from "@/lib/layout";
 import { sha256Hex } from "@/lib/sha256";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { type BackdropLook, EmptyScene, personWords, useEmptyPage, useScheme } from "./empty";
 
 type SetInput = Payload<"setBackdrop">;
-
-function Problem({ error }: { error: unknown }) {
-  if (!error) return null;
-  const { message, hint } = describe(error);
-  return (
-    <p role="alert" className="text-sm text-danger">
-      {message} {hint}
-    </p>
-  );
-}
 
 const saved = (page: EmptyPage) => queryClient.setQueryData(keys.emptyPage, page);
 
@@ -355,7 +346,7 @@ export function EmptySection({ canChange }: { canChange: boolean }) {
           <span className="text-xs text-dim">PNG, JPEG, WebP, AVIF or GIF, up to 8 MB.</span>
         </div>
       )}
-      <Problem error={pick.error ?? change.error ?? remove.error} />
+      <Problem alert className="text-sm" error={pick.error ?? change.error ?? remove.error} />
       {own && (
         <Options
           key={own.url}
@@ -445,7 +436,7 @@ function Words({ page, canChange }: { page: EmptyPage | undefined; canChange: bo
           )}
         </div>
       )}
-      <Problem error={save.error} />
+      <Problem alert className="text-sm" error={save.error} />
     </form>
   );
 }

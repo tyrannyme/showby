@@ -5,20 +5,28 @@ import { type Me, Scope, type Settings, type Theme, type Token } from "@showby/p
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { PlainTop } from "@/components/deck";
-import { Group, Row, Section } from "@/components/rows";
+import { Group, Problem, Row, Section } from "@/components/rows";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { DeckDevices, DevicesSection, EndControl, useDevices } from "@/components/devices";
+import {
+  DeckDevices,
+  DevicesSection,
+  EndControl,
+  useDevices,
+  usePasskeys,
+  useSessions,
+  useTokens,
+} from "@/components/devices";
 import { ThisDevice } from "@/components/this-device";
 import { installState } from "@/lib/device";
 import { sendTest, turnOff, turnOn, usePushDevices, usePushState } from "@/lib/push";
 import { install, isIosDevice, isStandalone, useInstallPrompt } from "@/lib/pwa";
 import { useDeck } from "@/lib/use-layout";
 import { client } from "@/lib/client";
-import { can, describe, keys, queryClient, useMe, useSettings, useThemes } from "@/lib/data";
+import { can, keys, queryClient, useMe, useSettings, useThemes } from "@/lib/data";
 import { relative } from "@/lib/format";
 import {
   belowOf,
@@ -40,16 +48,6 @@ import { activeTheme } from "@/lib/themes";
 import { setPreviewTheme } from "@/lib/use-theme";
 import { usePluginStatus } from "@/plugins";
 import { EmptySection } from "@/components/empty-settings";
-
-function Problem({ error }: { error: unknown }) {
-  if (!error) return null;
-  const { message, hint } = describe(error);
-  return (
-    <p className="text-xs text-danger">
-      {message} {hint}
-    </p>
-  );
-}
 
 /** The parts of Settings the deck opens as pages of their own. */
 const PARTS = {
@@ -133,61 +131,38 @@ export function SettingsPage({ part }: { part?: string }) {
   );
 }
 
-const NUMBERS: {
-  label: string;
-  note: string;
-  get: (s: Settings) => number;
-  set: (s: Settings, v: number) => Settings;
-}[] = [
-  {
-    label: "Window",
-    note: "seconds of price in front of you at once",
-    get: (s) => s.windowSeconds,
-    set: (s, v) => ({ ...s, windowSeconds: v }),
-  },
-  {
-    label: "Per lane",
-    note: "unanswered asks one lane may have at once",
-    get: (s) => s.laneLimit,
-    set: (s, v) => ({ ...s, laneLimit: v }),
-  },
-  {
-    label: "Not now",
-    note: "minutes an ask is put back for",
-    get: (s) => s.notNowMinutes,
-    set: (s, v) => ({ ...s, notNowMinutes: v }),
-  },
-  {
-    label: "Clip extra",
-    note: "seconds added to a clip's length",
-    get: (s) => s.price.clipExtra,
-    set: (s, v) => ({ ...s, price: { ...s.price, clipExtra: v } }),
-  },
-  {
-    label: "Sound extra",
-    note: "seconds added to a sound's length",
-    get: (s) => s.price.soundExtra,
-    set: (s, v) => ({ ...s, price: { ...s.price, soundExtra: v } }),
-  },
-  {
-    label: "Picture",
-    note: "seconds per picture",
-    get: (s) => s.price.picture,
-    set: (s, v) => ({ ...s, price: { ...s.price, picture: v } }),
-  },
-  {
-    label: "Page",
-    note: "seconds per page",
-    get: (s) => s.price.page,
-    set: (s, v) => ({ ...s, price: { ...s.price, page: v } }),
-  },
-  {
-    label: "Unknown",
-    note: "seconds when a length is not known",
-    get: (s) => s.price.unknown,
-    set: (s, v) => ({ ...s, price: { ...s.price, unknown: v } }),
-  },
+type Price = keyof Settings["price"];
+
+/** The pace numbers: a name, what it counts, and where it is kept, in the price or not. */
+const NUMBERS: [
+  label: string,
+  note: string,
+  key: "windowSeconds" | "laneLimit" | "notNowMinutes" | Price,
+][] = [
+  ["Window", "seconds of price in front of you at once", "windowSeconds"],
+  ["Per lane", "unanswered asks one lane may have at once", "laneLimit"],
+  ["Not now", "minutes an ask is put back for", "notNowMinutes"],
+  ["Clip extra", "seconds added to a clip's length", "clipExtra"],
+  ["Sound extra", "seconds added to a sound's length", "soundExtra"],
+  ["Picture", "seconds per picture", "picture"],
+  ["Page", "seconds per page", "page"],
+  ["Unknown", "seconds when a length is not known", "unknown"],
 ];
+
+/** The built-in themes not replaced by an added one of the same id, then the added ones. */
+function allThemes(themes: Theme[] | undefined): Theme[] {
+  return [
+    ...BUILTIN_THEMES.filter((builtin) => !themes?.some((theme) => theme.id === builtin.id)),
+    ...(themes ?? []),
+  ];
+}
+
+const usePlugins = (enabled = true) =>
+  useQuery({
+    queryKey: keys.plugins,
+    queryFn: async () => (await client.listPlugins()).plugins,
+    enabled,
+  });
 
 function PaceSection({ admin }: { admin: boolean }) {
   const settings = useSettings();
@@ -221,23 +196,35 @@ function PaceSection({ admin }: { admin: boolean }) {
     <>
       <Section title="Pace" note="How much is in front of you, and what each ask costs.">
         <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-          {NUMBERS.map((field) => (
-            <label key={field.label} className="flex items-center gap-3">
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span>{field.label}</span>
-                <span className="text-xs text-dim">{field.note}</span>
-              </span>
-              <Input
-                type="number"
-                min={0}
-                step="any"
-                disabled={!admin}
-                value={field.get(value)}
-                onChange={(event) => change(field.set(value, Number(event.target.value)))}
-                className="h-9 w-24 text-right font-mono tabular"
-              />
-            </label>
-          ))}
+          {NUMBERS.map(([label, note, key]) => {
+            const priced = key in value.price;
+            return (
+              <label key={label} className="flex items-center gap-3">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span>{label}</span>
+                  <span className="text-xs text-dim">{note}</span>
+                </span>
+                <Input
+                  type="number"
+                  min={0}
+                  step="any"
+                  disabled={!admin}
+                  value={
+                    priced ? value.price[key as Price] : value[key as Exclude<typeof key, Price>]
+                  }
+                  onChange={(event) => {
+                    const v = Number(event.target.value);
+                    change(
+                      priced
+                        ? { ...value, price: { ...value.price, [key]: v } }
+                        : { ...value, [key]: v },
+                    );
+                  }}
+                  className="h-9 w-24 text-right font-mono tabular"
+                />
+              </label>
+            );
+          })}
         </div>
       </Section>
       <Section
@@ -299,7 +286,7 @@ function PaceSection({ admin }: { admin: boolean }) {
             </Button>
           )}
           {save.isSuccess && !draft && <span className="text-xs text-dim">Saved.</span>}
-          <Problem error={save.error} />
+          <Problem className="text-xs" error={save.error} />
         </div>
       )}
     </>
@@ -309,10 +296,7 @@ function PaceSection({ admin }: { admin: boolean }) {
 function ThemesSection({ admin }: { admin: boolean }) {
   const settings = useSettings();
   const themes = useThemes();
-  const all: Theme[] = [
-    ...BUILTIN_THEMES.filter((builtin) => !themes.data?.some((theme) => theme.id === builtin.id)),
-    ...(themes.data ?? []),
-  ];
+  const all = allThemes(themes.data);
   const choice = settings.data?.theme;
   const setChoice = useMutation({
     mutationFn: (theme: Settings["theme"]) => client.putSettings({ theme }),
@@ -365,7 +349,7 @@ function ThemesSection({ admin }: { admin: boolean }) {
           ))}
         </div>
       )}
-      <Problem error={setChoice.error} />
+      <Problem className="text-xs" error={setChoice.error} />
       <ul className="flex flex-col divide-y divide-line border-y border-line">
         {all.map((theme) => (
           <li key={theme.id} className="flex items-center gap-3 py-2">
@@ -389,7 +373,7 @@ function ThemesSection({ admin }: { admin: boolean }) {
           </li>
         ))}
       </ul>
-      <Problem error={remove.error} />
+      <Problem className="text-xs" error={remove.error} />
       {admin && <AddTheme />}
     </Section>
   );
@@ -533,17 +517,14 @@ function AddTheme() {
           />
           Preview on this page
         </label>
-        <Problem error={add.error} />
+        <Problem className="text-xs" error={add.error} />
       </div>
     </form>
   );
 }
 
 function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
-  const tokens = useQuery({
-    queryKey: keys.tokens,
-    queryFn: async () => (await client.listTokens()).tokens,
-  });
+  const tokens = useTokens(true);
   // Sessions and passkeys too, to say what a revoke takes with it; open mode has none.
   const { rows } = useDevices(!me.open);
   const tree = { ...rows, tokens: tokens.data ?? [] };
@@ -621,7 +602,7 @@ function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
           {said}
         </p>
       )}
-      <Problem error={tokens.error} />
+      <Problem className="text-xs" error={tokens.error} />
       {secret && (
         <div className="flex flex-col gap-2 rounded-md border border-key p-3">
           <p>
@@ -703,7 +684,7 @@ function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
           >
             Make token
           </Button>
-          <Problem error={create.error} />
+          <Problem className="text-xs" error={create.error} />
         </div>
       </form>
     </Section>
@@ -725,10 +706,7 @@ function TokenLimits({ token }: { token: Token }) {
 }
 
 function PluginsSection({ admin }: { admin: boolean }) {
-  const plugins = useQuery({
-    queryKey: keys.plugins,
-    queryFn: async () => (await client.listPlugins()).plugins,
-  });
+  const plugins = usePlugins();
   const toggle = useMutation({
     mutationFn: (input: { id: string; enabled: boolean }) => client.setPluginEnabled(input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.plugins }),
@@ -809,7 +787,7 @@ function PluginsSection({ admin }: { admin: boolean }) {
           </li>
         ))}
       </ul>
-      <Problem error={plugins.error ?? toggle.error ?? remove.error} />
+      <Problem className="text-xs" error={plugins.error ?? toggle.error ?? remove.error} />
       <p className="text-xs text-dim">
         Install a plugin from its folder with the command line:{" "}
         <code className="rounded-sm bg-raised px-1.5 py-0.5 font-mono text-foreground">
@@ -865,16 +843,8 @@ function DeckSettings({
   const answers = can(me.data?.scopes, "answer");
   const settings = useSettings(watch);
   const themes = useThemes(watch);
-  const plugins = useQuery({
-    queryKey: keys.plugins,
-    queryFn: async () => (await client.listPlugins()).plugins,
-    enabled: watch,
-  });
-  const tokens = useQuery({
-    queryKey: keys.tokens,
-    queryFn: async () => (await client.listTokens()).tokens,
-    enabled: admin,
-  });
+  const plugins = usePlugins(watch);
+  const tokens = useTokens(admin);
   const push = usePushState();
   const devices = usePushDevices(notified);
   const prompt = useInstallPrompt();
@@ -888,10 +858,7 @@ function DeckSettings({
   const test = useMutation({ mutationFn: sendTest });
   const problem = on.error ?? off.error ?? test.error;
   const s = settings.data;
-  const all = [
-    ...BUILTIN_THEMES.filter((builtin) => !themes.data?.some((theme) => theme.id === builtin.id)),
-    ...(themes.data ?? []),
-  ];
+  const all = allThemes(themes.data);
   const nameOf = (id: string) => all.find((theme) => theme.id === id)?.name ?? id;
   const dark =
     typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
@@ -949,11 +916,7 @@ function DeckSettings({
             />
           </Group>
         )}
-        {problem ? (
-          <p className="px-4 pt-2 text-sm text-danger">
-            {describe(problem).message} {describe(problem).hint}
-          </p>
-        ) : null}
+        <Problem error={problem} className="px-4 pt-2 text-sm" />
         {test.data === false && (
           <p className="px-4 pt-2 text-sm text-danger">
             The push service refused it. Turn notifications off and on again.
@@ -1031,16 +994,8 @@ function DeckSettings({
 
 /** The deck's way into Devices: this device, signing in another, passkeys, every device. */
 function DeckSigningIn({ me, admin }: { me: Me; admin: boolean }) {
-  const sessions = useQuery({
-    queryKey: keys.sessions,
-    queryFn: async () => (await client.listSessions()).sessions,
-    enabled: admin,
-  });
-  const passkeys = useQuery({
-    queryKey: keys.passkeys,
-    queryFn: async () => (await client.listPasskeys()).passkeys,
-    enabled: admin,
-  });
+  const sessions = useSessions(admin);
+  const passkeys = usePasskeys(admin);
   const pairs = can(me.scopes, "answer") || can(me.scopes, "review");
   const live = sessions.data?.filter((row) => stateOf(row) === "live").length;
   return (

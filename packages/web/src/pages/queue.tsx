@@ -320,6 +320,12 @@ export function QueuePage() {
     </DeckNotice>
   );
   const focusBar = <FocusBar focus={queue.data.focus} paused={queue.data.paused} />;
+  const deskTop = (
+    <>
+      {focusBar}
+      {said}
+    </>
+  );
   const ask = current && (
     <AskScreen
       key={current.id}
@@ -332,14 +338,7 @@ export function QueuePage() {
       layout={layout}
       arrivedBy={arrivedBy}
       fromEmpty={fromEmpty}
-      top={
-        deck ? undefined : (
-          <>
-            {focusBar}
-            {said}
-          </>
-        )
-      }
+      top={deck ? undefined : deskTop}
     />
   );
 
@@ -356,17 +355,7 @@ export function QueuePage() {
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {ask ?? (
-        <DeckEmpty
-          screen={screen!}
-          desk={
-            <>
-              {focusBar}
-              {said}
-            </>
-          }
-        />
-      )}
+      {ask ?? <DeckEmpty screen={screen!} desk={deskTop} />}
     </div>
   );
 }

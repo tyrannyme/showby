@@ -7,12 +7,12 @@ import { cn } from "cn";
 import { Check, Copy, Fingerprint, QrCode as QrIcon } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { Group, Section } from "@/components/rows";
+import { Group, Problem, Section } from "@/components/rows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { client, onEvent } from "@/lib/client";
-import { can, describe, keys, queryClient } from "@/lib/data";
+import { can, keys, queryClient } from "@/lib/data";
 import { relative } from "@/lib/format";
 import { addPasskey, passkeysHere } from "@/lib/passkeys";
 import {
@@ -82,16 +82,6 @@ function CopyButton({ text, label, deck }: { text: string; label: string; deck: 
       {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
       {copied ? "Copied" : "Copy"}
     </Button>
-  );
-}
-
-function Problem({ error, className }: { error: unknown; className?: string }) {
-  if (!error) return null;
-  const { message, hint } = describe(error);
-  return (
-    <p className={cn("error-in text-xs text-danger", className)} role="alert">
-      {message} {hint}
-    </p>
   );
 }
 
@@ -205,7 +195,9 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
           <QrIcon className="size-[18px]" />
           {state.phase === "starting" ? "Making a code…" : "Sign in another device"}
         </Button>
-        {state.phase === "failed" && <Problem error={state.error} className="text-sm" />}
+        {state.phase === "failed" && (
+          <Problem alert error={state.error} className="error-in text-sm" />
+        )}
       </div>
     );
   }
@@ -398,7 +390,7 @@ function RenameField({
           Cancel
         </Button>
       </div>
-      <Problem error={rename.error} />
+      <Problem alert error={rename.error} />
     </form>
   );
 }
@@ -469,7 +461,7 @@ export function EndControl({
       >
         {end.isPending ? "Ending…" : action}
       </button>
-      <Problem error={end.error} className="basis-full" />
+      <Problem alert error={end.error} className="error-in basis-full text-xs" />
     </>
   );
 }
@@ -813,23 +805,30 @@ function SessionsPart({ me, deck, rows }: { me: Me; deck: boolean; rows: TreeRow
 
 // ---------------------------------------------------------------- the whole part
 
-/** The lists a throw-out is counted against; only an admin may read them. */
-export function useDevices(admin: boolean) {
-  const sessions = useQuery({
+export const useSessions = (enabled: boolean) =>
+  useQuery({
     queryKey: keys.sessions,
     queryFn: async () => (await client.listSessions()).sessions,
-    enabled: admin,
+    enabled,
   });
-  const passkeys = useQuery({
+export const usePasskeys = (enabled: boolean) =>
+  useQuery({
     queryKey: keys.passkeys,
     queryFn: async () => (await client.listPasskeys()).passkeys,
-    enabled: admin,
+    enabled,
   });
-  const tokens = useQuery({
+export const useTokens = (enabled: boolean) =>
+  useQuery({
     queryKey: keys.tokens,
     queryFn: async () => (await client.listTokens()).tokens,
-    enabled: admin,
+    enabled,
   });
+
+/** The lists a throw-out is counted against; only an admin may read them. */
+export function useDevices(admin: boolean) {
+  const sessions = useSessions(admin);
+  const passkeys = usePasskeys(admin);
+  const tokens = useTokens(admin);
   const rows: TreeRows = {
     sessions: sessions.data ?? [],
     passkeys: passkeys.data ?? [],
@@ -868,14 +867,14 @@ export function DevicesSection({ me, focus }: { me: Me; focus?: boolean }) {
         <div className="flex flex-col gap-2">
           <h3 className={sub}>Passkeys</h3>
           <PasskeysPart me={me} admin={admin} deck={false} passkeys={passkeys.data} rows={rows} />
-          <Problem error={passkeys.error} />
+          <Problem alert error={passkeys.error} />
         </div>
       )}
       {admin && (
         <div className="flex flex-col gap-2">
           <h3 className={sub}>Signed-in devices</h3>
           {sessions.data && <SessionsPart me={me} deck={false} rows={rows} />}
-          <Problem error={sessions.error} />
+          <Problem alert error={sessions.error} />
         </div>
       )}
     </Section>
@@ -903,13 +902,13 @@ export function DeckDevices({ me }: { me: Me }) {
       {(pairs || admin) && (
         <Group title="Passkeys">
           <PasskeysPart me={me} admin={admin} deck passkeys={passkeys.data} rows={rows} />
-          {passkeys.error ? <Problem error={passkeys.error} className="px-4 py-2" /> : null}
+          <Problem alert error={passkeys.error} className="error-in px-4 py-2 text-xs" />
         </Group>
       )}
       {admin && (
         <Group title="Signed-in devices">
           {sessions.data && <SessionsPart me={me} deck rows={rows} />}
-          {sessions.error ? <Problem error={sessions.error} className="px-4 py-2" /> : null}
+          <Problem alert error={sessions.error} className="error-in px-4 py-2 text-xs" />
         </Group>
       )}
     </div>

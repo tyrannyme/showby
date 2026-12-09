@@ -8,8 +8,9 @@ import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { client } from "@/lib/client";
-import { describe, keys, useSettings } from "@/lib/data";
+import { keys, useSettings } from "@/lib/data";
 import { logLine } from "@/lib/notify-log";
+import { Problem } from "./rows";
 import { Waiting } from "./waiting";
 
 const PAGE = 20;
@@ -37,14 +38,7 @@ function LogList() {
     queryFn: async () => (await client.pushLog({ limit: 200 })).entries,
     staleTime: 0,
   });
-  if (log.error) {
-    const { message, hint } = describe(log.error);
-    return (
-      <p className="error-in text-xs text-danger">
-        {message} {hint}
-      </p>
-    );
-  }
+  if (log.error) return <Problem error={log.error} />;
   if (!log.data) return <Waiting className="text-xs text-dim">Reading the log…</Waiting>;
   if (log.data.length === 0) {
     return (
