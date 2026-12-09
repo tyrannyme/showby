@@ -62,9 +62,9 @@ export interface Server {
 }
 
 export function loopbackPort(url: string): number | undefined {
-  if (!URL.canParse(url)) return undefined;
-  const parsed = new URL(url);
-  if (parsed.protocol !== "http:" || parsed.pathname.replace(/\/+$/, "") !== "") return undefined;
+  const parsed = URL.parse(url);
+  if (!parsed || parsed.protocol !== "http:" || parsed.pathname.replace(/\/+$/, "") !== "")
+    return undefined;
   if (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") return undefined;
   return parsed.port ? Number(parsed.port) : 80;
 }

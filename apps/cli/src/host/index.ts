@@ -86,12 +86,7 @@ function ownerOnly(path: string) {
 
 function sameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
-  if (!origin) return true;
-  try {
-    return new URL(origin).host === request.headers.get("host");
-  } catch {
-    return false;
-  }
+  return !origin || URL.parse(origin)?.host === request.headers.get("host");
 }
 
 export async function startLocalHost(options: LocalHostOptions): Promise<LocalHost> {
@@ -190,12 +185,8 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
           return plain(500, "Something went wrong inside Showby.");
         },
         fetch(request, self) {
-          let url: URL;
-          try {
-            url = new URL(request.url);
-          } catch {
-            return plain(400, "The request's address or Host header is not valid.");
-          }
+          const url = URL.parse(request.url);
+          if (!url) return plain(400, "The request's address or Host header is not valid.");
           if (url.pathname !== PATHS.live || request.method !== "GET") return app.fetch(request);
           if (!sameOrigin(request)) {
             return refuse(403, "forbidden", "The live feed only opens from Showby's own page.");

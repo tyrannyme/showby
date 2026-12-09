@@ -809,11 +809,7 @@ function isSafeMethod(method: string): boolean {
 function isCrossOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (origin === null) return request.headers.get("sec-fetch-site") === "cross-site";
-  try {
-    return new URL(origin).host.toLowerCase() !== requestHost(request);
-  } catch {
-    return true;
-  }
+  return URL.parse(origin)?.host.toLowerCase() !== requestHost(request);
 }
 
 function blobName(sha256: string): string {

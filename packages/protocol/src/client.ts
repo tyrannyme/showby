@@ -91,11 +91,12 @@ export function createClient(options: ClientOptions): ShowbyClient {
     return json<BlobRecord>(await post(PATHS.blobJoin(sha256), { parts }));
   }
 
+  const call =
+    <T>(path: string) =>
+    async (input?: unknown) =>
+      json<T>(await post(path, input));
   const operations = Object.fromEntries(
-    Object.keys(OPERATIONS).map((name) => [
-      name,
-      async (input?: unknown) => json(await post(PATHS.operation(name as never), input)),
-    ]),
+    Object.keys(OPERATIONS).map((name) => [name, call(PATHS.operation(name as never))]),
   );
 
   return {
@@ -139,21 +140,10 @@ export function createClient(options: ClientOptions): ShowbyClient {
         path.split("/").map(encodeURIComponent).join("/"),
       )}`,
 
-    async signIn(token, label) {
-      return json<Me>(await post(PATHS.session, { token, label }));
-    },
-
-    async pair(input) {
-      return json<Me>(await post(PATHS.pair, input));
-    },
-
-    async passkeyOptions() {
-      return json<PasskeyRequestOptions>(await post(PATHS.passkeyOptions, undefined));
-    },
-
-    async passkeySignIn(assertion) {
-      return json<Me>(await post(PATHS.passkeyVerify, assertion));
-    },
+    signIn: (token, label) => call<Me>(PATHS.session)({ token, label }),
+    pair: call<Me>(PATHS.pair),
+    passkeyOptions: () => call<PasskeyRequestOptions>(PATHS.passkeyOptions)(),
+    passkeySignIn: call<Me>(PATHS.passkeyVerify),
 
     async signOut() {
       const response = await request(PATHS.session, { method: "DELETE" });

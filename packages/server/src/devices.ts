@@ -82,17 +82,9 @@ export function deviceLabel(userAgent: string | null): string {
   return browser ?? system ?? "A browser";
 }
 
-function safeUrl(url: string): URL | null {
-  try {
-    return new URL(url);
-  } catch {
-    return null;
-  }
-}
-
 /** A public origin as configured, such as "https://showby.example", or a refusal. */
 export function normalizeOrigin(value: string): string {
-  const url = safeUrl(value.trim());
+  const url = URL.parse(value.trim());
   if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) {
     throw new Error(
       `SHOWBY_ORIGIN must be the address the page is opened at, such as https://showby.example; "${value}" is not one.`,
@@ -140,7 +132,7 @@ function parseOrInvalid<T>(
 }
 
 function rpIdOf(pageOrigin: string): string {
-  return safeUrl(pageOrigin)?.hostname ?? "";
+  return URL.parse(pageOrigin)?.hostname ?? "";
 }
 
 function signed(kind: string, binding: string, body: Uint8Array): Uint8Array<ArrayBuffer> {
@@ -156,8 +148,8 @@ export function mountDevices(app: Hono, ctx: DeviceContext) {
   /** SHOWBY_ORIGIN when set; else the Host header (never X-Forwarded-Host), with the scheme from Origin when it names the same host. */
   function origin(request: Request): string {
     if (ctx.publicOrigin) return ctx.publicOrigin;
-    const host = (request.headers.get("host") ?? safeUrl(request.url)?.host ?? "").toLowerCase();
-    const header = safeUrl(request.headers.get("origin") ?? "");
+    const host = (request.headers.get("host") ?? URL.parse(request.url)?.host ?? "").toLowerCase();
+    const header = URL.parse(request.headers.get("origin") ?? "");
     if (header && header.host.toLowerCase() === host) return header.origin;
     return `${ctx.isHttps(request) ? "https" : "http"}://${host}`;
   }

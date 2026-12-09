@@ -213,12 +213,7 @@ function requireScope(actor: Actor, scope: OperationScope, name: string) {
 
 /** The server sends to it, so an address on this machine or a bare IP is refused. */
 function checkEndpoint(endpoint: string) {
-  let url: URL | undefined;
-  try {
-    url = new URL(endpoint);
-  } catch {
-    url = undefined;
-  }
+  const url = URL.parse(endpoint);
   const host = url?.hostname.toLowerCase() ?? "";
   const local =
     host === "" ||
@@ -1128,15 +1123,12 @@ export function createCore(deps: CoreDeps) {
           present({ seq, at, type, data: data === null ? null : JSON.parse(data) }),
         );
       const takes = [ask.id];
-      const seen = new Set(takes);
-      for (let back = ask.replaces; back !== undefined && !seen.has(back);) {
+      for (let back = ask.replaces; back !== undefined && !takes.includes(back);) {
         takes.unshift(back);
-        seen.add(back);
         back = opt(askRow(back).replaces);
       }
-      for (let next = ask.replacedBy; next !== undefined && !seen.has(next);) {
+      for (let next = ask.replacedBy; next !== undefined && !takes.includes(next);) {
         takes.push(next);
-        seen.add(next);
         next = opt(askRow(next).replaced_by);
       }
       return { ask, verdicts, history, takes };
@@ -1288,12 +1280,9 @@ export function createCore(deps: CoreDeps) {
     },
 
     deleteTheme(_actor, input, now) {
-      const exists = sql.all("SELECT id FROM themes WHERE id = ?", input.id).length > 0;
-      if (exists) {
-        sql.run("DELETE FROM themes WHERE id = ?", input.id);
-        emit("theme.changed", now, { data: { id: input.id, deleted: true } });
-      }
-      return { deleted: exists };
+      const deleted = sql.all("DELETE FROM themes WHERE id = ? RETURNING id", input.id).length > 0;
+      if (deleted) emit("theme.changed", now, { data: { id: input.id, deleted: true } });
+      return { deleted };
     },
 
     listPlugins() {
@@ -1370,13 +1359,10 @@ export function createCore(deps: CoreDeps) {
     },
 
     deletePlugin(_actor, input, now) {
-      const exists = sql.all("SELECT id FROM plugins WHERE id = ?", input.id).length > 0;
-      if (exists) {
-        sql.run("DELETE FROM plugin_files WHERE plugin_id = ?", input.id);
-        sql.run("DELETE FROM plugins WHERE id = ?", input.id);
-        emit("plugin.changed", now, { data: { id: input.id, deleted: true } });
-      }
-      return { deleted: exists };
+      sql.run("DELETE FROM plugin_files WHERE plugin_id = ?", input.id);
+      const deleted = sql.all("DELETE FROM plugins WHERE id = ? RETURNING id", input.id).length > 0;
+      if (deleted) emit("plugin.changed", now, { data: { id: input.id, deleted: true } });
+      return { deleted };
     },
 
     listTokens() {
@@ -1445,9 +1431,11 @@ export function createCore(deps: CoreDeps) {
     },
 
     unsubscribePush(_actor, input) {
-      const removed = pushRow(input.endpoint) !== undefined;
-      if (removed) sql.run("DELETE FROM push_devices WHERE endpoint = ?", input.endpoint);
-      return { removed };
+      const gone = sql.all(
+        "DELETE FROM push_devices WHERE endpoint = ? RETURNING id",
+        input.endpoint,
+      );
+      return { removed: gone.length > 0 };
     },
 
     listPushDevices() {
@@ -1456,9 +1444,8 @@ export function createCore(deps: CoreDeps) {
     },
 
     removePushDevice(_actor, input) {
-      const removed = sql.all("SELECT id FROM push_devices WHERE id = ?", input.id).length > 0;
-      if (removed) sql.run("DELETE FROM push_devices WHERE id = ?", input.id);
-      return { removed };
+      const gone = sql.all("DELETE FROM push_devices WHERE id = ? RETURNING id", input.id);
+      return { removed: gone.length > 0 };
     },
 
     pushLog(_actor, input) {
