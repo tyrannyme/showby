@@ -6,94 +6,101 @@ import { createApp } from "../src/app.ts";
 import { appFetch, memoryBlobs, ORIGIN, PERSON_TOKEN, sha256Hex } from "./fake.ts";
 import { memorySql } from "./sqlite.ts";
 
-test("an agent asks with a file, the person answers, the agent reads and acks", async () => {
-  const core = createCore({ sql: memorySql(), now: () => new Date() });
-  core.migrate();
-  const { blobs } = memoryBlobs();
-  const app = createApp({
-    core,
-    blobs,
-    host: "cloudflare",
-    version: "test",
-    open: false,
-    personToken: PERSON_TOKEN,
-  });
-  const person = createClient({ baseUrl: ORIGIN, token: PERSON_TOKEN, fetch: appFetch(app) });
+test("an agent asks with a file, whole or in parts, the person answers, and the agent reads across a part boundary and acks", async () => {
+  {
+    // an agent asks with a file, the person answers, the agent reads and acks
+    const core = createCore({ sql: memorySql(), now: () => new Date() });
+    core.migrate();
+    const { blobs } = memoryBlobs();
+    const app = createApp({
+      core,
+      blobs,
+      host: "cloudflare",
+      version: "test",
+      open: false,
+      personToken: PERSON_TOKEN,
+    });
+    const person = createClient({ baseUrl: ORIGIN, token: PERSON_TOKEN, fetch: appFetch(app) });
 
-  const { secret } = await person.createToken({ name: "agent", scopes: ["ask"], project: "repo" });
-  const agent = createClient({ baseUrl: ORIGIN, token: secret, fetch: appFetch(app) });
+    const { secret } = await person.createToken({
+      name: "agent",
+      scopes: ["ask"],
+      project: "repo",
+    });
+    const agent = createClient({ baseUrl: ORIGIN, token: secret, fetch: appFetch(app) });
 
-  const png = new Uint8Array([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
-    0, 0, 0, 1, 8, 6, 0, 0, 0,
-  ]);
-  const sha = await sha256Hex(png);
-  expect(await agent.hasBlob(sha)).toBe(false);
-  expect((await agent.putBlob(sha, png)).mime).toBe("image/png");
-  expect(await agent.hasBlob(sha)).toBe(true);
+    const png = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0,
+      1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+    ]);
+    const sha = await sha256Hex(png);
+    expect(await agent.hasBlob(sha)).toBe(false);
+    expect((await agent.putBlob(sha, png)).mime).toBe("image/png");
+    expect(await agent.hasBlob(sha)).toBe(true);
 
-  const { ask } = await agent.ask({
-    project: "repo",
-    lane: "main",
-    question: "Is the dot centred?",
-    thing: "dot",
-    files: [{ name: "dot.png", blob: sha }],
-  });
-  expect(ask.state).toBe("open");
+    const { ask } = await agent.ask({
+      project: "repo",
+      lane: "main",
+      question: "Is the dot centred?",
+      thing: "dot",
+      files: [{ name: "dot.png", blob: sha }],
+    });
+    expect(ask.state).toBe("open");
 
-  const file = await app.fetch(
-    new Request(ORIGIN + new URL(person.fileUrl(ask.id, 0)).pathname, {
-      headers: { Authorization: `Bearer ${PERSON_TOKEN}`, Range: "bytes=0-7" },
-    }),
-  );
-  expect(file.status).toBe(206);
-  expect(file.headers.get("content-type")).toBe("image/png");
-  expect(new Uint8Array(await file.arrayBuffer())).toEqual(png.slice(0, 8));
+    const file = await app.fetch(
+      new Request(ORIGIN + new URL(person.fileUrl(ask.id, 0)).pathname, {
+        headers: { Authorization: `Bearer ${PERSON_TOKEN}`, Range: "bytes=0-7" },
+      }),
+    );
+    expect(file.status).toBe(206);
+    expect(file.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(png.slice(0, 8));
 
-  const waiting = agent.inbox({ project: "repo", lane: "main", wait: 10 });
-  expect((await person.queue()).window.map((entry) => entry.id)).toEqual([ask.id]);
-  await person.answer({ id: ask.id, verdict: { kind: "text", text: "Yes" } });
+    const waiting = agent.inbox({ project: "repo", lane: "main", wait: 10 });
+    expect((await person.queue()).window.map((entry) => entry.id)).toEqual([ask.id]);
+    await person.answer({ id: ask.id, verdict: { kind: "text", text: "Yes" } });
 
-  const { letters } = await waiting;
-  expect(letters).toHaveLength(1);
-  expect(letters[0]).toMatchObject({ askId: ask.id, kind: "verdict" });
-  expect((await agent.inbox({ project: "repo", lane: "main" })).letters).toHaveLength(1);
-  expect(await agent.ack({ ids: [letters[0]!.id] })).toEqual({ acked: 1 });
-  expect((await agent.inbox({ project: "repo", lane: "main" })).letters).toEqual([]);
-});
+    const { letters } = await waiting;
+    expect(letters).toHaveLength(1);
+    expect(letters[0]).toMatchObject({ askId: ask.id, kind: "verdict" });
+    expect((await agent.inbox({ project: "repo", lane: "main" })).letters).toHaveLength(1);
+    expect(await agent.ack({ ids: [letters[0]!.id] })).toEqual({ acked: 1 });
+    expect((await agent.inbox({ project: "repo", lane: "main" })).letters).toEqual([]);
+  }
+  {
+    // a take uploaded in parts can be asked about and read across a part boundary
+    const core = createCore({ sql: memorySql(), now: () => new Date() });
+    core.migrate();
+    const { blobs } = memoryBlobs();
+    const app = createApp({ core, blobs, host: "local", version: "test", open: true });
+    const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
 
-test("a take uploaded in parts can be asked about and read across a part boundary", async () => {
-  const core = createCore({ sql: memorySql(), now: () => new Date() });
-  core.migrate();
-  const { blobs } = memoryBlobs();
-  const app = createApp({ core, blobs, host: "local", version: "test", open: true });
-  const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
+    const bytes = new Uint8Array(10_000);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 13) & 0xff;
+    const sha = await sha256Hex(bytes);
+    const progress: number[] = [];
+    const record = await client.putBlob(sha, new Blob([bytes]), {
+      partSize: 4096,
+      onProgress: ({ sent }) => progress.push(sent),
+    });
+    expect(record).toMatchObject({ sha256: sha, size: 10_000 });
+    expect(progress).toEqual([4096, 8192, 10_000]);
+    expect(await client.hasBlob(sha)).toBe(true);
 
-  const bytes = new Uint8Array(10_000);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 13) & 0xff;
-  const sha = await sha256Hex(bytes);
-  const progress: number[] = [];
-  const record = await client.putBlob(sha, new Blob([bytes]), {
-    partSize: 4096,
-    onProgress: ({ sent }) => progress.push(sent),
-  });
-  expect(record).toMatchObject({ sha256: sha, size: 10_000 });
-  expect(progress).toEqual([4096, 8192, 10_000]);
-  expect(await client.hasBlob(sha)).toBe(true);
-
-  const { ask } = await client.ask({
-    project: "repo",
-    lane: "main",
-    question: "Does the long take hold up?",
-    thing: "long",
-    files: [{ name: "long.bin", blob: sha }],
-  });
-  const file = await app.fetch(
-    new Request(ORIGIN + new URL(client.fileUrl(ask.id, 0)).pathname, {
-      headers: { Range: "bytes=4000-4199" },
-    }),
-  );
-  expect(file.status).toBe(206);
-  expect(file.headers.get("content-range")).toBe("bytes 4000-4199/10000");
-  expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes.slice(4000, 4200));
+    const { ask } = await client.ask({
+      project: "repo",
+      lane: "main",
+      question: "Does the long take hold up?",
+      thing: "long",
+      files: [{ name: "long.bin", blob: sha }],
+    });
+    const file = await app.fetch(
+      new Request(ORIGIN + new URL(client.fileUrl(ask.id, 0)).pathname, {
+        headers: { Range: "bytes=4000-4199" },
+      }),
+    );
+    expect(file.status).toBe(206);
+    expect(file.headers.get("content-range")).toBe("bytes 4000-4199/10000");
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes.slice(4000, 4200));
+  }
 });

@@ -91,122 +91,154 @@ async function refusal(promise: Promise<unknown>) {
 }
 
 describe("project icons", () => {
-  test("an agent sets an icon, another agent replaces it, the person removes it, and the record keeps each", async () => {
-    const { person, agent, project, get, core } = await rig();
-    await project("game");
-    const a = (await agent("game")).client;
-    const b = (await agent()).client;
+  test("an agent sets an icon, another replaces it, the person's beats an agent's until removed, and the record keeps each", async () => {
+    {
+      // an agent sets an icon, another agent replaces it, the person removes it, and the record keeps each
+      const { person, agent, project, get, core } = await rig();
+      await project("game");
+      const a = (await agent("game")).client;
+      const b = (await agent()).client;
 
-    const first = await upload(a, PNG);
-    const set = await a.setProjectIcon({ project: "game", blob: first });
-    expect(set.project).toBe("game");
-    expect(set.icon?.setBy).toBe("agent");
-    expect(set.icon?.url).toMatch(/^\/api\/projects\/game\/icon\?v=\d+$/);
-    let listed = (await person.listProjects()).projects[0]!;
-    expect(listed.icon).toEqual(set.icon!);
+      const first = await upload(a, PNG);
+      const set = await a.setProjectIcon({ project: "game", blob: first });
+      expect(set.project).toBe("game");
+      expect(set.icon?.setBy).toBe("agent");
+      expect(set.icon?.url).toMatch(/^\/api\/projects\/game\/icon\?v=\d+$/);
+      let listed = (await person.listProjects()).projects[0]!;
+      expect(listed.icon).toEqual(set.icon!);
 
-    const second = await upload(b, SVG);
-    const replaced = await b.setProjectIcon({ project: "game", blob: second });
-    expect(replaced.icon?.url).not.toBe(set.icon?.url);
-    const served = await get(replaced.icon!.url, DESTINATIONS.image);
-    expect(served.headers.get("content-type")).toBe("image/svg+xml");
-    expect(served.headers.get("cache-control")).toContain("immutable");
-    // The old address still answers, with the current icon, and is not kept for good.
-    const old = await get(set.icon!.url, DESTINATIONS.image);
-    expect(old.headers.get("content-type")).toBe("image/svg+xml");
-    expect(old.headers.get("cache-control")).toBe("private, no-cache");
+      const second = await upload(b, SVG);
+      const replaced = await b.setProjectIcon({ project: "game", blob: second });
+      expect(replaced.icon?.url).not.toBe(set.icon?.url);
+      const served = await get(replaced.icon!.url, DESTINATIONS.image);
+      expect(served.headers.get("content-type")).toBe("image/svg+xml");
+      expect(served.headers.get("cache-control")).toContain("immutable");
+      // The old address still answers, with the current icon, and is not kept for good.
+      const old = await get(set.icon!.url, DESTINATIONS.image);
+      expect(old.headers.get("content-type")).toBe("image/svg+xml");
+      expect(old.headers.get("cache-control")).toBe("private, no-cache");
 
-    const cleared = await person.clearProjectIcon({ project: "game" });
-    expect(cleared).toEqual({ project: "game" });
-    listed = (await person.listProjects()).projects[0]!;
-    expect(listed.icon).toBeUndefined();
-    expect(listed.iconRemovedAt).toBeString();
-    expect((await get(set.icon!.url)).status).toBe(404);
+      const cleared = await person.clearProjectIcon({ project: "game" });
+      expect(cleared).toEqual({ project: "game" });
+      listed = (await person.listProjects()).projects[0]!;
+      expect(listed.icon).toBeUndefined();
+      expect(listed.iconRemovedAt).toBeString();
+      expect((await get(set.icon!.url)).status).toBe(404);
 
-    const events = (await person.events()).events.filter((e) => e.type === "project.icon");
-    expect(events.map((e) => (e.data as { by: string }).by)).toEqual(["agent", "agent", "person"]);
-    expect(events.map((e) => (e.data as { was: string | null }).was)).toEqual([
-      null,
-      first,
-      second,
-    ]);
-    // Nothing is deleted: both icons' bytes are still in the record.
-    expect(core.getBlob(first)).not.toBeNull();
-    expect(core.getBlob(second)).not.toBeNull();
+      const events = (await person.events()).events.filter((e) => e.type === "project.icon");
+      expect(events.map((e) => (e.data as { by: string }).by)).toEqual([
+        "agent",
+        "agent",
+        "person",
+      ]);
+      expect(events.map((e) => (e.data as { was: string | null }).was)).toEqual([
+        null,
+        first,
+        second,
+      ]);
+      // Nothing is deleted: both icons' bytes are still in the record.
+      expect(core.getBlob(first)).not.toBeNull();
+      expect(core.getBlob(second)).not.toBeNull();
 
-    // After the person removed it, agents may set one again.
-    expect((await a.setProjectIcon({ project: "game", blob: first })).icon?.setBy).toBe("agent");
+      // After the person removed it, agents may set one again.
+      expect((await a.setProjectIcon({ project: "game", blob: first })).icon?.setBy).toBe("agent");
+    }
+    {
+      // the person's icon beats an agent's, until the person removes it
+      const { person, agent, project } = await rig();
+      await project("game");
+      const a = (await agent("game")).client;
+      const mine = await upload(person, SVG);
+      expect((await person.setProjectIcon({ project: "game", blob: mine })).icon?.setBy).toBe(
+        "person",
+      );
+      const theirs = await upload(a, PNG);
+      const refused = await refusal(a.setProjectIcon({ project: "game", blob: theirs }));
+      expect(refused.code).toBe("conflict");
+      expect(refused.message).toContain("The person chose the icon");
+      // As the command line does on the person's own machine: the person's
+      // credentials, set as an agent's choice. That may not replace it either.
+      const asAgent = await refusal(
+        person.setProjectIcon({ project: "game", blob: theirs, by: "agent" }),
+      );
+      expect(asAgent.code).toBe("conflict");
+      // An agent may not claim to be the person.
+      expect(
+        (await refusal(a.setProjectIcon({ project: "game", blob: theirs, by: "person" }))).code,
+      ).toBe("forbidden");
+      // The person replaces their own, and after removing it an agent may set one.
+      expect((await person.setProjectIcon({ project: "game", blob: theirs })).icon?.setBy).toBe(
+        "person",
+      );
+      await person.clearProjectIcon({ project: "game" });
+      expect((await a.setProjectIcon({ project: "game", blob: mine })).icon?.setBy).toBe("agent");
+      // An agent's icon the person may replace.
+      expect((await person.setProjectIcon({ project: "game", blob: theirs })).icon?.setBy).toBe(
+        "person",
+      );
+    }
   });
 
-  test("the person's icon beats an agent's, until the person removes it", async () => {
-    const { person, agent, project } = await rig();
-    await project("game");
-    const a = (await agent("game")).client;
-    const mine = await upload(person, SVG);
-    expect((await person.setProjectIcon({ project: "game", blob: mine })).icon?.setBy).toBe(
-      "person",
-    );
-    const theirs = await upload(a, PNG);
-    const refused = await refusal(a.setProjectIcon({ project: "game", blob: theirs }));
-    expect(refused.code).toBe("conflict");
-    expect(refused.message).toContain("The person chose the icon");
-    // As the command line does on the person's own machine: the person's
-    // credentials, set as an agent's choice. That may not replace it either.
-    const asAgent = await refusal(
-      person.setProjectIcon({ project: "game", blob: theirs, by: "agent" }),
-    );
-    expect(asAgent.code).toBe("conflict");
-    // An agent may not claim to be the person.
-    expect(
-      (await refusal(a.setProjectIcon({ project: "game", blob: theirs, by: "person" }))).code,
-    ).toBe("forbidden");
-    // The person replaces their own, and after removing it an agent may set one.
-    expect((await person.setProjectIcon({ project: "game", blob: theirs })).icon?.setBy).toBe(
-      "person",
-    );
-    await person.clearProjectIcon({ project: "game" });
-    expect((await a.setProjectIcon({ project: "game", blob: mine })).icon?.setBy).toBe("agent");
-    // An agent's icon the person may replace.
-    expect((await person.setProjectIcon({ project: "game", blob: theirs })).icon?.setBy).toBe(
-      "person",
-    );
-  });
+  test("a project-limited token sets only its project's icon, a project must exist first, and an ask says whether its project has one", async () => {
+    {
+      // a token limited to a project sets only that project's icon and learns nothing of others
+      const { person, agent, project, get } = await rig();
+      await project("game");
+      await project("secret");
+      const { client: a, secret: token } = await agent("game");
+      const sha = await upload(a, PNG);
+      const outside = await refusal(a.setProjectIcon({ project: "secret", blob: sha }));
+      const missing = await refusal(a.setProjectIcon({ project: "nowhere", blob: sha }));
+      expect(outside.code).toBe("not_found");
+      expect(outside.message).toBe(missing.message.replace("nowhere", "secret"));
+      expect(outside.hint).toBe(missing.hint);
+      expect((await refusal(a.clearProjectIcon({ project: "game" }))).code).toBe("forbidden");
 
-  test("a token limited to a project sets only that project's icon and learns nothing of others", async () => {
-    const { person, agent, project, get } = await rig();
-    await project("game");
-    await project("secret");
-    const { client: a, secret: token } = await agent("game");
-    const sha = await upload(a, PNG);
-    const outside = await refusal(a.setProjectIcon({ project: "secret", blob: sha }));
-    const missing = await refusal(a.setProjectIcon({ project: "nowhere", blob: sha }));
-    expect(outside.code).toBe("not_found");
-    expect(outside.message).toBe(missing.message.replace("nowhere", "secret"));
-    expect(outside.hint).toBe(missing.hint);
-    expect((await refusal(a.clearProjectIcon({ project: "game" }))).code).toBe("forbidden");
-
-    await a.setProjectIcon({ project: "game", blob: sha });
-    const theirs = await person.setProjectIcon({ project: "secret", blob: sha });
-    // Its own project's icon it may fetch; another's is as if there were none.
-    const own = (await person.listProjects()).projects.find((p) => p.name === "game")!;
-    expect((await get(own.icon!.url, DESTINATIONS.image, token)).status).toBe(200);
-    const other = await get(theirs.icon!.url, DESTINATIONS.image, token);
-    expect(other.status).toBe(404);
-    expect(await other.text()).not.toContain("secret");
-    // Without a token, nothing.
-    const stranger = await get(own.icon!.url, DESTINATIONS.image, "sby_wrong");
-    expect(stranger.status).toBe(401);
-  });
-
-  test("a project that does not exist yet is refused with a hint to ask first", async () => {
-    const { person, project } = await rig();
-    const sha = await upload(person, PNG);
-    const refused = await refusal(person.setProjectIcon({ project: "new", blob: sha }));
-    expect(refused.code).toBe("not_found");
-    expect(refused.hint).toContain("showby try");
-    await project("new");
-    const never = await refusal(person.setProjectIcon({ project: "new", blob: "a".repeat(64) }));
-    expect(never.code).toBe("missing_blob");
+      await a.setProjectIcon({ project: "game", blob: sha });
+      const theirs = await person.setProjectIcon({ project: "secret", blob: sha });
+      // Its own project's icon it may fetch; another's is as if there were none.
+      const own = (await person.listProjects()).projects.find((p) => p.name === "game")!;
+      expect((await get(own.icon!.url, DESTINATIONS.image, token)).status).toBe(200);
+      const other = await get(theirs.icon!.url, DESTINATIONS.image, token);
+      expect(other.status).toBe(404);
+      expect(await other.text()).not.toContain("secret");
+      // Without a token, nothing.
+      const stranger = await get(own.icon!.url, DESTINATIONS.image, "sby_wrong");
+      expect(stranger.status).toBe(401);
+    }
+    {
+      // a project that does not exist yet is refused with a hint to ask first
+      const { person, project } = await rig();
+      const sha = await upload(person, PNG);
+      const refused = await refusal(person.setProjectIcon({ project: "new", blob: sha }));
+      expect(refused.code).toBe("not_found");
+      expect(refused.hint).toContain("showby try");
+      await project("new");
+      const never = await refusal(person.setProjectIcon({ project: "new", blob: "a".repeat(64) }));
+      expect(never.code).toBe("missing_blob");
+    }
+    {
+      // an ask says whether its project has an icon, so the command line can suggest one
+      const { person, agent, project } = await rig();
+      await project("game");
+      const a = (await agent("game")).client;
+      const sha = await upload(a, PNG);
+      const ask = () =>
+        a.ask({
+          project: "game",
+          lane: "main",
+          question: "?",
+          thing: "t",
+          files: [{ name: "a.png", blob: sha }],
+        });
+      expect((await ask()).projectIcon).toBe("none");
+      await a.setProjectIcon({ project: "game", blob: sha });
+      expect((await ask()).projectIcon).toBe("agent");
+      await person.setProjectIcon({ project: "game", blob: sha });
+      expect((await ask()).projectIcon).toBe("person");
+      await person.clearProjectIcon({ project: "game" });
+      expect((await ask()).projectIcon).toBe("removed");
+    }
   });
 
   test("only PNG, JPEG, WebP and SVG of at most 256 KB, sniffed from the bytes whatever they claim", async () => {
@@ -272,28 +304,6 @@ describe("project icons", () => {
     expect(tooBig.message).toBe(
       "That file is 257 KB. An icon is a PNG, JPEG, WebP or SVG file of at most 256 KB.",
     );
-  });
-
-  test("an ask says whether its project has an icon, so the command line can suggest one", async () => {
-    const { person, agent, project } = await rig();
-    await project("game");
-    const a = (await agent("game")).client;
-    const sha = await upload(a, PNG);
-    const ask = () =>
-      a.ask({
-        project: "game",
-        lane: "main",
-        question: "?",
-        thing: "t",
-        files: [{ name: "a.png", blob: sha }],
-      });
-    expect((await ask()).projectIcon).toBe("none");
-    await a.setProjectIcon({ project: "game", blob: sha });
-    expect((await ask()).projectIcon).toBe("agent");
-    await person.setProjectIcon({ project: "game", blob: sha });
-    expect((await ask()).projectIcon).toBe("person");
-    await person.clearProjectIcon({ project: "game" });
-    expect((await ask()).projectIcon).toBe("removed");
   });
 });
 

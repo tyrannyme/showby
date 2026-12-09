@@ -1,6 +1,9 @@
 // The parts of Web Authentication a server checks, with Web Crypto and no
 // CBOR: the page sends the public key as SPKI, which the browser exposes, so
 // the attestation object is never parsed.
+import { concat, fromBase64url as decode, toBase64url } from "./push/bytes.ts";
+
+export { toBase64url };
 
 export const ES256 = -7;
 export const RS256 = -257;
@@ -13,27 +16,14 @@ const FLAG_USER_VERIFIED = 0x04;
 const FLAG_ATTESTED = 0x40;
 
 /** A check that failed. The message is for the log of a test, not for a caller. */
-export class WebAuthnError extends Error {
-  override name = "WebAuthnError";
-}
-
 function fail(message: string): never {
-  throw new WebAuthnError(message);
+  throw new Error(message);
 }
 
+/** Strict base64url: no padding, nothing from plain base64. */
 export function fromBase64url(text: string): Uint8Array<ArrayBuffer> {
   if (!/^[A-Za-z0-9_-]*$/.test(text)) fail("not base64url");
-  const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
-  const binary = atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4));
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
-
-export function toBase64url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return decode(text);
 }
 
 export async function sha256(bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
@@ -45,12 +35,6 @@ export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   let difference = 0;
   for (let i = 0; i < a.length; i++) difference |= a[i]! ^ b[i]!;
   return difference === 0;
-}
-
-export interface ClientData {
-  type: string;
-  challenge: string;
-  origin: string;
 }
 
 /** The client data, checked for its type and origin. Returns its challenge. */
@@ -175,24 +159,9 @@ export async function verifySignature(
   clientDataJSON: Uint8Array<ArrayBuffer>,
   signature: Uint8Array<ArrayBuffer>,
 ): Promise<void> {
-  const hash = await sha256(clientDataJSON);
-  const signed = new Uint8Array(authenticatorData.length + hash.length);
-  signed.set(authenticatorData);
-  signed.set(hash, authenticatorData.length);
-  let ok: boolean;
-  if (algorithm === ES256) {
-    ok = await crypto.subtle.verify(
-      { name: "ECDSA", hash: "SHA-256" },
-      key,
-      derToRaw(signature),
-      signed,
-    );
-  } else if (algorithm === RS256) {
-    ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, signature, signed);
-  } else if (algorithm === EDDSA) {
-    ok = await crypto.subtle.verify("Ed25519", key, signature, signed);
-  } else {
-    return fail(`algorithm ${algorithm} is not supported`);
-  }
-  if (!ok) fail("signature does not verify");
+  const es256 = algorithm === ES256;
+  const params = es256 ? { name: "ECDSA", hash: "SHA-256" } : importParams(algorithm);
+  const signed = concat(authenticatorData, await sha256(clientDataJSON));
+  const raw = es256 ? derToRaw(signature) : signature;
+  if (!(await crypto.subtle.verify(params, key, raw, signed))) fail("signature does not verify");
 }

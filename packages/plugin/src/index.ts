@@ -102,11 +102,6 @@ export function definePlugin(plugin: PluginModule): PluginModule {
   return plugin;
 }
 
-/** "<plugin id>/<kind>", the kind a file of a plugin's kind carries. */
-export function fullKind(pluginId: string, kind: string): string {
-  return `${pluginId}/${kind}`;
-}
-
 /** Splits "<plugin id>/<name>". Undefined for a built-in kind such as "clip". */
 export function splitKind(kind: string): { pluginId: string; name: string } | undefined {
   const slash = kind.indexOf("/");
@@ -149,16 +144,14 @@ export function moduleProblems(manifest: PluginManifest, module: unknown): strin
       if (typeof mount !== "function") problems.push(`${group}.${name} is not a function.`);
     }
   }
-  const has = (group: "controls" | "panels", id: string) =>
-    typeof (record[group] as Record<string, unknown> | undefined)?.[id] === "function";
-  for (const control of manifest.controls ?? []) {
-    if (!has("controls", control.id)) {
-      problems.push(`The control "${control.id}" is declared in showby.json but not exported.`);
-    }
-  }
-  for (const panel of manifest.panels ?? []) {
-    if (!has("panels", panel.id)) {
-      problems.push(`The panel "${panel.id}" is declared in showby.json but not exported.`);
+  for (const [group, word] of [
+    ["controls", "control"],
+    ["panels", "panel"],
+  ] as const) {
+    for (const { id } of manifest[group] ?? []) {
+      if (typeof (record[group] as Record<string, unknown> | undefined)?.[id] !== "function") {
+        problems.push(`The ${word} "${id}" is declared in showby.json but not exported.`);
+      }
     }
   }
   return problems;

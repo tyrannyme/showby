@@ -116,15 +116,8 @@ export default {
 
       /** @param {KeyboardEvent} event */
       function onKey(event) {
-        if (
-          !event.altKey ||
-          event.ctrlKey ||
-          event.metaKey ||
-          event.defaultPrevented ||
-          typing(event)
-        ) {
-          return;
-        }
+        if (!event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.defaultPrevented || typing(event)) return;
         const action = { KeyI: markStart, KeyO: markEnd, KeyL: clear }[event.code];
         if (!action) return;
         event.preventDefault();

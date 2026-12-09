@@ -34,8 +34,7 @@ import {
   normalizeOrigin,
   sessionCookie,
 } from "./devices.ts";
-import { mountIcons } from "./icons.ts";
-import { mountBackdrops } from "./backdrops.ts";
+import { disposition, isDocumentRequest, servePicture, sniffPicture } from "./pictures.ts";
 import { createNotifier, ORIGIN_KEY } from "./push/notifier.ts";
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -66,38 +65,22 @@ export function createApp(deps: AppDeps): App {
   const accessListeners = new Set<() => void>();
 
   /** Some access may have ended: the host checks its live sockets. */
-  function accessEnded() {
-    for (const listener of accessListeners) {
-      try {
-        listener();
-      } catch (error) {
-        console.error("An access listener failed:", error);
-      }
-    }
-  }
+  const accessEnded = () => callEach(accessListeners, "An access listener failed:");
 
   // The change bus: listeners from the host, and requests held open by `wait`.
   const listeners = new Set<(seq: number) => void>();
   const waiters = new Set<() => void>();
-  let seen = safeLastSeq();
+  let seen = core.lastSeq();
 
   const notifier = createNotifier({
     core,
-    now: deps.now ?? (() => new Date()),
+    now,
     fetch: deps.pushFetch ?? ((request) => fetch(request)),
     lookers: deps.lookers ?? (() => []),
     contact: deps.pushContact,
     timeoutMs: deps.pushTimeoutMs,
     wait: deps.pushWait,
   });
-
-  function safeLastSeq(): number {
-    try {
-      return core.lastSeq();
-    } catch {
-      return 0;
-    }
-  }
 
   /** Tell waiters and listeners about a change; unless told not to, the notifier looks too. */
   function noticeChanges(notify = true) {
@@ -117,13 +100,7 @@ export function createApp(deps: AppDeps): App {
       seen = Math.max(seen, core.lastSeq());
     }
     for (const wake of waiters) wake();
-    for (const listener of listeners) {
-      try {
-        listener(seen);
-      } catch (error) {
-        console.error("A change listener failed:", error);
-      }
-    }
+    callEach(listeners, "A change listener failed:", seen);
   }
 
   /** Resolves on the next change, after `ms`, or when `signal` aborts. */
@@ -210,7 +187,7 @@ export function createApp(deps: AppDeps): App {
 
   /** Over https, directly or (in remote mode) behind a proxy that says so. */
   function isHttps(request: Request): boolean {
-    if (urlOf(request)?.protocol === "https:") return true;
+    if (new URL(request.url).protocol === "https:") return true;
     if (deps.open) return false;
     const forwarded = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
     return forwarded?.toLowerCase() === "https";
@@ -255,7 +232,7 @@ export function createApp(deps: AppDeps): App {
         hint: "Call it from its own page, or send a token as `Authorization: Bearer <token>`.",
       });
     }
-    const signingIn = SIGN_IN_PATHS.has(urlOf(request)?.pathname ?? "");
+    const signingIn = SIGN_IN_PATHS.has(new URL(request.url).pathname);
     const replaced = signingIn ? null : upgradeOldCookie(request);
     await next();
     if (replaced) {
@@ -325,28 +302,18 @@ export function createApp(deps: AppDeps): App {
     requireActor(c.req.raw, ["ask", "answer", "admin"]);
     const sha256 = blobName(c.req.param("sha256"));
     const body = c.req.raw.body ?? new Blob([]).stream();
-    if (c.req.query("part") !== undefined) {
-      const stored = await blobs.head(sha256);
-      if (c.req.method === "HEAD") return new Response(null, { status: stored ? 200 : 404 });
-      if (stored) {
-        await body.cancel();
-        return Response.json({ sha256, size: stored.size } satisfies BlobRecord);
-      }
-      return Response.json(await storeBlob(sha256, body, { register: false }));
-    }
-    const existing = core.getBlob(sha256);
+    const part = c.req.query("part") !== undefined;
+    const stored = part ? await blobs.head(sha256) : null;
+    const existing: BlobRecord | null = part
+      ? stored && { sha256, size: stored.size }
+      : core.getBlob(sha256);
     if (c.req.method === "HEAD") return new Response(null, { status: existing ? 200 : 404 });
     if (existing) {
       await body.cancel();
       return Response.json(existing);
     }
-    return Response.json(
-      await storeBlob(sha256, body, {
-        register: true,
-        declared: declaredType(c.req.raw),
-        request: c.req.raw,
-      }),
-    );
+    const options = { register: !part, declared: declaredType(c.req.raw), request: c.req.raw };
+    return Response.json(await storeBlob(sha256, body, options));
   });
 
   // Join parts uploaded with `?part` into one blob, in order. Nothing is kept
@@ -560,20 +527,16 @@ export function createApp(deps: AppDeps): App {
     return new Response(stored.body, { headers });
   });
 
-  const icons = mountIcons(app, {
-    core,
-    blobs,
-    requireActor: (request) => requireActor(request, null),
-    isDocumentRequest,
-    disposition,
+  app.get("/api/projects/:project/icon", async (c) => {
+    const actor = requireActor(c.req.raw, null);
+    const icon = core.projectIconBlob(actor, c.req.param("project"));
+    return servePicture(c.req.raw, blobs, icon, "icon", c.req.query("v"));
   });
 
-  const backdrops = mountBackdrops(app, {
-    core,
-    blobs,
-    requireReader: (request) => void requireActor(request, ["answer", "review", "watch"]),
-    isDocumentRequest,
-    disposition,
+  app.get("/api/backdrop/:scheme", async (c) => {
+    requireActor(c.req.raw, ["answer", "review", "watch"]);
+    const picture = core.backdropBlob(c.req.param("scheme"));
+    return servePicture(c.req.raw, blobs, picture, "backdrop", c.req.query("v"));
   });
 
   app.post("/api/:operation", async (c) => {
@@ -607,10 +570,10 @@ export function createApp(deps: AppDeps): App {
       await notifier.keys();
     }
     if (name === "setProjectIcon" && permits(OPERATIONS.setProjectIcon.scope, actor.scopes)) {
-      await icons.sniff(input);
+      await sniffPicture(core, blobs, input, "icon");
     }
     if (name === "setBackdrop" && permits(OPERATIONS.setBackdrop.scope, actor.scopes)) {
-      await backdrops.sniff(input);
+      await sniffPicture(core, blobs, input, "backdrop");
     }
     let output = call(actor, input);
     if (name === "subscribePush") rememberOrigin(request);
@@ -641,8 +604,7 @@ export function createApp(deps: AppDeps): App {
 
   /** The page's address as its browser sees it, for VAPID's `sub` when no contact is set. */
   function rememberOrigin(request: Request) {
-    const origin = request.headers.get("origin") ?? urlOf(request)?.origin;
-    if (!origin) return;
+    const origin = request.headers.get("origin") ?? new URL(request.url).origin;
     const page = !deps.open && isHttps(request) ? origin.replace(/^http:/, "https:") : origin;
     if (core.getPrivate(ORIGIN_KEY) !== page) core.setPrivate(ORIGIN_KEY, page);
   }
@@ -695,8 +657,7 @@ export function createApp(deps: AppDeps): App {
     },
     heard(scopes, beat) {
       try {
-        const at = (deps.now ?? (() => new Date()))().getTime();
-        notifier.heard(scopes, new Date(at - beat.idle));
+        notifier.heard(scopes, new Date(now().getTime() - beat.idle));
         if (beat.type === "away") lookingChanged();
       } catch (error) {
         console.error("The notifier failed:", error);
@@ -799,13 +760,7 @@ async function readJson(request: Request): Promise<unknown> {
     }
     chunks.push(value);
   }
-  const whole = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    whole.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  const text = new TextDecoder().decode(whole);
+  const text = await new Blob(chunks).text();
   if (text.trim() === "") return undefined;
   try {
     return JSON.parse(text);
@@ -818,6 +773,17 @@ function bodyTooLarge(): ShowbyError {
   return new ShowbyError("invalid", `The body is larger than ${MAX_JSON_BYTES} bytes.`, {
     hint: "Send the bytes of a file to PUT /api/blobs/<sha256>, and only their names in JSON.",
   });
+}
+
+/** Call each listener, logging rather than passing on what one throws. */
+function callEach<T>(listeners: Set<(value: T) => void>, failed: string, value?: T) {
+  for (const listener of listeners) {
+    try {
+      listener(value as T);
+    } catch (error) {
+      console.error(failed, error);
+    }
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -866,16 +832,8 @@ function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
-function urlOf(request: Request): URL | null {
-  try {
-    return new URL(request.url);
-  } catch {
-    return null;
-  }
-}
-
 function requestHost(request: Request): string {
-  return (request.headers.get("host") ?? urlOf(request)?.host ?? "").toLowerCase();
+  return (request.headers.get("host") ?? new URL(request.url).host).toLowerCase();
 }
 
 function isLoopbackHost(request: Request): boolean {
@@ -1000,21 +958,6 @@ function appending(tail: Uint8Array): TransformStream<Uint8Array, Uint8Array> {
       controller.enqueue(tail);
     },
   });
-}
-
-/**
- * A browser opening the address as a page, rather than a page embedding or
- * fetching it. Without Fetch Metadata, a request that asks for HTML.
- */
-function isDocumentRequest(request: Request): boolean {
-  const dest = request.headers.get("sec-fetch-dest");
-  if (dest !== null) return dest.toLowerCase() === "document";
-  return (request.headers.get("accept") ?? "").toLowerCase().includes("text/html");
-}
-
-function disposition(kind: "inline" | "attachment", name: string): string {
-  const plain = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  return `${kind}; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 /** A closed Showby, for a person's browser: a page that says what to do, with nothing to load. */

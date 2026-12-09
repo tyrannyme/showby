@@ -78,99 +78,107 @@ async function refusal(promise: Promise<unknown>) {
 }
 
 describe("the empty queue's backdrop", () => {
-  test("PNG, JPEG, WebP, AVIF and GIF are taken as what their bytes say, whatever they are called", async () => {
-    const { person, get } = await rig();
-    const cases: [Uint8Array, string, string][] = [
-      [PNG, "text/plain", "image/png"],
-      [JPEG, "image/png", "image/jpeg"],
-      [WEBP, "application/octet-stream", "image/webp"],
-      [AVIF, "image/jpeg", "image/avif"],
-      [GIF, "image/svg+xml", "image/gif"],
-    ];
-    for (const [bytes, declared, sniffed] of cases) {
-      const page = await person.setBackdrop({ blob: await upload(person, bytes, declared) });
-      expect(page.dark!.mime).toBe(sniffed);
-      const served = await get(page.dark!.url, DESTINATIONS.image);
-      expect(served.headers.get("content-type")).toBe(sniffed);
-      expect(served.headers.get("cache-control")).toContain("immutable");
-      expect(new Uint8Array(await served.arrayBuffer())).toEqual(new Uint8Array(bytes));
+  test("PNG, JPEG, WebP, AVIF and GIF of at most 8 MB are taken as what their bytes say; anything else is refused whatever it is called", async () => {
+    {
+      // PNG, JPEG, WebP, AVIF and GIF are taken as what their bytes say, whatever they are called
+      const { person, get } = await rig();
+      const cases: [Uint8Array, string, string][] = [
+        [PNG, "text/plain", "image/png"],
+        [JPEG, "image/png", "image/jpeg"],
+        [WEBP, "application/octet-stream", "image/webp"],
+        [AVIF, "image/jpeg", "image/avif"],
+        [GIF, "image/svg+xml", "image/gif"],
+      ];
+      for (const [bytes, declared, sniffed] of cases) {
+        const page = await person.setBackdrop({ blob: await upload(person, bytes, declared) });
+        expect(page.dark!.mime).toBe(sniffed);
+        const served = await get(page.dark!.url, DESTINATIONS.image);
+        expect(served.headers.get("content-type")).toBe(sniffed);
+        expect(served.headers.get("cache-control")).toContain("immutable");
+        expect(new Uint8Array(await served.arrayBuffer())).toEqual(new Uint8Array(bytes));
+      }
     }
-  });
-
-  test("anything else is refused from its bytes, with a lying name or type", async () => {
-    const { person } = await rig();
-    const refused: [string, Uint8Array, string][] = [
-      [
-        "an SVG called backdrop.png",
-        text('<svg xmlns="http://www.w3.org/2000/svg"/>'),
-        "image/png",
-      ],
-      [
-        "an SVG declared as SVG",
-        text('<svg xmlns="http://www.w3.org/2000/svg"/>'),
-        "image/svg+xml",
-      ],
-      ["an HTML page called backdrop.jpg", HOSTILE, "image/jpeg"],
-      ["text called backdrop.webp", text("just some words"), "image/webp"],
-      ["a PDF", text("%PDF-1.7\n"), "image/png"],
-      ["an MP4 clip", text("\0\0\0\x18ftypisom\0\0\0\0isommp41"), "image/avif"],
-      ["a Windows icon", new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16]), "image/x-icon"],
-    ];
-    for (const [what, bytes, declared] of refused) {
-      const error = await refusal(
-        person.setBackdrop({ blob: await upload(person, bytes, declared) }),
+    {
+      // anything else is refused from its bytes, with a lying name or type
+      const { person } = await rig();
+      const refused: [string, Uint8Array, string][] = [
+        [
+          "an SVG called backdrop.png",
+          text('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+          "image/png",
+        ],
+        [
+          "an SVG declared as SVG",
+          text('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+          "image/svg+xml",
+        ],
+        ["an HTML page called backdrop.jpg", HOSTILE, "image/jpeg"],
+        ["text called backdrop.webp", text("just some words"), "image/webp"],
+        ["a PDF", text("%PDF-1.7\n"), "image/png"],
+        ["an MP4 clip", text("\0\0\0\x18ftypisom\0\0\0\0isommp41"), "image/avif"],
+        ["a Windows icon", new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16]), "image/x-icon"],
+      ];
+      for (const [what, bytes, declared] of refused) {
+        const error = await refusal(
+          person.setBackdrop({ blob: await upload(person, bytes, declared) }),
+        );
+        expect(`${what}: ${error.code}`).toBe(`${what}: invalid`);
+        expect(error.message).toContain("PNG, JPEG, WebP, AVIF or GIF file of at most 8 MB");
+      }
+      expect((await person.emptyPage()).dark).toBeUndefined();
+    }
+    {
+      // at most 8 MB
+      const { person } = await rig();
+      const limit = 8 * 1024 * 1024;
+      const fits = new Uint8Array(limit);
+      fits.set(PNG);
+      expect((await person.setBackdrop({ blob: await upload(person, fits) })).dark!.size).toBe(
+        limit,
       );
-      expect(`${what}: ${error.code}`).toBe(`${what}: invalid`);
-      expect(error.message).toContain("PNG, JPEG, WebP, AVIF or GIF file of at most 8 MB");
+      const big = new Uint8Array(limit + 1);
+      big.set(PNG);
+      const tooBig = await refusal(
+        person.setBackdrop({ blob: await upload(person, big, "image/png") }),
+      );
+      expect(tooBig.code).toBe("invalid");
+      expect(tooBig.message).toBe(
+        "That file is 8.0 MB. A backdrop is a PNG, JPEG, WebP, AVIF or GIF file of at most 8 MB.",
+      );
     }
-    expect((await person.emptyPage()).dark).toBeUndefined();
   });
 
-  test("at most 8 MB", async () => {
-    const { person } = await rig();
-    const limit = 8 * 1024 * 1024;
-    const fits = new Uint8Array(limit);
-    fits.set(PNG);
-    expect((await person.setBackdrop({ blob: await upload(person, fits) })).dark!.size).toBe(limit);
-    const big = new Uint8Array(limit + 1);
-    big.set(PNG);
-    const tooBig = await refusal(
-      person.setBackdrop({ blob: await upload(person, big, "image/png") }),
-    );
-    expect(tooBig.code).toBe("invalid");
-    expect(tooBig.message).toBe(
-      "That file is 8.0 MB. A backdrop is a PNG, JPEG, WebP, AVIF or GIF file of at most 8 MB.",
-    );
-  });
-
-  test("an ask-only token may not set or clear it; the person's devices may, and upload for it", async () => {
-    const { person, token } = await rig();
-    const agent = (await token(["ask"])).client;
-    const sha = await upload(agent, PNG);
-    expect((await refusal(agent.setBackdrop({ blob: sha }))).code).toBe("forbidden");
-    expect((await refusal(agent.clearBackdrop({}))).code).toBe("forbidden");
-    expect((await refusal(agent.setEmptyWords({ headline: "Hi" }))).code).toBe("forbidden");
-    // A paired phone holds answer, review and watch, never ask or admin.
-    const phone = (await token(["answer", "review", "watch"])).client;
-    const own = await upload(phone, JPEG, "image/jpeg");
-    expect((await phone.setBackdrop({ scheme: "light", blob: own })).light!.mime).toBe(
-      "image/jpeg",
-    );
-    expect((await person.emptyPage()).light).toBeDefined();
-  });
-
-  test("the light scheme falls back to the dark picture, and an old address is checked again", async () => {
-    const { person, get } = await rig();
-    const first = await person.setBackdrop({ blob: await upload(person, PNG) });
-    expect(first.light).toBeUndefined();
-    const second = await person.setBackdrop({ scheme: "dark", blob: await upload(person, GIF) });
-    const old = await get(first.dark!.url, DESTINATIONS.image);
-    expect(old.headers.get("content-type")).toBe("image/gif");
-    expect(old.headers.get("cache-control")).toBe("private, no-cache");
-    expect((await get("/api/backdrop/light", DESTINATIONS.image)).status).toBe(404);
-    await person.clearBackdrop({ scheme: "both" });
-    expect((await get(second.dark!.url, DESTINATIONS.image)).status).toBe(404);
-    expect((await get("/api/backdrop/other", DESTINATIONS.image)).status).toBe(404);
+  test("only the person's devices set a backdrop, and the light scheme falls back to the dark picture, an old address checked again", async () => {
+    {
+      // an ask-only token may not set or clear it; the person's devices may, and upload for it
+      const { person, token } = await rig();
+      const agent = (await token(["ask"])).client;
+      const sha = await upload(agent, PNG);
+      expect((await refusal(agent.setBackdrop({ blob: sha }))).code).toBe("forbidden");
+      expect((await refusal(agent.clearBackdrop({}))).code).toBe("forbidden");
+      expect((await refusal(agent.setEmptyWords({ headline: "Hi" }))).code).toBe("forbidden");
+      // A paired phone holds answer, review and watch, never ask or admin.
+      const phone = (await token(["answer", "review", "watch"])).client;
+      const own = await upload(phone, JPEG, "image/jpeg");
+      expect((await phone.setBackdrop({ scheme: "light", blob: own })).light!.mime).toBe(
+        "image/jpeg",
+      );
+      expect((await person.emptyPage()).light).toBeDefined();
+    }
+    {
+      // the light scheme falls back to the dark picture, and an old address is checked again
+      const { person, get } = await rig();
+      const first = await person.setBackdrop({ blob: await upload(person, PNG) });
+      expect(first.light).toBeUndefined();
+      const second = await person.setBackdrop({ scheme: "dark", blob: await upload(person, GIF) });
+      const old = await get(first.dark!.url, DESTINATIONS.image);
+      expect(old.headers.get("content-type")).toBe("image/gif");
+      expect(old.headers.get("cache-control")).toBe("private, no-cache");
+      expect((await get("/api/backdrop/light", DESTINATIONS.image)).status).toBe(404);
+      await person.clearBackdrop({ scheme: "both" });
+      expect((await get(second.dark!.url, DESTINATIONS.image)).status).toBe(404);
+      expect((await get("/api/backdrop/other", DESTINATIONS.image)).status).toBe(404);
+    }
   });
 });
 

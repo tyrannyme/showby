@@ -1,23 +1,15 @@
-// When to send. The notifier works in two steps.
+// When to send, in two steps. `decide` runs inside the request that made a
+// change, synchronously after the core's transaction, and records in the core
+// that a message is owed (or why none is); it never waits on the network, so
+// nothing it does can be dropped after the response. `deliver` runs from the
+// host's timer or alarm when `nextTick` says a message is owed, and looks at
+// the queue again then, so a late or retried message is never stale.
 //
-// `decide` runs inside the request that made a change, synchronously, right
-// after the core's transaction: it looks at the window and the held asks and
-// records, in the core, that a message is owed (or why none is). It never
-// waits on the network, so nothing it does can be dropped after the response.
-//
-// `deliver` runs from the host's timer or alarm, which the runtime guarantees
-// to run, as soon as `nextTick` says a message is owed. It looks at the queue
-// again at that moment, so a late or retried message is never stale: if the
-// asks it was about have left, nothing goes out.
-//
-// What it last told, and what it owes, is kept in the core, so a restart
-// neither repeats a notification nor loses one. Every message tried, and every
-// decision not to send one, goes into the notification log.
-//
-// While someone is at a page (presence.ts), nothing is sent and what is in
-// view counts as seen. An ask that arrived then is remembered as held back; if
-// the person leaves without having used the page since it arrived, it is due
-// again, subject to the gap, so walking away just as one lands still notifies.
+// What it told and what it owes are kept in the core, so a restart neither
+// repeats a notification nor loses one. While someone is at a page
+// (presence.ts), nothing is sent and what is in view counts as seen; an ask
+// that arrived then is held back, and is due again if the person leaves
+// without having used the page since it arrived.
 import { type Core, type PushTarget, VAPID_KEY } from "@showby/core";
 import {
   type Actor,
@@ -29,14 +21,13 @@ import {
   type PushPayload,
   type QueueView,
 } from "@showby/protocol";
-import type { Looking } from "../presence.ts";
+import type { Looking, WatchScope } from "../presence.ts";
 import { sendPush, type PushFetch, type PushOutcome } from "./send.ts";
 import { generateVapidKeys, type VapidKeys } from "./vapid.ts";
 
 /** Who the notifier reads the queue as: it only looks, through the operations like anyone. */
 export const NOTIFIER: Actor = { scopes: ["answer", "review", "watch"] };
 
-export type WatchScope = "answer" | "review";
 type Kind = "queue" | "held";
 
 const SCOPE_OF: Record<Kind, WatchScope> = { queue: "answer", held: "review" };
@@ -100,28 +91,9 @@ export interface NotifierDeps {
   wait?: (ms: number) => Promise<void>;
 }
 
-export interface Notifier {
-  /** Record what is owed after a change. Synchronous: it never waits on the network. */
-  decide(): void;
-  /** Decide, then send what is owed now. Runs one at a time. */
-  check(): Promise<void>;
-  /** When something time-based is next due (possibly now), or null. */
-  nextTick(): Date | null;
-  /** A page in use for these scopes saw input at this time: what arrived before it was seen. */
-  heard(scopes: readonly WatchScope[], inputAt: Date): void;
-  /** Someone may have left a page: decide again if anything was held back. True if it did. */
-  presenceEnded(): boolean;
-  /** Send a "test" message to one device; true when its push service took it. */
-  test(endpoint: string): Promise<boolean>;
-  /** Send a "test" message to every device not marked failed; how many took it. */
-  testAll(): Promise<number>;
-  /** The VAPID key pair, made and stored the first time it is needed. */
-  keys(): Promise<VapidKeys>;
-}
-
 type Payload = Omit<PushPayload, "waiting">;
 
-export function createNotifier(deps: NotifierDeps): Notifier {
+export function createNotifier(deps: NotifierDeps) {
   const { core } = deps;
   let running: Promise<void> = Promise.resolve();
   let queued: Promise<void> | null = null;
@@ -483,7 +455,8 @@ export function createNotifier(deps: NotifierDeps): Notifier {
   return {
     decide,
 
-    check() {
+    /** Decide, then send what is owed now. Runs one at a time. */
+    check(): Promise<void> {
       decide();
       // Ticks come in bursts; one waiting behind a running one is enough.
       queued ??= running.then(() => {
@@ -498,16 +471,14 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       return running;
     },
 
-    nextTick() {
+    nextTick(): Date | null {
       const times: number[] = [];
       for (const kind of ["queue", "held"] as const) {
         const state = load(kind);
         if (state.dueAt) times.push(Date.parse(state.dueAt));
         if (state.owed) times.push(Date.parse(state.owed.at));
-      }
-      // Something held back for a page in use: look again when its presence ends.
-      for (const kind of ["queue", "held"] as const) {
-        if (!load(kind).held?.length) continue;
+        // Something held back for a page in use: look again when its presence ends.
+        if (!state.held?.length) continue;
         const people = lookersFor(SCOPE_OF[kind]);
         times.push(
           people.length > 0
@@ -521,7 +492,8 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       return valid.length > 0 ? new Date(Math.min(...valid)) : null;
     },
 
-    heard(scopes, inputAt) {
+    /** A page in use for these scopes saw input at this time: what arrived before it was seen. */
+    heard(scopes: readonly WatchScope[], inputAt: Date) {
       for (const kind of ["queue", "held"] as const) {
         if (!scopes.includes(SCOPE_OF[kind])) continue;
         const state = load(kind);
@@ -532,18 +504,21 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       }
     },
 
+    /** Someone may have left a page: decide again if anything was held back. True if it did. */
     presenceEnded() {
       if (!(["queue", "held"] as const).some((kind) => load(kind).held?.length)) return false;
       decide();
       return true;
     },
 
-    async test(endpoint) {
+    /** Send a "test" message to one device; true when its push service took it. */
+    async test(endpoint: string) {
       const target = core.pushTarget(endpoint);
       if (!target || target.failed) return false;
       return (await testTargets([target])) === 1;
     },
 
+    /** Send a "test" message to every device not marked failed; how many took it. */
     async testAll() {
       const targets = new Map<number, PushTarget>();
       for (const scope of ["answer", "review"] as const) {
