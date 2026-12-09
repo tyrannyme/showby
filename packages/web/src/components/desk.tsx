@@ -1,9 +1,6 @@
-// The desk: the deck turned sideways. The take fills the left of the window on
-// the dark stage; one column on the right holds where the ask stands, what it
-// asks, and every answer as a row. Only the keys that answer are drawn as keys;
-// "? all keys" opens a sheet of every other one, built from the keyboard map.
-// The pages put these parts together around the same state and handlers the
-// deck uses.
+// The desk: the take on the left on the dark stage, one column on the right with
+// the ask and every answer as a row. Only answer keys are drawn as keys; "? all
+// keys" opens a sheet of the rest.
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { Pause, Play, Repeat } from "lucide-react";
@@ -290,11 +287,8 @@ const LABEL = 26;
 const GAP = 10;
 
 /**
- * The take, filling the left on the dark stage. Several files sit side by side
- * in the arrangement that gives each the largest picture (paneGrid), a short
- * last row centred; each pane carries only its letter. By default, numbered tabs show one file
- * at a time in the same spot. Under it, the
- * transport, when anything plays.
+ * The take on the left. Side by side, files sit in the grid that gives each the
+ * largest picture (paneGrid); by default, tabs show one at a time in one spot.
  */
 export function DeskTake(props: {
   stage: StageState;

@@ -1,7 +1,5 @@
-// The deck: the phone layout. Everything in reach, nothing hidden: the take
-// full width on top at its own shape, every answer a big row under the thumb.
-// These are its parts; the pages put them together around the same state and
-// handlers the desk uses.
+// The deck: the phone layout. The take full width on top at its own shape, every
+// answer a big row under the thumb.
 import type { Ask, Me, QueueView } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
@@ -843,11 +841,9 @@ export function useMenuNotice(): boolean {
 }
 
 /**
- * The menu, opened by the menu button or "-": what is in front, what waits and
- * what is put back, the projects and the places. On the deck it
- * is a sheet from the bottom, in reach; on the desk a sheet from the right over
- * the column, which also lists the window's asks to jump to and the notices
- * that no longer sit above a take.
+ * The menu, opened by the menu button or "-": the counts, the projects and the
+ * places. From the bottom on the deck; from the right on the desk, where it also
+ * lists the window's asks and the notices that no longer sit above a take.
  */
 export function MenuSheet({
   me,

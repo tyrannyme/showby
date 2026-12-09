@@ -1,12 +1,10 @@
-// The full-size view: one file fills the window over the page, on a
-// neutral dark surround, with a thin bar for the files, the zoom and the
-// answers, whose keys alone are drawn as keys; the rest are in the keys sheet. Moving between files keeps the zoom and the spot, and the
-// answer keys keep working, so a person can open, compare and answer without
-// closing it by hand. The maths lives in lib/zoom.ts; this only wires it.
+// The full-size view: one file over the page on a dark surround, with a bar for
+// the files, the zoom and the answers. Moving between files keeps the zoom and
+// the spot, and the answer keys keep working. The maths is in lib/zoom.ts.
 //
-// Opened with a click or a tap, a picture grows from its own place on the
-// stage and, closed the same way, goes back to wherever that place is now;
-// opened or closed with a key, the view is there or gone at once (lib/fly.ts).
+// Opened with a click or a tap, a picture grows from its place on the stage and
+// goes back to wherever that place is now; with a key, it is there or gone at
+// once (lib/fly.ts).
 import { Dialog } from "@base-ui/react/dialog";
 import { cn } from "cn";
 import { X } from "lucide-react";

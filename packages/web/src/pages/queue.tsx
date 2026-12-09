@@ -125,6 +125,10 @@ export function QueuePage() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const lines = useRef(0);
   const say = (line: Omit<Notice, "id">) => setNotice({ ...line, id: ++lines.current });
+  const warn = (error: unknown) => {
+    const { message, hint } = describe(error);
+    say({ tone: "warn", text: hint ? `${message} ${hint}` : message });
+  };
   const drafts = useRef(new Map<number, string>());
   // How the last answer was given: after a click or a tap, the next ask's words come up in place.
   const arrival = useRef<{ from: number; by: InputKind } | null>(null);
@@ -228,8 +232,7 @@ export function QueuePage() {
         await replaced(ask.id, error.replacedBy, true).catch(() => {});
         return;
       }
-      const { message, hint } = describe(error);
-      say({ tone: "warn", text: hint ? `${message} ${hint}` : message });
+      warn(error);
     } finally {
       await queryClient.invalidateQueries({ queryKey: keys.queue });
     }
@@ -302,8 +305,7 @@ export function QueuePage() {
           await bringBack(id);
           say({ tone: "plain", text: `Brought #${id} back.` });
         } catch (error) {
-          const { message, hint } = describe(error);
-          say({ tone: "warn", text: hint ? `${message} ${hint}` : message });
+          warn(error);
         }
       }}
       onDismiss={() => setNotice(null)}
@@ -710,11 +712,7 @@ function LineField({
 /** Keeps the field focused while a button under the thumb is pressed. */
 const keepFocus = (event: React.PointerEvent | React.MouseEvent) => event.preventDefault();
 
-/**
- * The desk's answers, at the foot of the column: a row per choice
- * with its key, then None of these, the line, and Not now; a plugin's
- * controls above them; "? all keys" under them.
- */
+/** The desk's answers, at the foot of the column, with "? all keys" under them. */
 function DeskAnswers({ a }: { a: Answers }) {
   const { ask, busy, typing, tapped, pressed } = a;
   const choices = ask.choices.length > 0;
@@ -950,10 +948,9 @@ function Cell({
 }
 
 /**
- * The answers under the thumb: a row per choice, then None of these,
- * Write a line and Not now. While writing, the field sits above the keyboard
- * with the choices beside it, so a line can go with a choice. The field stays
- * in place throughout, so focusing it from a tap opens the keyboard at once.
+ * The answers under the thumb. While writing, the choices sit beside the field,
+ * so a line can go with a choice. The field stays mounted throughout, so a tap
+ * that focuses it opens the keyboard at once.
  */
 function DeckAnswers({ a, compact }: { a: Answers; compact: boolean }) {
   const { ask, busy, typing, tapped, pressed } = a;
@@ -1078,11 +1075,7 @@ function DeckAnswers({ a, compact }: { a: Answers; compact: boolean }) {
 /** How much of the deck's lists shows under the empty queue's words, as a hint to scroll. */
 const PEEK = 76;
 
-/**
- * Nothing in front: the person's own page. Their backdrop and words in
- * the area where a take would be, and beside it (under it, on a phone) what
- * was put back, what waits for a second look and their last answers.
- */
+/** Nothing in front: the person's own backdrop and words, and the lists beside them. */
 function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNode }) {
   const me = useMe();
   const review = can(me.data?.scopes, "review");
