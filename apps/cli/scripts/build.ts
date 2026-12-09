@@ -40,16 +40,14 @@ function chooseTargets(args: string[]): Target[] {
   return [current as Target];
 }
 
-function filesUnder(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    return statSync(path).isDirectory() ? filesUnder(path) : [path];
-  });
-}
-
 /** Write the module that embeds every file of the built page into the binary. */
 async function writeEmbedded(): Promise<number> {
-  const files = existsSync(join(dist, "index.html")) ? filesUnder(dist).toSorted() : [];
+  const files = existsSync(join(dist, "index.html"))
+    ? readdirSync(dist, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name))
+        .toSorted()
+    : [];
   if (files.length === 0) {
     console.warn(
       "packages/web/dist has no built page, so the binary will show a note instead. Run `bun run build` from the repository root to include it.",
@@ -112,7 +110,6 @@ async function writeChecksums(): Promise<void> {
 
 const targets = chooseTargets(process.argv.slice(2));
 const { version } = (await Bun.file(join(cli, "package.json")).json()) as { version: string };
-if (!existsSync(join(cli, "src", "main.ts"))) fail("apps/cli/src/main.ts is missing.");
 mkdirSync(outDir, { recursive: true });
 
 const embedded = await writeEmbedded();

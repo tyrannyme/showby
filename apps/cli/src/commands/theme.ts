@@ -84,20 +84,11 @@ export function themeFromFile(path: string, schemeFlag?: string): Theme {
     } catch (error) {
       throw new Exit(EXIT.error, `${path} is not valid JSON: ${(error as Error).message}`);
     }
-    if (
-      raw &&
-      typeof raw === "object" &&
-      "tokens" in raw &&
-      raw.tokens &&
-      typeof raw.tokens === "object"
-    ) {
-      // "--background" and "background" mean the same token.
-      raw = {
-        ...raw,
-        tokens: Object.fromEntries(
-          Object.entries(raw.tokens).map(([name, value]) => [name.replace(/^--/, ""), value]),
-        ),
-      };
+    // "--background" and "background" mean the same token.
+    const tokens = (raw as { tokens?: unknown } | null)?.tokens;
+    if (tokens && typeof tokens === "object") {
+      const named = Object.entries(tokens).map(([name, value]) => [name.replace(/^--/, ""), value]);
+      raw = { ...(raw as object), tokens: Object.fromEntries(named) };
     }
     const parsed = Theme.safeParse(raw);
     if (!parsed.success) {
@@ -129,9 +120,8 @@ export function themeFromFile(path: string, schemeFlag?: string): Theme {
 
 /** Refuses a theme that cannot work, one line per problem, with exit code 2. */
 function refuseProblems(made: Theme): void {
-  const reserved = BUILTIN_THEMES.some((each) => each.id === made.id);
   const problems = themeProblems(made.tokens);
-  if (reserved) {
+  if (BUILTIN_THEMES.some((each) => each.id === made.id)) {
     problems.unshift(`"${made.id}" is a built-in theme's id. Give your theme another id.`);
   }
   if (problems.length === 0) return;
