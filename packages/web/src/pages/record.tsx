@@ -17,7 +17,7 @@ import { describe, keys, useProjects } from "@/lib/data";
 import { clock, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName } from "@/lib/keys";
 import { lanePath, searchFilter } from "@/lib/projects";
-import { Waiting } from "@/components/waiting";
+import { Failed, Waiting } from "@/components/waiting";
 
 const STATES = AskState.options;
 
@@ -37,7 +37,21 @@ function StateMark({ state }: { state: Ask["state"] }) {
   );
 }
 
-export function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): string {
+const options = (values: readonly string[]) =>
+  values.map((value) => (
+    <option key={value} value={value}>
+      {value}
+    </option>
+  ));
+
+/** What an entry in an ask's history says happened. */
+function historyWords(ask: Ask, type: string, told: string, asked: string): string {
+  return type === "ask.created"
+    ? `${ask.kind === "fyi" ? told : asked} by ${lanePath(ask)}`
+    : type.replace(/^ask\./, "");
+}
+
+function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): string {
   const answer = verdict.answer;
   const line = "text" in answer && answer.text ? ` “${answer.text}”` : "";
   switch (answer.kind) {
@@ -134,11 +148,7 @@ export function RecordPage() {
               className="absolute inset-0 opacity-0"
             >
               <option value="">any project</option>
-              {names.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
+              {options(names)}
             </select>
           </label>
           <label className="relative flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-3.5 text-sm">
@@ -153,11 +163,7 @@ export function RecordPage() {
               className="absolute inset-0 opacity-0"
             >
               <option value="">any</option>
-              {STATES.map((state) => (
-                <option key={state} value={state}>
-                  {state}
-                </option>
-              ))}
+              {options(STATES)}
             </select>
           </label>
         </form>
@@ -227,11 +233,7 @@ export function RecordPage() {
                   className="h-9 w-40 rounded-md border border-line bg-raised px-2 font-mono text-sm text-foreground"
                 >
                   <option value="">any</option>
-                  {names.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
+                  {options(names)}
                 </select>
               </span>
             </label>
@@ -261,11 +263,7 @@ export function RecordPage() {
                 className="h-9 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
               >
                 <option value="">any</option>
-                {STATES.map((state) => (
-                  <option key={state} value={state}>
-                    {state}
-                  </option>
-                ))}
+                {options(STATES)}
               </select>
             </label>
             <button
@@ -354,15 +352,7 @@ export function RecordPage() {
 export function RecordAskPage({ id }: { id: number }) {
   const detail = useQuery({ queryKey: keys.ask(id), queryFn: () => client.getAsk({ id }) });
   if (detail.isPending) return <Waiting className="p-6 text-dim">Loading ask #{id}…</Waiting>;
-  if (detail.isError) {
-    const { message, hint } = describe(detail.error);
-    return (
-      <div className="p-6">
-        <p>{message}</p>
-        {hint && <p className="text-dim">{hint}</p>}
-      </div>
-    );
-  }
+  if (detail.isError) return <Failed error={detail.error} />;
   return <AskRecord key={id} detail={detail.data} />;
 }
 
@@ -441,22 +431,14 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                   ask.replaces !== undefined ||
                   ask.returnReason) && (
                   <Section title="Links">
-                    {ask.replaces !== undefined && (
-                      <p>
-                        Replaces{" "}
-                        <Link className="font-mono underline" href={`/record/${ask.replaces}`}>
-                          #{ask.replaces}
+                    {links(ask).map(([words, id]) => (
+                      <p key={words}>
+                        {words}{" "}
+                        <Link className="font-mono underline" href={`/record/${id}`}>
+                          #{id}
                         </Link>
                       </p>
-                    )}
-                    {ask.replacedBy !== undefined && (
-                      <p>
-                        Replaced by{" "}
-                        <Link className="font-mono underline" href={`/record/${ask.replacedBy}`}>
-                          #{ask.replacedBy}
-                        </Link>
-                      </p>
-                    )}
+                    ))}
                     {ask.returnReason && <p>Returned: {ask.returnReason}</p>}
                   </Section>
                 )}
@@ -484,11 +466,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                     {history.map((entry) => (
                       <li key={entry.seq} className="flex gap-3">
                         <span className="w-20 shrink-0 text-dim">{relative(entry.at)}</span>
-                        <span>
-                          {entry.type === "ask.created"
-                            ? `${ask.kind === "fyi" ? "told" : "asked"} by ${lanePath(ask)}`
-                            : entry.type.replace(/^ask\./, "")}
-                        </span>
+                        <span>{historyWords(ask, entry.type, "told", "asked")}</span>
                       </li>
                     ))}
                   </ol>
@@ -541,6 +519,14 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+/** The asks this one replaces and is replaced by, as far as there are any. */
+function links(ask: Ask): [string, number][] {
+  return [
+    ["Replaces", ask.replaces],
+    ["Replaced by", ask.replacedBy],
+  ].filter((link): link is [string, number] => link[1] !== undefined);
+}
+
 /** A time of day, for the history of one ask. */
 function timeOf(iso: string): string {
   const date = new Date(iso);
@@ -567,28 +553,17 @@ function DeckRecordAsk({ detail, stage }: { detail: AskDetail; stage: StageState
           <h1 className="mt-1 text-lg leading-[1.3] font-medium">{ask.question}</h1>
           {ask.note && <p className="mt-[3px] text-sm leading-[1.4] text-dim">{ask.note}</p>}
           <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-            {ask.replaces !== undefined && (
-              <span className="flex items-center">
-                <span className="text-dim">Replaces</span>
+            {links(ask).map(([words, id]) => (
+              <span key={words} className="flex items-center">
+                <span className="text-dim">{words}</span>
                 <Link
-                  href={`/record/${ask.replaces}`}
+                  href={`/record/${id}`}
                   className="flex min-h-11 items-center px-1 font-mono underline underline-offset-[3px]"
                 >
-                  #{ask.replaces}
+                  #{id}
                 </Link>
               </span>
-            )}
-            {ask.replacedBy !== undefined && (
-              <span className="flex items-center">
-                <span className="text-dim">Replaced by</span>
-                <Link
-                  href={`/record/${ask.replacedBy}`}
-                  className="flex min-h-11 items-center px-1 font-mono underline underline-offset-[3px]"
-                >
-                  #{ask.replacedBy}
-                </Link>
-              </span>
-            )}
+            ))}
             {ask.thing && (
               <span className="flex min-h-11 items-center gap-4">
                 <span className="text-dim">Thing</span>
@@ -635,11 +610,7 @@ function DeckRecordAsk({ detail, stage }: { detail: AskDetail; stage: StageState
                 <span className="w-11 shrink-0 pt-0.5 font-mono text-xs text-dim">
                   {timeOf(entry.at)}
                 </span>
-                <span>
-                  {entry.type === "ask.created"
-                    ? `${ask.kind === "fyi" ? "Told" : "Asked"} by ${lanePath(ask)}`
-                    : entry.type.replace(/^ask\./, "")}
-                </span>
+                <span>{historyWords(ask, entry.type, "Told", "Asked")}</span>
               </div>
             ))}
           </DeckSection>

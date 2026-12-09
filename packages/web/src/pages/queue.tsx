@@ -57,7 +57,7 @@ import {
 } from "@/lib/queue-view";
 import { lastInput, motionMs, type InputKind } from "@/lib/motion";
 import { useChangedBy, useDelayed, useLine } from "@/lib/use-motion";
-import { Waiting } from "@/components/waiting";
+import { Failed, Waiting } from "@/components/waiting";
 import type { LayoutMode } from "@/lib/layout";
 import { useLayout, useSize } from "@/lib/use-layout";
 import { usePushState } from "@/lib/push";
@@ -278,15 +278,7 @@ export function QueuePage() {
   useEffect(() => () => warmAhead(null, null, client.fileUrl), []);
 
   if (queue.isPending) return <Waiting className="p-6 text-dim">Loading the queue…</Waiting>;
-  if (queue.isError) {
-    const { message, hint } = describe(queue.error);
-    return (
-      <div className="p-6">
-        <p>{message}</p>
-        {hint && <p className="text-dim">{hint}</p>}
-      </div>
-    );
-  }
+  if (queue.isError) return <Failed error={queue.error} />;
 
   if (deck && firstRun) return <FirstRunScreen />;
   const along: Position = {
