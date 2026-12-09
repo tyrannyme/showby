@@ -286,14 +286,19 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
     </div>
   );
 
+  const qr = (
+    <div className={cn("flex flex-col items-center", deck ? "gap-2" : "gap-1.5")}>
+      <QrCode text={pairing.url} size={deck ? 232 : 184} />
+      <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>
+        {deck ? "Point the other device's camera here" : "Point its camera here"}
+      </span>
+    </div>
+  );
   if (deck) {
     return (
       <Unfold>
         <div className="flex flex-col gap-4">
-          <div className="flex flex-col items-center gap-2">
-            <QrCode text={pairing.url} size={232} />
-            <span className="text-[13px] text-dim">Point the other device's camera here</span>
-          </div>
+          {qr}
           {code}
           {link}
           {choice}
@@ -306,10 +311,7 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
     <Unfold>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start gap-5">
-          <div className="flex flex-col items-center gap-1.5">
-            <QrCode text={pairing.url} size={184} />
-            <span className="text-xs text-dim">Point its camera here</span>
-          </div>
+          {qr}
           <div className="flex min-w-0 flex-1 basis-64 flex-col gap-4">
             {code}
             <div className="flex flex-col gap-1">
@@ -682,7 +684,7 @@ function PasskeysPart({
 
 // ---------------------------------------------------------------- every device
 
-function limitsOf(row: { project?: string; lane?: string }): string | null {
+export function limitsOf(row: { project?: string; lane?: string }): string | null {
   if (!row.project && !row.lane) return null;
   return `${row.project ?? "*"}/${row.lane ?? "*"}`;
 }

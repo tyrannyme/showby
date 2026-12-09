@@ -1252,21 +1252,18 @@ function EmptyRow({
   name,
   hint,
   value,
-  open,
   onClick,
 }: {
   icon: React.ReactNode;
   name: string;
   hint: string;
   value: number;
-  open?: boolean;
   onClick?: () => void;
 }) {
   return (
     <button
       type="button"
       disabled={!onClick}
-      aria-expanded={open}
       onClick={onClick}
       className="flex min-h-14 w-full items-center gap-3.5 border-t border-line px-4 text-left disabled:cursor-default [&>svg]:size-5"
     >

@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Devices,
   EndControl,
+  limitsOf,
   useDevices,
   usePasskeys,
   useSessions,
@@ -694,16 +695,11 @@ function TokensSection({ me, deck }: { me: Me; deck: boolean }) {
 
 /** Where a token may ask: its project and lane patterns, or everywhere. */
 function TokenLimits({ token }: { token: Token }) {
-  if (!token.project && !token.lane) {
-    return token.scopes.includes("ask") ? (
-      <span className="text-xs text-dim">any project</span>
-    ) : null;
-  }
-  return (
-    <span className="font-mono text-xs text-dim">
-      {token.project ?? "*"}/{token.lane ?? "*"}
-    </span>
-  );
+  const limits = limitsOf(token);
+  if (limits) return <span className="font-mono text-xs text-dim">{limits}</span>;
+  return token.scopes.includes("ask") ? (
+    <span className="text-xs text-dim">any project</span>
+  ) : null;
 }
 
 function PluginsSection({ admin }: { admin: boolean }) {

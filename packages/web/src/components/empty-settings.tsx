@@ -102,17 +102,7 @@ const ANCHOR_NAMES: Record<BackdropAnchor, string> = {
   bottom: "Bottom",
   "bottom-right": "Bottom right",
 };
-const ANCHOR_GRID: BackdropAnchor[] = [
-  "top-left",
-  "top",
-  "top-right",
-  "left",
-  "center",
-  "right",
-  "bottom-left",
-  "bottom",
-  "bottom-right",
-];
+const ANCHOR_GRID = Object.keys(ANCHOR_NAMES) as BackdropAnchor[];
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (

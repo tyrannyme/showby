@@ -320,32 +320,30 @@ export function PageViewer({ file, url, pageWidth }: ViewerProps) {
     return () => document.removeEventListener("pointermove", giveBack);
   }, [inside]);
 
-  return (
-    <div ref={box} tabIndex={-1} className="flex size-full flex-col outline-none">
-      {pageWidth ? (
-        <div className="relative min-h-0 flex-1 overflow-hidden">
-          <iframe
-            ref={frame}
-            src={url}
-            title={file.label ?? file.name}
-            sandbox="allow-scripts"
-            className={cn(FRAME, "absolute top-0 left-0 origin-top-left")}
-            style={{
+  const iframe = (
+    <iframe
+      ref={frame}
+      src={url}
+      title={file.label ?? file.name}
+      sandbox="allow-scripts"
+      className={cn(
+        FRAME,
+        pageWidth ? "absolute top-0 left-0 origin-top-left" : "min-h-0 w-full flex-1",
+      )}
+      style={
+        pageWidth
+          ? {
               width: pageWidth,
               height: room.height > 0 ? room.height / scale : "100%",
               transform: `scale(${scale})`,
-            }}
-          />
-        </div>
-      ) : (
-        <iframe
-          ref={frame}
-          src={url}
-          title={file.label ?? file.name}
-          sandbox="allow-scripts"
-          className={cn(FRAME, "min-h-0 w-full flex-1")}
-        />
-      )}
+            }
+          : undefined
+      }
+    />
+  );
+  return (
+    <div ref={box} tabIndex={-1} className="flex size-full flex-col outline-none">
+      {pageWidth ? <div className="relative min-h-0 flex-1 overflow-hidden">{iframe}</div> : iframe}
       {inside && (
         <p role="status" className="shrink-0 bg-surface px-2 py-1 text-xs text-dim">
           Keys go to this page now. Move the pointer off it to answer by keyboard.

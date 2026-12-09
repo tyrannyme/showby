@@ -427,9 +427,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                     </ol>
                   </Section>
                 )}
-                {(ask.replacedBy !== undefined ||
-                  ask.replaces !== undefined ||
-                  ask.returnReason) && (
+                {(links(ask).length > 0 || ask.returnReason) && (
                   <Section title="Links">
                     {links(ask).map(([words, id]) => (
                       <p key={words}>
