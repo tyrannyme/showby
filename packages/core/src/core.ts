@@ -147,22 +147,10 @@ interface PushRow {
 
 export const PUSH_LOG_KEEP = 200;
 
-interface PushLogRow {
-  id: number;
-  at: string;
-  kind: PushLogEntry["kind"];
-  outcome: PushLogEntry["outcome"];
-  device_id: number | null;
-  device_label: string | null;
-  attempt: number | null;
-  service: string | null;
-  status: number | null;
-  error: string | null;
-  ms: number | null;
-  asks: number | null;
-  next: string | null;
-  viewer: string | null;
-}
+type Fixed = "id" | "at" | "kind" | "outcome";
+type PushLogRow = Pick<PushLogEntry, Fixed> & {
+  [K in Exclude<keyof PushLogEntry, Fixed | "device">]: Exclude<PushLogEntry[K], undefined> | null;
+} & { device_id: number | null; device_label: string | null };
 
 function toPushLogEntry(row: PushLogRow): PushLogEntry {
   const { id, at, kind, outcome, device_id, device_label, ...rest } = row;
