@@ -200,20 +200,15 @@ export function createIcons(deps: {
     handlers,
 
     fieldsByProject(): Map<string, IconFields> {
-      const out = new Map<string, IconFields>();
-      for (const row of sql.all<IconRow>(
+      const rows = sql.all<IconRow>(
         "SELECT * FROM project_icons WHERE id IN (SELECT MAX(id) FROM project_icons GROUP BY project)",
-      )) {
-        out.set(row.project, fieldsOf(row));
-      }
-      return out;
+      );
+      return new Map(rows.map((row) => [row.project, fieldsOf(row)] as const));
     },
 
     status(project: string): "agent" | "person" | "none" | "removed" {
       const row = current(project);
-      if (!row) return "none";
-      if (row.blob === null) return "removed";
-      return row.set_by;
+      return !row ? "none" : row.blob === null ? "removed" : row.set_by;
     },
 
     /** Every scope but "ask" reads every project's name; "ask" those it may ask in. Null otherwise, as if none. */
