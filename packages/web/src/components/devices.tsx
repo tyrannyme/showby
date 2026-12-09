@@ -1,7 +1,4 @@
-// Settings, Devices: this device, signing in another one with a QR
-// code, a short code or a link, passkeys, and every signed-in device. Hidden
-// in open mode, where nothing signs in.
-import { type Me, type Passkey, qr, type Scope, type Session, type Token } from "@showby/protocol";
+import { type Me, type Passkey, qr, type Scope, type Session } from "@showby/protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Check, Copy, Fingerprint, QrCode as QrIcon } from "lucide-react";
@@ -93,19 +90,10 @@ const refresh = () => {
   }
 };
 
-/** Everything the page lists that can hang from something: for counting what goes with it. */
-export interface TreeRows {
-  sessions: Session[];
-  passkeys: Passkey[];
-  tokens: Token[];
-}
+type TreeRows = ReturnType<typeof useDevices>["rows"];
+// What sits under a device's name: dim, and larger on the deck.
+const small = (deck: boolean) => cn("text-dim", deck ? "text-[13px]" : "text-xs");
 
-// ---------------------------------------------------------------- signing in another device
-
-/**
- * A QR code, a short code and a link that sign in one other device, once,
- * within ten minutes; and the moment it does, its name.
- */
 export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Scope[] }) {
   const [state, dispatch] = useReducer(stepPairing, { phase: "idle" });
   const [now, setNow] = useState(() => Date.now());
@@ -161,7 +149,7 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
         <span className={cn(deck ? "text-base leading-tight" : "text-sm")}>
           Let it change settings too
         </span>
-        <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>
+        <span className={small(deck)}>
           Tokens, plugins, pace and held lanes. Leave off for a phone you only answer on.
         </span>
       </span>
@@ -242,7 +230,7 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
   }
   const code = (
     <div className="flex flex-col gap-1">
-      <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>
+      <span className={small(deck)}>
         Or open <span className="font-mono text-foreground">{host}</span> there and type
       </span>
       <div className="flex items-center gap-3">
@@ -272,7 +260,7 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
     </div>
   );
   const footer = (
-    <div className={cn("flex items-center gap-3 text-dim", deck ? "text-[13px]" : "text-xs")}>
+    <div className={cn("flex items-center gap-3", small(deck))}>
       <span role="timer" aria-live="off">
         Works once · <span className="font-mono text-foreground tabular">{countdown(left)}</span>{" "}
         left
@@ -290,7 +278,7 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
   const qr = (
     <div className={cn("flex flex-col items-center", deck ? "gap-2" : "gap-1.5")}>
       <QrCode text={pairing.url} size={deck ? 232 : 184} />
-      <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>
+      <span className={small(deck)}>
         {deck ? "Point the other device's camera here" : "Point its camera here"}
       </span>
     </div>
@@ -310,25 +298,23 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
   }
   return (
     <Unfold>
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-start gap-5">
-          {qr}
-          <div className="flex min-w-0 flex-1 basis-64 flex-col gap-4">
-            {code}
-            <div className="flex flex-col gap-1">
-              <span className="text-xs text-dim">Or send it the link</span>
-              {link}
-            </div>
-            {choice}
-            {footer}
+      <div className="flex flex-wrap items-start gap-5">
+        {qr}
+        <div className="flex min-w-0 flex-1 basis-64 flex-col gap-4">
+          {code}
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-dim">Or send it the link</span>
+            {link}
           </div>
+          {choice}
+          {footer}
         </div>
       </div>
     </Unfold>
   );
 }
 
-/** What opens to its height as it appears, as the code and QR code do: a fold with nothing to click. */
+/** Opens to its height as it appears: a fold with nothing to click. */
 function Unfold({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(true), []);
@@ -339,15 +325,12 @@ function Unfold({ children }: { children: React.ReactNode }) {
   );
 }
 
-// ---------------------------------------------------------------- renaming and ending
-
 function RenameField({
   id,
   label,
   deck,
   onDone,
 }: {
-  /** Absent for this device. */
   id?: number;
   label: string;
   deck: boolean;
@@ -413,10 +396,7 @@ function RenameButton({ deck, onClick }: { deck: boolean; onClick: () => void })
   );
 }
 
-/**
- * Throwing something out: at once when it takes nothing with it, or after a
- * question that says how many others go with it.
- */
+/** Throwing something out: at once, or after a question when others go with it. */
 export function EndControl({
   what,
   question,
@@ -430,10 +410,8 @@ export function EndControl({
   question: string | null;
   action: string;
   run: () => Promise<{ ended: number; pluginsOff: number }>;
-  /** What the page lists below it, by kind, counted before it goes. */
   below?: Below;
   deck: boolean;
-  /** The row goes once it ends, so the list says what happened. */
   onEnded: (words: string) => void;
 }) {
   const [asking, setAsking] = useState(false);
@@ -484,9 +462,6 @@ export function EndControl({
   );
 }
 
-// ---------------------------------------------------------------- this device
-
-/** This device: its name, how and when it signed in, and signing it out. */
 function ThisDevicePart({ me, row, deck }: { me: Me; row?: Session; deck: boolean }) {
   const [renaming, setRenaming] = useState(false);
   const mayRename = can(me.scopes, "answer") || can(me.scopes, "review");
@@ -507,7 +482,7 @@ function ThisDevicePart({ me, row, deck }: { me: Me; row?: Session; deck: boolea
         >
           <span className="flex min-w-0 flex-1 flex-col">
             <span className={cn(deck ? "text-base leading-tight" : "")}>{label}</span>
-            {how && <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>{how}</span>}
+            {how && <span className={small(deck)}>{how}</span>}
           </span>
           {mayRename && me.session && (
             <RenameButton deck={deck} onClick={() => setRenaming(true)} />
@@ -534,8 +509,6 @@ function ThisDevicePart({ me, row, deck }: { me: Me; row?: Session; deck: boolea
     </div>
   );
 }
-
-// ---------------------------------------------------------------- passkeys
 
 function PasskeysPart({
   me,
@@ -639,7 +612,7 @@ function PasskeysPart({
               >
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className={cn(deck && "text-base leading-tight")}>{passkey.label}</span>
-                  <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>
+                  <span className={small(deck)}>
                     added {relative(passkey.createdAt)}
                     {passkey.lastUsedAt
                       ? `, last used ${relative(passkey.lastUsedAt)}`
@@ -675,8 +648,6 @@ function PasskeysPart({
     </div>
   );
 }
-
-// ---------------------------------------------------------------- every device
 
 export function limitsOf(row: { project?: string; lane?: string }): string | null {
   if (!row.project && !row.lane) return null;
@@ -737,18 +708,15 @@ function SessionRow({
                 </span>
               )}
             </span>
-            <span className={cn("text-dim", deck ? "text-[13px]" : "text-xs")}>
-              {facts.join(" · ")}
-            </span>
+            <span className={small(deck)}>{facts.join(" · ")}</span>
             <span className={cn("font-mono text-dim", deck ? "text-xs" : "text-[11px]")}>
               {row.scopes.join(" ")}
               {limits && ` · ${limits}`}
             </span>
           </span>
-          {/* On the deck the actions sit on a line of their own, under the thumb. */}
+          {/* On the deck, and while asking, the actions take a line of their own. */}
           <span
             className={cn(
-              // A question about signing it out takes a line of its own, under the row.
               "flex flex-wrap items-center has-[[role=alertdialog]]:basis-full",
               deck ? "-ml-1 basis-full gap-x-5" : "shrink-0 gap-x-3",
             )}
@@ -798,8 +766,6 @@ function SessionsPart({ me, deck, rows }: { me: Me; deck: boolean; rows: TreeRow
   );
 }
 
-// ---------------------------------------------------------------- the whole part
-
 export const useSessions = (enabled: boolean) =>
   useQuery({
     queryKey: keys.sessions,
@@ -819,12 +785,11 @@ export const useTokens = (enabled: boolean) =>
     enabled,
   });
 
-/** The lists a throw-out is counted against; only an admin may read them. */
 export function useDevices(admin: boolean) {
   const sessions = useSessions(admin);
   const passkeys = usePasskeys(admin);
   const tokens = useTokens(admin);
-  const rows: TreeRows = {
+  const rows = {
     sessions: sessions.data ?? [],
     passkeys: passkeys.data ?? [],
     tokens: tokens.data ?? [],
@@ -832,7 +797,6 @@ export function useDevices(admin: boolean) {
   return { sessions, passkeys, rows };
 }
 
-/** Settings, Devices: one section on the desk; grouped rows with large targets on a phone. */
 export function Devices({ me, deck, focus }: { me: Me; deck: boolean; focus?: boolean }) {
   const admin = can(me.scopes, "admin");
   const pairs = can(me.scopes, "answer") || can(me.scopes, "review");
