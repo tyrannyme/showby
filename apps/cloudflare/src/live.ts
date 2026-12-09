@@ -1,7 +1,3 @@
-// The bookkeeping of live sockets, kept apart from the Durable Object so it
-// can be tested without the Workers runtime. Each socket carries tags: what
-// its browser shows the person, and the access that opened it; its attachment
-// carries the device's name and whether the person is at that page.
 import { type LiveBeat, readBeat } from "@showby/protocol";
 import {
   type Looking,
@@ -12,21 +8,17 @@ import {
   type WatchScope,
 } from "@showby/server";
 
-/** The tag on a live socket whose browser shows the person this scope. */
 export const viewingTag = (scope: "answer" | "review") => `viewing:${scope}`;
 
 const ACCESS = "access:";
 
-/** The tag that records what gave a socket access, as the app's accessKey says. */
 export const accessTag = (key: string) => `${ACCESS}${key}`;
 
-/** The access a socket was opened with, from its tags, or null if it has none. */
 export function accessOf(tags: readonly string[]): string | null {
   const tag = tags.find((each) => each.startsWith(ACCESS));
   return tag ? tag.slice(ACCESS.length) : null;
 }
 
-/** Sockets whose access has ended, or that never recorded one: close these. */
 export function endedSockets<S>(
   sockets: readonly S[],
   tagsOf: (socket: S) => readonly string[],
@@ -38,7 +30,6 @@ export function endedSockets<S>(
   });
 }
 
-/** The scopes a socket's browser shows the person, from its tags. */
 export function viewingOf(tags: readonly string[]): WatchScope[] {
   return (["answer", "review"] as const).filter((scope) => tags.includes(viewingTag(scope)));
 }
@@ -53,7 +44,6 @@ export interface Attachment {
   presence?: Presence | null;
 }
 
-/** The hibernation API's per-socket attachment, as these functions use it. */
 export interface Attached {
   deserializeAttachment(): unknown;
   serializeAttachment(value: unknown): void;
@@ -82,7 +72,6 @@ export function takeBeat<S extends Attached>(
   return { scopes, beat };
 }
 
-/** The devices in use now: open sockets whose access still works and whose presence has not lapsed. */
 export function lookers<S extends Attached>(
   sockets: readonly S[],
   tagsOf: (socket: S) => readonly string[],

@@ -1,7 +1,5 @@
-// The core's `Sql` over a Durable Object's SQLite storage.
 import type { Sql, SqlValue } from "@showby/core";
 
-/** The parts of `ctx.storage` this adapter uses. A real DurableObjectStorage fits. */
 export interface SqlStorageLike {
   sql: { exec(query: string, ...bindings: SqlValue[]): { toArray(): unknown[] } };
   transactionSync<T>(fn: () => T): T;

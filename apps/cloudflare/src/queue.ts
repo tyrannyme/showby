@@ -1,5 +1,3 @@
-// The one Durable Object. It owns the queue: the SQLite record, the server
-// over it, and the live sockets the page listens on.
 import { DurableObject } from "cloudflare:workers";
 import { type Core, createCore } from "@showby/core";
 import { PATHS, ShowbyError } from "@showby/protocol";
@@ -21,7 +19,6 @@ import { createSql } from "./sql.ts";
 export type ShowbyEnv = Env & {
   SHOWBY_PERSON_TOKEN?: string;
   SHOWBY_PUSH_CONTACT?: string;
-  /** The address the page is opened at, such as https://showby.example. */
   SHOWBY_ORIGIN?: string;
   /** Testing on one machine only: send every push here instead (see redirectedPush). */
   SHOWBY_PUSH_TEST_TARGET?: string;
@@ -30,7 +27,6 @@ export type ShowbyEnv = Env & {
   SHOWBY_TEST_IDLE_SECONDS?: string;
 };
 
-/** The close code for a socket whose sign-in has ended. */
 const SIGNED_OUT = 4001;
 
 export class Queue extends DurableObject<ShowbyEnv> {
@@ -87,7 +83,6 @@ export class Queue extends DurableObject<ShowbyEnv> {
     this.closeEnded();
   }
 
-  /** Close every live socket whose session or token no longer works. */
   private closeEnded() {
     const sockets = endedSockets(
       this.ctx.getWebSockets(),

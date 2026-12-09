@@ -1,5 +1,3 @@
-// The core's `Blobs` over an R2 bucket.
-//
 // R2 needs to know the length of a plain stream before it stores it, and the
 // server hands over a stream of unknown length. So a blob is read in parts:
 // one that fits in a single part is stored with one `put`; a larger one goes
@@ -11,7 +9,6 @@ import type { Blobs } from "@showby/core";
 /** R2 wants every part but the last to be the same size, and at least 5 MiB. */
 export const PART_SIZE = 8 * 1024 * 1024;
 
-/** The parts of an R2 bucket this adapter uses. A real R2Bucket fits. */
 export interface R2BucketLike {
   head(key: string): Promise<{ size: number } | null>;
   get(

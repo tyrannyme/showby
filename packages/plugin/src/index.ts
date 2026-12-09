@@ -1,8 +1,3 @@
-// What a plugin's module sees. A plugin is a folder with a `showby.json`
-// manifest (PluginManifest) and, optionally, an ES module whose default export
-// is the result of definePlugin(). The page loads the module from
-// /plugins/<id>/<entry> and calls its mount functions with a plain DOM element,
-// so a plugin can use any framework or none.
 import type {
   Ask,
   PluginManifest,
@@ -102,7 +97,6 @@ export function definePlugin(plugin: PluginModule): PluginModule {
   return plugin;
 }
 
-/** Splits "<plugin id>/<name>". Undefined for a built-in kind such as "clip". */
 export function splitKind(kind: string): { pluginId: string; name: string } | undefined {
   const slash = kind.indexOf("/");
   if (slash <= 0 || slash === kind.length - 1) return undefined;
