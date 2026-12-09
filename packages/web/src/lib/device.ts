@@ -1,6 +1,6 @@
 // What this device can do as an installed app, decided from plain facts about
-// the browser, so the rules can be tested without one. The service worker
-// imports this file too: keep it free of DOM and worker globals.
+// the browser. The service worker imports this file too: keep it free of DOM
+// and worker globals.
 import type { PushPayload, PushSubscriptionInput } from "@showby/protocol";
 
 /** Where notifications stand on this device, in the order they are checked. */
@@ -42,13 +42,11 @@ export function pushState(facts: PushFacts): PushState {
 }
 
 export type InstallState =
-  /** Opened as the installed app: say nothing. */
   | "installed"
-  /** The browser offered `beforeinstallprompt`: show a button. */
+  /** The browser offered `beforeinstallprompt`. */
   | "prompt"
   /** iPhone or iPad: no prompt exists, so say how. */
   | "ios-steps"
-  /** Nothing to offer here. */
   | "none";
 
 export function installState(facts: {
@@ -90,7 +88,6 @@ const PLATFORMS: [RegExp, string][] = [
 const named = (names: [RegExp, string][], userAgent: string) =>
   names.find(([pattern]) => pattern.test(userAgent))?.[1];
 
-/** A name for this device that the person will recognise, such as "Chrome on Android". */
 export function deviceLabel(userAgent: string, maxTouchPoints = 0): string {
   const browser = named(BROWSERS, userAgent) ?? "A browser";
   const ipad = !/iPhone|iPod/.test(userAgent) && isIos(userAgent, maxTouchPoints);
@@ -98,7 +95,6 @@ export function deviceLabel(userAgent: string, maxTouchPoints = 0): string {
   return platform ? `${browser} on ${platform}` : browser;
 }
 
-/** How to undo a "block" on this platform, in one sentence. */
 export function unblockHint(userAgent: string, standalone: boolean, maxTouchPoints = 0): string {
   if (isIos(userAgent, maxTouchPoints)) {
     return "Open the Settings app, then Notifications, then Showby, and allow notifications.";
@@ -119,7 +115,6 @@ export function base64UrlToBytes(text: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-/** True when two keys hold the same bytes. */
 export function sameBytes(a: ArrayBuffer | Uint8Array, b: ArrayBuffer | Uint8Array): boolean {
   const x = a instanceof Uint8Array ? a : new Uint8Array(a);
   const y = b instanceof Uint8Array ? b : new Uint8Array(b);
@@ -166,19 +161,13 @@ function safePath(url: unknown): string {
   return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") ? url : "/";
 }
 
-/** A project's icon on this site, or the app's own. */
 function iconOf(url: unknown): string {
   return typeof url === "string" && url.startsWith("/api/projects/") && !url.includes("..")
     ? url
     : ICON;
 }
 
-/**
- * The notification a push message becomes, with the project's icon when it
- * carries one. One that cannot be read still shows: some browsers drop the
- * subscription of a site that pushes silently. It buzzes, even replacing one
- * in the tray, unless a window of the app is focused.
- */
+/** One that cannot be read still shows: some browsers drop the subscription of a site that pushes silently. */
 export function notificationFor(data: unknown, focused: boolean): ShownNotification {
   const payload = (data && typeof data === "object" ? data : {}) as Partial<
     Record<keyof PushPayload, unknown>
@@ -213,15 +202,12 @@ export function neverCached(path: string): boolean {
   );
 }
 
-/**
- * The app shell to keep for offline use: the page and the built files it
- * needs, without the sample media of `?mock` or anything live.
- */
+/** The app shell to keep for offline use. */
 export function precacheList(files: readonly string[]): string[] {
   const paths = new Set<string>(["/index.html"]);
   for (const file of files) {
     const path = `/${file.replace(/^\/+/, "")}`;
-    if (neverCached(path) || path.startsWith("/mock/") || path.endsWith(".map")) continue;
+    if (neverCached(path) || path.endsWith(".map")) continue;
     paths.add(path);
   }
   return [...paths].toSorted();

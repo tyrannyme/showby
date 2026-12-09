@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/sw",
     "icons": "bun scripts/icons.ts",
+    "sample": "bun scripts/sample.ts",
     "test": "bun test src",
     "shadcn": "shadcn"
   },

@@ -1,6 +1,5 @@
-// The maths of the full-size view: fit, zoom towards a point, pan clamped
-// to the picture, pinch, and a view that survives moving to another file.
-// Pure, so it is tested without a browser.
+// The maths of the full-size view: fit, zoom towards a point, clamped pan,
+// pinch, and a view that survives moving to another file.
 
 export interface Size {
   width: number;
@@ -19,10 +18,7 @@ export interface Transform {
   y: number;
 }
 
-/**
- * What is kept between files: the zoom, and the spot at the window's centre as
- * a share of the picture, so two pictures of one size show the same place.
- */
+/** Kept between files: the zoom, and the centre's spot as a share of the picture. */
 export interface View {
   zoom: "fit" | number;
   cx: number;
@@ -53,11 +49,7 @@ function clampAxis(offset: number, room: number, drawn: number): number {
   return Math.min(0, Math.max(room - drawn, offset));
 }
 
-/**
- * Keep the picture in the window: centred along an axis where it is smaller,
- * and with no empty band along one where it is larger. Offsets land on whole
- * pixels, so 100% maps one picture pixel to one screen pixel, unsmoothed.
- */
+/** Offsets land on whole pixels, so 100% maps one picture pixel to one screen pixel. */
 export function clampTransform(t: Transform, room: Size, image: Size): Transform {
   const scale = clampScale(t.scale, room, image);
   return {

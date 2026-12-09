@@ -1,7 +1,5 @@
-// When the page holds its live socket open: shown or hidden, so a background
-// tab's badge stays true (tab-badge.ts); someone looking is told by beats on it
-// (presence.ts). Frozen or left closes it, as the browser is about to stop the
-// page; coming back opens it again and refetches what was missed.
+// The live socket stays open shown or hidden, so a background tab's badge stays
+// true. Frozen or left closes it; coming back opens it and refetches.
 
 /** open: holding the socket. closed: put away. */
 export type LivePhase = "open" | "closed";

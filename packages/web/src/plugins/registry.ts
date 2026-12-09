@@ -28,11 +28,7 @@ export type ViewerMatch =
   | { entry: Entry; state: "loading" }
   | { entry: Entry; state: "failed" };
 
-/**
- * The plugin viewer for a file's kind, if an enabled plugin declares the kind.
- * Undefined means "show the built-in view": a built-in kind, a kind nothing
- * declares, or a declared kind whose module has no viewer for it.
- */
+/** Undefined means the built-in view. */
 export function resolveViewer(entries: readonly Entry[], kind: string): ViewerMatch | undefined {
   const split = splitKind(kind);
   if (!split) return undefined;
@@ -103,10 +99,7 @@ export function pagesOf(entries: readonly Entry[]): { id: string; name: string }
   return panelsFor(entries, "page").map((p) => ({ id: p.id, name: p.panel.name }));
 }
 
-/**
- * The verdict a control's `answer(value, text)` gives. Throws in plain words
- * when the control may not answer or the value is not JSON.
- */
+/** Throws in plain words when the control may not answer or the value is not JSON. */
 export function customVerdict(
   pluginId: string,
   control: PluginControl,

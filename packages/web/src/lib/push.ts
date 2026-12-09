@@ -1,11 +1,9 @@
 // Turning notifications on and off for this device: the browser's
-// permission, its push subscription, and telling the server. With `?mock`
-// the browser's half is pretended, so the flow runs on sample data anywhere.
-// What the browser holds and what the server has are kept the same by the
+// permission, its push subscription, and telling the server. What the browser holds and what the server has are kept the same by the
 // rules in push-sync.ts, checked once per load and after turning on.
 import { ShowbyError, type PushDevice } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
-import { client, mock } from "./client.ts";
+import { client } from "./client.ts";
 import { keep, kept, queryClient } from "./data.ts";
 import {
   base64UrlToBytes,
@@ -24,18 +22,11 @@ export const pushKeys = {
   devices: ["push", "devices"] as const,
 };
 
-/** The pretend browser of `?mock`. */
-const pretend: { permission: NotificationPermission; endpoint: string | null } = {
-  permission: "default",
-  endpoint: null,
-};
-
-// The sample data has its own, so it never marks a real device.
-const DEVICE_KEY = mock ? "showby.mock.pushDevice" : "showby.pushDevice";
+const DEVICE_KEY = "showby.pushDevice";
 /** The endpoint this page last registered, to compare with what the browser holds. */
-const ENDPOINT_KEY = mock ? "showby.mock.pushEndpoint" : "showby.pushEndpoint";
+const ENDPOINT_KEY = "showby.pushEndpoint";
 /** Set when the server found this device's subscription gone, until it is turned on again. */
-const LOST_KEY = mock ? "showby.mock.pushLost" : "showby.pushLost";
+const LOST_KEY = "showby.pushLost";
 
 /** The id the server gave this device's subscription, to mark it in the list. */
 export function thisDeviceId(): number | undefined {
@@ -123,18 +114,6 @@ function syncOnce(): Promise<void> {
 }
 
 async function facts(): Promise<PushFacts> {
-  if (mock) {
-    return {
-      secure: true,
-      serviceWorker: true,
-      pushManager: true,
-      notification: true,
-      ios: false,
-      standalone: true,
-      permission: pretend.permission,
-      subscribed: pretend.endpoint !== null,
-    };
-  }
   if (isSecureContext && typeof Notification !== "undefined") await syncOnce();
   return {
     secure: isSecureContext,
@@ -149,7 +128,6 @@ async function facts(): Promise<PushFacts> {
 }
 
 async function endpoint(): Promise<string | null> {
-  if (mock) return pretend.endpoint;
   return (await subscription())?.endpoint ?? null;
 }
 
@@ -172,9 +150,7 @@ function refresh() {
  */
 export async function turnOn(): Promise<PushDevice> {
   try {
-    const permission = mock
-      ? (pretend.permission = "granted")
-      : await Notification.requestPermission();
+    const permission = await Notification.requestPermission();
     if (permission !== "granted") {
       throw new ShowbyError(
         "forbidden",
@@ -183,17 +159,6 @@ export async function turnOn(): Promise<PushDevice> {
           : "Notifications were not allowed.",
         { hint: "Tap the button again to be asked once more." },
       );
-    }
-    if (mock) {
-      pretend.endpoint = `https://push.example/mock/${Math.random().toString(36).slice(2)}`;
-      const device = await client.subscribePush({
-        endpoint: pretend.endpoint,
-        keys: { p256dh: "mock", auth: "mock" },
-        label: label(),
-      });
-      rememberDevice({ id: device.id, endpoint: pretend.endpoint });
-      forgetLost();
-      return device;
     }
     const stalled = new Promise<never>((_, reject) => {
       const error = new ShowbyError("unreachable", "The page's service worker did not start.", {
@@ -239,8 +204,7 @@ export async function turnOff(): Promise<void> {
   try {
     const target = await endpoint();
     if (target) await client.unsubscribePush({ endpoint: target });
-    if (mock) pretend.endpoint = null;
-    else await (await subscription())?.unsubscribe();
+    await (await subscription())?.unsubscribe();
     rememberDevice(null);
     forgetLost();
   } finally {

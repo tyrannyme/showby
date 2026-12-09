@@ -1,18 +1,12 @@
-// Projects on the page: how an ask names its project, how the list of
-// projects is ordered and counted, and what to say when pause or focus keeps
-// the window empty. Pure, so it is tested without a browser.
+// Projects on the page: names, the list's order and counts, and what to say
+// when pause or focus keeps the window empty.
 import type { Ask, ProjectSummary, QueueView } from "@showby/protocol";
 
-/**
- * Where an ask comes from, as every command prints it: "<project>/<lane>".
- * The project "default" is shown too: a lane may hold a slash, so "ui/polish"
- * alone would read as project "ui", and held-lane patterns match the full pair.
- */
+/** "default" is shown too: a lane may hold a slash, so "ui/polish" alone would read as project "ui". */
 export function lanePath(ask: Pick<Ask, "project" | "lane">): string {
   return `${ask.project}/${ask.lane}`;
 }
 
-/** What the projects control says: the focused project, or "All projects". */
 export function focusLabel(focus: string | null | undefined): string {
   return focus ? focus : "All projects";
 }
@@ -24,10 +18,7 @@ export interface ProjectRow extends ProjectSummary {
   counts: string;
 }
 
-/**
- * The projects as the list shows them: the focused one first, then by name, so
- * a row does not move when it is paused or resumed. Each says what waits in it.
- */
+/** The focused one first, then by name, so a row does not move when it is paused or resumed. */
 export function shapeProjects(projects: readonly ProjectSummary[]): ProjectRow[] {
   const focus = projects.find((project) => project.focused)?.name ?? null;
   return projects
@@ -48,7 +39,6 @@ function projectCounts(project: Pick<ProjectSummary, "inWindow" | "open" | "held
   return parts.length > 0 ? parts.join(" · ") : "nothing waiting";
 }
 
-/** One way out of an empty window, in one tap. */
 export type WayOut =
   | { kind: "unfocus"; label: string }
   | { kind: "resume"; project: string; label: string }
@@ -62,11 +52,7 @@ export interface EmptyWords {
 
 const asks = (n: number) => (n === 1 ? "1 ask" : `${n} asks`);
 
-/**
- * What to say when nothing is in front. When the window is empty only because
- * asks wait in paused projects or outside the focus, say that, with the count
- * and the way out, instead of "nothing waits".
- */
+/** When asks wait only in paused projects or outside the focus, say so, with the way out. */
 export function emptyWords(
   view: Pick<QueueView, "window" | "paused" | "focus">,
   projects?: readonly Pick<ProjectSummary, "name" | "paused" | "open">[],
@@ -103,7 +89,6 @@ export function emptyWords(
   };
 }
 
-/** The line near "N waiting" while a focus is set. */
 export function focusLine(view: Pick<QueueView, "focus" | "paused">): string | null {
   if (!view.focus) return null;
   return view.paused > 0
@@ -111,10 +96,7 @@ export function focusLine(view: Pick<QueueView, "focus" | "paused">): string | n
     : `Only ${view.focus}.`;
 }
 
-/**
- * A record search on a phone: "game/ui-polish" is a project and a lane,
- * "game/" a project, anything else a thing.
- */
+/** "game/ui-polish" is a project and a lane, "game/" a project, anything else a thing. */
 export function searchFilter(value: string): { project?: string; lane?: string; thing?: string } {
   const text = value.trim();
   if (!text) return { project: undefined, lane: undefined, thing: undefined };
@@ -127,10 +109,9 @@ export function searchFilter(value: string): { project?: string; lane?: string; 
   };
 }
 
-/** Where a project's icon is, by name, from the projects list. */
+/** Each project's icon address, by name. */
 export type IconLookup = ReadonlyMap<string, string>;
 
-/** Each project that has an icon, by name, with its address. */
 export function iconLookup(
   projects: readonly Pick<ProjectSummary, "name" | "icon">[] | undefined,
 ): IconLookup {
@@ -139,18 +120,13 @@ export function iconLookup(
   return found;
 }
 
-/**
- * The letter on the neutral tile of a project with no icon: its first letter
- * or digit, upper case, so "game" is G and "3d-tools" is 3. A name with
- * neither, such as "_", shows its first character.
- */
+/** "game" is G, "3d-tools" is 3, and "_" is _. */
 export function projectInitial(name: string): string {
   const chars = Array.from(name.trim());
   const first = chars.find((char) => /[\p{L}\p{N}]/u.test(char)) ?? chars[0] ?? "?";
   return first.toLocaleUpperCase();
 }
 
-/** The command an agent runs to give a project its icon. */
 export function iconCommand(project: string): string {
   const quoted = /^[\w.@%+=:,/-]+$/.test(project) ? project : `'${project.replace(/'/g, `'\\''`)}'`;
   return `showby project icon <file> --project ${quoted}`;

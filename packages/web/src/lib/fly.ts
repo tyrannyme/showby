@@ -1,7 +1,6 @@
-// The full-size view grows from the picture's own place on the stage and goes
-// back to it (docs/architecture.md, "Motion"). The picture in the view is drawn
-// at its own size and placed by one transform from its top left corner
-// (zoom.ts), so its place on the stage is a transform too.
+// The full-size view grows from the picture's place on the stage and goes back
+// to it. The view places the picture by one transform (zoom.ts), so its place
+// on the stage is a transform too.
 import type { InputKind } from "./motion.ts";
 import { fitScale, type Size, type Transform } from "./zoom.ts";
 
@@ -39,11 +38,7 @@ export function transformCss(t: Transform): string {
   return `translate(${t.x}px, ${t.y}px) scale(${t.scale})`;
 }
 
-/**
- * A computed transform (`matrix(a, b, c, d, e, f)`) as the view's transform:
- * where a picture is right now, mid-animation, to carry on from. Null for
- * `none` or anything that is not a plain scale and move.
- */
+/** Where a picture is mid-animation; null for `none` or anything but a plain scale and move. */
 export function readMatrix(css: string): Transform | null {
   const match = /^matrix\(([^)]+)\)$/.exec(css.trim());
   if (!match) return null;

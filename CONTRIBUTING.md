@@ -32,6 +32,7 @@ cd showby
 bun install
 bun run dev            # runs showby serve from source
 bun run build          # builds the page only, into packages/web/dist
+bun run --filter @showby/web sample [remote|empty]   # serves it on sample data at :4747
 bun run build:binary   # builds the page, then the showby binaries
 ```
 

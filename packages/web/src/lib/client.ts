@@ -1,11 +1,9 @@
 // The page's one way to the data: the client every program uses, plus the feed
 // of events, woken by the /api/live socket (live.ts), which also carries this
-// page's "here" beats (presence.ts). `?mock[=remote|signed-out|empty]` runs the
-// page on sample data instead (mock.ts), for demos and screenshots.
+// page's "here" beats (presence.ts).
 import { createClient, PATHS, type ShowbyClient, type ShowbyEvent } from "@showby/protocol";
 import { createAccessWatch } from "./access.ts";
 import { type LivePhase, type LiveSignal, stepLive } from "./live.ts";
-import type { MockMode, MockShowby } from "./mock.ts";
 import {
   initialPresence,
   PRESENCE_LIMITS,
@@ -21,31 +19,8 @@ const presenceLimits: PresenceLimits = {
   idleMs: Number(import.meta.env.VITE_SHOWBY_IDLE_MS) || PRESENCE_LIMITS.idleMs,
 };
 
-const MOCK_MODES: readonly MockMode[] = ["open", "remote", "signed-out", "empty"];
-
-function mockMode(value: string | null): MockMode | null {
-  if (value === null) return null;
-  return MOCK_MODES.find((mode) => mode === value) ?? "open";
-}
-
-function wantsMock(): MockMode | null {
-  const param = new URLSearchParams(location.search).get("mock");
-  try {
-    if (param === "0") sessionStorage.removeItem("showby.mock");
-    else if (param !== null) sessionStorage.setItem("showby.mock", mockMode(param)!);
-    return mockMode(sessionStorage.getItem("showby.mock"));
-  } catch {
-    return mockMode(param);
-  }
-}
-
-const mode = wantsMock();
-export const mock: MockShowby | undefined = mode
-  ? (await import("./mock.ts")).createMockClient(Date.now(), mode)
-  : undefined;
-
-// Lets a demo or a test stage events, such as a replacement.
-if (mock) Object.assign(globalThis, { showbyMock: mock });
+/** Sample data is now a real Showby (packages/web/scripts/sample.ts). */
+export const mock = false;
 
 const signedOutListeners = new Set<() => void>();
 let signedOut = false;
@@ -85,12 +60,7 @@ const watched = async (input: RequestInfo | URL, init?: RequestInit) => {
   return response;
 };
 
-export const client: ShowbyClient =
-  mock?.client ??
-  createClient({
-    baseUrl: "",
-    fetch: watched as typeof fetch,
-  });
+export const client: ShowbyClient = createClient({ baseUrl: "", fetch: watched as typeof fetch });
 
 const listeners = new Set<(event: ShowbyEvent) => void>();
 const returns = new Set<() => void>();
@@ -256,7 +226,6 @@ function followVisibility() {
 
 /** Every new event from the feed. Returns unsubscribe. */
 export function onEvent(listener: (event: ShowbyEvent) => void): () => void {
-  if (mock) return mock.onEvent(listener);
   followVisibility();
   listeners.add(listener);
   connect();

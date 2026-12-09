@@ -1,7 +1,5 @@
-// The browser tab shows what waits: a dot on the icon and a count in the
-// title, "(3) Showby", from the same count as the app badge (badgeCount).
-// A dot, not a digit: a tab icon is drawn at 16 CSS pixels whatever sizes are
-// offered, where a digit is unreadable; the title says how many.
+// The browser tab shows what waits: a dot on the icon, since a tab icon is
+// drawn at 16 CSS pixels where a digit is unreadable, and "(3) Showby".
 
 export const TITLE = "Showby";
 
@@ -20,10 +18,7 @@ export function tabIcon(count: number | null): TabIcon {
 // The favicon, pixel-aligned on a 16 pixel grid (32 units to a pixel at 16 px).
 const ICON = `<rect width="512" height="512" fill="#181818"/><rect x="64" y="64" width="384" height="384" rx="64" fill="#f0b429"/><g fill="#181818"><rect x="160" y="128" width="64" height="64"/><rect x="224" y="128" width="64" height="224"/><rect x="160" y="320" width="192" height="64"/></g>`;
 
-/**
- * The dot: red, unlike the amber key or any tab strip, in a one pixel dark
- * ring, centred on a pixel corner so at 16 px it covers whole pixels.
- */
+/** Red, unlike the amber key; centred on a pixel corner so at 16 px it covers whole pixels. */
 export const DOT_COLOUR = "#ef4444";
 const DOT = `<circle cx="384" cy="128" r="128" fill="#181818"/><circle cx="384" cy="128" r="96" fill="${DOT_COLOUR}"/>`;
 

@@ -1,6 +1,5 @@
-// Wrappers that stand between the page and a plugin's code. Every call into a
-// plugin, and every callback a plugin hands the page, goes through one of
-// these, so a throw is reported instead of breaking the page.
+// Every call into a plugin, and every callback it hands the page, goes through
+// one of these, so a throw is reported instead of breaking the page.
 import type { Playback, Unmount } from "@showby/plugin";
 
 export type OnError = (error: unknown) => void;
@@ -15,10 +14,7 @@ export function attempt<T>(fn: () => T, onError: OnError): T | undefined {
   }
 }
 
-/**
- * Calls a plugin's mount function. Always returns an unmount that is safe to
- * call, at most once, even when mounting threw or returned nothing.
- */
+/** Always returns an unmount safe to call, at most once, even when mounting threw. */
 export function safeMount<C>(
   mount: (element: HTMLElement, context: C) => Unmount | void,
   element: HTMLElement,
@@ -44,11 +40,7 @@ export function guardListener<A extends unknown[]>(
   };
 }
 
-/**
- * Unsubscribe functions a plugin's mount has collected. The page calls
- * `release` after unmounting, so a plugin that forgets to unsubscribe, or
- * fails, stops hearing about the page.
- */
+/** Released after unmounting, so a plugin that forgets to unsubscribe stops hearing about the page. */
 export class Subscriptions {
   private offs = new Set<() => void>();
 
@@ -78,10 +70,7 @@ export function guardSubscribe<A extends unknown[]>(
   };
 }
 
-/**
- * The transport as a plugin sees it: the same state and actions, with every
- * listener and every member the plugin registers guarded.
- */
+/** The transport as a plugin sees it, with every listener and member it registers guarded. */
 export function guardPlayback(
   playback: Playback,
   onError: OnError,
@@ -142,10 +131,7 @@ export function describeError(error: unknown): string {
   }
 }
 
-/**
- * Builds a context and mounts a plugin part with it. The returned cleanup
- * unmounts the part and then drops every subscription it left behind.
- */
+/** The returned cleanup unmounts the part, then drops every subscription it left behind. */
 export function mountPart<C>(
   mount: (element: HTMLElement, context: C) => Unmount | void,
   element: HTMLElement,

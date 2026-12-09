@@ -5,10 +5,7 @@ import { choiceName } from "./keys.ts";
 import { lanePath } from "./projects.ts";
 import type { QueueScreen } from "./queue-view.ts";
 
-/**
- * Whether the backdrop may show: only when no ask is in front of the person.
- * The moment one is, the room is neutral again, so nothing colours a take.
- */
+/** The backdrop shows only when no ask is in front, so nothing colours a take. */
 export function emptyRoom(screen: Pick<QueueScreen, "current"> | null): boolean {
   return screen !== null && screen.current === null;
 }

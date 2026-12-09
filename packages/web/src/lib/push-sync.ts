@@ -8,11 +8,7 @@ export interface Held {
   keyMatches: boolean;
 }
 
-/**
- * What turning on does with what the browser holds: unsubscribe it and
- * subscribe again when it was made with another key or the server found it
- * gone; anything else is registered as it is.
- */
+/** Subscribe again when what the browser holds was made with another key or found gone. */
 export function turnOnPlan(
   held: Held | null,
   serverSaysGone: boolean,

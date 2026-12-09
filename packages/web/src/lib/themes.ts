@@ -1,6 +1,5 @@
-// Themes: a theme is a set of CSS custom properties. The built-in
-// themes live in styles.css; a custom theme's tokens are set inline on :root,
-// and whatever it leaves out falls back to the built-in theme of its scheme.
+// A custom theme's tokens are set inline on :root; whatever it leaves out falls
+// back to the built-in theme of its scheme in styles.css.
 import type { Settings, Theme } from "@showby/protocol";
 
 /** Every token a theme may set, without the leading "--". See THEMES.md. */
@@ -30,10 +29,7 @@ export const BUILTIN_THEMES: Theme[] = [
 
 const KNOWN = new Set<string>(THEME_TOKENS);
 
-/**
- * The tokens of a theme that the page uses, with safe values. Unknown names are
- * dropped, and so are values that could break out of a declaration.
- */
+/** Drops unknown names, and values that could break out of a declaration. */
 export function themeProperties(tokens: Record<string, string>): Record<string, string> {
   const properties: Record<string, string> = {};
   for (const [raw, value] of Object.entries(tokens)) {
@@ -78,10 +74,7 @@ export function applyTheme(root: ThemeRoot, theme: Theme) {
   }
 }
 
-/**
- * Read a theme the person pasted or uploaded: a Theme as JSON, a bare JSON
- * object of tokens, or CSS custom properties such as `--background: #111;`.
- */
+/** A Theme as JSON, a bare JSON object of tokens, or CSS such as `--background: #111;`. */
 export function parseThemeText(text: string): {
   tokens: Record<string, string>;
   name?: string;

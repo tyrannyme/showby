@@ -1,6 +1,5 @@
-// The page's side of the installed app: registering the service worker,
-// picking up a new build, the browser's install prompt, the app icon's badge,
-// and the facts the device rules (device.ts) decide from.
+// The page's side of the installed app: the service worker, new builds, the
+// install prompt, the app badge, and the facts device.ts decides from.
 import { useSyncExternalStore } from "react";
 import { navigate } from "wouter/use-browser-location";
 import { isIos } from "./device.ts";

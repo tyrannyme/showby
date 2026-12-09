@@ -65,10 +65,8 @@ export function useSize(ref: React.RefObject<HTMLElement | null>) {
 const KEYBOARD_PX = 120;
 
 /**
- * Follows the visual viewport into CSS: `--vv-height` and `--vv-top` size the
- * deck to what is visible, so a field above the keyboard never hides behind
- * it, and `data-keyboard` on <html> drops the home indicator's padding while
- * the keyboard covers it.
+ * `--vv-height` and `--vv-top` size the deck to what is visible above the
+ * keyboard; `data-keyboard` on <html> drops the home indicator's padding.
  */
 export function useVisualViewport(enabled: boolean) {
   useEffect(() => {

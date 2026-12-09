@@ -1,6 +1,5 @@
-// Signing in another device from this one (the panel with a QR code, a short
-// code and a link), and the words the Devices settings use for signed-in
-// devices, passkeys and tokens. Pure, so it is tested without a browser.
+// Signing in another device from this one, and the words Settings → Devices
+// uses for signed-in devices, passkeys and tokens.
 import { type MadeBy, PAIRING_MINUTES, type Pairing, type ShowbyEvent } from "@showby/protocol";
 
 export type PairingState =
@@ -81,15 +80,12 @@ export function qrPath(matrix: readonly (readonly boolean[])[], quiet = 4): stri
   return d;
 }
 
-// ---------------------------------------------------------------- devices and passkeys
-
 /** Where a device, passkey or token came from, and how many others end with it. */
 export interface Lineage {
   descendants?: number;
   madeBy?: MadeBy;
 }
 
-/** How many other devices and passkeys would end with this one; 0 when not known. */
 export function descendantsOf(row: Lineage): number {
   return row.descendants ?? 0;
 }
@@ -121,28 +117,21 @@ export function viaWords(via: string): string {
   return via;
 }
 
-/**
- * Whether a listed device is still signed in. A device that signed itself
- * out ("left") or went unused for 90 days ("lapsed") stays listed while
- * devices or passkeys made from it are live. Rows without the field are live.
- */
+/** Rows without the field are live. */
 export type RowState = "live" | "left" | "lapsed";
 
 export function stateOf(row: { state?: string }): RowState {
   return row.state === "left" || row.state === "lapsed" ? row.state : "live";
 }
 
-/** A few words for a device that is no longer signed in; null for a live one. */
 export function stateWords(state: RowState): string | null {
   if (state === "left") return "Signed out";
   if (state === "lapsed") return "Lapsed after 90 days unused";
   return null;
 }
 
-/** What is thrown out: a signed-in device, a passkey or a token. */
 export type ThrownKind = "device" | "passkey" | "token";
 
-/** How many live devices, passkeys and tokens sit below something, by kind. */
 export interface Below {
   devices: number;
   passkeys: number;
@@ -151,11 +140,7 @@ export interface Below {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/**
- * The others that go with something, in words: by kind when `below` adds up
- * to `n` ("2 other devices and 1 token"), otherwise all together ("3 other
- * devices, passkeys and tokens"). "other" goes on the thrown-out thing's own kind.
- */
+/** By kind when `below` adds up to `n` ("2 other devices and 1 token"), else all together. */
 function othersWords(n: number, what: ThrownKind, below?: Below, other = true): string {
   if (below && below.devices + below.passkeys + below.tokens === n) {
     const parts = (["device", "passkey", "token"] as const).flatMap((kind) => {
@@ -171,10 +156,7 @@ function othersWords(n: number, what: ThrownKind, below?: Below, other = true): 
   return n === 1 ? `1 ${word}device, passkey or token` : `${n} ${word}devices, passkeys and tokens`;
 }
 
-/**
- * The question asked before throwing out something that takes others with
- * it; null to do it at once. `takesThisDevice` says this device is among them.
- */
+/** Asked before throwing out something that takes others with it; null to do it at once. */
 export function endingQuestion(
   what: ThrownKind,
   row: Lineage & { state?: string },
@@ -193,11 +175,6 @@ export function endingQuestion(
   return `Revoke it? ${others} made with it will end too.${self}`;
 }
 
-/**
- * What a throw-out did, from the server's answer, in one line: "Signed out. 2
- * other devices and 1 token ended with it, and 1 plugin was switched off."
- * Zero counts are left unsaid.
- */
 export function throwOutWords(
   what: ThrownKind,
   { ended = 0, pluginsOff = 0 }: { ended?: number; pluginsOff?: number },
@@ -231,10 +208,7 @@ const rowsOf = (rows: Rows, kind: NodeKind) =>
 const madeFrom = (row: Linked, kind: NodeKind, id: number) =>
   row.madeBy?.kind === kind && row.madeBy.id === id;
 
-/**
- * True when throwing out `target` would end the device `current`: `target`
- * is `current` or is found walking up from `current` through what made it.
- */
+/** Whether throwing out `target` ends the device `current`, walking up what made it. */
 export function endsDevice(
   target: { kind: NodeKind; id: number },
   current: number | undefined,
@@ -252,11 +226,7 @@ export function endsDevice(
   return false;
 }
 
-/**
- * The live devices, passkeys and tokens listed below `target`, however deep,
- * through devices that left or lapsed, by kind. It reads only the lists the
- * page has, so it is used only when it agrees with the server's count.
- */
+/** It reads only the lists the page has, so it is used only when it agrees with the server's count. */
 export function belowOf(target: { kind: NodeKind; id: number }, rows: Rows): Below {
   const below: Below = { devices: 0, passkeys: 0, tokens: 0 };
   const seen = new Set<string>();
@@ -277,12 +247,7 @@ export function belowOf(target: { kind: NodeKind; id: number }, rows: Rows): Bel
   return below;
 }
 
-// ---------------------------------------------------------------- tokens and plugins
-
-/**
- * Who made a token or installed a plugin, after "made" or "installed":
- * "by Chrome on Android", "with the person token". Null when not known.
- */
+/** After "made" or "installed": "by Chrome on Android", "with the person token". */
 export function makerWords(made: unknown): string | null {
   if (!made || typeof made !== "object") return null;
   const madeBy = made as MadeBy;
@@ -297,22 +262,12 @@ export function makerWords(made: unknown): string | null {
   return `by ${label}`;
 }
 
-/**
- * The name of a device that was thrown out after installing or last changing
- * a plugin, or null. Only a device maker tells this apart: the server names
- * it and leaves out its state once it is thrown out.
- */
+/** The server names a thrown-out device maker and leaves out its state. */
 export function thrownOutMaker(made: unknown): string | null {
   const madeBy = made as MadeBy | undefined;
   return madeBy?.kind === "session" && madeBy.state === undefined ? named(madeBy) || null : null;
 }
 
-// ---------------------------------------------------------------- what a new device may do
-
-/**
- * The scopes to ask for a new device: the caller's own without `ask`,
- * and without `admin` unless the person lets it change settings too.
- */
 export function pairingScopes<S extends string>(
   scopes: readonly S[],
   changeSettings: boolean,
@@ -320,7 +275,6 @@ export function pairingScopes<S extends string>(
   return scopes.filter((scope) => scope !== "ask" && (changeSettings || scope !== "admin"));
 }
 
-/** Whether to offer "Let it change settings too": only a device with admin has it to give. */
 export function offersSettings(scopes: readonly string[]): boolean {
   return scopes.includes("admin");
 }
