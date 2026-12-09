@@ -1,4 +1,4 @@
-// Records the real page on its sample data (`?mock`) being answered, for the
+// Records the real page on a sample Showby being answered, for the
 // top of the site: at a desk, a line typed and a key pressed, then the next ask;
 // on a phone, a take tapped and an answer tapped, then the next ask. Each is
 // encoded as WebM (VP9) and as MP4 (H.264, for Safari), with a WebP poster.
@@ -29,7 +29,7 @@ async function type(page: Page, text: string): Promise<void> {
   }
 }
 
-await shoot(["ffmpeg", "magick"], async ({ open, work }) => {
+await shoot(["ffmpeg", "magick"], async ({ open, work, again }) => {
   /**
    * Records the screen while `act` runs, then encodes it at `width` pixels wide.
    * Chrome sends a frame only when the screen changes, so each frame is held
@@ -106,6 +106,8 @@ await shoot(["ffmpeg", "magick"], async ({ open, work }) => {
     await Bun.sleep(2100);
   });
   await phone.close();
+  // The phone answered the asks the desk answers.
+  await again();
 
   // A desk, at a size whose words stay legible when the hero shows it at about
   // 800 px: ask #142, a line typed, B with Alt to send it with Fractal, then the next ask.

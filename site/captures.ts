@@ -1,4 +1,4 @@
-// Captures the real page on its sample data (`?mock`) for the site, with
+// Captures the real page on a sample Showby for the site, with
 // headless Chrome, and encodes each capture as WebP (full and half size) with
 // a PNG fallback. Then renders the Open Graph card from the queue capture.
 //

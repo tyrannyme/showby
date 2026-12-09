@@ -1,21 +1,22 @@
-// Makes the README's pictures in docs/images from the real page on its sample
-// data (`?mock`), in headless Chrome, and the command-line picture from a real
-// session against a Showby run from source on a free port with its own state.
+// Makes the README's pictures in docs/images from the real page on a sample
+// Showby, in headless Chrome, and the command-line picture from a real session
+// against an empty Showby run from source.
 //
 //   bun run site/readme.ts
 //
 // Needs Chrome (or Chromium) and ImageMagick (`magick`). Nothing reads the
 // pictures but the README, so nothing else needs either.
+import { $ } from "bun";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { THEME_TOKENS } from "../packages/protocol/src/themes.ts";
+import { startShowby } from "../packages/web/scripts/sample.ts";
 import { root } from "./assets.ts";
 import type { Viewport } from "./cdp.ts";
 import {
   INTRO,
   box,
   click,
-  dist,
   frame,
   key,
   notNow,
@@ -39,6 +40,7 @@ const PHONE: Viewport = { width: 390, height: 844, scale: 2, mobile: true };
 const EDGE = "#7a7a7a";
 
 const SHOWBY = ["bun", "run", join(root, "apps", "cli", "src", "main.ts")];
+const sample = join(root, "packages", "web", "sample");
 /** The session shown, each command broken where a person would break it. */
 const SESSION = [
   [
@@ -57,9 +59,8 @@ const words = (lines: string[]) =>
     .map((word) => word.replace(/^"(.*)"$/, "$1"));
 
 /**
- * Runs the session against a Showby started from source in remote mode, on a
- * free port, with its state in a scratch folder and a person token made for
- * this run, and answers the ask between the commands as the page would, with
+ * Runs the session against a Showby in remote mode with its state in a scratch
+ * folder, and answers the ask between the commands as the page would, with
  * the answer operation. Returns what a terminal would show.
  */
 async function terminalSession(work: string): Promise<string> {
@@ -68,65 +69,42 @@ async function terminalSession(work: string): Promise<string> {
   // The sample clips, under the names the ask gives them.
   const clips = SESSION[0]![1]!.split(" ");
   clips.forEach((name, i) =>
-    copyFileSync(join(dist, "mock", `clip-${"abc"[i]}.webm`), join(folder, name)),
+    copyFileSync(join(sample, `clip-${"abc"[i]}.webm`), join(folder, name)),
   );
-  const token = crypto.randomUUID().replaceAll("-", "");
-  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
-  const url = `http://127.0.0.1:${probe.port}`;
-  probe.stop(true);
-  const env = { ...process.env, SHOWBY_HOME: join(work, "home"), SHOWBY_PERSON_TOKEN: token };
-  const server = Bun.spawn([...SHOWBY, "serve", "--remote", "--port", url.split(":")[2]!], {
-    cwd: folder,
-    env,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const showby = await startShowby(true);
   try {
-    for (const started = Date.now(); !(await fetch(url).catch(() => null))?.ok;) {
-      if (Date.now() - started > 20000) throw new Error("The local Showby did not start.");
-      await Bun.sleep(200);
-    }
-    const cli = (args: string[]) => {
-      const result = Bun.spawnSync([...SHOWBY, ...args], {
-        cwd: folder,
-        env: {
-          ...env,
-          SHOWBY_URL: url,
-          SHOWBY_TOKEN: token,
-          SHOWBY_PROJECT: "game",
-          SHOWBY_LANE: "ui-polish",
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+    const env = {
+      ...process.env,
+      SHOWBY_HOME: join(work, "home"),
+      SHOWBY_URL: showby.url,
+      SHOWBY_TOKEN: showby.token,
+      SHOWBY_PROJECT: "game",
+      SHOWBY_LANE: "ui-polish",
+    };
+    const cli = async (args: string[]) => {
+      const result = await $`${SHOWBY} ${args}`.cwd(folder).env(env).nothrow().quiet();
       if (result.exitCode !== 0)
         throw new Error(`showby ${args.join(" ")} failed:\n${result.stderr}`);
       return `${result.stdout}${result.stderr}`.trimEnd();
     };
     // Off screen: a first ask makes the project, which then gets its icon, so
     // the ask shown does not remind the agent to add one. It is withdrawn.
-    cli(["ask", "Is the icon set?", clips[0]!, "--thing", "icon-check"]);
-    cli(["project", "icon", join(dist, "mock", "icon-game.svg")]);
-    cli(["withdraw", "1"]);
+    await cli(["ask", "Is the icon set?", clips[0]!, "--thing", "icon-check"]);
+    await cli(["project", "icon", join(sample, "icon-game.svg")]);
+    await cli(["withdraw", "1"]);
 
     let shown = "";
     for (const [index, lines] of SESSION.entries()) {
-      shown += `$ showby ${lines.join(" \\\n    ")}\n${cli(words(lines))}\n`;
+      shown += `$ showby ${lines.join(" \\\n    ")}\n${await cli(words(lines))}\n`;
       if (index > 0) continue;
-      const answer = await fetch(`${url}/api/answer`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          id: Number(/ask (\d+)/.exec(shown)![1]),
-          verdict: { kind: "choice", choice: 1, text: "Calm, and it holds on the logo" },
-        }),
+      await showby.client.answer({
+        id: Number(/ask (\d+)/.exec(shown)![1]),
+        verdict: { kind: "choice", choice: 1, text: "Calm, and it holds on the logo" },
       });
-      if (!answer.ok) throw new Error(`The answer was refused: ${await answer.text()}`);
     }
     return shown.trimEnd();
   } finally {
-    server.kill();
-    await server.exited;
+    await showby.stop();
   }
 }
 
@@ -226,17 +204,17 @@ await shoot(["magick"], async ({ open, work }) => {
   await desk.close();
 
   // The second look.
-  const review = await open(DESK, "/review?mock");
+  const review = await open(DESK, "/review");
   await takeClips(review, 2);
   await frame(review);
   await save("second-look", await review.shot(), "webp");
   await review.close();
 
-  // Settings, Devices, signing in another device. The sample data makes the
-  // code and link in the page's own memory: no server ever held them, so they
-  // sign nothing in anywhere, and they are gone when the page closes.
-  const settings = await open({ ...DESK, height: 1400 }, "/settings?mock=remote");
-  await settings.until(`document.body.innerText.includes("Sign in another device")`);
+  // Settings, Devices, signing in another device. The code and link sign in
+  // only to the sample Showby, which is gone when the script ends.
+  const settings = await open({ ...DESK, height: 1400 }, "/settings", "remote");
+  // Pushes the button down once its devices arrive.
+  await settings.until(`document.body.innerText.includes("Devices with notifications")`);
   await click(settings, "Sign in another device", 1000);
   await settings.until(`document.querySelector("section svg, section canvas, section img")`);
   const devices = `[...document.querySelectorAll("section")].find((s) => s.innerText.startsWith("Devices"))`;
@@ -257,7 +235,7 @@ await shoot(["magick"], async ({ open, work }) => {
   await settings.close();
 
   // On a phone: the sign-in screen, then answering ask #142.
-  const signin = await open(PHONE, "/?mock=signed-out");
+  const signin = await open(PHONE, "/", "signed-out");
   await signin.until(`document.body.innerText.includes("Sign in with a passkey")`);
   await Bun.sleep(400);
   await save("phone-signin", await signin.shot(), "png", 4);

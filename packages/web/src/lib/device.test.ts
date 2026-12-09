@@ -166,7 +166,7 @@ describe("a push message becomes one notification", () => {
   });
 });
 
-test("the kept app shell holds the page and its built files, never the API, plugins or samples", () => {
+test("the kept app shell holds the page and its built files, never the API or plugins", () => {
   const built = [
     "index.html",
     "assets/index-BSa2-Fau.js",
@@ -174,7 +174,6 @@ test("the kept app shell holds the page and its built files, never the API, plug
     "assets/index-BSa2-Fau.js.map",
     "manifest.webmanifest",
     "icons/icon-192.png",
-    "mock/clip-a.webm",
     "api/queue",
     "/api/files/3/0",
     "plugins/gltf/index.js",

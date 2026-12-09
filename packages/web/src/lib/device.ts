@@ -215,13 +215,13 @@ export function neverCached(path: string): boolean {
 
 /**
  * The app shell to keep for offline use: the page and the built files it
- * needs, without the sample media of `?mock` or anything live.
+ * needs, without anything live.
  */
 export function precacheList(files: readonly string[]): string[] {
   const paths = new Set<string>(["/index.html"]);
   for (const file of files) {
     const path = `/${file.replace(/^\/+/, "")}`;
-    if (neverCached(path) || path.startsWith("/mock/") || path.endsWith(".map")) continue;
+    if (neverCached(path) || path.endsWith(".map")) continue;
     paths.add(path);
   }
   return [...paths].toSorted();

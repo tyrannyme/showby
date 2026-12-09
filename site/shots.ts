@@ -1,15 +1,15 @@
-// What the picture scripts share: the real page built and served on its
-// sample data, and the few moves that drive it. site/captures.ts makes the
-// site's stills, site/readme.ts the README's pictures and site/recording.ts the
-// hero recordings, all from the same page in headless Chrome.
+// What the picture scripts share: the real page built and served by a sample
+// Showby (packages/web/scripts/sample.ts), and the few moves that drive it.
+// site/captures.ts makes the site's stills, site/readme.ts the README's
+// pictures and site/recording.ts the hero recordings, all in headless Chrome.
 import { $ } from "bun";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startSample } from "../packages/web/scripts/sample.ts";
 import { FROM_APP, root } from "./assets.ts";
 import { launch, type Page, type Viewport } from "./cdp.ts";
 
-export const dist = join(root, "packages", "web", "dist");
 export const INTRO = "Which intro reads best";
 
 /** Runs a command, written as a Bun shell template, and throws with its error output if it fails. */
@@ -28,19 +28,21 @@ export async function run(
 }
 
 /**
- * Builds the page and serves it at `base`, starts Chrome, and runs `make` with
- * a way to open a page at a path and a scratch folder; then stops both and
- * removes the folder. The page is a single-page app: every path that is not a file gets
- * index.html. /site/ serves the site's folder, /work/ the scratch folder, and
- * the app's fonts and icon are at their site paths, for pages the scripts
- * render themselves, such as the Open Graph card.
+ * Builds the page, starts the sample Showby at `base` and Chrome, and runs
+ * `make` with a way to open a page at a path and a scratch folder; then stops
+ * them all and removes the folder. `as` "remote" opens a remote Showby signed
+ * in, and "signed-out" the same one signed out. `again` starts the sample over
+ * at the same address, so pages keep what they stored. /site/ serves the site's
+ * folder, /work/ the scratch folder, and the app's fonts and icon are at their
+ * site paths, for pages the scripts render themselves, such as the Open Graph card.
  */
 export async function shoot(
   tools: string[],
   make: (on: {
-    open: (viewport: Viewport, path?: string) => Promise<Page>;
+    open: (viewport: Viewport, path?: string, as?: "remote" | "signed-out") => Promise<Page>;
     base: string;
     work: string;
+    again: () => Promise<void>;
   }) => Promise<void>,
 ): Promise<void> {
   for (const tool of tools) {
@@ -48,33 +50,48 @@ export async function shoot(
   }
   const work = mkdtempSync(join(tmpdir(), "showby-pictures-"));
   await run`bun run --filter @showby/web build`;
-  const server = Bun.serve({
+  const files = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    async fetch(request) {
+    fetch(request) {
       const path = decodeURIComponent(new URL(request.url).pathname);
       if (path.includes("..")) return new Response("No.", { status: 400 });
-      if (path.startsWith("/site/"))
-        return new Response(Bun.file(join(import.meta.dir, path.slice(6))));
-      if (path.startsWith("/work/")) return new Response(Bun.file(join(work, path.slice(6))));
-      if (FROM_APP[path.slice(1)]) return new Response(Bun.file(FROM_APP[path.slice(1)]!));
-      const file = Bun.file(join(dist, path));
-      if (path !== "/" && (await file.exists())) return new Response(file);
-      return new Response(Bun.file(join(dist, "index.html")));
+      const file = path.startsWith("/site/")
+        ? join(import.meta.dir, path.slice(6))
+        : path.startsWith("/work/")
+          ? join(work, path.slice(6))
+          : FROM_APP[path.slice(1)];
+      return file ? new Response(Bun.file(file)) : new Response("Not here.", { status: 404 });
     },
   });
-  const base = `http://127.0.0.1:${server.port}`;
+  let local = await startSample();
+  let remote: ReturnType<typeof startSample> | undefined;
   const browser = await launch();
   try {
-    const open = async (viewport: Viewport, path = "/?mock") => {
+    const open = async (viewport: Viewport, path = "/", as?: "remote" | "signed-out") => {
       const page = await browser.open(viewport);
+      let base = local.url;
+      if (/^\/(site|work)\//.test(path)) base = files.url.origin;
+      else if (as) {
+        const { url, cookie } = await (remote ??= startSample("remote"));
+        const [name, value] = cookie!.split("=") as [string, string];
+        await page.send("Network.clearBrowserCookies");
+        if (as === "remote") await page.send("Network.setCookie", { name, value, url });
+        base = url;
+      }
       await page.goto(base + path);
       return page;
     };
-    await make({ open, base, work });
+    const again = async () => {
+      await local.stop();
+      local = await startSample("open", Number(new URL(local.url).port));
+    };
+    await make({ open, base: local.url, work, again });
   } finally {
     await browser.close();
-    server.stop(true);
+    files.stop(true);
+    await local.stop();
+    await (await remote)?.stop();
     rmSync(work, { recursive: true, force: true });
   }
 }
