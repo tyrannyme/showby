@@ -1,5 +1,3 @@
-// The queue: the first ask in the window at full size, the
-// rest of the window as a thin strip, and every answer by keyboard.
 import { ShowbyError, type Ask, type VerdictInput } from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
@@ -40,7 +38,7 @@ import {
   useFirstRunScreen,
 } from "@/components/this-device";
 import { FullView } from "@/components/full-view";
-import { useArriving, useKeys, useStage, type StageState } from "@/components/stage";
+import { useArriving, useKeys, useStage } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { followingAsk, warmAhead } from "@/lib/ahead";
 import { client, onEvent } from "@/lib/client";
@@ -76,24 +74,8 @@ import {
 /** How long the ask on screen has its files to itself before the next one's are fetched. */
 const AHEAD_MS = 300;
 
-type Notice = {
-  /** Grows with each line, so a later line changes only its words. */
-  id: number;
-  tone: NoticeTone;
-  text: string;
-  back?: number;
-  /** The ask it is about, answered or put back: the line waits for the ask that follows. */
-  after?: number;
-};
-
-/** Where the deck stands in the window, for its top bar. */
-interface Position {
-  index: number;
-  count: number;
-  waiting: number;
-  waitingTime: string;
-  onMove: (by: number) => void;
-}
+// `after` is the ask the line is about: the line waits for the ask that follows it.
+type Notice = { id: number; tone: NoticeTone; text: string; back?: number; after?: number };
 
 function verdictWords(ask: Ask, verdict: VerdictInput): string {
   const line = "text" in verdict && verdict.text ? `, “${verdict.text}”` : "";
@@ -132,15 +114,11 @@ export function QueuePage() {
   const drafts = useRef(new Map<number, string>());
   // How the last answer was given: after a click or a tap, the next ask's words come up in place.
   const arrival = useRef<{ from: number; by: InputKind } | null>(null);
-  // The empty room was on screen: an ask arriving into it comes up as a whole.
   const emptyShown = useRef(false);
 
-  const screen: QueueScreen | null = queue.data
-    ? shapeQueue(queue.data, focusId, lastIndex, outside)
-    : null;
+  const screen = queue.data ? shapeQueue(queue.data, focusId, lastIndex, outside) : null;
   const current = screen?.current ?? null;
 
-  // The menu names the ask on screen, and may ask for one brought back.
   const wanted = useDeckState().focus;
   useEffect(() => {
     if (wanted === null) return;
@@ -153,9 +131,6 @@ export function QueuePage() {
   }, [current?.id]);
   useEffect(() => () => setDeck({ onScreen: null }), []);
 
-  // the ask on screen was replaced. Say so and show its replacement. An
-  // agent sending a new version is news, not a failure; only an answer that
-  // could not be sent needs saying so.
   const handled = useRef(new Set<number>());
   const replaced = async (oldId: number, replacedBy?: number, answering = false) => {
     if (handled.current.has(oldId)) return;
@@ -175,8 +150,8 @@ export function QueuePage() {
     void queryClient.invalidateQueries({ queryKey: keys.queue });
   };
 
-  // The feed says so twice: the new ask names what it replaced, and the old
-  // one is marked superseded. Whichever is read first wins.
+  // The feed says it twice (the new ask names what it replaced; the old one is
+  // marked superseded): whichever is read first wins.
   const shown = useRef<number | undefined>(undefined);
   shown.current = current?.id;
   const replacedRef = useRef(replaced);
@@ -184,8 +159,7 @@ export function QueuePage() {
   useEffect(
     () =>
       onEvent((event) => {
-        // A pause or a focus decides what may be on screen: an ask kept from
-        // outside the window gives way, so a stale copy never shows.
+        // A pause or a focus decides what may be on screen: a stale copy never shows.
         if (event.type.startsWith("project.") || event.type === "focus.changed") {
           setOutside(null);
           return;
@@ -284,13 +258,6 @@ export function QueuePage() {
   if (queue.isError) return <Failed error={queue.error} />;
 
   if (deck && firstRun) return <FirstRunScreen />;
-  const along: Position = {
-    index: screen!.index,
-    count: screen!.strip.length,
-    waiting: screen!.counts.waiting,
-    waitingTime: screen!.counts.waitingTime,
-    onMove: move,
-  };
   // The line saying what just happened: at the top of the deck, at the top of the desk's column.
   const said = line.line && (
     <DeckNotice
@@ -314,54 +281,49 @@ export function QueuePage() {
     </DeckNotice>
   );
   const focusBar = <FocusBar focus={queue.data.focus} paused={queue.data.paused} />;
-  const deskTop = (
+  const deskTop = !deck && (
     <>
       {focusBar}
       {said}
     </>
   );
-  const ask = current && (
-    <AskScreen
-      key={current.id}
-      ask={current}
-      draft={drafts.current.get(current.id) ?? ""}
-      onDraft={(text) => drafts.current.set(current.id, text)}
-      onAnswer={(verdict) => answer(current, verdict)}
-      onMove={move}
-      along={along}
-      layout={layout}
-      arrivedBy={arrivedBy}
-      fromEmpty={fromEmpty}
-      top={deck ? undefined : deskTop}
-    />
-  );
-
-  if (deck) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        {said}
-        <PasskeyOffer deck />
-        <FirstRun deck />
-        {focusBar}
-        {ask ?? <DeckEmpty screen={screen!} />}
-      </div>
-    );
-  }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {ask ?? <DeckEmpty screen={screen!} desk={deskTop} />}
+      {deck && (
+        <>
+          {said}
+          <PasskeyOffer deck />
+          <FirstRun deck />
+          {focusBar}
+        </>
+      )}
+      {current ? (
+        <AskScreen
+          key={current.id}
+          ask={current}
+          draft={drafts.current.get(current.id) ?? ""}
+          onDraft={(text) => drafts.current.set(current.id, text)}
+          onAnswer={(verdict) => answer(current, verdict)}
+          onMove={move}
+          screen={screen!}
+          layout={layout}
+          arrivedBy={arrivedBy}
+          fromEmpty={fromEmpty}
+          top={deskTop}
+        />
+      ) : (
+        <DeckEmpty screen={screen!} desk={deskTop} />
+      )}
     </div>
   );
 }
 
-/** Take a way out of an empty window: lift the focus, resume, or open the projects. */
 async function takeWayOut(way: WayOut, openProjects: () => void) {
   if (way.kind === "unfocus") await changeProjects({ focus: null });
   else if (way.kind === "resume") await changeProjects({ resume: way.project });
   else openProjects();
 }
 
-/** Why nothing is in front, when pause or focus keeps it back. */
 function useEmptyWords(screen: QueueScreen) {
   const me = useMe();
   const watch = can(me.data?.scopes, "watch");
@@ -372,62 +334,26 @@ function useEmptyWords(screen: QueueScreen) {
   );
 }
 
-function AskScreen({
-  ask,
-  draft,
-  onDraft,
-  onAnswer,
-  onMove,
-  along,
-  layout,
-  arrivedBy,
-  fromEmpty,
-  top,
-}: {
-  ask: Ask;
-  draft: string;
-  onDraft: (text: string) => void;
-  onAnswer: (verdict: VerdictInput) => Promise<void>;
-  onMove: (by: number) => void;
-  /** Where this ask stands in the window. */
-  along: Position;
-  layout: LayoutMode;
-  /** How the answer before it was given: after a pointer, its words come up in place. */
-  arrivedBy?: InputKind;
-  /** It arrived into the empty room: the whole screen comes up. */
-  fromEmpty?: boolean;
-  /** The desk's column: the focus and the last thing said, under its top. */
-  top?: React.ReactNode;
-}) {
-  const sideways = layout === "deck-landscape";
+/** What both sets of answers work with: the ask, the line being written, and the ways to answer. */
+function useAnswers(
+  ask: Ask,
+  draft: string,
+  onDraft: (text: string) => void,
+  onAnswer: (verdict: VerdictInput) => Promise<void>,
+) {
   const stage = useStage(ask);
   const [text, setText] = useState(draft);
   const [typing, setTypingNow] = useState(false);
   // "Write a line" opened with a tap eases into a field; with "/", it is one at once.
   const typingBy = useChangedBy(typing);
-  const tapped = typing && typingBy !== "keyboard";
-  // How it came: decided once, as it arrives.
-  const [entry] = useState(() =>
-    fromEmpty ? "room" : arrivedBy && arrivedBy !== "keyboard" ? "pointer" : null,
-  );
-  // Into the empty room it comes the same way: its words and answers come up, the take is there at once.
-  const arriving = useArriving(entry !== null, motionMs(entry === "room" ? "slow" : "fast"));
   // Leaving the field waits a moment, so a tap on Send or "or with A" lands
   // before the buttons under the thumb change back.
-  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const setTyping = (next: boolean) => {
-    clearTimeout(leaving.current);
-    if (next) setTypingNow(true);
-    else leaving.current = setTimeout(() => setTypingNow(false), 150);
-  };
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(leaving.current), []);
   const [busy, setBusy] = useState(false);
   // The answer given looks pressed at once; the others dim only if it takes a while.
   const [pressed, setPressed] = useState<string | null>(null);
-  const waiting = useDelayed(busy);
   const input = useRef<HTMLTextAreaElement>(null);
-  const reported = useRef(new Set<number>());
-
   const submit = async (verdict: VerdictInput, which?: string) => {
     if (busy) return;
     setBusy(true);
@@ -440,13 +366,71 @@ function AskScreen({
     }
   };
   const line = text.trim() ? { text: text.trim() } : {};
-  const choose = (index: number) =>
-    void submit({ kind: "choice", choice: index, ...line }, `choice:${index}`);
-  const none = () => void submit({ kind: "none", ...line }, "none");
-  const notNow = () => void submit({ kind: "not_now" }, "notNow");
-  const sendText = () => {
-    if (text.trim()) void submit({ kind: "text", text: text.trim() }, "text");
+  return {
+    ask,
+    stage,
+    input,
+    text,
+    busy,
+    pressed,
+    typing,
+    submit,
+    waiting: useDelayed(busy),
+    tapped: typing && typingBy !== "keyboard",
+    setTyping: (next: boolean) => {
+      clearTimeout(leaving.current);
+      if (next) setTypingNow(true);
+      else leaving.current = setTimeout(() => setTypingNow(false), 150);
+    },
+    onText: (value: string) => {
+      setText(value);
+      onDraft(value);
+    },
+    choose: (index: number) =>
+      void submit({ kind: "choice", choice: index, ...line }, `choice:${index}`),
+    none: () => void submit({ kind: "none", ...line }, "none"),
+    notNow: () => void submit({ kind: "not_now" }, "notNow"),
+    sendText: () => {
+      if (text.trim()) void submit({ kind: "text", text: text.trim() }, "text");
+    },
   };
+}
+type Answers = ReturnType<typeof useAnswers>;
+
+function AskScreen({
+  ask,
+  draft,
+  onDraft,
+  onAnswer,
+  onMove,
+  screen,
+  layout,
+  arrivedBy,
+  fromEmpty,
+  top,
+}: {
+  ask: Ask;
+  draft: string;
+  onDraft: (text: string) => void;
+  onAnswer: (verdict: VerdictInput) => Promise<void>;
+  onMove: (by: number) => void;
+  screen: QueueScreen;
+  layout: LayoutMode;
+  /** How the answer before it was given: after a pointer, its words come up in place. */
+  arrivedBy?: InputKind;
+  /** It arrived into the empty room: the whole screen comes up. */
+  fromEmpty: boolean;
+  /** The desk's column: the focus and the last thing said, under its top. */
+  top: React.ReactNode;
+}) {
+  const a = useAnswers(ask, draft, onDraft, onAnswer);
+  const { stage, input, text, choose, none, notNow } = a;
+  // How it came: decided once, as it arrives.
+  const [entry] = useState(() =>
+    fromEmpty ? "room" : arrivedBy && arrivedBy !== "keyboard" ? "pointer" : null,
+  );
+  const arriving = useArriving(entry !== null, motionMs(entry === "room" ? "slow" : "fast"));
+  const reported = useRef(new Set<number>());
 
   useKeys((event, inText) => {
     if (event.repeat && event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -470,7 +454,7 @@ function AskScreen({
       case "text":
         return input.current?.focus();
       case "submitText":
-        return sendText();
+        return a.sendText();
       case "blur":
         return input.current?.blur();
       case "move":
@@ -489,29 +473,6 @@ function AskScreen({
       .setDuration({ id: ask.id, index, duration: seconds })
       .then(() => queryClient.invalidateQueries({ queryKey: keys.queue }))
       .catch(() => {});
-  };
-
-  const onText = (value: string) => {
-    setText(value);
-    onDraft(value);
-  };
-  const a: Answers = {
-    ask,
-    stage,
-    input,
-    text,
-    onText,
-    choose,
-    none,
-    notNow,
-    sendText,
-    submit,
-    busy,
-    waiting,
-    pressed,
-    typing,
-    tapped,
-    setTyping,
   };
 
   return (
@@ -537,21 +498,19 @@ function AskScreen({
       >
         {layout !== "desk" ? (
           <DeckAsk
-            ask={ask}
-            stage={stage}
-            along={along}
-            sideways={sideways}
+            a={a}
+            screen={screen}
+            onMove={onMove}
+            sideways={layout === "deck-landscape"}
             onDuration={onDuration}
-            answers={<DeckAnswers a={a} compact={sideways} />}
-            typing={typing}
           />
         ) : (
           <DeskFrame
             take={<DeskTake stage={stage} onDuration={onDuration} />}
             column={
               <>
-                <ColumnTop right={`${along.waiting} waiting`}>
-                  <Along tight index={along.index} count={along.count} onMove={along.onMove} />
+                <ColumnTop right={`${screen.counts.waiting} waiting`}>
+                  <Along tight index={screen.index} count={screen.strip.length} onMove={onMove} />
                 </ColumnTop>
                 {top}
                 <div className="arrive min-h-0 flex-1 overflow-y-auto">
@@ -569,29 +528,6 @@ function AskScreen({
       </div>
     </>
   );
-}
-
-/** What both sets of answers work with: the ask, the line being written, and the ways to answer. */
-interface Answers {
-  ask: Ask;
-  stage: StageState;
-  input: React.RefObject<HTMLTextAreaElement | null>;
-  text: string;
-  onText: (text: string) => void;
-  choose: (index: number) => void;
-  none: () => void;
-  notNow: () => void;
-  sendText: () => void;
-  submit: (verdict: VerdictInput) => Promise<void>;
-  busy: boolean;
-  /** The answer has been travelling a while (useDelayed): the others dim. */
-  waiting: boolean;
-  /** Which answer was given: "choice:0", "none", "notNow" or "text". */
-  pressed: string | null;
-  typing: boolean;
-  /** The field was opened with a tap, not with "/". */
-  tapped: boolean;
-  setTyping: (typing: boolean) => void;
 }
 
 /**
@@ -812,30 +748,27 @@ function DeskAnswers({ a }: { a: Answers }) {
 
 /** One ask on the deck: the take on top, the question, the answers under the thumb. */
 function DeckAsk({
-  ask,
-  stage,
-  along,
+  a,
+  screen,
+  onMove,
   sideways,
   onDuration,
-  answers,
-  typing,
 }: {
-  ask: Ask;
-  stage: StageState;
-  along: Position;
+  a: Answers;
+  screen: QueueScreen;
+  onMove: (by: number) => void;
   sideways: boolean;
   onDuration: (index: number, seconds: number) => void;
-  answers: React.ReactNode;
-  typing: boolean;
 }) {
+  const { ask, stage, typing } = a;
   const root = useRef<HTMLDivElement>(null);
   const room = useSize(root);
   const panel = useRef<HTMLDivElement>(null);
   const panelSize = useSize(panel);
-  const position = <Along index={along.index} count={along.count} onMove={along.onMove} />;
+  const position = <Along index={screen.index} count={screen.strip.length} onMove={onMove} />;
   const foot = (
     <div ref={panel} className="arrive shrink-0">
-      {answers}
+      <DeckAnswers a={a} compact={sideways} />
     </div>
   );
 
@@ -882,8 +815,12 @@ function DeckAsk({
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
       <DeckTop>
         {position}
-        {along.waiting > 0 && (
-          <TopCount n={along.waiting} words="more waiting" more={along.waitingTime} />
+        {screen.counts.waiting > 0 && (
+          <TopCount
+            n={screen.counts.waiting}
+            words="more waiting"
+            more={screen.counts.waitingTime}
+          />
         )}
       </DeckTop>
       <DeckStage
@@ -1076,7 +1013,7 @@ function DeckAnswers({ a, compact }: { a: Answers; compact: boolean }) {
 const PEEK = 76;
 
 /** Nothing in front: the person's own backdrop and words, and the lists beside them. */
-function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNode }) {
+function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNode }) {
   const me = useMe();
   const review = can(me.data?.scopes, "review");
   const watch = can(me.data?.scopes, "watch");
@@ -1175,11 +1112,11 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk?: React.ReactNo
             "border-t border-line",
         )}
       >
-        <LastAnswers deck={desk === undefined} />
+        <LastAnswers deck={!desk} />
       </div>
     </>
   );
-  if (desk !== undefined) {
+  if (desk) {
     // The desk: the backdrop and words where a take would be; the column holds
     // the notices that no longer sit above a take, and the lists.
     return (
