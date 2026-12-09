@@ -82,13 +82,7 @@ async function terminalSession(work: string): Promise<string> {
     stderr: "pipe",
   });
   try {
-    const started = Date.now();
-    while (
-      !(await fetch(url).then(
-        (r) => r.ok,
-        () => false,
-      ))
-    ) {
+    for (const started = Date.now(); !(await fetch(url).catch(() => null))?.ok;) {
       if (Date.now() - started > 20000) throw new Error("The local Showby did not start.");
       await Bun.sleep(200);
     }

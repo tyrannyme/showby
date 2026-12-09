@@ -184,9 +184,7 @@ main > section {
 }
 
 /* The top says what Showby does for you, shows the real page doing it, and
-   offers one thing to do: copy the line for your agent. The line for agents
-   stays first in the source, so a fetcher meets it early, and sits quietly
-   at the foot of the hero. */
+   offers one thing to do: copy the line for your agent. */
 main > .hero {
   margin-top: 40px;
   display: flex;
@@ -325,7 +323,8 @@ main > .hero {
   color: var(--soft);
 }
 
-/* The line for agents: first in the source, last on screen. */
+/* The line for agents: first in the source, so a fetcher meets it early, and
+   last on screen. */
 .agents {
   order: 99;
   margin: 40px 0 0;
@@ -498,8 +497,7 @@ section > h2 {
   background: var(--raised);
 }
 
-/* Set it up: the install commands, then the guide rendered from SETUP.md, the
-   same text as /setup.md. */
+/* Set it up: the install commands, then the guide rendered from SETUP.md. */
 .setup .source {
   color: var(--dim);
   font-size: 0.875rem;
