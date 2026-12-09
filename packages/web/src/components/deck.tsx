@@ -720,7 +720,7 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
   if (watch) add("/record", <RotateCcwClock />, "Record");
   for (const page of pages) add(`/p/${page.id}`, <FileText />, page.name);
   if (watch || answer || review) add("/settings", <Settings />, "Settings");
-  return places;
+  return { places, view, answer, review, watch };
 }
 
 export function useMenuNotice(): boolean {
@@ -746,16 +746,11 @@ export function MenuSheet({
   const [location, navigate] = useLocation();
   const updated = useUpdateReady();
   const [putBack, setPutBack] = useState(false);
-  const answer = can(me.scopes, "answer");
-  const review = can(me.scopes, "review");
-  const watch = can(me.scopes, "watch");
-  const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
-  const places = usePlaces(me, pages);
+  const { places, view, answer, review, watch } = usePlaces(me, pages);
   const close = () => {
     setDeck({ menu: false });
     setPutBack(false);
   };
-  const view = queue.data;
 
   // "-" opens the menu on the desk, wherever the page is; inside, it closes it.
   useKeys((event, inText) => {

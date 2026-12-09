@@ -1,5 +1,5 @@
 import { Collapsible } from "@base-ui/react/collapsible";
-import { type Me, ShowbyError } from "@showby/protocol";
+import { ShowbyError } from "@showby/protocol";
 import { cn } from "cn";
 import { Check, ChevronDown, ClipboardPaste, Fingerprint } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -34,98 +34,6 @@ function Logo() {
       height={64}
       className="size-16 rounded-[14px] outline-1 outline-line"
     />
-  );
-}
-
-function TokenFold({ deck, onDone }: { deck: boolean; onDone: (me: Me) => void }) {
-  const [open, setOpen] = useState(false);
-  const [token, setToken] = useState("");
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  const canPaste = typeof navigator.clipboard?.readText === "function";
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!token.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      onDone(await client.signIn(token.trim(), thisDeviceLabel()));
-    } catch (problem) {
-      setError(problem);
-    } finally {
-      setBusy(false);
-    }
-  };
-  // A token is long: it is pasted, not typed.
-  const paste = async () => {
-    try {
-      const text = (await navigator.clipboard.readText()).trim();
-      if (text) setToken(text);
-    } catch {
-      // Refused: the field still takes a long press and paste.
-    }
-    field.current?.focus();
-  };
-  return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} className="flex flex-col">
-      {!open && (
-        <Collapsible.Trigger
-          className={cn(
-            "flex items-center gap-1.5 self-start text-dim hover:text-foreground",
-            deck ? "min-h-11 text-[15px]" : "text-sm",
-          )}
-        >
-          <ChevronDown className="size-4" />
-          Use a token instead
-        </Collapsible.Trigger>
-      )}
-      <Collapsible.Panel className="fold">
-        <form className="flex flex-col gap-2" onSubmit={submit}>
-          <p className={cn("text-dim", deck ? "text-[13px] leading-normal" : "text-xs")}>
-            Paste the person token, or one made with{" "}
-            <code className="font-mono text-foreground">showby token new</code>.
-          </p>
-          <div
-            className={cn(
-              "flex items-center gap-2 rounded-lg border border-line bg-raised pr-1.5 pl-3.5 focus-within:border-key",
-              deck ? "min-h-[52px]" : "min-h-11",
-            )}
-          >
-            <input
-              ref={field}
-              type="password"
-              autoFocus
-              autoComplete="current-password"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              placeholder="sby_…"
-              aria-label="Token"
-              className="h-11 min-w-0 flex-1 bg-transparent font-mono text-base outline-none placeholder:text-dim"
-            />
-            {canPaste && (
-              <button
-                type="button"
-                onClick={paste}
-                className="flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm text-foreground"
-              >
-                <ClipboardPaste className="size-4" />
-                Paste
-              </button>
-            )}
-          </div>
-          <Button
-            type="submit"
-            variant="outline"
-            className={cn("rounded-lg bg-raised", deck ? "h-[52px] text-base" : "h-11")}
-            disabled={busy || !token.trim()}
-          >
-            {busy ? "Signing in…" : "Sign in with the token"}
-          </Button>
-          <Problem error={error} className="error-in text-sm" />
-        </form>
-      </Collapsible.Panel>
-    </Collapsible.Root>
   );
 }
 
@@ -185,6 +93,35 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
     }
   };
 
+  const [fold, setFold] = useState(false);
+  const [token, setToken] = useState("");
+  const [tokenError, setTokenError] = useState<unknown>(null);
+  const [tokenBusy, setTokenBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const canPaste = typeof navigator.clipboard?.readText === "function";
+  const submitToken = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!token.trim()) return;
+    setTokenBusy(true);
+    setTokenError(null);
+    try {
+      signedIn(await client.signIn(token.trim(), thisDeviceLabel()), "token");
+    } catch (failed) {
+      setTokenError(failed);
+    } finally {
+      setTokenBusy(false);
+    }
+  };
+  // A token is long: it is pasted, not typed.
+  const paste = async () => {
+    try {
+      const pasted = (await navigator.clipboard.readText()).trim();
+      if (pasted) setToken(pasted);
+    } catch {
+      // Refused: the field still takes a long press and paste.
+    }
+    field.current?.focus();
+  };
   const body = (
     <>
       {signedOut && (
@@ -265,7 +202,64 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
         </p>
       )}
       <div className="border-t border-line pt-3">
-        <TokenFold deck={deck} onDone={(me) => signedIn(me, "token")} />
+        <Collapsible.Root open={fold} onOpenChange={setFold} className="flex flex-col">
+          {!fold && (
+            <Collapsible.Trigger
+              className={cn(
+                "flex items-center gap-1.5 self-start text-dim hover:text-foreground",
+                deck ? "min-h-11 text-[15px]" : "text-sm",
+              )}
+            >
+              <ChevronDown className="size-4" />
+              Use a token instead
+            </Collapsible.Trigger>
+          )}
+          <Collapsible.Panel className="fold">
+            <form className="flex flex-col gap-2" onSubmit={submitToken}>
+              <p className={cn("text-dim", deck ? "text-[13px] leading-normal" : "text-xs")}>
+                Paste the person token, or one made with{" "}
+                <code className="font-mono text-foreground">showby token new</code>.
+              </p>
+              <div
+                className={cn(
+                  "flex items-center gap-2 rounded-lg border border-line bg-raised pr-1.5 pl-3.5 focus-within:border-key",
+                  deck ? "min-h-[52px]" : "min-h-11",
+                )}
+              >
+                <input
+                  ref={field}
+                  type="password"
+                  autoFocus
+                  autoComplete="current-password"
+                  value={token}
+                  onChange={(event) => setToken(event.target.value)}
+                  placeholder="sby_…"
+                  aria-label="Token"
+                  className="h-11 min-w-0 flex-1 bg-transparent font-mono text-base outline-none placeholder:text-dim"
+                />
+                {canPaste && (
+                  <button
+                    type="button"
+                    onClick={paste}
+                    className="flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm text-foreground"
+                  >
+                    <ClipboardPaste className="size-4" />
+                    Paste
+                  </button>
+                )}
+              </div>
+              <Button
+                type="submit"
+                variant="outline"
+                className={cn("rounded-lg bg-raised", deck ? "h-[52px] text-base" : "h-11")}
+                disabled={tokenBusy || !token.trim()}
+              >
+                {tokenBusy ? "Signing in…" : "Sign in with the token"}
+              </Button>
+              <Problem error={tokenError} className="error-in text-sm" />
+            </form>
+          </Collapsible.Panel>
+        </Collapsible.Root>
       </div>
     </>
   );

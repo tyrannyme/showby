@@ -4,7 +4,7 @@ import { Link } from "wouter";
 import { MenuButton, useMenuNotice, usePlaces } from "./deck";
 
 export function Rail({ me, pages }: { me: Me; pages: { id: string; name: string }[] }) {
-  const places = usePlaces(me, pages);
+  const { places } = usePlaces(me, pages);
   const notice = useMenuNotice();
   return (
     <div className="flex w-16 shrink-0 flex-col border-r border-line bg-surface 2xl:w-52">
