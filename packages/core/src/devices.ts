@@ -723,8 +723,9 @@ export function createDevices(deps: DeviceDeps) {
         });
       }
       const parent = parentOf(actor);
-      // Refuse now rather than hand out a pairing that cannot be redeemed.
-      checkRoom(parent, "session", now);
+      // Refuse now rather than hand out a pairing that cannot be redeemed. The person and a
+      // passkey always have room, made only when the link is used, so offering one ends nothing.
+      if (!renews(parent)) checkRoom(parent, "session", now);
       // A maker's new pairing replaces its own unused one; another maker's is never touched.
       sql.run("DELETE FROM pairings WHERE parent = ? OR expires_at <= ?", parent, now);
       if (countOf("SELECT COUNT(*) AS n FROM pairings") >= MAX_PAIRINGS) {
