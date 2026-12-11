@@ -432,7 +432,7 @@ class Link {
       const { letters } = await this.client(at.token).inbox(
         wait === undefined ? where : { ...where, wait },
       );
-      this.deliver(letters);
+      this.deliver(letters, at.token);
       return true;
     } catch (error) {
       const lane = `${at.project}/${at.lane}`;
@@ -445,10 +445,11 @@ class Link {
     }
   }
 
-  private deliver(letters: Letter[]): void {
+  private deliver(letters: Letter[], token?: string): void {
     if (letters.length === 0) return;
     for (const stored of this.w.waitingFor(this.server)) {
       if (stored.wake.letter) continue; // a retry, run by the scan when due
+      if (stored.wake.token !== token) continue;
       const letter = letters.find((each) => each.askId === stored.wake.askId);
       if (letter) this.w.start(stored, letter);
     }

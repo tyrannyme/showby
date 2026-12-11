@@ -229,6 +229,27 @@ describe("waker", () => {
     }
   });
 
+  test("a valid token cannot wake a revoked agent in the same lane", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake({ askId: 1, token: "revoked" }));
+    addWake(stateDir, wake({ askId: 2, token: "valid" }));
+    const ran: number[] = [];
+    await runWaker({
+      stateDir,
+      once: true,
+      clientFor: (_, token) =>
+        fakeClient({
+          inbox: () => {
+            if (token === "revoked") throw new ShowbyError("unauthorized", "Token revoked.");
+            return { letters: [1, 2].map((askId) => makeLetter({ id: askId, askId })) };
+          },
+        }),
+      exec: async (w) => (ran.push(w.askId), 0),
+    });
+    expect(ran).toEqual([2]);
+    expect(listWaiting(stateDir).map((s) => s.wake.askId)).toEqual([1]);
+  });
+
   test("a lane its token may not read is said to be refused, not unreachable", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake({ token: "other" }));
