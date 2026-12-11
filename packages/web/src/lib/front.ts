@@ -1,0 +1,72 @@
+// What the queue page does when the ask in front changes, and what it says about it.
+import type { Ask } from "@showby/protocol";
+import type { KeyAction } from "./keys.ts";
+
+/** Long enough for keys already on their way to land on nothing. */
+export const QUIET_MS = 500;
+
+/**
+ * The ask the page last left on purpose: the person answered it or moved off
+ * it, or the page brought up its new version.
+ */
+export type Cause = { from: number; by: "person" | "page" } | null;
+
+export interface FrontChange {
+  from: number | null;
+  to: number | null;
+  cause: Cause;
+  /** The line of the ask that left had focus. */
+  typing: boolean;
+}
+
+export interface AfterChange {
+  /** The next ask's line takes the focus, so typing goes on as typing. */
+  keepLine: boolean;
+  /** For QUIET_MS the keys that answer do nothing: they were meant for the ask that left. */
+  quiet: boolean;
+  /** Look at the ask that left and say what happened to it. */
+  explain: boolean;
+}
+
+/** Null when nothing left, or the person made it leave. */
+export function afterChange(change: FrontChange): AfterChange | null {
+  const { from, to, cause } = change;
+  if (from === null || from === to) return null;
+  if (cause?.from === from && cause.by === "person") return null;
+  return {
+    keepLine: change.typing && to !== null,
+    quiet: true,
+    explain: cause?.from !== from,
+  };
+}
+
+/** The keys that give an answer, as against those that look, play or move. */
+export function answers(action: KeyAction): boolean {
+  const { type } = action;
+  return type === "choice" || type === "none" || type === "notNow" || type === "submitText";
+}
+
+/** What happened to an ask that left the front without the person; null when its new version says it. */
+export function goneWords(ask: Pick<Ask, "id" | "state" | "place">): string | null {
+  const id = `#${ask.id}`;
+  if (ask.state === "superseded") return null;
+  if (ask.state === "withdrawn") return `${id} was withdrawn.`;
+  if (ask.state === "answered") return `${id} was answered elsewhere.`;
+  if (ask.state !== "open") return `${id} left the queue.`;
+  if (ask.place === "snoozed") return `${id} was put back elsewhere.`;
+  if (ask.place === "paused") return `${id} is held back by a pause or a focus.`;
+  if (ask.place === "queued") return `${id} went back to the queue.`;
+  return null;
+}
+
+/** An answer that failed: whether it is worth pressing again, or why it no longer can be. */
+export function notSentWords(
+  id: number,
+  reason: string,
+  now?: Pick<Ask, "id" | "state" | "place">,
+): string {
+  if (now?.state === "answered") return `#${id} was already answered.`;
+  const gone = now && now.state !== "open" ? goneWords(now) : null;
+  if (gone) return gone;
+  return `Your answer to #${id} was not sent. Press it again. ${reason}`;
+}

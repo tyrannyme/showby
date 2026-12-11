@@ -1,0 +1,24 @@
+import { expect, test } from "bun:test";
+import { carryDraft, draftOf, dropDraft, keepDraft } from "./drafts.ts";
+
+test("a draft is kept by ask, and dropped when emptied or answered", () => {
+  expect(draftOf(1)).toBe("");
+  keepDraft(1, "make it calmer");
+  expect(draftOf(1)).toBe("make it calmer");
+  keepDraft(1, "");
+  expect(draftOf(1)).toBe("");
+  keepDraft(2, "warmer");
+  dropDraft(2);
+  expect(draftOf(2)).toBe("");
+});
+
+test("a new version takes the old draft, unless it has its own", () => {
+  keepDraft(10, "make it");
+  carryDraft(10, 11);
+  expect(draftOf(11)).toBe("make it");
+  keepDraft(12, "mine");
+  carryDraft(10, 12);
+  expect(draftOf(12)).toBe("mine");
+  carryDraft(99, 13);
+  expect(draftOf(13)).toBe("");
+});
