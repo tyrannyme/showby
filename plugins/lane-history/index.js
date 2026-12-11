@@ -56,6 +56,22 @@ export function sameLane(event, ask) {
 }
 
 /**
+ * The asks (not fyis) the same lane sent before this one, newest first.
+ * @param {Pick<import("@showby/plugin").PanelContext["client"], "listAsks">} client
+ * @param {import("@showby/plugin").Ask} ask
+ */
+export async function earlierAsks(client, ask) {
+  const { asks } = await client.listAsks({
+    project: ask.project,
+    lane: ask.lane,
+    kind: "ask",
+    before: ask.id,
+    limit: SHOW,
+  });
+  return asks;
+}
+
+/**
  * @template {keyof HTMLElementTagNameMap} K
  * @param {K} tag
  * @param {string} [className]
@@ -89,16 +105,11 @@ export default {
       /** @type {ReturnType<typeof setTimeout> | undefined} */
       let timer;
 
-      async function load() {
+      const load = async () => {
         try {
-          const { asks } = await client.listAsks({
-            project: ask?.project,
-            lane: ask?.lane,
-            limit: SHOW + 1,
-          });
+          const earlier = await earlierAsks(client, ask);
           if (!alive) return;
-          const earlier = asks.filter((a) => a.id !== ask?.id).slice(0, SHOW);
-          if (earlier.length === 0) return say("Nothing else from this lane yet.");
+          if (earlier.length === 0) return say("No earlier asks in this lane.");
           root.replaceChildren(style, title, list);
           list.replaceChildren(
             ...earlier.map((a) => {
@@ -122,7 +133,7 @@ export default {
         } catch {
           if (alive) say("The lane's history could not be loaded.");
         }
-      }
+      };
 
       void load();
       const stop = context.onEvent((event) => {

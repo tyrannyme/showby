@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { moduleProblems, toPluginModule } from "../packages/plugin/src/index.ts";
 import { PluginManifest } from "../packages/protocol/src/model.ts";
-import { outcome, sameLane } from "./lane-history/index.js";
+import { earlierAsks, outcome, sameLane } from "./lane-history/index.js";
 import { loopSeek, clock } from "./loop/index.js";
+import { readStart } from "./markdown/index.js";
 import { inline, parse, safeHref } from "./markdown/parse.js";
+import { shiftScore } from "./rating/index.js";
 
 const ids = readdirSync(import.meta.dir, { withFileTypes: true })
   .filter((d) => d.isDirectory() && d.name !== "examples" && d.name !== "node_modules")
@@ -148,6 +150,101 @@ describe("markdown", () => {
   });
 });
 
+describe("markdown on long or unclosed text", () => {
+  // Each of these took seconds to minutes when every unclosed "*", "_" or "["
+  // searched to the end of its paragraph.
+  const globs = "files matching *.ts and *.js were skipped ";
+  const cases: [string, string][] = [
+    ["globs in one 200 KB paragraph", globs.repeat(200_000 / globs.length)],
+    ["unclosed ** in 200 KB", "**a ".repeat(50_000)],
+    ["unclosed ![ in 200 KB", "![".repeat(100_000)],
+    ["unclosed _ in 200 KB", "_a ".repeat(66_000)],
+    ["globs in one 2 MB paragraph", globs.repeat(2_000_000 / globs.length)],
+    [
+      "backtick runs that never close, longest first",
+      `a ${Array.from({ length: 1900 }, (_, k) => "`".repeat(1900 - k)).join(" ")}`,
+    ],
+    ["a million nested quotes", `${"> ".repeat(1_000_000)}x`],
+  ];
+  for (const [name, text] of cases) {
+    test(`${name} reads in well under a second`, () => {
+      const started = performance.now();
+      parse(text);
+      expect(performance.now() - started).toBeLessThan(1000);
+    });
+  }
+
+  test("unclosed marks stay text, and closed ones still work after them", () => {
+    expect(inline("*.ts and *.js, [x and ![y")).toEqual([
+      { type: "text", text: "*.ts and *.js, [x and ![y" },
+    ]);
+    expect(inline("`` a ` b ``")).toEqual([{ type: "code", text: "a ` b" }]);
+    expect(inline("**a `c` *b* d** e")).toEqual([
+      {
+        type: "strong",
+        children: [
+          { type: "text", text: "a " },
+          { type: "code", text: "c" },
+          { type: "text", text: " " },
+          { type: "em", children: [{ type: "text", text: "b" }] },
+          { type: "text", text: " d" },
+        ],
+      },
+      { type: "text", text: " e" },
+    ]);
+  });
+});
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+describe("markdown file loading", () => {
+  test("a range answer says the file goes on when its total is larger", async () => {
+    const part = new Response(bytes("# Hi"), {
+      status: 206,
+      headers: { "Content-Range": "bytes 0-3/100" },
+    });
+    expect(await readStart(part, 4)).toEqual({ text: "# Hi", cut: true });
+    const whole = new Response(bytes("# Hi"), {
+      status: 206,
+      headers: { "Content-Range": "bytes 0-3/4" },
+    });
+    expect(await readStart(whole, 10)).toEqual({ text: "# Hi", cut: false });
+  });
+
+  test("a whole file sent anyway is read only up to the limit, cut at a whole character", async () => {
+    // "é" is two bytes, so a limit of 4 falls inside the second one.
+    const response = new Response(bytes("aéé" + "x".repeat(1000)));
+    expect(await readStart(response, 4)).toEqual({ text: "aé", cut: true });
+    expect(await readStart(new Response(bytes("aé")), 4)).toEqual({ text: "aé", cut: false });
+  });
+
+  test("an empty file is empty, and a failed load says its status", async () => {
+    const empty = new Response(null, { status: 416, headers: { "Content-Range": "bytes */0" } });
+    expect(await readStart(empty, 4)).toEqual({ text: "", cut: false });
+    expect(readStart(new Response("gone", { status: 404 }), 4)).rejects.toThrow("status 404");
+  });
+});
+
+const press = (key: string, code: string, shiftKey = true) => ({
+  key,
+  code,
+  shiftKey,
+  altKey: false,
+  ctrlKey: false,
+  metaKey: false,
+});
+
+describe("rating keys", () => {
+  test("Shift and a digit scores, but a digit the layout types with Shift does not", () => {
+    // QWERTY: Shift+3 gives "#".
+    expect(shiftScore(press("#", "Digit3"))).toBe(3);
+    // AZERTY: the digit 1 itself needs Shift, so the person typed 1 to see file 1.
+    expect(shiftScore(press("1", "Digit1"))).toBeNull();
+    expect(shiftScore(press("3", "Digit3", false))).toBeNull();
+    expect(shiftScore(press("^", "Digit6"))).toBeNull();
+  });
+});
+
 describe("loop and lane history", () => {
   test("the loop jumps back to its start at its end, and only while playing", () => {
     const loop = { start: 1, end: 3 };
@@ -196,5 +293,23 @@ describe("loop and lane history", () => {
       expect(sameLane({ project: "tool", lane: "main" }, ask)).toBe(false);
       expect(sameLane({ lane: "main" }, ask)).toBe(false);
     }
+  });
+
+  test("lane history lists only the lane's asks from before this one", async () => {
+    const all = [9, 8, 7, 6, 5].map((id) => ({ id, kind: id === 7 ? "fyi" : "ask" }));
+    let asked: Record<string, unknown> = {};
+    const client = {
+      listAsks: async (input?: { kind?: string; before?: number; limit?: number }) => {
+        asked = input ?? {};
+        const asks = all
+          .filter((a) => !input?.kind || a.kind === input.kind)
+          .filter((a) => !input?.before || a.id < input.before)
+          .slice(0, input?.limit);
+        return { asks } as never;
+      },
+    };
+    const asks = await earlierAsks(client, { id: 8, project: "game", lane: "main" } as never);
+    expect(asks.map((a) => a.id)).toEqual([6, 5]);
+    expect(asked).toMatchObject({ project: "game", lane: "main", kind: "ask", before: 8 });
   });
 });
