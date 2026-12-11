@@ -1,18 +1,19 @@
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 
-/** The operating system drops the lock if the process dies, so it is never stale. */
-export function acquireLock(dataDir: string): { release(): void } {
-  const db = new Database(join(dataDir, "showby.lock"), { create: true });
+/**
+ * Holds `path` locked until released. The operating system drops the lock if
+ * the process dies, so it is never stale. Undefined when another holds it.
+ */
+export function tryLock(path: string): { release(): void } | undefined {
+  const db = new Database(path, { create: true });
   try {
     db.run("PRAGMA busy_timeout = 0");
     db.run("PRAGMA journal_mode = DELETE");
     db.run("BEGIN EXCLUSIVE");
   } catch {
     db.close();
-    throw new Error(
-      `Another Showby is already serving ${dataDir}. Stop it first, or pass --data with a different directory.`,
-    );
+    return undefined;
   }
   return {
     release() {
@@ -24,6 +25,16 @@ export function acquireLock(dataDir: string): { release(): void } {
       db.close();
     },
   };
+}
+
+export function acquireLock(dataDir: string): { release(): void } {
+  const lock = tryLock(join(dataDir, "showby.lock"));
+  if (!lock) {
+    throw new Error(
+      `Another Showby is already serving ${dataDir}. Stop it first, or pass --data with a different directory.`,
+    );
+  }
+  return lock;
 }
 
 export function isLoopback(hostname: string): boolean {

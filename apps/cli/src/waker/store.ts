@@ -7,20 +7,19 @@
 //   wakes/dropped/<key>.json         its ask was withdrawn, or another wake follows it
 //
 // Nothing is deleted. A claim left by a waker that died goes back to waiting.
+// Files are owner-only, since a wake may keep the token its agent asked with.
 import { createHash } from "node:crypto";
 import {
-  closeSync,
   existsSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
   renameSync,
-  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_PROJECT, type Letter } from "@showby/protocol";
+import { tryLock } from "../host/lock.ts";
 
 export interface Wake {
   server: string;
@@ -30,6 +29,8 @@ export interface Wake {
   command: string;
   cwd: string;
   createdAt: string;
+  /** The SHOWBY_TOKEN the agent asked with; removed once the wake is settled. */
+  token?: string;
   attempts?: number;
   /** Not before this time, after a failure. */
   nextAt?: string;
@@ -153,61 +154,40 @@ export function settle(
   let target = to === "waiting" ? join(dir, `${key}.json`) : join(dir, to, `${key}.json`);
   // A finished record is never overwritten, even by a later wake for the same ask.
   if (to !== "waiting" && existsSync(target)) target = join(dir, to, `${key}~${Date.now()}.json`);
-  if (to !== "waiting") mkdirSync(join(dir, to), { recursive: true });
+  if (to !== "waiting") {
+    mkdirSync(join(dir, to), { recursive: true });
+    delete held.wake.token; // nothing there is ever deleted
+  }
   writeAtomic(held.path, held.wake);
   renameSync(held.path, target);
 }
 
-export function isAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
+/** Only the waker holding the lock may recover claims, so all of them are left by dead wakers. */
 export function recover(stateDir: string): number {
   const running = join(wakesDir(stateDir), "running");
   let count = 0;
   for (const name of attempt(() => readdirSync(running), [])) {
-    const match = /^(\d+)~(.+\.json)$/.exec(name);
-    if (!match?.[1] || !match[2] || isAlive(Number(match[1]))) continue;
+    const key = /^\d+~(.+\.json)$/.exec(name)?.[1];
+    if (!key) continue;
     try {
-      renameSync(join(running, name), join(wakesDir(stateDir), match[2]));
+      renameSync(join(running, name), join(wakesDir(stateDir), key));
       count++;
     } catch {
-      // another waker recovered it
+      // gone already
     }
   }
   return count;
 }
 
-const LOCK = "waker.lock";
-
-export function lockHolder(stateDir: string): number | undefined {
-  const pid = attempt(() => Number(readFileSync(join(stateDir, LOCK), "utf8").trim()), NaN);
-  return isAlive(pid) ? pid : undefined;
+/** One waker per state directory. The lock is the operating system's, so it is never stale. */
+export function lockWaker(stateDir: string): (() => void) | undefined {
+  mkdirSync(wakesDir(stateDir), { recursive: true });
+  const lock = tryLock(join(wakesDir(stateDir), "waker.lock"));
+  return lock && (() => lock.release());
 }
 
-export function takeLock(stateDir: string): (() => void) | undefined {
-  mkdirSync(stateDir, { recursive: true });
-  const path = join(stateDir, LOCK);
-  for (let tries = 0; tries < 2; tries++) {
-    try {
-      const fd = openSync(path, "wx");
-      writeFileSync(fd, String(process.pid));
-      closeSync(fd);
-      return () =>
-        attempt(() => {
-          if (readFileSync(path, "utf8").trim() === String(process.pid)) unlinkSync(path);
-        }, undefined);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      if (lockHolder(stateDir) !== undefined) return undefined;
-      attempt(() => unlinkSync(path), undefined); // left by a dead waker, unless someone cleared it
-    }
-  }
-  return undefined;
+export function wakerRunning(stateDir: string): boolean {
+  const release = lockWaker(stateDir);
+  release?.();
+  return release === undefined;
 }

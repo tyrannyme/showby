@@ -1,15 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { type Letter, ShowbyError } from "@showby/protocol";
 import { liveUrl, runWaker, type LiveSocket } from "../src/waker/run.ts";
 import {
   addWake,
   listFinished,
   listWaiting,
+  lockWaker,
   splitLane,
-  takeLock,
   wakeKey,
+  wakerRunning,
+  wakesDir,
   type Wake,
 } from "../src/waker/store.ts";
 import { fakeClient, makeAsk, makeLetter, tempDir } from "./helpers.ts";
@@ -96,11 +98,154 @@ describe("waker", () => {
     );
     expect(runs.toSorted()).toEqual([1, 2, 3]);
     // Only one waker at a time holds the lock of a state directory.
-    const release = takeLock(stateDir);
+    const release = lockWaker(stateDir);
     expect(release).toBeDefined();
-    expect(takeLock(stateDir)).toBeUndefined();
+    expect(lockWaker(stateDir)).toBeUndefined();
+    expect(wakerRunning(stateDir)).toBe(true);
     release?.();
-    expect(existsSync(join(stateDir, "waker.lock"))).toBe(false);
+    expect(wakerRunning(stateDir)).toBe(false);
+  });
+
+  test("two wakers started together leave one running", async () => {
+    const stateDir = tempDir();
+    const controller = new AbortController();
+    const options = {
+      stateDir,
+      clientFor: () => inboxWith([]),
+      openLive: noLive,
+      signal: controller.signal,
+      scanMs: 20,
+    };
+    let ended = 0;
+    const both = [runWaker(options), runWaker(options)].map((run) => run.finally(() => ended++));
+    await until(() => ended > 0, 500);
+    // The one that lost the race has already gone; the other runs until stopped.
+    expect(ended).toBe(1);
+    expect(wakerRunning(stateDir)).toBe(true);
+    controller.abort();
+    await Promise.all(both);
+    expect(wakerRunning(stateDir)).toBe(false);
+  });
+
+  test("a lock left by a waker that died does not stop a new one, which takes back its claims", async () => {
+    const stateDir = tempDir();
+    // A waker that took the lock and was killed, leaving its lock file behind.
+    const store = resolve(import.meta.dir, "../src/waker/store.ts");
+    const holder = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `const { lockWaker } = await import(${JSON.stringify(store)}); lockWaker(${JSON.stringify(stateDir)}); console.log("held"); setInterval(() => {}, 1000);`,
+      ],
+      { stdout: "pipe" },
+    );
+    const reader = holder.stdout.getReader();
+    await reader.read();
+    expect(wakerRunning(stateDir)).toBe(true);
+    holder.kill(9);
+    await holder.exited;
+    expect(readdirSync(wakesDir(stateDir))).toContain("waker.lock");
+    // Its claim names a process that is alive now (this one), as after a reboot reuses the id.
+    const key = wakeKey(SERVER, 7);
+    mkdirSync(join(wakesDir(stateDir), "running"), { recursive: true });
+    writeFileSync(
+      join(wakesDir(stateDir), "running", `${process.pid}~${key}.json`),
+      JSON.stringify(wake()),
+    );
+    const runs: number[] = [];
+    await runWaker({
+      stateDir,
+      clientFor: () => inboxWith([makeLetter()]),
+      once: true,
+      exec: async (w) => (runs.push(w.askId), 0),
+    });
+    expect(runs).toEqual([7]);
+  });
+
+  test("a slow wake holds up no other, and --once returns only when both have finished", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake({ askId: 1 }));
+    addWake(stateDir, wake({ askId: 2 }));
+    const letters = [1, 2].map((askId) => makeLetter({ id: askId, askId }));
+    // Whichever is run first is slow, as a command running a whole agent turn.
+    let slow: number | undefined;
+    const finished: number[] = [];
+    const exec = async (w: Wake) => {
+      slow ??= w.askId;
+      if (w.askId === slow) await Bun.sleep(300);
+      finished.push(w.askId);
+      return 0;
+    };
+    const result = await runWaker({
+      stateDir,
+      clientFor: () => inboxWith(letters),
+      once: true,
+      exec,
+    });
+    expect(result.ran).toBe(2);
+    // The other finished while the slow one ran, and --once waited for the slow one.
+    expect(finished).toEqual([3 - (slow as number), slow as number]);
+    expect(listFinished(stateDir, "done")).toHaveLength(2);
+  });
+
+  test("each wake reads its lane with its agent's own token, and runs with it; settled, it keeps none", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake({ askId: 1, project: "pa", token: "token-a" }));
+    addWake(stateDir, wake({ askId: 2, project: "pb", token: "token-b" }));
+    if (process.platform !== "win32") {
+      for (const name of readdirSync(wakesDir(stateDir)).filter((n) => n.endsWith(".json"))) {
+        expect(statSync(join(wakesDir(stateDir), name)).mode & 0o777).toBe(0o600);
+      }
+    }
+    const letters = [
+      makeLetter({ id: 1, askId: 1, project: "pa" }),
+      makeLetter({ id: 2, askId: 2, project: "pb" }),
+    ];
+    const reads: string[] = [];
+    // Each token may only read its own project, as a token limited with --project.
+    const clientFor = (_server: string, token?: string) =>
+      fakeClient({
+        inbox: (input: { project: string }) => {
+          reads.push(`${token}:${input.project}`);
+          if (token !== `token-${input.project.slice(1)}`) {
+            throw new ShowbyError("forbidden", "This token may not use that project.");
+          }
+          return { letters: letters.filter((l) => l.project === input.project) };
+        },
+      });
+    const ran: string[] = [];
+    await runWaker({
+      stateDir,
+      clientFor,
+      once: true,
+      exec: async (w) => (ran.push(`${w.askId}:${w.token}`), 0),
+    });
+    expect(ran.toSorted()).toEqual(["1:token-a", "2:token-b"]);
+    expect(reads.toSorted()).toEqual(["token-a:pa", "token-b:pb"]);
+    const done = readdirSync(join(wakesDir(stateDir), "done"));
+    expect(done).toHaveLength(2);
+    for (const name of done) {
+      expect(readFileSync(join(wakesDir(stateDir), "done", name), "utf8")).not.toContain("token-");
+    }
+  });
+
+  test("a lane its token may not read is said to be refused, not unreachable", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake({ token: "other" }));
+    let said = "";
+    await runWaker({
+      stateDir,
+      clientFor: () =>
+        fakeClient({
+          inbox: () => {
+            throw new ShowbyError("forbidden", 'This token may only use projects matching "pa".');
+          },
+        }),
+      once: true,
+      log: { write: (text) => void (said += text) },
+    });
+    expect(said).toContain("refused to show lane test/lane");
+    expect(said).not.toContain("could not reach");
   });
 
   test("a failing command is retried with backoff, then marked failed", async () => {
@@ -137,18 +282,29 @@ describe("waker", () => {
     const cwd = tempDir();
     await Bun.write(
       join(cwd, "env.ts"),
-      `console.log(JSON.stringify({ ask: process.env.SHOWBY_ASK, project: process.env.SHOWBY_PROJECT, lane: process.env.SHOWBY_LANE, url: process.env.SHOWBY_URL, letter: JSON.parse(process.env.SHOWBY_LETTER ?? "null") }));`,
+      `console.log(JSON.stringify({ ask: process.env.SHOWBY_ASK, project: process.env.SHOWBY_PROJECT, lane: process.env.SHOWBY_LANE, url: process.env.SHOWBY_URL, token: process.env.SHOWBY_TOKEN, letter: JSON.parse(process.env.SHOWBY_LETTER ?? "null") }));`,
     );
     // The redirect needs the shell.
-    addWake(stateDir, wake({ cwd, command: `"${process.execPath}" env.ts > env.json` }));
+    addWake(
+      stateDir,
+      wake({ cwd, command: `"${process.execPath}" env.ts > env.json`, token: "agent-token" }),
+    );
     const result = await runWaker({
       stateDir,
       clientFor: () => inboxWith([makeLetter()]),
       once: true,
+      // The waker's own token, from whoever started it, is replaced by the wake's.
+      env: { ...process.env, SHOWBY_TOKEN: "waker-token" },
     });
     expect(result.ran).toBe(1);
     const seen = JSON.parse(readFileSync(join(cwd, "env.json"), "utf8"));
-    expect(seen).toMatchObject({ ask: "7", project: "test", lane: "lane", url: SERVER });
+    expect(seen).toMatchObject({
+      ask: "7",
+      project: "test",
+      lane: "lane",
+      url: SERVER,
+      token: "agent-token",
+    });
     expect(seen.letter.choiceLabel).toBe("B");
   });
 
