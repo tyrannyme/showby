@@ -639,7 +639,7 @@ function AskScreen({
       className={cn(
         "flex flex-col",
         sideways
-          ? "gap-1.5 pt-1.5 pr-0 pb-1 pl-3.5"
+          ? "gap-1.5 px-3.5 pt-1.5 pb-1"
           : "gap-2 border-t border-line bg-surface px-4 pt-3 pb-[calc(0.5rem+var(--deck-bottom))]",
         typing && !sideways && "pt-2.5 pb-2.5",
       )}
@@ -699,7 +699,7 @@ function AskScreen({
               onClick={() => a.choose(index)}
               disabled={busy}
               data-pressed={pressed === `choice:${index}` ? "" : undefined}
-              className="answer press flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-sm disabled:cursor-progress"
+              className="answer press flex min-h-[52px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-sm disabled:cursor-progress"
             >
               <span className="font-mono text-[13px] font-semibold text-key">
                 {choiceKey(index)}
@@ -891,7 +891,7 @@ function Choices({ a, desk, compact }: { a: Answers; desk?: boolean; compact?: b
           desk
             ? "min-h-[52px] gap-3 px-3 hover:border-dim"
             : compact
-              ? "min-h-[46px] gap-3 px-3"
+              ? "min-h-[52px] gap-3 px-3"
               : "min-h-[52px] gap-3.5 pr-2.5 pl-4",
         )}
       >
