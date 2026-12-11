@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
-import { drawsWaveform, peaks as measurePeaks, type Peak, WAVEFORM_RATE } from "@/lib/waveform";
+import { drawsWaveform, loadWaveform, type Peak } from "@/lib/waveform";
 import { Waiting } from "./waiting";
 
 export interface ViewerProps {
@@ -167,24 +167,17 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
 
   useEffect(() => {
     if (!drawn) return;
-    let alive = true;
+    const stop = new AbortController();
     setWave(null);
-    void (async () => {
-      try {
-        const data = await (await fetch(url)).arrayBuffer();
-        // Decoding resamples to the context's rate, so a low one keeps the samples small.
-        const decoded = await new OfflineAudioContext(1, 1, WAVEFORM_RATE).decodeAudioData(data);
-        const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) =>
-          decoded.getChannelData(i),
-        );
-        if (alive) setWave(measurePeaks(channels, 2000));
-      } catch {
-        if (alive) setWave([]);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
+    void loadWaveform(url, stop.signal).then(
+      (samples) => {
+        if (!stop.signal.aborted) setWave(samples);
+      },
+      () => {
+        if (!stop.signal.aborted) setWave([]);
+      },
+    );
+    return () => stop.abort();
   }, [url, drawn]);
 
   useEffect(() => {

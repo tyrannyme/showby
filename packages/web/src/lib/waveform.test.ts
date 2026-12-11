@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { drawsWaveform, peaks, WAVEFORM_MAX_BYTES, WAVEFORM_MAX_SECONDS } from "./waveform.ts";
+import {
+  drawsWaveform,
+  loadWaveform,
+  peaks,
+  WAVEFORM_MAX_BYTES,
+  WAVEFORM_MAX_SECONDS,
+} from "./waveform.ts";
 
 test("a waveform holds each slice's loudest and quietest sample", () => {
   const left = new Float32Array([0, 0.5, -0.25, 0, 1, -1, 0.125, 0]);
@@ -20,4 +26,28 @@ test("a waveform is drawn for a sound up to ten minutes long, or 16 MB when its 
   expect(drawsWaveform({ size: 2_000_000, duration: WAVEFORM_MAX_SECONDS + 1 })).toBe(false);
   expect(drawsWaveform({ size: WAVEFORM_MAX_BYTES })).toBe(true);
   expect(drawsWaveform({ size: WAVEFORM_MAX_BYTES + 1 })).toBe(false);
+});
+
+test("learning a sound is too long cancels the fetch and skips decoding late bytes", async () => {
+  const response = Promise.withResolvers<Response>();
+  let fetching: AbortSignal | null | undefined;
+  let decoded = false;
+  const stop = new AbortController();
+  const pending = loadWaveform(
+    "/sound",
+    stop.signal,
+    async () => {
+      decoded = true;
+      throw new Error("Unexpected decode");
+    },
+    (_url, init) => {
+      fetching = init?.signal;
+      return response.promise;
+    },
+  );
+  stop.abort();
+  response.resolve(new Response("late bytes"));
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(decoded).toBe(false);
+  expect(fetching?.aborted).toBe(true);
 });

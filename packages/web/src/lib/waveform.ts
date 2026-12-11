@@ -43,3 +43,21 @@ export function drawsWaveform(file: { size: number; duration?: number }): boolea
   if (file.duration !== undefined) return file.duration <= WAVEFORM_MAX_SECONDS;
   return file.size <= WAVEFORM_MAX_BYTES;
 }
+
+export async function loadWaveform(
+  url: string,
+  signal: AbortSignal,
+  decode = (data: ArrayBuffer) =>
+    new OfflineAudioContext(1, 1, WAVEFORM_RATE).decodeAudioData(data),
+  request: (url: string, init?: RequestInit) => Promise<Response> = fetch,
+): Promise<Peak[]> {
+  const data = await (await request(url, { signal })).arrayBuffer();
+  // The duration can arrive as the fetch finishes. Decoding itself cannot be cancelled.
+  signal.throwIfAborted();
+  const decoded = await decode(data);
+  signal.throwIfAborted();
+  const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) =>
+    decoded.getChannelData(i),
+  );
+  return peaks(channels, 2000);
+}
