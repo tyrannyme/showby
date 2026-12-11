@@ -110,6 +110,9 @@ export function guardPlayback(
         get time() {
           return attempt(() => member.time, onError);
         },
+        get audible() {
+          return attempt(() => member.audible, onError);
+        },
         play: guardListener(() => member.play(), onError),
         pause: guardListener(() => member.pause(), onError),
         seek: guardListener((seconds: number) => member.seek(seconds), onError),

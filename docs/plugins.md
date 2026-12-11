@@ -48,7 +48,7 @@ The schema is `PluginManifest` in `packages/protocol/src/model.ts`. The core rea
 
 The module's default export is an object with `viewers`, `controls` and `panels`, each keyed by the local name from the manifest. Each value is a mount function: `(element, context) => unmount | void`. The page gives every part its own element and calls the unmount when the ask or file changes or the part leaves the screen.
 
-- **ViewerContext**, for a file of the plugin's kind: the `ask`, the `file`, the `url` of its bytes, the shared `playback`, whether it is `focused`, and `subscribe` for changes of focus or theme.
+- **ViewerContext**, for a file of the plugin's kind: the `ask`, the `file`, the `url` of its bytes, the shared `playback`, whether it is `focused`, and `subscribe` for changes of focus or theme. A viewer that plays joins `playback` with its length, its own time if it can tell it, and whether it is `audible`: the transport takes its time from the member that is heard and never seeks it or changes its rate to follow a clock.
 - **ControlContext**, for each ask the control applies to: the `ask`, the `playback`, `fileUrl(index)`, and `answer(value, text?)`. An answer becomes the verdict `{ kind: "custom", control: "<id>/<control id>", value, text }` and reaches the agent like any other.
 - **PanelContext**: the `client` with every operation, the `ask` when the panel sits on one, and `onEvent` for the live feed.
 

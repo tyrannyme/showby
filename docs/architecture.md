@@ -252,6 +252,14 @@ On a phone (a touch screen whose short side is under 600 px, or any window under
 
 On the desk, a rail down the left edge holds the places (the queue, the second look, the FYI list, the record, plugin pages and settings) with their counts, so moving around is one click. It shows icons, with names from 1536 px wide (`deskRail`). The menu button at its top, or `-`, opens a sheet from the right with the counts, what is in front and the projects. The deck's menu and the rail list the same places, from `usePlaces`.
 
+### Playback
+
+One transport per ask plays every file with a clock in step: the transport bar and its keys drive it, and each clip and sound joins it.
+
+- **A sound plays untouched.** While playing, the transport's time is the time of the file the person hears (the one in focus), so nothing seeks it or changes its rate to follow a clock. A browser time-stretches a sound whose rate changes, and that crackles. The playhead waits until the sound starts, then shows where it is.
+- **The others follow it.** A file nobody hears is left to play on, some tens of milliseconds out of step, and is seeked back only when it falls more than 300 ms behind or ahead, as after a stall. Changing focus changes which file leads.
+- **Its own clock only without one.** When no file can tell its time (a plugin's viewer may not), or the files that can have ended, the transport keeps time by the wall clock, carrying on from where they were.
+
 ### Motion
 
 Motion is there to confirm a press, show where something came from, and keep a change from jarring. It is never decoration on the take.

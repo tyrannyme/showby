@@ -1,6 +1,11 @@
-// The one transport per ask. Every viewer with a clock joins it; the
-// transport keeps its own clock and drives the members, so several files play
-// in step. Members that report their own time are nudged back when they drift.
+// The one transport per ask. Every viewer with a clock joins it, so several
+// files play in step. While playing, the transport's time is the time of one
+// member, the lead: the one the person hears, or else the first that can tell
+// its own time. Nothing seeks a member the person hears or changes its rate to
+// follow a clock: a sound's rate makes the browser stretch it, which crackles.
+// A member nobody hears is seeked back to the lead only when it falls far out
+// of step, as after a stall. With no member that can tell its time, the
+// transport keeps its own clock.
 import type { Playback } from "@showby/plugin";
 
 export type Member = Parameters<Playback["join"]>[0];
@@ -13,14 +18,11 @@ export interface TransportOptions {
 }
 
 /**
- * Drift above this is corrected with a seek, in seconds. Seeking a playing
- * element stalls it briefly, so smaller drift is caught up by the rate instead.
+ * A member nobody hears that drifts this far from the lead is seeked back, in
+ * seconds. Media elements started together play some tens of milliseconds
+ * apart, and seeking a playing element stalls it briefly, so less is left alone.
  */
 export const SEEK_DRIFT = 0.3;
-/** Drift above this (about half a frame) is corrected by nudging the rate. */
-export const NUDGE_DRIFT = 0.015;
-/** How much the rate may be nudged, as a fraction. */
-const NUDGE = 0.1;
 /** A member is left alone this long after a correcting seek, in milliseconds. */
 const SEEK_COOLDOWN = 400;
 
@@ -36,8 +38,6 @@ function frameLoop(tick: () => void): () => void {
 
 interface Joined {
   member: Member;
-  /** The rate last given to the member, nudges included. */
-  rate: number;
   quietUntil: number;
 }
 
@@ -101,7 +101,7 @@ export class Transport implements Playback {
 
   get time() {
     if (!this.#playing) return this.#anchorTime;
-    return this.#anchorTime + ((this.#now() - this.#anchorAt) / 1000) * this.#rate;
+    return this.#lead()?.time ?? this.#clock();
   }
 
   play() {
@@ -151,7 +151,7 @@ export class Transport implements Playback {
     const time = this.time;
     this.#rate = rate;
     this.#anchor(time);
-    for (const joined of this.#members) this.#rateMember(joined, rate);
+    for (const { member } of this.#members) member.setRate(rate);
     this.#emit();
   }
 
@@ -168,7 +168,7 @@ export class Transport implements Playback {
   }
 
   join(member: Member) {
-    const joined: Joined = { member, rate: this.#rate, quietUntil: 0 };
+    const joined: Joined = { member, quietUntil: 0 };
     this.#members.add(joined);
     const time = this.time;
     member.setRate(this.#rate);
@@ -182,11 +182,13 @@ export class Transport implements Playback {
     };
   }
 
-  /** Advance: handle the end, correct drift, and tell listeners. */
+  /** Advance: handle the end, bring back a member nobody hears that fell far out of step, and tell listeners. */
   tick() {
     if (!this.#playing) return;
     const duration = this.duration;
-    if (duration > 0 && this.time >= duration) {
+    const lead = this.#lead();
+    const time = lead?.time ?? this.#clock();
+    if (duration > 0 && time >= duration) {
       if (this.#loop) {
         this.seek(0);
         return;
@@ -195,24 +197,16 @@ export class Transport implements Playback {
       this.seek(duration);
       return;
     }
-    const time = this.time;
+    // Carry on from here on the transport's own clock if the lead ends or leaves.
+    if (lead) this.#anchor(time);
     const now = this.#now();
     for (const joined of this.#members) {
+      if (joined === lead?.joined || joined.member.audible) continue;
       const own = joined.member.time;
       if (own === undefined || time >= joined.member.duration) continue;
-      const drift = own - time;
-      if (Math.abs(drift) > SEEK_DRIFT) {
-        if (now < joined.quietUntil) continue;
-        this.#seekMember(joined, time);
-        joined.quietUntil = now + SEEK_COOLDOWN;
-        this.#rateMember(joined, this.#rate);
-      } else if (Math.abs(drift) > NUDGE_DRIFT) {
-        // Ahead: slow down a little; behind: speed up a little.
-        const nudge = Math.round(Math.max(-NUDGE, Math.min(NUDGE, drift)) * 100) / 100;
-        this.#rateMember(joined, this.#rate * (1 - nudge));
-      } else if (joined.rate !== this.#rate) {
-        this.#rateMember(joined, this.#rate);
-      }
+      if (Math.abs(own - time) <= SEEK_DRIFT || now < joined.quietUntil) continue;
+      this.#seekMember(joined, time);
+      joined.quietUntil = now + SEEK_COOLDOWN;
     }
     this.#emit();
   }
@@ -232,6 +226,26 @@ export class Transport implements Playback {
     this.#anchorAt = this.#now();
   }
 
+  /** The transport's own clock, for when no member leads. */
+  #clock() {
+    return this.#anchorTime + ((this.#now() - this.#anchorAt) / 1000) * this.#rate;
+  }
+
+  /**
+   * The member the time comes from: the first one heard that can tell its time,
+   * or else the first that can. A member at its own end leads no more.
+   */
+  #lead(): { joined: Joined; time: number } | undefined {
+    let first: { joined: Joined; time: number } | undefined;
+    for (const joined of this.#members) {
+      const time = joined.member.time;
+      if (time === undefined || time >= joined.member.duration) continue;
+      if (joined.member.audible) return { joined, time };
+      first ??= { joined, time };
+    }
+    return first;
+  }
+
   #clamp(seconds: number) {
     const duration = this.duration;
     const upper = duration > 0 ? duration : 0;
@@ -240,12 +254,6 @@ export class Transport implements Playback {
 
   #seekMember(joined: Joined, time: number) {
     joined.member.seek(Math.min(time, joined.member.duration));
-  }
-
-  #rateMember(joined: Joined, rate: number) {
-    if (joined.rate === rate) return;
-    joined.rate = rate;
-    joined.member.setRate(rate);
   }
 
   #emit() {

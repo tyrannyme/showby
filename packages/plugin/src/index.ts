@@ -35,11 +35,18 @@ export interface Playback {
   /**
    * A viewer with its own clock registers here so the transport can drive it
    * and learn its length. Returns unregister.
+   *
+   * While playing, the transport's time is the time of the member that is
+   * heard, or else of the first that can tell its time. A member that is heard
+   * is never seeked or given another rate to follow a clock. One nobody hears
+   * is seeked back to the time only when it falls far out of step.
    */
   join(member: {
     duration: number;
-    /** The member's own current time, when it can tell; lets the transport correct drift. */
+    /** The member's own current time, when it can tell; lets the transport follow it, or keep it in step. */
     readonly time?: number;
+    /** True while the person hears this member. A member heard is never corrected while it plays. */
+    readonly audible?: boolean;
     play(): void;
     pause(): void;
     seek(seconds: number): void;

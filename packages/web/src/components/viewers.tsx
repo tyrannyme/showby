@@ -47,6 +47,10 @@ function mediaMember(element: HTMLMediaElement) {
     get time() {
       return element.currentTime;
     },
+    // Only the file in focus is unmuted, so the transport follows the one heard.
+    get audible() {
+      return !element.muted;
+    },
     play() {
       void element.play().catch(() => {});
     },
