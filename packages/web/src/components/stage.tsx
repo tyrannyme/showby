@@ -1,6 +1,6 @@
 import type { Ask } from "@showby/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { KeyAction } from "@/lib/keys";
+import { ownsKey, type Focused, type KeyAction } from "@/lib/keys";
 import { stepRate, Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
 import { FIT, hasFullView, type View } from "@/lib/zoom";
@@ -109,11 +109,21 @@ export function useKeys(handler: (event: KeyboardEvent, inText: boolean) => void
         !!target &&
         (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
       if (target?.closest("[data-own-keys]")) return;
+      // A control reached with Tab presses itself; one clicked keeps the page's keys.
+      if (target?.matches(":focus-visible") && ownsKey(event.key, focusedAs(target))) return;
       current.handler(event, inText);
     };
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
   }, [current]);
+}
+
+function focusedAs(element: HTMLElement): Focused {
+  return {
+    tag: element.tagName,
+    role: element.getAttribute("role"),
+    href: element.hasAttribute("href"),
+  };
 }
 
 /** True while an ask's words come up, for `ms`; a key or a press finishes it at once. */

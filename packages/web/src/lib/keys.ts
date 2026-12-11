@@ -166,6 +166,46 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
   return null;
 }
 
+/** A focused control, as `ownsKey` needs it. */
+export interface Focused {
+  tag: string;
+  role?: string | null;
+  /** An `a` with an `href`: a link Enter follows. */
+  href?: boolean;
+}
+
+const PRESSED_TAGS = new Set(["BUTTON", "SUMMARY", "SELECT"]);
+const PRESSED_ROLES = new Set([
+  "button",
+  "link",
+  "checkbox",
+  "radio",
+  "switch",
+  "tab",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "option",
+]);
+const ARROWED_ROLES = new Set(["slider", "tab", "radio", "menuitem", "option", "spinbutton"]);
+
+/**
+ * True when a control the person moved to with Tab does this key itself
+ * (Enter or Space presses it; the arrows move a slider or a tab list), so the page leaves it be.
+ */
+export function ownsKey(key: string, focused: Focused): boolean {
+  const role = focused.role ?? "";
+  if (key === "Enter" || key === " ") {
+    return (
+      PRESSED_TAGS.has(focused.tag) ||
+      (focused.tag === "A" && !!focused.href) ||
+      PRESSED_ROLES.has(role)
+    );
+  }
+  if (key.startsWith("Arrow")) return focused.tag === "SELECT" || ARROWED_ROLES.has(role);
+  return false;
+}
+
 /** What a key does inside the full-size view, before the page's own map. */
 export type ViewAction =
   | { type: "close" }

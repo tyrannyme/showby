@@ -4,6 +4,7 @@ import {
   choiceKey,
   choiceName,
   keySheet,
+  ownsKey,
   viewActionFor,
   type KeyAction,
   type KeyContext,
@@ -188,5 +189,29 @@ describe("the keys sheet", () => {
     ]);
     const rows = keySheet({ mode: "queue", choices: 3, files: 3 })[0]!.rows;
     expect(rows[0]).toMatchObject({ keys: ["A", "B", "C"], answer: true, what: "choose" });
+  });
+});
+
+describe("a control reached with Tab", () => {
+  test("Enter and Space press a button, a link, a summary or a select; other keys reach the page", () => {
+    const button = { tag: "BUTTON" };
+    expect(ownsKey("Enter", button)).toBe(true);
+    expect(ownsKey(" ", button)).toBe(true);
+    expect(ownsKey("a", button)).toBe(false);
+    expect(ownsKey("Backspace", button)).toBe(false);
+    expect(ownsKey("ArrowLeft", button)).toBe(false);
+    expect(ownsKey("Enter", { tag: "A", href: true })).toBe(true);
+    expect(ownsKey("Enter", { tag: "A" })).toBe(false);
+    expect(ownsKey(" ", { tag: "SUMMARY" })).toBe(true);
+    expect(ownsKey("Enter", { tag: "DIV", role: "button" })).toBe(true);
+    expect(ownsKey("Enter", { tag: "DIV" })).toBe(false);
+    expect(ownsKey(" ", { tag: "BODY" })).toBe(false);
+  });
+
+  test("the arrows move a slider, a tab list or a select", () => {
+    expect(ownsKey("ArrowRight", { tag: "DIV", role: "slider" })).toBe(true);
+    expect(ownsKey("ArrowLeft", { tag: "BUTTON", role: "tab" })).toBe(true);
+    expect(ownsKey("ArrowDown", { tag: "SELECT" })).toBe(true);
+    expect(ownsKey("ArrowLeft", { tag: "DIV" })).toBe(false);
   });
 });
