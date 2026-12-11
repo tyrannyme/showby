@@ -513,7 +513,9 @@ export function createApp(deps: AppDeps): App {
   app.post("/api/:operation", async (c) => {
     const name = c.req.param("operation");
     if (!Object.hasOwn(OPERATIONS, name)) {
-      throw new ShowbyError("not_found", `There is no operation called "${name}".`);
+      throw new ShowbyError("not_found", `There is no operation called "${name}".`, {
+        hint: `This Showby is version ${deps.version} and may be older than the program calling it. Update this Showby, then try again.`,
+      });
     }
     const operation = name as OperationName;
     // Checked before the body is read, so a stranger cannot make the server read one, and again

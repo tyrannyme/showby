@@ -81,11 +81,14 @@ describe("operations", () => {
       });
     }
     {
-      // an unknown operation is not_found
+      // an unknown operation is not_found, with a hint that this Showby may be older than its caller
       const { app } = setup();
       const response = await post(app, "nothing");
       expect(response.status).toBe(404);
-      expect((await read(response)).error.code).toBe("not_found");
+      const { error } = await read(response);
+      expect(error.code).toBe("not_found");
+      expect(error.hint).toContain("version 0.0.0-test");
+      expect(error.hint).toContain("Update this Showby");
     }
   });
 });
