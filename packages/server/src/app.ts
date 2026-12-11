@@ -347,14 +347,26 @@ export function createApp(deps: AppDeps): App {
     return Response.json(record);
   });
 
+  // A part can be a whole take in another request. Protect its bytes through
+  // probing and registration, and let a deletion already started finish before writing.
+  const writing = new Map<string, { count: number; refused: boolean }>();
+  const deleting = new Map<string, Promise<void>>();
+
+  async function deleteUnused(sha256: string) {
+    if (!blobs.delete || writing.has(sha256) || core.getBlob(sha256)) return;
+    const pending = deleting.get(sha256);
+    if (pending) return pending;
+    const removal = blobs.delete(sha256).catch((error: unknown) => {
+      console.error(`Could not delete unused blob ${sha256}:`, error);
+    });
+    deleting.set(sha256, removal);
+    await removal;
+    deleting.delete(sha256);
+  }
+
   async function deleteParts(sha256: string, parts: string[]) {
-    if (!blobs.delete) return;
     for (const part of new Set(parts)) {
-      // A part that is also a registered blob, or is the result, stays.
-      if (part === sha256 || core.getBlob(part)) continue;
-      await blobs.delete(part).catch((error: unknown) => {
-        console.error(`Could not delete part ${part} after joining:`, error);
-      });
+      if (part !== sha256) await deleteUnused(part);
     }
   }
 
@@ -397,6 +409,35 @@ export function createApp(deps: AppDeps): App {
     sha256: string,
     body: ReadableStream<Uint8Array>,
     request: Request,
+    options: { register: boolean; declared?: string },
+  ): Promise<BlobRecord> {
+    const uploads = writing.get(sha256) ?? { count: 0, refused: false };
+    uploads.count++;
+    writing.set(sha256, uploads);
+    try {
+      const pending = deleting.get(sha256);
+      if (pending) await pending;
+      const record = await putAndProbe(sha256, body, options);
+      // The upload may have taken a long time: the caller must still be allowed, or the bytes go.
+      try {
+        requireActor(request, ["ask", "answer", "admin"]);
+      } catch (error) {
+        uploads.refused = true;
+        throw error;
+      }
+      if (options.register) core.registerBlob(record);
+      return record;
+    } finally {
+      if (--uploads.count === 0) {
+        writing.delete(sha256);
+        if (uploads.refused) await deleteUnused(sha256);
+      }
+    }
+  }
+
+  async function putAndProbe(
+    sha256: string,
+    body: ReadableStream<Uint8Array>,
     options: { register: boolean; declared?: string },
   ): Promise<BlobRecord> {
     const hasher = (deps.sha256 ?? createSha256)();
@@ -446,18 +487,6 @@ export function createApp(deps: AppDeps): App {
       if (mime) record.mime = mime;
       if (found.duration !== undefined) record.duration = found.duration;
     }
-    // The upload may have taken a long time: the caller must still be allowed, or the bytes go.
-    try {
-      requireActor(request, ["ask", "answer", "admin"]);
-    } catch (error) {
-      if (blobs.delete && !core.getBlob(sha256)) {
-        await blobs.delete(sha256).catch((failure: unknown) => {
-          console.error(`Could not delete ${sha256} after its uploader was refused:`, failure);
-        });
-      }
-      throw error;
-    }
-    if (options.register) core.registerBlob(record);
     return record;
   }
 

@@ -264,6 +264,30 @@ describe("uploading in parts", () => {
     expect(stored.has(shaB)).toBe(true);
   });
 
+  test("joining again keeps a part being probed as a standalone upload", async () => {
+    const { blobs, stored, slow, release, waiting } = gated("get");
+    const { app, state } = setup({ blobs });
+    const a = take(100);
+    const b = take(60);
+    const shaA = await sha256Hex(a);
+    const shaB = await sha256Hex(b);
+    const whole = new Uint8Array([...a, ...b]);
+    const final = await sha256Hex(whole);
+    const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
+    await client.putBlob(final, whole);
+    await putPart(app, shaB, b);
+
+    slow.sha = shaA;
+    const uploading = client.putBlob(shaA, a);
+    await waiting;
+    expect((await join(app, final, [shaA, shaB])).status).toBe(200);
+    release();
+    await uploading;
+    expect(state.blobs.has(shaA)).toBe(true);
+    expect(stored.get(shaA)).toEqual(a);
+    expect(stored.has(shaB)).toBe(false);
+  });
+
   test("two joins of the same file at once both answer with its record, and joining one already registered removes its parts", async () => {
     for (const what of ["get", "head"] as const) {
       // the second join finds a part gone (while streaming, or before) because the first finished
