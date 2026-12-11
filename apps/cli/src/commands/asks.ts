@@ -72,9 +72,14 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
 /** File names on disk: the names sent, with the file's index in front when two are the same. */
 export function savedNames(names: string[]): string[] {
   const safe = names.map((name) => name.replace(/[/\\]/g, "_").replace(/^\.+/, "_") || "file");
-  return safe.map((name, index) =>
-    safe.indexOf(name) === safe.lastIndexOf(name) ? name : `${index}-${name}`,
-  );
+  const reserved = new Set(safe);
+  return safe.map((name, index) => {
+    if (safe.indexOf(name) === safe.lastIndexOf(name)) return name;
+    let candidate = `${index}-${name}`;
+    while (reserved.has(candidate)) candidate = `${index}-${candidate}`;
+    reserved.add(candidate);
+    return candidate;
+  });
 }
 
 export async function files(argv: string[], ctx: Context): Promise<number> {

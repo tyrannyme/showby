@@ -125,6 +125,28 @@ describe("files", () => {
     expect(savedNames(["x/../y.png", "..hidden"])).toEqual(["x_.._y.png", "_hidden"]);
   });
 
+  test("--out keeps each take when an original name matches a generated name", async () => {
+    const names = ["take.wav", "take.wav", "0-take.wav", "0-0-take.wav"];
+    const files = names.map((name, index) => ({
+      index,
+      name,
+      blob: String(index),
+      size: 1,
+      mime: "audio/wav",
+      kind: "sound",
+      price: 5,
+    }));
+    const client = fakeClient({
+      getAsk: () => ({ ask: makeAsk({ id: 12, files }) }),
+      readFile: (_id: number, index: number) => new Response(String(index)),
+    });
+    const h = harness(client);
+    expect(await h.run(["files", "12", "--out", tempDir(), "--json"])).toBe(0);
+    const saved: { path: string }[] = JSON.parse(h.out()).files;
+    expect(saved.map(({ path }) => readFileSync(path, "utf8"))).toEqual(["0", "1", "2", "3"]);
+    expect(saved[2]!.path).toEndWith("0-take.wav");
+  });
+
   test("--out refuses to replace a file with other bytes, unless --force; the same bytes are fine", async () => {
     const sent = "the old notes";
     const sha = new Bun.CryptoHasher("sha256").update(sent).digest("hex");
