@@ -512,6 +512,10 @@ html {
   #root {
     height: 100%;
   }
+  /* Some browsers draw a select's list light whatever the scheme, under the page's text colour. */
+  option {
+    @apply bg-raised text-foreground;
+  }
   body {
     @apply bg-background font-sans text-foreground antialiased;
     font-size: 14px;
