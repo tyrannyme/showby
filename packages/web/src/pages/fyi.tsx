@@ -3,7 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronDown, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { Link, useLocation, useSearch } from "wouter";
+import { Link, useLocation, useRouter } from "wouter";
 import { PlainTop, Thumb } from "@/components/deck";
 import { ProjectIcon } from "@/components/project-icon";
 import { Waiting } from "@/components/waiting";
@@ -24,7 +24,9 @@ function fyiHref(project?: string, lane?: string): string {
 export function FyiPage() {
   const me = useMe();
   const answer = can(me.data?.scopes, "answer");
-  const search = new URLSearchParams(useSearch());
+  // URLSearchParams needs the raw query. Wouter's useSearch already decodes it.
+  const router = useRouter();
+  const search = new URLSearchParams(router.searchHook(router));
   const [, navigate] = useLocation();
   const project = search.get("project") || undefined;
   const lane = (project && search.get("lane")) || undefined;
