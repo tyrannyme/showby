@@ -8,6 +8,7 @@ import {
   AskState,
   DEFAULT_PROJECT,
   InstalledPlugin,
+  LaneName,
   Letter,
   Line,
   Me,
@@ -22,6 +23,7 @@ import {
   QueueView,
   Scope,
   Settings,
+  SettingsChange,
   Sha256,
   ShowbyEvent,
   Theme,
@@ -79,7 +81,7 @@ export const OPERATIONS = {
     "ask",
     z.object({
       project: ProjectName.default(DEFAULT_PROJECT),
-      lane: z.string(),
+      lane: LaneName,
       ask: z.number().int().optional(),
       wait: z.number().min(0).max(55).optional(),
     }),
@@ -117,9 +119,9 @@ export const OPERATIONS = {
     "watch",
     z
       .object({
-        project: z.string().optional(),
+        project: ProjectName.optional(),
         /** The lane within its project; give `project` too, or it matches that lane in any project. */
-        lane: z.string().optional(),
+        lane: LaneName.optional(),
         state: AskState.optional(),
         kind: AskKind.optional(),
         thing: z.string().optional(),
@@ -179,7 +181,7 @@ export const OPERATIONS = {
 
   // Settings, themes, plugins, tokens
   getSettings: op("watch", None, Settings),
-  putSettings: op("admin", Settings.partial(), Settings),
+  putSettings: op("admin", SettingsChange, Settings),
   listThemes: op("watch", None, z.object({ themes: z.array(Theme) })),
   putTheme: op("admin", Theme, Theme),
   deleteTheme: op("admin", z.object({ id: z.string() }), z.object({ deleted: z.boolean() })),

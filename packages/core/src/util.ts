@@ -11,12 +11,32 @@ export function present<T extends object>(fields: T): Present<T> {
   ) as Present<T>;
 }
 
+/**
+ * Whether `text` matches `pattern`, where `*` matches any run of characters, line breaks
+ * included, and every other character only itself. It only ever goes back to the last `*`, so
+ * no pattern can make it backtrack exponentially, as a RegExp of many `.*` can.
+ */
 export function matchesPattern(pattern: string, text: string): boolean {
-  const source = pattern
-    .split("*")
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-    .join(".*");
-  return new RegExp(`^${source}$`).test(text);
+  let p = 0;
+  let t = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    if (p < pattern.length && pattern[p] === "*") {
+      star = p++;
+      mark = t;
+    } else if (p < pattern.length && pattern[p] === text[t]) {
+      p++;
+      t++;
+    } else if (star >= 0) {
+      p = star + 1;
+      t = ++mark;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.length && pattern[p] === "*") p++;
+  return p === pattern.length;
 }
 
 export function base64url(bytes: Uint8Array): string {

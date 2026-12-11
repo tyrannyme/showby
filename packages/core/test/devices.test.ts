@@ -142,6 +142,26 @@ describe("the core checks the caller inside each transaction", () => {
     }
   });
 
+  test("offering a sign-in link at the person's limit ends no session; using it does", () => {
+    const r = rig();
+    const first = personSession(r);
+    for (let i = 1; i < 20; i++) {
+      r.advance(1);
+      personSession(r);
+    }
+    const live = () =>
+      r.sql.all<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM sessions WHERE parent = 'person' AND ended IS NULL",
+      )[0]!.n;
+    expect(live()).toBe(20);
+    const { url } = r.core.startPairing(PERSON, undefined);
+    expect(live()).toBe(20);
+    expect(r.core.sessionInfo(first.sessionId!)).not.toBeNull();
+    expect(r.core.redeemPairing({ secret: url.split("#")[1]! }, "Phone", "x")).not.toBeNull();
+    expect(live()).toBe(20);
+    expect(r.core.sessionInfo(first.sessionId!)).toBeNull();
+  });
+
   test("a push subscription whose session lapsed is told nothing", () => {
     const r = rig();
     const actor = personSession(r);

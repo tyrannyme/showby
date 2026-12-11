@@ -6,6 +6,7 @@ import {
   type PushDevice,
   type PushLogEntry,
   type Settings,
+  type SettingsChange,
 } from "@showby/protocol";
 import { fakeClient, harness } from "./helpers.ts";
 
@@ -17,8 +18,8 @@ function notifyClient(
   let settings: Settings = { ...DEFAULT_SETTINGS };
   const client = fakeClient({
     getSettings: () => settings,
-    putSettings: (change: Partial<Settings>) => {
-      settings = { ...settings, ...change };
+    putSettings: (change: SettingsChange) => {
+      settings = { ...settings, notify: { ...settings.notify, ...change.notify } };
       return settings;
     },
     listPushDevices: () => ({ devices, looking }),
@@ -83,6 +84,14 @@ describe("showby notify", () => {
     expect(await harness(s.client).run(["notify", "held", "on"])).toBe(0);
     expect(s.settings().notify.held).toBe(true);
     expect(await harness(s.client).run(["notify", "held", "maybe"])).toBe(1);
+    // Only the notify keys that changed are sent.
+    expect(s.client.calls.filter((c) => c.method === "putSettings").map((c) => c.args[0])).toEqual([
+      { notify: { enabled: false } },
+      { notify: { minGapMinutes: 15 } },
+      { notify: { enabled: true } },
+      { notify: { held: false } },
+      { notify: { held: true } },
+    ]);
   });
 
   test("test sends to every device and says how many took it", async () => {

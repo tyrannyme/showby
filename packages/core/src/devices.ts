@@ -101,8 +101,8 @@ export const MAX_PASSKEYS = 50;
 export const MAX_TOKENS = 200;
 /** Pairings outstanding at once, one per maker; past this a new one is refused. */
 export const MAX_PAIRINGS = 20;
-/** A session's last use is written at most this often. */
-const TOUCH_MS = 60_000;
+/** A session's or token's last use is written at most this often. */
+export const TOUCH_MS = 60_000;
 /** Thrown-out sessions are kept this long for the record, then dropped. */
 const KEEP_ENDED_DAYS = 90;
 const CODE_LENGTH = 8;
@@ -723,8 +723,9 @@ export function createDevices(deps: DeviceDeps) {
         });
       }
       const parent = parentOf(actor);
-      // Refuse now rather than hand out a pairing that cannot be redeemed.
-      checkRoom(parent, "session", now);
+      // Refuse now rather than hand out a pairing that cannot be redeemed. The person and a
+      // passkey always have room, made only when the link is used, so offering one ends nothing.
+      if (!renews(parent)) checkRoom(parent, "session", now);
       // A maker's new pairing replaces its own unused one; another maker's is never touched.
       sql.run("DELETE FROM pairings WHERE parent = ? OR expires_at <= ?", parent, now);
       if (countOf("SELECT COUNT(*) AS n FROM pairings") >= MAX_PAIRINGS) {

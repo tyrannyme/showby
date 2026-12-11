@@ -176,6 +176,18 @@ describe("answering", () => {
 });
 
 describe("answers back", () => {
+  test("the inbox and the record trim a lane and project as asking does", () => {
+    const r = rig();
+    const ask = r.ask({ project: " game ", lane: " main " }).ask;
+    expect([ask.project, ask.lane]).toEqual(["game", "main"]);
+    r.core.answer(PERSON, { id: ask.id, verdict: { kind: "none" } });
+    const inbox = r.core.inbox(PERSON, { project: " game ", lane: " main " });
+    expect(inbox.letters.map((l) => l.askId)).toEqual([ask.id]);
+    const listed = r.core.listAsks(PERSON, { project: " game ", lane: " main " });
+    expect(listed.asks.map((a) => a.id)).toEqual([ask.id]);
+    expect(refusal(() => r.core.inbox(PERSON, { lane: "  " })).code).toBe("invalid");
+  });
+
   test("a lane reads its inbox, for one ask too, until it acks, and acking twice counts once", () => {
     {
       const r = rig();

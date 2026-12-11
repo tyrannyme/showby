@@ -8,7 +8,7 @@ describe("project icons in the core", () => {
   test("a database from before icons gains them, and its projects have none", () => {
     const sql = memorySql();
     // Icons came two migrations before the latest; backdrops came after them.
-    migrate(sql, SCHEMA_VERSION - 2);
+    migrate(sql, SCHEMA_VERSION - 3);
     sql.run("INSERT INTO projects (name, paused, created_at) VALUES ('game', 0, '2026-11-01')");
     const core = createCore({ sql, now: () => new Date("2026-11-29T00:00:00.000Z") });
     core.migrate();

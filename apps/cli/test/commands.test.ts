@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_SETTINGS, ShowbyError, type Settings } from "@showby/protocol";
+import {
+  DEFAULT_SETTINGS,
+  ShowbyError,
+  type Settings,
+  type SettingsChange,
+} from "@showby/protocol";
 import { fakeClient, harness, makeAsk, makeLetter, tempDir } from "./helpers.ts";
 
 /** A client holding settings in memory, merged the way the core merges them. */
@@ -9,8 +14,14 @@ function settingsClient(start: Partial<Settings> = {}) {
   let settings: Settings = { ...DEFAULT_SETTINGS, ...start };
   const client = fakeClient({
     getSettings: () => settings,
-    putSettings: (change: Partial<Settings>) => {
-      settings = { ...settings, ...change, price: { ...settings.price, ...change.price } };
+    putSettings: (change: SettingsChange) => {
+      settings = {
+        ...settings,
+        ...change,
+        price: { ...settings.price, ...change.price },
+        theme: { ...settings.theme, ...change.theme },
+        notify: { ...settings.notify, ...change.notify },
+      };
       return settings;
     },
     held: () => ({
@@ -77,6 +88,11 @@ describe("settings", () => {
     expect(set.out()).toBe("windowSeconds is now 900 (it was 600)\n");
     expect(await set.run(["settings", "set", "price.clipExtra", "2"])).toBe(0);
     expect(s.settings().price).toEqual({ ...DEFAULT_SETTINGS.price, clipExtra: 2 });
+    // Only the key that changed is sent, so a change made elsewhere meanwhile stays.
+    expect(s.client.calls.filter((c) => c.method === "putSettings").map((c) => c.args[0])).toEqual([
+      { windowSeconds: 900 },
+      { price: { clipExtra: 2 } },
+    ]);
   });
 
   test("set refuses unknown keys and values out of range, before calling the server", async () => {

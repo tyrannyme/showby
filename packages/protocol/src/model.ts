@@ -13,6 +13,9 @@ export const ProjectName = z
 
 export const DEFAULT_PROJECT = "default";
 
+/** A lane within its project. Trimmed, so " main " and "main" are one lane wherever it is named. */
+export const LaneName = z.string().trim().min(1).max(200);
+
 export const Scope = z.enum(["ask", "review", "answer", "watch", "admin"]);
 export type Scope = z.infer<typeof Scope>;
 
@@ -130,7 +133,7 @@ export type FileInput = z.infer<typeof FileInput>;
 
 export const AskInput = z.object({
   project: ProjectName.default(DEFAULT_PROJECT),
-  lane: z.string().trim().min(1).max(200),
+  lane: LaneName,
   kind: AskKind.default("ask"),
   question: Line,
   note: z.string().max(2000).optional(),
@@ -242,6 +245,14 @@ export const Settings = z.object({
   }),
 });
 export type Settings = z.infer<typeof Settings>;
+
+/** A change to the settings: any of them, and within price, theme and notify any of their keys. */
+export const SettingsChange = Settings.extend({
+  price: Settings.shape.price.partial(),
+  theme: Settings.shape.theme.partial(),
+  notify: Settings.shape.notify.partial(),
+}).partial();
+export type SettingsChange = z.infer<typeof SettingsChange>;
 
 export const DEFAULT_SETTINGS: Settings = {
   windowSeconds: 600,

@@ -99,6 +99,13 @@ describe("who may do what", () => {
     }
   });
 
+  test("a token's * matches a lane with a line break in it", () => {
+    const r = rig();
+    const agent: Actor = { scopes: ["ask"], project: "game", lane: "art*" };
+    expect(r.ask({ project: "game", lane: "art\nsneaky" }, agent).ask.state).toBe("open");
+    expect(refusal(() => r.ask({ project: "game", lane: "x\nart" }, agent)).code).toBe("forbidden");
+  });
+
   test("input is checked against the schema, and me reports the actor", () => {
     {
       const r = rig();
@@ -153,6 +160,27 @@ describe("tokens", () => {
       expect(a.secret).not.toBe(b.secret);
       expect(r.core.authenticate(b.secret)?.scopes).toEqual(["answer"]);
     }
+  });
+
+  test("a token's last use is written at most once a minute", () => {
+    const r = rig();
+    const { secret } = r.core.createToken(PERSON, { name: "agent", scopes: ["ask"] });
+    const writes: string[] = [];
+    const run = r.sql.run.bind(r.sql);
+    r.sql.run = (query, ...params) => {
+      if (query.startsWith("UPDATE tokens SET last_used_at")) writes.push(String(params[0]));
+      run(query, ...params);
+    };
+    r.core.authenticate(secret);
+    const first = r.now();
+    r.advance(30);
+    r.core.authenticate(secret);
+    expect(writes).toEqual([first]);
+    expect(r.core.listTokens(PERSON, undefined).tokens[0]!.lastUsedAt).toBe(first);
+    r.advance(30);
+    r.core.authenticate(secret);
+    expect(writes).toEqual([first, r.now()]);
+    expect(r.core.listTokens(PERSON, undefined).tokens[0]!.lastUsedAt).toBe(r.now());
   });
 
   test("a revoked token no longer authenticates", () => {
