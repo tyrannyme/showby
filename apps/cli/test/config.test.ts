@@ -84,6 +84,44 @@ describe("project and lane", () => {
   );
 });
 
+const reftable = (() => {
+  if (!Bun.which("git")) return false;
+  const done = Bun.spawnSync(["git", "init", "-q", "--ref-format=reftable", tempDir()]);
+  return done.exitCode === 0;
+})();
+
+describe.skipIf(!reftable)("a reftable repository", () => {
+  test("the lane is the branch git reports, in the repository and in a linked worktree", () => {
+    const base = tempDir();
+    const repo = join(base, "rt");
+    git(base, "init", "-q", "--ref-format=reftable", "-b", "feature/x", repo);
+    expect(resolveWhere({ env: {}, cwd: repo })).toEqual({ project: "rt", lane: "feature/x" });
+    git(repo, "worktree", "add", "-q", "--orphan", "-b", "art/sky", join(base, "wt"));
+    expect(resolveWhere({ env: {}, cwd: join(base, "wt") })).toEqual({
+      project: "rt",
+      lane: "art/sky",
+    });
+    // Detached, the lane is the short commit, as in an ordinary repository.
+    git(
+      repo,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "x",
+    );
+    git(repo, "checkout", "-q", "--detach");
+    const commit = git(repo, "rev-parse", "--short=7", "HEAD");
+    expect(resolveWhere({ env: {}, cwd: repo }).lane).toBe(commit);
+  });
+});
+
 describe("server and token", () => {
   test("SHOWBY_URL, then the saved login, then the local server, which alone may be started", () => {
     const server = resolveServer({ env: { SHOWBY_HOME: tempDir() } });
