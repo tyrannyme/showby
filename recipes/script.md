@@ -30,13 +30,14 @@ Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out. Add 
 
 `--wake` takes any command. When the answer arrives, the waker runs it in the folder where you asked, with these set:
 
-| Variable         | What it holds                                    |
-| ---------------- | ------------------------------------------------ |
-| `SHOWBY_ASK`     | The ask's id.                                    |
-| `SHOWBY_PROJECT` | The project it was asked in.                     |
-| `SHOWBY_LANE`    | The lane, within the project, it was asked from. |
-| `SHOWBY_URL`     | The Showby it was asked of.                      |
-| `SHOWBY_LETTER`  | The answer, as JSON.                             |
+| Variable         | What it holds                                       |
+| ---------------- | --------------------------------------------------- |
+| `SHOWBY_ASK`     | The ask's id.                                       |
+| `SHOWBY_PROJECT` | The project it was asked in.                        |
+| `SHOWBY_LANE`    | The lane, within the project, it was asked from.    |
+| `SHOWBY_URL`     | The Showby it was asked of.                         |
+| `SHOWBY_LETTER`  | The answer, as JSON.                                |
+| `SHOWBY_TOKEN`   | The token you asked with, if it was `SHOWBY_TOKEN`. |
 
 ```sh
 showby ask "Approve the mix?" mix.wav --thing mix --wake "./after-review.sh"

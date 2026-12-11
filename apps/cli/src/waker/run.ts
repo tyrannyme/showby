@@ -7,9 +7,9 @@ import {
   claim,
   isWaiting,
   listWaiting,
+  lockWaker,
   recover,
   settle,
-  takeLock,
   wakeKey,
   type Claim,
   type Stored,
@@ -24,7 +24,8 @@ export interface LiveSocket {
 
 export interface WakerOptions {
   stateDir: string;
-  clientFor: (server: string) => ShowbyClient;
+  /** `token` is a wake's own, when it has one; otherwise the waker's own for that server. */
+  clientFor: (server: string, token?: string) => ShowbyClient;
   tokenFor?: (server: string) => string | undefined;
   /** Opens a server's live socket. Defaults to a WebSocket to /api/live. */
   openLive?: (server: string, token: string | undefined) => LiveSocket;
@@ -70,6 +71,8 @@ class Waker {
   private readonly links = new Map<string, Link>();
   /** Keys being run right now, so the scan does not start them twice. */
   private readonly running = new Set<string>();
+  /** Wakes started and not yet settled; each runs on its own, so a slow one holds up no other. */
+  private readonly inflight = new Set<Promise<void>>();
 
   constructor(readonly o: WakerOptions) {}
 
@@ -85,23 +88,41 @@ class Waker {
     return listWaiting(this.o.stateDir).filter((stored) => stored.wake.server === server);
   }
 
+  /** Holding the lock, no other waker is alive, so every claim in running/ was left by a dead one. */
+  private lock(): (() => void) | undefined {
+    const release = lockWaker(this.o.stateDir);
+    if (release) recover(this.o.stateDir);
+    return release;
+  }
+
+  private elsewhere(): WakerResult {
+    this.say(`another waker is running for ${this.o.stateDir} and runs the wakes; this one stops`);
+    return this.result;
+  }
+
   async once(): Promise<WakerResult> {
-    recover(this.o.stateDir);
-    const servers = new Set(listWaiting(this.o.stateDir).map((stored) => stored.wake.server));
-    for (const server of servers) {
-      const link = new Link(this, server);
-      await link.tidy();
-      await link.check();
+    const release = this.lock();
+    if (!release) return this.elsewhere();
+    try {
+      const servers = new Set(listWaiting(this.o.stateDir).map((stored) => stored.wake.server));
+      for (const server of servers) {
+        const link = new Link(this, server);
+        await link.tidy();
+        await link.check();
+      }
+      this.runDue();
+    } finally {
+      await this.finish();
+      release();
     }
-    await this.runDue();
     return this.result;
   }
 
   async forever(): Promise<WakerResult> {
-    const release = takeLock(this.o.stateDir);
+    const release = this.lock();
+    if (!release) return this.elsewhere();
     try {
       while (!this.stopped) {
-        recover(this.o.stateDir);
         const waiting = listWaiting(this.o.stateDir);
         const servers = new Set(waiting.map((stored) => stored.wake.server));
         for (const server of servers) {
@@ -118,27 +139,39 @@ class Waker {
           link.stop();
           this.links.delete(server);
         }
-        await this.runDue();
+        this.runDue();
         await sleep(this.o.scanMs ?? 1000, this.o.signal);
       }
     } finally {
       for (const link of this.links.values()) link.stop();
       this.links.clear();
-      release?.();
+      // Commands already started are waited for, so each is settled and none runs twice.
+      await this.finish();
+      release();
     }
     return this.result;
   }
 
+  private async finish(): Promise<void> {
+    while (this.inflight.size > 0) await Promise.all(this.inflight);
+  }
+
   /** Retries whose letter is already kept and whose time has come need no server. */
-  private async runDue(): Promise<void> {
+  private runDue(): void {
     for (const stored of listWaiting(this.o.stateDir)) {
-      if (stored.wake.letter && dueIn(stored.wake) <= 0) {
-        await this.handle(stored, stored.wake.letter);
-      }
+      if (stored.wake.letter && dueIn(stored.wake) <= 0) this.start(stored, stored.wake.letter);
     }
   }
 
-  async handle(stored: Stored, letter: Letter): Promise<void> {
+  /** Runs the wake without waiting for it. */
+  start(stored: Stored, letter: Letter): void {
+    const run: Promise<void> = this.handle(stored, letter)
+      .catch((error) => this.say(`the wake for ask ${stored.wake.askId} failed: ${message(error)}`))
+      .finally(() => this.inflight.delete(run));
+    this.inflight.add(run);
+  }
+
+  private async handle(stored: Stored, letter: Letter): Promise<void> {
     if (this.running.has(stored.key) || dueIn(stored.wake) > 0) return;
     this.running.add(stored.key);
     try {
@@ -195,8 +228,17 @@ class Waker {
   }
 }
 
+/** A lane, read with a wake's own token or, without one, the waker's. */
+interface At {
+  project: string;
+  lane: string;
+  token: string | undefined;
+}
+
+const REFUSED = new Set(["forbidden", "unauthorized"]);
+
 class Link {
-  private readonly client: ShowbyClient;
+  private readonly clients = new Map<string | undefined, ShowbyClient>();
   private socket: LiveSocket | undefined;
   private stopped = false;
   private failures = 0;
@@ -204,8 +246,8 @@ class Link {
   /** A check is running; `again` asks for one more after it. */
   private checking: Promise<boolean> | undefined;
   private again = false;
-  /** False once the token turns out not to have the watch scope. */
-  private mayWatch = true;
+  /** Tokens that turned out not to have the watch scope. */
+  private readonly blind = new Set<string | undefined>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private polling = false;
   private listened = false;
@@ -213,8 +255,15 @@ class Link {
   constructor(
     private readonly w: Waker,
     private readonly server: string,
-  ) {
-    this.client = w.o.clientFor(server);
+  ) {}
+
+  private client(token: string | undefined): ShowbyClient {
+    let client = this.clients.get(token);
+    if (!client) {
+      client = this.w.o.clientFor(this.server, token);
+      this.clients.set(token, client);
+    }
+    return client;
   }
 
   private get done(): boolean {
@@ -274,7 +323,10 @@ class Link {
 
   private connect(): void {
     if (this.done) return;
-    const token = this.w.o.tokenFor?.(this.server);
+    // Every valid token hears every change, so one socket serves the wakes of all tokens.
+    const token =
+      this.w.o.tokenFor?.(this.server) ??
+      this.w.waitingFor(this.server).find((stored) => stored.wake.token)?.wake.token;
     let socket: LiveSocket;
     try {
       socket = (this.w.o.openLive ?? openWebSocket)(this.server, token);
@@ -344,12 +396,12 @@ class Link {
     }
   }
 
-  private lanes(): { project: string; lane: string }[] {
-    const lanes = new Map<string, { project: string; lane: string }>();
+  private lanes(): At[] {
+    const lanes = new Map<string, At>();
     for (const stored of this.w.waitingFor(this.server)) {
       if (stored.wake.letter) continue;
-      const { project, lane } = stored.wake;
-      lanes.set(JSON.stringify([project, lane]), { project, lane });
+      const { project, lane, token } = stored.wake;
+      lanes.set(JSON.stringify([token, project, lane]), { project, lane, token });
     }
     return [...lanes.values()];
   }
@@ -374,25 +426,31 @@ class Link {
     return this.checking;
   }
 
-  private async read(at: { project: string; lane: string }, wait?: number): Promise<boolean> {
+  private async read(at: At, wait?: number): Promise<boolean> {
+    const where = { project: at.project, lane: at.lane };
     try {
-      const { letters } = await this.client.inbox(wait === undefined ? at : { ...at, wait });
-      await this.deliver(letters);
+      const { letters } = await this.client(at.token).inbox(
+        wait === undefined ? where : { ...where, wait },
+      );
+      this.deliver(letters);
       return true;
     } catch (error) {
+      const lane = `${at.project}/${at.lane}`;
       this.w.say(
-        `could not reach ${this.server} for lane ${at.project}/${at.lane}: ${message(error)}`,
+        REFUSED.has((error as { code?: string }).code ?? "")
+          ? `${this.server} refused to show lane ${lane} with the token its wake uses: ${message(error)} Ask again with --wake and a token that may use the lane, or log in with one.`
+          : `could not reach ${this.server} for lane ${lane}: ${message(error)}`,
       );
       return false;
     }
   }
 
-  private async deliver(letters: Letter[]): Promise<void> {
+  private deliver(letters: Letter[]): void {
     if (letters.length === 0) return;
     for (const stored of this.w.waitingFor(this.server)) {
       if (stored.wake.letter) continue; // a retry, run by the scan when due
       const letter = letters.find((each) => each.askId === stored.wake.askId);
-      if (letter) await this.w.handle(stored, letter);
+      if (letter) this.w.start(stored, letter);
     }
   }
 
@@ -407,17 +465,18 @@ class Link {
   }
 
   private async tidyEach(): Promise<void> {
-    if (!this.mayWatch) return;
     for (const stored of this.w.waitingFor(this.server)) {
-      if (stored.wake.letter || this.done) continue;
+      const token = stored.wake.token;
+      if (stored.wake.letter || this.done || this.blind.has(token)) continue;
+      const client = this.client(token);
       let ask;
       try {
-        ask = await this.follow(stored.wake.askId);
+        ask = await this.follow(client, stored.wake.askId);
       } catch (error) {
         const code = (error as { code?: string }).code;
-        if (code === "forbidden" || code === "unauthorized") {
-          this.mayWatch = false;
-          return;
+        if (REFUSED.has(code ?? "")) {
+          this.blind.add(token);
+          continue;
         }
         if (code === "not_found") continue;
         throw error;
@@ -434,7 +493,7 @@ class Link {
       }
       if (ask.state === "answered" || ask.state === "returned") {
         // The letter is written with the answer, so none unread means it was read.
-        const { letters } = await this.client.inbox({
+        const { letters } = await client.inbox({
           project: ask.project,
           lane: ask.lane,
           ask: ask.id,
@@ -445,15 +504,16 @@ class Link {
   }
 
   private async follow(
+    client: ShowbyClient,
     id: number,
   ): Promise<{ id: number; state: string; project: string; lane: string }> {
-    let { ask } = await this.client.getAsk({ id });
+    let { ask } = await client.getAsk({ id });
     for (
       let hops = 0;
       hops < 100 && ask.state === "superseded" && ask.replacedBy !== undefined;
       hops++
     ) {
-      ({ ask } = await this.client.getAsk({ id: ask.replacedBy }));
+      ({ ask } = await client.getAsk({ id: ask.replacedBy }));
     }
     return ask;
   }
@@ -539,6 +599,8 @@ export function shellExec(
         SHOWBY_LANE: wake.lane,
         SHOWBY_URL: wake.server,
         SHOWBY_LETTER: JSON.stringify(letter),
+        // The agent's own token, never that of whoever started the waker.
+        ...(wake.token === undefined ? {} : { SHOWBY_TOKEN: wake.token }),
       },
       stdio: ["ignore", "inherit", "inherit"],
       windowsVerbatimArguments: process.platform === "win32",

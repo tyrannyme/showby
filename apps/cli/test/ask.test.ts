@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AskInput, ShowbyError } from "@showby/protocol";
 import { sha256File } from "../src/commands/ask.ts";
-import { listWaiting, takeLock } from "../src/waker/store.ts";
+import { listWaiting, lockWaker } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
 
 function files(names: Record<string, string>): string {
@@ -144,12 +144,14 @@ describe("ask", () => {
     expect(await remote.run(["ask", "Q", "a.png", "--wake", "true"])).toBe(0);
     expect(started).toEqual([["waker"]]);
     expect(remote.err()).toContain("Started a waker in the background");
-    expect(listWaiting(remote.ctx.env.SHOWBY_HOME as string)[0]?.wake.server).toBe(
-      "http://showby.example.test:4747",
-    );
+    const [stored] = listWaiting(remote.ctx.env.SHOWBY_HOME as string);
+    expect(stored?.wake.server).toBe("http://showby.example.test:4747");
+    // The token came from the environment, so the wake keeps it; a saved login's is not copied.
+    expect(stored?.wake.token).toBe("t");
+    expect(wakes[0]?.wake.token).toBeUndefined();
 
     // With a waker already holding the lock, no second one starts.
-    const release = takeLock(remote.ctx.env.SHOWBY_HOME as string);
+    const release = lockWaker(remote.ctx.env.SHOWBY_HOME as string);
     expect(await remote.run(["ask", "Q", "a.png", "--wake", "true"])).toBe(0);
     expect(started).toHaveLength(1);
     release?.();

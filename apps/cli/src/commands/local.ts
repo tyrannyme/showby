@@ -67,7 +67,7 @@ function startWaker(ctx: Context, tokenOf: (server: string) => string | undefine
   if (!makeClient) throw new Exit(EXIT.error, "No way to reach a server was set up.");
   return runWaker({
     stateDir: stateDir(ctx),
-    clientFor: (server) => makeClient({ baseUrl: server, token: tokenOf(server) }),
+    clientFor: (server, token) => makeClient({ baseUrl: server, token: token ?? tokenOf(server) }),
     tokenFor: tokenOf,
     once,
     signal: ctx.signal,

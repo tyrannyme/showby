@@ -12,7 +12,7 @@ import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
 import { askState, choiceList, count } from "../print.ts";
 import { connect } from "../session.ts";
-import { addWake, lockHolder } from "../waker/store.ts";
+import { addWake, wakerRunning } from "../waker/store.ts";
 import { maybeHintIcon } from "./icon.ts";
 import { finishWait } from "./letters.ts";
 
@@ -151,8 +151,10 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
       command: request.wake,
       cwd: resolve(ctx.cwd),
       createdAt: new Date().toISOString(),
+      // A token from the environment is this agent's own; the waker reads and wakes with it.
+      ...(server.token && server.token === ctx.env.SHOWBY_TOKEN ? { token: server.token } : {}),
     });
-    if (ctx.background && lockHolder(stateDir) === undefined) {
+    if (ctx.background && !wakerRunning(stateDir)) {
       const log = join(stateDir, "waker.log");
       ctx.background(["waker"], log);
       line(ctx.stderr, `Started a waker in the background; its log is ${log}`);
