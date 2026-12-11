@@ -91,6 +91,13 @@ describe("shaping the queue", () => {
     expect(shapeQueue(view([3]), 9, 0, paused).current?.id).toBe(3);
   });
 
+  test("wrapping to the only ask leaves no move to record before a withdrawal", () => {
+    const window = view([3]).window;
+    expect(moveFocus(window, 0, 1)).toBeNull();
+    expect(moveFocus(window, 0, -1)).toBeNull();
+    expect(moveFocus(window, -1, 1)).toBe(3);
+  });
+
   test("moving along the strip wraps round", () => {
     const window = view([3, 4, 5]).window;
     expect(moveFocus(window, 2, 1)).toBe(3);

@@ -82,7 +82,7 @@ export function moveFocus(window: Ask[], index: number, by: number): number | nu
   if (window.length === 0) return null;
   const from = index < 0 ? (by > 0 ? -1 : 0) : index;
   const next = (((from + by) % window.length) + window.length) % window.length;
-  return window[next]!.id;
+  return next === index ? null : window[next]!.id;
 }
 
 export type Layout = "side" | "flip";

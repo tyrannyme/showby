@@ -125,7 +125,8 @@ export function QueuePage() {
   const wanted = useDeckState().focus;
   useEffect(() => {
     if (wanted === null) return;
-    if (shown.current !== undefined) cause.current = { from: shown.current, by: "person" };
+    if (shown.current !== undefined && wanted !== shown.current)
+      cause.current = { from: shown.current, by: "person" };
     setOutside(null);
     setFocusId(wanted);
     setDeck({ focus: null });
@@ -195,6 +196,7 @@ export function QueuePage() {
     const to = current?.id ?? null;
     before.current = to;
     const change = afterChange({ from, to, cause: cause.current, typing: leftTyping.current });
+    cause.current = null;
     leftTyping.current = false;
     // Whatever is in front stays in front until the person moves or it leaves.
     if (current && focusId !== current.id) {
