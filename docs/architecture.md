@@ -69,9 +69,9 @@ Change one only on purpose, together with this page and the tests that hold it.
 ### Fyis
 
 - An fyi is an ask of kind `fyi`: one line of at most 280 characters and up to 8 files, with no note and no choices. `ask { kind: "fyi" }` makes one; `showby fyi` is the command line's way.
-- It is created `unseen` and becomes `seen` when the person looks (`seeFyis { through? }`, `answer` scope, one `ask.seen` event each). It is never held, never in the window, never answered and never notified, writes no letter, costs nothing and does not count against the lane's limit. Its lane may withdraw it while unseen.
+- It is created `unseen` and becomes `seen` when the person looks (`seeFyis { through?, project?, lane? }`, `answer` scope, one `ask.seen` event each). It is never held, never in the window, never answered and never notified, writes no letter, costs nothing and does not count against the lane's limit. Its lane may withdraw it while unseen.
 - A new fyi with the same `thing`, or naming one with `after`, replaces the lane's unseen fyi about it, which becomes `superseded`. Fyis and asks never replace each other.
-- `queue` counts the unseen fyis (`fyi`), and `listAsks { kind }` lists only fyis or only asks. The page's FYI list shows unseen and seen fyis newest first and marks them seen up to the newest it shows, while it is visible.
+- `queue` counts the unseen fyis (`fyi`), and `listAsks { kind }` lists only fyis or only asks. The page's FYI list shows unseen and seen fyis newest first and marks them seen up to the newest it shows, while it is visible. It can show only one project (`/fyi?project=P`) or one lane (`&lane=L`, picked by a run's name), and then marks only those seen.
 - The command line refuses a line over 280 characters before sending. A Showby from before fyis would take one as an ask, so the command line withdraws it at once and says the server needs updating.
 
 ### The queue

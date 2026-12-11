@@ -972,8 +972,10 @@ export function createCore(deps: CoreDeps) {
 
     seeFyis(_actor, input, now) {
       const rows = sql.all<AskRow>(
-        "SELECT * FROM asks WHERE state = 'unseen' AND id <= ? ORDER BY id",
+        "SELECT * FROM asks WHERE state = 'unseen' AND id <= ? AND project = coalesce(?, project) AND lane = coalesce(?, lane) ORDER BY id",
         input?.through ?? Number.MAX_SAFE_INTEGER,
+        input?.project ?? null,
+        input?.lane ?? null,
       );
       for (const row of rows) {
         sql.run("UPDATE asks SET state = 'seen' WHERE id = ?", row.id);

@@ -90,6 +90,14 @@ describe("fyis", () => {
     }
     {
       const r = rig();
+      const a = r.ask({ kind: "fyi", question: "One.", files: [] }).ask;
+      const b = r.ask({ kind: "fyi", question: "Two.", files: [], lane: "lane-b" }).ask;
+      expect(r.core.seeFyis(PERSON, { project: a.project, lane: "lane-b" }).seen).toBe(1);
+      expect(r.core.getAsk(PERSON, { id: a.id }).ask.state).toBe("unseen");
+      expect(r.core.getAsk(PERSON, { id: b.id }).ask.state).toBe("seen");
+    }
+    {
+      const r = rig();
       r.ask({ thing: "one" });
       r.ask({ kind: "fyi", question: "Done.", files: [] });
       expect(r.core.listAsks(PERSON, { kind: "fyi" }).asks.map((ask) => ask.kind)).toEqual(["fyi"]);

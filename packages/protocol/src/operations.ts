@@ -98,7 +98,14 @@ export const OPERATIONS = {
   answer: op("answer", z.object({ id: z.number().int(), verdict: VerdictInput }), Ask),
   seeFyis: op(
     "answer",
-    z.object({ through: z.number().int().optional() }).optional(),
+    z
+      .object({
+        through: z.number().int().optional(),
+        /** Only this project's fyis, as a filtered list shows them. */
+        project: ProjectName.optional(),
+        lane: LaneName.optional(),
+      })
+      .optional(),
     z.object({ seen: z.number().int() }),
   ),
   unsnooze: op("answer", Id, Ask),
