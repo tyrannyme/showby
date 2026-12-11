@@ -12,6 +12,7 @@ import {
   notificationFor,
   subscriptionInput,
 } from "../lib/device.ts";
+import { hashedAsset } from "../lib/shell.ts";
 
 declare const self: ServiceWorkerGlobalScope;
 /** The app shell, written in by the build. */
@@ -29,12 +30,41 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      // "reload" skips the HTTP cache, so the shell is this build's files.
-      await cache.addAll(SHOWBY_PRECACHE.map((path) => new Request(path, { cache: "reload" })));
+      const earlier = (await caches.keys()).filter(
+        (name) => name.startsWith(PREFIX) && name !== CACHE,
+      );
+      try {
+        await Promise.all(
+          SHOWBY_PRECACHE.map(async (path) => {
+            if (hashedAsset(path) && (await copied(path, cache, earlier))) return;
+            // "reload" skips the HTTP cache, so the shell is this build's files.
+            await cache.add(new Request(path, { cache: "reload" }));
+          }),
+        );
+      } catch (error) {
+        // Half a shell is no shell: the next install starts again.
+        await caches.delete(CACHE);
+        throw error;
+      }
       await self.skipWaiting();
     })(),
   );
 });
+
+/** A hashed file the last build already holds is the same bytes: copy it rather than download it. */
+async function copied(path: string, cache: Cache, earlier: string[]): Promise<boolean> {
+  for (const name of earlier) {
+    try {
+      const kept = await caches.match(path, { cacheName: name });
+      if (!kept?.ok) continue;
+      await cache.put(path, kept);
+      return true;
+    } catch {
+      // Fetched instead.
+    }
+  }
+  return false;
+}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
