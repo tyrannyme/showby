@@ -170,13 +170,13 @@ function PaceSection({ admin }: { admin: boolean }) {
   const [edits, setEdits] = useState<PaceEdits>(NO_EDITS);
   const [lane, setLane] = useState("");
   const save = useMutation({
-    mutationFn: async ({ change, edits }: { change: SettingsChange; edits: PaceEdits }) => {
-      if (edits.added.length === 0 && edits.removed.length === 0) {
+    mutationFn: async ({ change, lanes }: { change: SettingsChange; lanes: PaceEdits }) => {
+      if (lanes.added.length === 0 && lanes.removed.length === 0) {
         return client.putSettings(change);
       }
       // The list is the one whole value, so apply the edits to it as it is now.
       const { heldLanes } = await client.getSettings();
-      return client.putSettings({ ...change, heldLanes: heldAfter(heldLanes, edits) });
+      return client.putSettings({ ...change, heldLanes: heldAfter(heldLanes, lanes) });
     },
     onSuccess: (saved) => {
       queryClient.setQueryData(keys.settings, saved);
@@ -277,7 +277,7 @@ function PaceSection({ admin }: { admin: boolean }) {
         <div className="flex items-center gap-3">
           <Button
             disabled={!dirty || !change || save.isPending}
-            onClick={() => change && save.mutate({ change, edits })}
+            onClick={() => change && save.mutate({ change, lanes: edits })}
             className="h-9"
           >
             {save.isPending ? "Saving…" : "Save pace and held lanes"}

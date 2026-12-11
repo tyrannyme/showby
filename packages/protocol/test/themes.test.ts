@@ -122,10 +122,13 @@ describe("colour maths", () => {
   });
 
   test("a negative or large hue wraps, and a malformed function is not a colour", () => {
-    const round = (value: string) => parseColour(value).rgba?.map(Math.round);
-    expect(round("hsl(-120 100% 50%)")).toEqual([0, 0, 255, 1]);
-    expect(round("hsl(600 100% 50%)")).toEqual([0, 0, 255, 1]);
-    expect(round("hsl(-0.5turn 100% 50%)")).toEqual([0, 255, 255, 1]);
+    for (const [value, expected] of [
+      ["hsl(-120 100% 50%)", [0, 0, 255, 1]],
+      ["hsl(600 100% 50%)", [0, 0, 255, 1]],
+      ["hsl(-0.5turn 100% 50%)", [0, 255, 255, 1]],
+    ] as const) {
+      expect(parseColour(value).rgba?.map(Math.round)).toEqual([...expected]);
+    }
     for (const bad of [
       "rgb(1 2 3 4 5 6)",
       "rgb(1, 2, 3, 0.5, 9)",
