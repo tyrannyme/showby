@@ -168,7 +168,9 @@ showby wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]
 showby withdraw <id>
 showby status [--project P] [--lane L] [--json]
 showby show <id> [--json]
-showby files <id> [--out DIR] [--json]          save an ask's files exactly as they were sent
+showby files <id> [--out DIR] [--force] [--json]
+                                                save an ask's files exactly as they were sent;
+                                                refuses to replace a different file in DIR without --force
 showby held [--json]                            the held lane patterns and the held asks
 showby release <id> [--question TEXT]
 showby return <id> --reason TEXT

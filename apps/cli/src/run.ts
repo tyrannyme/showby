@@ -108,10 +108,12 @@ Running it again replaces the earlier sample ask (its thing is "showby-try").`,
   },
   show: { usage: "showby show <id> [--json]", about: "show one ask and its history", run: show },
   files: {
-    usage: "showby files <id> [--out DIR] [--json]",
+    usage: "showby files <id> [--out DIR] [--force] [--json]",
     about: "save an ask's files exactly as they were sent, to open them",
     details: `Each file is saved under its own name, with its index in front when two share a name.
 --out DIR    where to save them; by default files/<id> in the state directory
+--force      replace files already in --out DIR; without it, a file there with other bytes
+             makes it refuse (exit 2) and save nothing
 Use it to look at what the person was shown, not whatever now has the same name on disk.`,
     run: files,
   },
