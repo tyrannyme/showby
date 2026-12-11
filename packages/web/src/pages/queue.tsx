@@ -44,6 +44,8 @@ import { followingAsk, warmAhead } from "@/lib/ahead";
 import { client, onEvent } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient, useMe, useProjects } from "@/lib/data";
 import { relative } from "@/lib/format";
+import { carryDraft, draftOf, dropDraft, keepDraft } from "@/lib/drafts";
+import { afterChange, answers, goneWords, notSentWords, QUIET_MS, type Cause } from "@/lib/front";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import {
   moveFocus,
@@ -73,6 +75,9 @@ import {
 
 /** How long the ask on screen has its files to itself before the next one's are fetched. */
 const AHEAD_MS = 300;
+
+/** The events that take an ask out of the queue. */
+const GONE = new Set(["ask.withdrawn", "ask.answered", "ask.snoozed"]);
 
 // `after` is the ask the line is about: the line waits for the ask that follows it.
 type Notice = { id: number; tone: NoticeTone; text: string; back?: number; after?: number };
@@ -105,7 +110,11 @@ export function QueuePage() {
     const { message, hint } = describe(error);
     say({ tone: "warn", text: hint ? `${message} ${hint}` : message });
   };
-  const drafts = useRef(new Map<number, string>());
+  // The line every ask's screen uses, so the page can hand its focus to the next.
+  const field = useRef<HTMLTextAreaElement>(null);
+  const cause = useRef<Cause>(null);
+  const leftTyping = useRef(false);
+  const quietUntil = useRef(0);
   // How the last answer was given: after a click or a tap, the next ask's words come up in place.
   const arrival = useRef<{ from: number; by: InputKind } | null>(null);
   const emptyShown = useRef(false);
@@ -116,6 +125,7 @@ export function QueuePage() {
   const wanted = useDeckState().focus;
   useEffect(() => {
     if (wanted === null) return;
+    if (shown.current !== undefined) cause.current = { from: shown.current, by: "person" };
     setOutside(null);
     setFocusId(wanted);
     setDeck({ focus: null });
@@ -133,14 +143,13 @@ export function QueuePage() {
     let next = replacedBy;
     if (next === undefined) next = (await client.getAsk({ id: oldId })).ask.replacedBy;
     if (next === undefined) return;
-    // Carry the half-typed answer and the focus over before any refetch can
-    // put the new ask on screen without them.
-    const draft = drafts.current.get(oldId);
-    if (draft && !drafts.current.has(next)) drafts.current.set(next, draft);
-    setFocusId(next);
-    say({ tone: "news", text: replacedWords(oldId, next, answering) });
     const detail = await client.getAsk({ id: next });
+    // The half-typed answer and the focus go over with the new version.
+    carryDraft(oldId, next);
+    if (shown.current !== undefined) cause.current = { from: shown.current, by: "page" };
+    setFocusId(next);
     setOutside(detail.ask);
+    say({ tone: "news", text: replacedWords(oldId, next, answering) });
     void queryClient.invalidateQueries({ queryKey: keys.queue });
   };
 
@@ -170,16 +179,56 @@ export function QueuePage() {
           data.replaced.includes(id)
         ) {
           void replacedRef.current(id, event.askId).catch(() => {});
+        } else if (event.askId === id && GONE.has(event.type)) {
+          // One shown from outside the window is a copy: it goes when the ask does.
+          setOutside((ask) => (ask?.id === id ? null : ask));
         }
       }),
     [],
   );
 
+  // When the ask in front changes without the person, typing must stay typing:
+  // the line keeps the focus, the keys that answer rest a moment, and the line says why.
+  const before = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const from = before.current;
+    const to = current?.id ?? null;
+    before.current = to;
+    const change = afterChange({ from, to, cause: cause.current, typing: leftTyping.current });
+    leftTyping.current = false;
+    // Whatever is in front stays in front until the person moves or it leaves.
+    if (current && focusId !== current.id) {
+      setFocusId(current.id);
+      if (screen!.index >= 0) setLastIndex(screen!.index);
+    }
+    if (!change || from === null) return;
+    quietUntil.current = performance.now() + QUIET_MS;
+    const open = field.current;
+    if (change.keepLine && open) {
+      open.focus();
+      open.setSelectionRange(open.value.length, open.value.length);
+    }
+    if (!change.explain) return;
+    void client.getAsk({ id: from }).then(
+      ({ ask }) => {
+        if (ask.state === "answered") dropDraft(ask.id);
+        if (ask.state === "superseded" && ask.replacedBy !== undefined) {
+          void replacedRef.current(ask.id, ask.replacedBy).catch(() => {});
+        }
+        const text = goneWords(ask);
+        if (text) say({ tone: "news", text });
+      },
+      () => {},
+    );
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only a change of ask counts
+  }, [current?.id]);
+
   const answer = async (ask: Ask, verdict: VerdictInput) => {
     arrival.current = { from: ask.id, by: lastInput() };
+    cause.current = { from: ask.id, by: "person" };
     try {
       const after = await client.answer({ id: ask.id, verdict });
-      drafts.current.delete(ask.id);
+      dropDraft(ask.id);
       setLastIndex(Math.max(0, screen?.index ?? 0));
       if (outside?.id === ask.id) {
         setOutside(null);
@@ -200,7 +249,17 @@ export function QueuePage() {
         await replaced(ask.id, error.replacedBy, true).catch(() => {});
         return;
       }
-      warn(error);
+      if (cause.current?.from === ask.id) cause.current = null;
+      // A conflict on a second press may mean the first one landed: look before saying.
+      const now =
+        error instanceof ShowbyError && error.code === "conflict"
+          ? await client.getAsk({ id: ask.id }).then(
+              (detail) => detail.ask,
+              () => undefined,
+            )
+          : undefined;
+      if (now?.state === "answered") dropDraft(ask.id);
+      say({ tone: "warn", text: notSentWords(ask.id, describe(error).message, now) });
     } finally {
       await queryClient.invalidateQueries({ queryKey: keys.queue });
     }
@@ -211,6 +270,7 @@ export function QueuePage() {
     const next = moveFocus(screen.strip, screen.index, by);
     if (next === null) return;
     arrival.current = null;
+    if (current) cause.current = { from: current.id, by: "person" };
     setOutside(null);
     setFocusId(next);
     setLastIndex(screen.strip.findIndex((ask) => ask.id === next));
@@ -294,8 +354,11 @@ export function QueuePage() {
         <AskScreen
           key={current.id}
           ask={current}
-          draft={drafts.current.get(current.id) ?? ""}
-          onDraft={(text) => drafts.current.set(current.id, text)}
+          draft={draftOf(current.id)}
+          onDraft={(text) => keepDraft(current.id, text)}
+          line={field}
+          onLeave={(typing) => (leftTyping.current = typing)}
+          quiet={() => performance.now() < quietUntil.current}
           onAnswer={(verdict) => answer(current, verdict)}
           onMove={move}
           screen={screen!}
@@ -329,6 +392,7 @@ function useEmptyWords(screen: QueueScreen) {
 
 function useAnswers(
   ask: Ask,
+  input: React.RefObject<HTMLTextAreaElement | null>,
   draft: string,
   onDraft: (text: string) => void,
   onAnswer: (verdict: VerdictInput) => Promise<void>,
@@ -345,7 +409,6 @@ function useAnswers(
   const [busy, setBusy] = useState(false);
   // The answer given looks pressed at once; the others dim only if it takes a while.
   const [pressed, setPressed] = useState<string | null>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
   const submit = async (verdict: VerdictInput, which?: string) => {
     if (busy) return;
     setBusy(true);
@@ -393,6 +456,9 @@ function AskScreen({
   ask,
   draft,
   onDraft,
+  line,
+  onLeave,
+  quiet,
   onAnswer,
   onMove,
   screen,
@@ -404,6 +470,12 @@ function AskScreen({
   ask: Ask;
   draft: string;
   onDraft: (text: string) => void;
+  /** The page's line: it hands the focus on when the ask in front changes. */
+  line: React.RefObject<HTMLTextAreaElement | null>;
+  /** Called as this screen goes, with whether its line had the focus. */
+  onLeave: (typing: boolean) => void;
+  /** True for a moment after the ask in front changed without the person. */
+  quiet: () => boolean;
   onAnswer: (verdict: VerdictInput) => Promise<void>;
   onMove: (by: number) => void;
   screen: QueueScreen;
@@ -414,7 +486,14 @@ function AskScreen({
   fromEmpty: boolean;
   top: React.ReactNode;
 }) {
-  const a = useAnswers(ask, draft, onDraft, onAnswer);
+  const a = useAnswers(ask, line, draft, onDraft, onAnswer);
+  // Before the screen leaves the page, while its line can still say it had the focus.
+  const leave = useRef(onLeave);
+  leave.current = onLeave;
+  useLayoutEffect(() => {
+    const field = line.current;
+    return () => leave.current(!!field && document.activeElement === field);
+  }, [line]);
   const { stage, input, text, choose, none, notNow, typing } = a;
   const [entry] = useState(() =>
     fromEmpty ? "room" : arrivedBy && arrivedBy !== "keyboard" ? "pointer" : null,
@@ -433,6 +512,7 @@ function AskScreen({
     if (!action) return;
     if (inText && event.target !== input.current) return;
     event.preventDefault();
+    if (quiet() && answers(action)) return;
     if (stage.handle(action)) return;
     const { type } = action;
     if (type === "choice") choose(action.index);
