@@ -292,8 +292,8 @@ export function createApp(deps: AppDeps): App {
       await body.cancel();
       return Response.json(existing);
     }
-    const options = { register: !part, declared: declaredType(c.req.raw), request: c.req.raw };
-    return Response.json(await storeBlob(sha256, body, options));
+    const options = { register: !part, declared: declaredType(c.req.raw) };
+    return Response.json(await storeBlob(sha256, body, c.req.raw, options));
   });
 
   // Nothing is kept between calls, so an interrupted upload resumes by sending the missing parts.
@@ -302,29 +302,43 @@ export function createApp(deps: AppDeps): App {
     const sha256 = blobName(c.req.param("sha256"));
     const parts = readParts(await readJson(c.req.raw));
     const existing = core.getBlob(sha256);
-    if (existing) return Response.json(existing);
+    if (existing) {
+      await deleteParts(sha256, parts);
+      return Response.json(existing);
+    }
+    // Another join of the same file may finish first and delete the parts: then its record is the answer.
+    const joinedElsewhere = (error: ShowbyError) => {
+      const record = core.getBlob(sha256);
+      if (record) return Response.json(record);
+      throw error;
+    };
     for (const part of parts) {
-      if (!(await blobs.head(part))) throw missingPart(part);
+      if (!(await blobs.head(part))) return joinedElsewhere(missingPart(part));
     }
     const joined = joinParts(parts);
     let record: BlobRecord;
     try {
-      record = await storeBlob(sha256, joined.body, { register: true, request: c.req.raw });
+      record = await storeBlob(sha256, joined.body, c.req.raw, { register: true });
     } catch (error) {
       // A part that vanished while being read is the real reason.
-      throw joined.failure() ?? error;
+      const failure = joined.failure();
+      if (failure) return joinedElsewhere(failure);
+      throw error;
     }
-    if (blobs.delete) {
-      for (const part of new Set(parts)) {
-        // A part that is also a registered blob, or is the result, stays.
-        if (part === sha256 || core.getBlob(part)) continue;
-        await blobs.delete(part).catch((error: unknown) => {
-          console.error(`Could not delete part ${part} after joining:`, error);
-        });
-      }
-    }
+    await deleteParts(sha256, parts);
     return Response.json(record);
   });
+
+  async function deleteParts(sha256: string, parts: string[]) {
+    if (!blobs.delete) return;
+    for (const part of new Set(parts)) {
+      // A part that is also a registered blob, or is the result, stays.
+      if (part === sha256 || core.getBlob(part)) continue;
+      await blobs.delete(part).catch((error: unknown) => {
+        console.error(`Could not delete part ${part} after joining:`, error);
+      });
+    }
+  }
 
   function joinParts(parts: string[]) {
     let index = 0;
@@ -364,7 +378,8 @@ export function createApp(deps: AppDeps): App {
   async function storeBlob(
     sha256: string,
     body: ReadableStream<Uint8Array>,
-    options: { register: boolean; declared?: string; request?: Request },
+    request: Request,
+    options: { register: boolean; declared?: string },
   ): Promise<BlobRecord> {
     const hasher = (deps.sha256 ?? createSha256)();
     let size = 0;
@@ -399,22 +414,32 @@ export function createApp(deps: AppDeps): App {
     }
 
     const record: BlobRecord = { sha256, size };
-    if (!options.register) return record;
-    let found: { mime?: string; duration?: number } = {};
-    try {
-      found = await probe({
-        size,
-        read: (offset, length) => readRange(sha256, size, offset, length),
-      });
-    } catch {
-      // An unreadable file is still stored; it just has no sniffed type or length.
+    if (options.register) {
+      let found: { mime?: string; duration?: number } = {};
+      try {
+        found = await probe({
+          size,
+          read: (offset, length) => readRange(sha256, size, offset, length),
+        });
+      } catch {
+        // An unreadable file is still stored; it just has no sniffed type or length.
+      }
+      const mime = found.mime ?? options.declared;
+      if (mime) record.mime = mime;
+      if (found.duration !== undefined) record.duration = found.duration;
     }
-    const mime = found.mime ?? options.declared;
-    if (mime) record.mime = mime;
-    if (found.duration !== undefined) record.duration = found.duration;
-    // The upload may have taken a long time: the caller must still be allowed.
-    if (options.request) requireActor(options.request, ["ask", "answer", "admin"]);
-    core.registerBlob(record);
+    // The upload may have taken a long time: the caller must still be allowed, or the bytes go.
+    try {
+      requireActor(request, ["ask", "answer", "admin"]);
+    } catch (error) {
+      if (blobs.delete && !core.getBlob(sha256)) {
+        await blobs.delete(sha256).catch((failure: unknown) => {
+          console.error(`Could not delete ${sha256} after its uploader was refused:`, failure);
+        });
+      }
+      throw error;
+    }
+    if (options.register) core.registerBlob(record);
     return record;
   }
 

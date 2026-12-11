@@ -2,7 +2,15 @@
 import { describe, expect, test } from "bun:test";
 import type { Blobs } from "@showby/core";
 import { createClient } from "@showby/protocol";
-import { appFetch, memoryBlobs, ORIGIN, setup, sha256Hex } from "./fake.ts";
+import {
+  AGENT_TOKEN,
+  appFetch,
+  memoryBlobs,
+  ORIGIN,
+  PERSON_TOKEN,
+  setup,
+  sha256Hex,
+} from "./fake.ts";
 
 const PNG_HEAD = [
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
@@ -41,6 +49,30 @@ function join(app: ReturnType<typeof setup>["app"], sha: string, parts: unknown)
 
 function putPart(app: ReturnType<typeof setup>["app"], sha: string, bytes: Uint8Array) {
   return app.fetch(new Request(`${ORIGIN}/api/blobs/${sha}?part`, { method: "PUT", body: bytes }));
+}
+
+/** Storage that deletes, where the first read of `slow` (or a look at it) says so and waits for `release`. */
+function gated(what: "get" | "head") {
+  const { blobs: memory, stored } = memoryBlobs();
+  const opened = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  let waited = false;
+  const slow = { sha: "" };
+  const blobs: Blobs = {
+    ...memory,
+    async delete(sha) {
+      stored.delete(sha);
+    },
+    async [what](sha: string, range?: { offset: number; length: number }) {
+      if (sha === slow.sha && !waited) {
+        waited = true;
+        entered.resolve();
+        await opened.promise;
+      }
+      return what === "get" ? memory.get(sha, range) : memory.head(sha);
+    },
+  };
+  return { blobs, stored, slow, release: opened.resolve, waiting: entered.promise };
 }
 
 async function errorOf(response: Response) {
@@ -230,5 +262,94 @@ describe("uploading in parts", () => {
     expect(deleted).toEqual([shaA]);
     expect(stored.get(final)).toEqual(whole);
     expect(stored.has(shaB)).toBe(true);
+  });
+
+  test("two joins of the same file at once both answer with its record, and joining one already registered removes its parts", async () => {
+    for (const what of ["get", "head"] as const) {
+      // the second join finds a part gone (while streaming, or before) because the first finished
+      const { blobs, stored, slow, release, waiting } = gated(what);
+      const { app, state } = setup({ blobs });
+      const a = take(100);
+      const b = take(60);
+      const shaA = await sha256Hex(a);
+      const shaB = await sha256Hex(b);
+      await putPart(app, shaA, a);
+      await putPart(app, shaB, b);
+      slow.sha = shaB;
+      const final = await sha256Hex(new Uint8Array([...a, ...b]));
+
+      const second = join(app, final, [shaA, shaB]);
+      await waiting;
+      const first = await join(app, final, [shaA, shaB]);
+      expect(first.status).toBe(200);
+      release();
+      const late = await second;
+      expect(late.status).toBe(200);
+      expect(await late.json()).toEqual(await first.json());
+      expect([...state.blobs.keys()]).toEqual([final]);
+      expect([...stored.keys()]).toEqual([final]);
+    }
+    {
+      // parts sent again for a file already registered are removed, but a registered one stays
+      const { blobs: memory, stored } = memoryBlobs();
+      const blobs: Blobs = {
+        ...memory,
+        async delete(sha) {
+          stored.delete(sha);
+        },
+      };
+      const { app, state } = setup({ blobs });
+      const a = take(100);
+      const b = take(60);
+      const shaA = await sha256Hex(a);
+      const shaB = await sha256Hex(b);
+      await putPart(app, shaA, a);
+      await putPart(app, shaB, b);
+      state.blobs.set(shaB, { sha256: shaB, size: 60 });
+      const final = await sha256Hex(new Uint8Array([...a, ...b]));
+      state.blobs.set(final, { sha256: final, size: 160 });
+
+      const response = await join(app, final, [shaA, shaB]);
+      expect(response.status).toBe(200);
+      expect(stored.has(shaA)).toBe(false);
+      expect(stored.has(shaB)).toBe(true);
+    }
+  });
+
+  test("an upload whose caller is refused once the body has arrived is 401 and leaves nothing stored", async () => {
+    for (const query of ["?part", ""]) {
+      const { blobs: memory, stored } = memoryBlobs();
+      const blobs: Blobs = {
+        ...memory,
+        async delete(sha) {
+          stored.delete(sha);
+        },
+      };
+      const { app, state } = setup({ blobs, open: false, personToken: PERSON_TOKEN });
+      const bytes = take(100);
+      const sha = await sha256Hex(bytes);
+      // The token is revoked while the body is still on its way.
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes.slice(0, 50));
+        },
+        pull(controller) {
+          state.tokens.delete(AGENT_TOKEN);
+          controller.enqueue(bytes.slice(50));
+          controller.close();
+        },
+      });
+      const response = await app.fetch(
+        new Request(`${ORIGIN}/api/blobs/${sha}${query}`, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${AGENT_TOKEN}` },
+          body,
+          duplex: "half",
+        } as RequestInit),
+      );
+      expect(response.status).toBe(401);
+      expect(stored.size).toBe(0);
+      expect(state.blobs.size).toBe(0);
+    }
   });
 });
