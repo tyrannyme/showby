@@ -27,3 +27,19 @@ export function peaks(channels: ArrayLike<number>[], buckets: number): Peak[] {
   }
   return out;
 }
+
+/**
+ * Decoded at this rate: a waveform 2000 slices wide needs no more, and it holds
+ * a minute of stereo in under 4 MB of samples instead of over 20.
+ */
+export const WAVEFORM_RATE = 8000;
+/** Longer sounds play without a waveform: ten minutes decodes to under 40 MB. */
+export const WAVEFORM_MAX_SECONDS = 10 * 60;
+/** When the length is not known: a few minutes of compressed sound or a short WAV. */
+export const WAVEFORM_MAX_BYTES = 16 * 1024 * 1024;
+
+/** Whether a sound is short enough to fetch again and decode for its waveform. */
+export function drawsWaveform(file: { size: number; duration?: number }): boolean {
+  if (file.duration !== undefined) return file.duration <= WAVEFORM_MAX_SECONDS;
+  return file.size <= WAVEFORM_MAX_BYTES;
+}
