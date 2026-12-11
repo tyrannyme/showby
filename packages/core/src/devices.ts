@@ -101,8 +101,8 @@ export const MAX_PASSKEYS = 50;
 export const MAX_TOKENS = 200;
 /** Pairings outstanding at once, one per maker; past this a new one is refused. */
 export const MAX_PAIRINGS = 20;
-/** A session's last use is written at most this often. */
-const TOUCH_MS = 60_000;
+/** A session's or token's last use is written at most this often. */
+export const TOUCH_MS = 60_000;
 /** Thrown-out sessions are kept this long for the record, then dropped. */
 const KEEP_ENDED_DAYS = 90;
 const CODE_LENGTH = 8;

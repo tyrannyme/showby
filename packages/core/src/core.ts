@@ -39,7 +39,7 @@ import {
   BUILTIN_THEMES as BUILTIN_THEME_LIST,
 } from "@showby/protocol";
 import type { CoreDeps, CoreOperationName, PushTarget, Sql, SqlValue } from "./ports.ts";
-import { createDevices, parentOf } from "./devices.ts";
+import { createDevices, parentOf, TOUCH_MS } from "./devices.ts";
 import { createIcons } from "./icons.ts";
 import { createBackdrops, lastAnsweredIds } from "./backdrops.ts";
 import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
@@ -1481,7 +1481,10 @@ export function createCore(deps: CoreDeps) {
         );
         // A token made by a device works only while nothing above it was thrown out.
         if (!row || !devices.methods.tokenLive(row.id)) return null;
-        sql.run("UPDATE tokens SET last_used_at = ? WHERE id = ?", iso(), row.id);
+        const now = iso();
+        if (!row.last_used_at || Date.parse(now) - Date.parse(row.last_used_at) >= TOUCH_MS) {
+          sql.run("UPDATE tokens SET last_used_at = ? WHERE id = ?", now, row.id);
+        }
         const { project, lane } = row;
         return present({
           scopes: JSON.parse(row.scopes) as Scope[],

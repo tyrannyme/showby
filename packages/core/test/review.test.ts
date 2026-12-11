@@ -48,6 +48,18 @@ describe("second look", () => {
     }
   });
 
+  test("a held lane pattern's * matches a run with line breaks in it", () => {
+    const r = rig();
+    r.core.putSettings(PERSON, { heldLanes: ["game/*", "default/a*z"] });
+    expect(r.ask({ project: "game", lane: "art\nsneaky" }).ask.state).toBe("held");
+    expect(r.ask({ project: "game", lane: "art\u2028x\ry" }).ask.state).toBe("held");
+    expect(r.ask({ lane: "a\nz" }).ask.state).toBe("held");
+    expect(r.ask({ lane: "a\nzz!" }).ask.state).toBe("open");
+    // Many stars on a long lane that does not match still answer at once.
+    r.core.putSettings(PERSON, { heldLanes: [`default/${"*a".repeat(30)}b`] });
+    expect(r.ask({ lane: "a".repeat(190) }).ask.state).toBe("open");
+  });
+
   test("the reviewer releases an ask, rewording it or not, and it keeps a snooze it inherited", () => {
     {
       const r = rig();
