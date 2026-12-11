@@ -49,11 +49,13 @@ export function source(data: Uint8Array, name?: string): ProbeSource & { bytesRe
 export function sparse(
   size: number,
   pieces: { at: number; data: Uint8Array }[],
-): ProbeSource & { bytesRead: number } {
+): ProbeSource & { bytesRead: number; reads: number } {
   const s = {
     size,
     bytesRead: 0,
+    reads: 0,
     async read(offset: number, length: number) {
+      s.reads++;
       const end = Math.min(size, offset + length);
       const out = new Uint8Array(Math.max(0, end - offset));
       for (const p of pieces) {

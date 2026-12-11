@@ -123,6 +123,24 @@ describe("mp4, mov, m4a", () => {
       expect(await probe(source(file))).toEqual({ mime: "video/mp4" });
     }
   });
+
+  test("many small top-level boxes and no moov cost a few dozen reads, and give the type only", async () => {
+    const step = 8192; // each header in a fresh read, past what the last one fetched
+    const count = 5000;
+    const head = ftyp("isom");
+    const pieces = [{ at: 0, data: bytes(head, u32be(step - head.length), "free") }];
+    for (let i = 1; i < count; i++) pieces.push({ at: i * step, data: bytes(u32be(step), "free") });
+    const s = sparse(count * step, pieces);
+    expect(await probe(s)).toEqual({ mime: "video/mp4" });
+    expect(s.reads).toBeLessThan(80);
+  });
+
+  test("a length over a week is a corrupt header, so the length is unknown", async () => {
+    const file = bytes(ftyp("isom"), box("moov", mvhd(1, 0xfffffffe)));
+    expect(await probe(source(file))).toEqual({ mime: "video/mp4" });
+    const week = bytes(ftyp("isom"), box("moov", mvhd(1, 7 * 24 * 3600)));
+    expect((await probe(source(week))).duration).toBe(7 * 24 * 3600);
+  });
 });
 
 describe("webm and mkv", () => {
@@ -157,6 +175,11 @@ describe("webm and mkv", () => {
       near(r.duration, 60);
       expect(s.bytesRead).toBeLessThan(100_000);
     }
+  });
+
+  test("a Duration over a week is a corrupt header, so the length is unknown", async () => {
+    const file = bytes(header("webm"), el(0x18538067, info(2.4e143), tracks(2)));
+    expect(await probe(source(file))).toEqual({ mime: "audio/webm" });
   });
 
   test("without Duration, or truncated, it gives the type only", async () => {

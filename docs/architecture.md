@@ -76,7 +76,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 
 ### The queue
 
-- Each file has a price: a clip's or sound's length plus the extra, a picture's and a page's flat price, a plugin kind's declared price, and `price.unknown` when a length is not known. An ask's price is the sum of its files'.
+- Each file has a price: a clip's or sound's length plus the extra, a picture's and a page's flat price, a plugin kind's declared price, and `price.unknown` when a length is not known. A length over a week counts as not known: only a corrupt header claims one. An ask's price is the sum of its files'.
 - Candidates are the open asks that are not snoozed, from projects that are not paused and, with a focus, only from the focused project. A lane's asks compete like any others: nothing keeps a lane's second ask out while there is room. They are ordered by `queuedAt`, oldest first. The window takes candidates in order while the total price stays within `windowSeconds`. It never skips ahead to fit a cheaper one.
 - If the first candidate alone costs more than the window, it enters an empty window by itself.
 - "Not now" sets `snoozedUntil`. When that time passes the ask is a candidate again, with `queuedAt` set to that time.

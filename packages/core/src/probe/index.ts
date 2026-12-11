@@ -21,6 +21,9 @@ export interface ProbeSource {
 /** The first read. Most containers keep everything the probe needs inside it. */
 const HEAD = 65536;
 
+/** A longer length is a corrupt header, not a real file: it is treated as unknown. */
+const MAX_SECONDS = 7 * 24 * 60 * 60;
+
 const BY_EXTENSION: Record<string, string> = {
   mp4: "video/mp4",
   m4v: "video/mp4",
@@ -172,6 +175,6 @@ export async function probe(source: ProbeSource): Promise<{ mime?: string; durat
   mime ??= byName;
   const out: { mime?: string; duration?: number } = {};
   if (mime) out.mime = mime;
-  if (seconds !== undefined && Number.isFinite(seconds) && seconds > 0) out.duration = seconds;
+  if (seconds !== undefined && seconds > 0 && seconds <= MAX_SECONDS) out.duration = seconds;
   return out;
 }
