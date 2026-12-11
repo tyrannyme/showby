@@ -132,6 +132,30 @@ describe("wait --ask for an ask that can never be answered", () => {
     return { ask };
   };
 
+  test("a replacement answered while polling is printed and acked even at the timeout", async () => {
+    let replaced = false;
+    const client = fakeClient({
+      getAsk: ({ id }: { id: number }) => ({
+        ask:
+          id === 2
+            ? makeAsk({ id, state: "answered" })
+            : replaced
+              ? makeAsk({ id, state: "superseded", replacedBy: 2 })
+              : makeAsk({ id }),
+      }),
+      inbox: ({ ask }: { ask: number }) => {
+        replaced = true;
+        return { letters: ask === 2 ? [makeLetter({ id: 42, askId: 2 })] : [] };
+      },
+      ack: () => ({ acked: 1 }),
+    });
+    const h = harness(client);
+    expect(await h.run(["wait", "--ask", "1", "--timeout", "0"])).toBe(0);
+    expect(h.err()).toContain("Ask 1 was replaced by ask 2");
+    expect(h.out()).toContain("ask 2:");
+    expect(client.calls.at(-1)).toMatchObject({ method: "ack", args: [{ ids: [42] }] });
+  });
+
   test("a superseded ask is followed to its newest replacement, and says so", async () => {
     const letter = makeLetter({ askId: 9, project: "game", lane: "art" });
     const client = fakeClient({ getAsk, inbox: () => ({ letters: [letter] }), ack: () => ({}) });

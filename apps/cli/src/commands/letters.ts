@@ -33,25 +33,47 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
 
 /**
  * Long-polls the inbox until a letter arrives or the timeout passes.
- * Returns the letters, or an empty list on timeout. Prints nothing.
+ * Returns the letters, or an empty list on timeout.
  */
 async function waitForLetters(
   ctx: Context,
   client: ShowbyClient,
-  options: Where & { ask?: number; timeout?: number },
+  options: Where & { ask?: number; timeout?: number; follow?: Ask },
 ): Promise<Letter[]> {
   const deadline = options.timeout === undefined ? Infinity : Date.now() + options.timeout * 1000;
+  let current = options.follow;
   for (;;) {
     const remaining = (deadline - Date.now()) / 1000;
     const started = Date.now();
+    const settled =
+      current?.state === "answered" || current?.state === "returned" ? current : undefined;
     const { letters } = await client.inbox({
       project: options.project,
       lane: options.lane,
       ask: options.ask,
-      wait: Math.max(0, Math.min(55, remaining)),
+      wait: settled ? 0 : Math.max(0, Math.min(55, remaining)),
     });
     if (letters.length > 0) return letters;
-    if (Date.now() >= deadline || ctx.signal?.aborted) return [];
+    if (settled) {
+      throw new Exit(
+        EXIT.refused,
+        `Ask ${settled.id} was ${settled.state} and its answer was already read, so there is nothing to wait for. showby show ${settled.id} prints it.`,
+      );
+    }
+    if (ctx.signal?.aborted) return [];
+    // The poll only hears about the original id. Check for a replacement even
+    // on the last poll, without giving the new ask a fresh timeout.
+    if (current) {
+      current = await findAsk(ctx, client, current.id);
+      if (
+        current &&
+        (current.id !== options.ask || current.state === "answered" || current.state === "returned")
+      ) {
+        options.ask = current.id;
+        continue;
+      }
+    }
+    if (Date.now() >= deadline) return [];
     // A server that answers at once instead of holding must not make this spin.
     if (Date.now() - started < 100) await Bun.sleep(Math.min(500, remaining * 1000));
   }
@@ -83,17 +105,13 @@ export async function wait(argv: string[], ctx: Context): Promise<number> {
   const ask = await findAsk(ctx, client, askId);
   // Without the scope to look the ask up, wait where the flags and the checkout say.
   const at = ask ? { project: ask.project, lane: ask.lane } : resolveWhere(ctx, values);
-  const id = ask?.id ?? askId;
-  if (ask?.state === "answered" || ask?.state === "returned") {
-    const { letters } = await client.inbox({ ...at, ask: id });
-    if (letters.length === 0) {
-      throw new Exit(
-        EXIT.refused,
-        `Ask ${id} was ${ask.state === "answered" ? "answered" : "returned"} and its answer was already read, so there is nothing to wait for. showby show ${id} prints it.`,
-      );
-    }
-  }
-  return finishWait(ctx, client, { ...at, ask: id, timeout, json: values.json ?? false });
+  return finishWait(ctx, client, {
+    ...at,
+    ask: ask?.id ?? askId,
+    follow: ask,
+    timeout,
+    json: values.json ?? false,
+  });
 }
 
 /**
@@ -146,7 +164,7 @@ async function findAsk(
 export async function finishWait(
   ctx: Context,
   client: ShowbyClient,
-  options: Where & { ask?: number; timeout?: number; json: boolean; extra?: object },
+  options: Where & { ask?: number; follow?: Ask; timeout?: number; json: boolean; extra?: object },
 ): Promise<number> {
   const letters = await waitForLetters(ctx, client, options);
   if (options.json) printJson(ctx, letters, options.extra);
