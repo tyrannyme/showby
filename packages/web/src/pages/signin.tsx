@@ -133,7 +133,7 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
           <div className="flex flex-col gap-2">
             <Button
               className={cn(
-                "gap-2 rounded-lg bg-key text-key-foreground hover:bg-key/90",
+                "gap-2 rounded-lg",
                 deck ? "h-14 text-[17px]" : "h-12 text-base",
               )}
               disabled={waiting}
@@ -330,7 +330,6 @@ export function PairPage() {
   let words: React.ReactNode = null;
   let action: React.ReactNode = null;
   const big = deck ? "h-[52px] w-full rounded-lg text-base" : "h-11";
-  const keyButton = "bg-key text-key-foreground hover:bg-key/90";
 
   if (signedInHere) {
     title = "This device is already signed in";
@@ -338,7 +337,7 @@ export function PairPage() {
       ? "This Showby is on this machine, so nothing needs signing in. The link was not used."
       : `It is signed in${me.data?.session ? ` as ${me.data.session.label}` : ""}. The link was not used, so it still works on the device you meant it for.`;
     action = (
-      <Button className={cn(big, keyButton)} onClick={() => navigate("/", { replace: true })}>
+      <Button className={big} onClick={() => navigate("/", { replace: true })}>
         Go to the queue
       </Button>
     );
@@ -349,7 +348,7 @@ export function PairPage() {
     title = "Sign in this device?";
     words = "This page is inside another page, so it waits for you before using the sign-in link.";
     action = (
-      <Button className={cn(big, keyButton)} onClick={send}>
+      <Button className={big} onClick={send}>
         Sign in this device
       </Button>
     );

@@ -444,7 +444,7 @@ export function FirstRunScreen() {
       </div>
       <div className="flex flex-col gap-2 pb-[calc(0.75rem+var(--deck-bottom))]">
         <Button
-          className="h-[52px] gap-2 bg-key text-base text-key-foreground hover:bg-key/90"
+          className="h-[52px] gap-2 text-base"
           disabled={on.isPending}
           onClick={() => on.mutate()}
         >
