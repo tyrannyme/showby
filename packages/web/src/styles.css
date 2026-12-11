@@ -522,7 +522,9 @@ html {
     /* Inter's single-storey a and open digits; other faces ignore them. */
     font-feature-settings: "cv11", "ss01";
   }
-  :focus-visible {
+  :focus-visible,
+  /* A select laid invisible over its own face shows the focus on that face. */
+  label:has(> select.opacity-0:focus-visible) {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }

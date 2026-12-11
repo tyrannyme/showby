@@ -149,7 +149,7 @@ export function FyiPage() {
               type="button"
               onClick={() => void list.fetchNextPage()}
               disabled={list.isFetchingNextPage}
-              className="m-4 min-h-11 rounded-lg border border-line bg-raised px-4"
+              className="m-4 min-h-11 rounded-lg border border-line bg-raised px-4 hover:border-dim"
             >
               {list.isFetchingNextPage ? "Loading…" : "Older"}
             </button>
@@ -168,10 +168,9 @@ function FyiRow({ ask, fresh }: { ask: Ask; fresh: boolean }) {
         href={`/record/${ask.id}`}
         className="flex gap-3 px-4 py-2 hover:bg-raised/60 active:bg-surface"
       >
-        <span
-          aria-label={fresh ? "New" : undefined}
-          className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", fresh && "bg-foreground")}
-        />
+        <span className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", fresh && "bg-foreground")}>
+          {fresh && <span className="sr-only">New: </span>}
+        </span>
         <span className="min-w-0 flex-1 text-[15px] leading-snug break-words">
           {head && <span className="font-semibold">{head}</span>}
           {head && <span className="text-dim">: </span>}
