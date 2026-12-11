@@ -47,7 +47,7 @@ $ showby try
 Showby was not running, so it was started in the background on port 4747; its log is ~/.local/share/showby/serve.log
 ask 1 is open, in front of the person now
   lane: my-game/main
-  choices: A, B, C
+  choices: "A", "B", "C"
 
 This is a sample ask. Answer it at http://127.0.0.1:4747: press A, B or C, or click one.
 The answer comes back here. Wait for it with: showby wait --ask 1
@@ -90,7 +90,7 @@ $ showby ask "Which intro reads best on the title screen?" \
     --options --label Bars --label Fractal --label Sweep --thing title-intro
 ask 2 is open, in front of the person now
   lane: game/ui-polish
-  choices: Bars, Fractal, Sweep
+  choices: "Bars", "Fractal", "Sweep"
 $ showby answers
 ask 2: chose "Fractal"
   note: Calm, and it holds on the logo
@@ -99,7 +99,7 @@ ask 2: chose "Fractal"
   lane: game/ui-polish
   at: 2026-11-29T07:05:03.344Z
 $ showby answers
-no answers yet
+no answers yet in game/ui-polish
 ```
 
 </details>
