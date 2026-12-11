@@ -8,6 +8,7 @@ import {
   AskState,
   DEFAULT_PROJECT,
   InstalledPlugin,
+  LaneName,
   Letter,
   Line,
   Me,
@@ -80,7 +81,7 @@ export const OPERATIONS = {
     "ask",
     z.object({
       project: ProjectName.default(DEFAULT_PROJECT),
-      lane: z.string(),
+      lane: LaneName,
       ask: z.number().int().optional(),
       wait: z.number().min(0).max(55).optional(),
     }),
@@ -118,9 +119,9 @@ export const OPERATIONS = {
     "watch",
     z
       .object({
-        project: z.string().optional(),
+        project: ProjectName.optional(),
         /** The lane within its project; give `project` too, or it matches that lane in any project. */
-        lane: z.string().optional(),
+        lane: LaneName.optional(),
         state: AskState.optional(),
         kind: AskKind.optional(),
         thing: z.string().optional(),
