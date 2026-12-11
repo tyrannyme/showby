@@ -126,7 +126,7 @@ describe("the empty queue's backdrop in the core", () => {
   test("an old database gains backdrops with none set, and a type is read from the bytes, never SVG", () => {
     {
       const sql = memorySql();
-      migrate(sql, SCHEMA_VERSION - 1);
+      migrate(sql, SCHEMA_VERSION - 2);
       sql.run("INSERT INTO projects (name, paused, created_at) VALUES ('game', 0, '2026-11-01')");
       const core = createCore({ sql, now: () => new Date("2026-11-29T00:00:00.000Z") });
       core.migrate();

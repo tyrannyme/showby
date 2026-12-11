@@ -96,7 +96,7 @@ describe("asking", () => {
 
   test("a lane's old front and waiting limits become one limit, their sum", () => {
     const sql = memorySql();
-    migrate(sql, SCHEMA_VERSION - 2);
+    migrate(sql, SCHEMA_VERSION - 3);
     sql.run(
       "INSERT INTO settings (id, value) VALUES (1, ?)",
       JSON.stringify({ laneFront: 1, laneWaiting: 12, windowSeconds: 900 }),

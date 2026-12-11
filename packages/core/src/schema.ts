@@ -225,6 +225,12 @@ const MIGRATIONS: Step[][] = [
     `ALTER TABLE asks ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask'`,
     `CREATE INDEX asks_kind_state ON asks (kind, state)`,
   ],
+  // Listing by kind, project or lane walks an index newest first instead of sorting every match.
+  [
+    `CREATE INDEX asks_kind_id ON asks (kind, id)`,
+    `CREATE INDEX asks_project_id ON asks (project, id)`,
+    `CREATE INDEX asks_project_lane_id ON asks (project, lane, id)`,
+  ],
 ];
 
 /** The schema version this code expects. */

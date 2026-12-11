@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_SETTINGS } from "@showby/protocol";
 import { createCore, PERSON, sha256Hex } from "../src/index.ts";
-import { SCHEMA_VERSION } from "../src/schema.ts";
+import { migrate, SCHEMA_VERSION } from "../src/schema.ts";
 import { memorySql, refusal, rig } from "./helpers.ts";
 
 describe("the record", () => {
@@ -53,6 +53,37 @@ describe("the record", () => {
     expect(rest.asks.map((a) => a.id)).toEqual([3, 2]);
     expect(r.core.listAsks(PERSON, { before: 2 }).next).toBeUndefined();
     expect(r.core.listAsks(PERSON, { state: "answered" }).asks).toEqual([]);
+  });
+
+  test("reading the record walks an index, whatever its size, and an old copy gains the indexes", () => {
+    const sql = memorySql();
+    migrate(sql, SCHEMA_VERSION - 1);
+    const core = createCore({ sql, now: () => new Date("2026-11-28T09:00:00.000Z") });
+    core.migrate();
+    core.registerBlob({ sha256: sha256Hex("p"), size: 1, mime: "image/png" });
+    const files = [{ name: "a.png", blob: sha256Hex("p") }];
+    const ask = core.ask(PERSON, { project: "game", lane: "main", question: "Q?", files }).ask;
+    core.answer(PERSON, { id: ask.id, verdict: { kind: "none" } });
+    const queries: { query: string; params: unknown[] }[] = [];
+    const all = sql.all.bind(sql);
+    sql.all = (query, ...params) => {
+      // The listings, newest first; other reads of asks touch only the unanswered few.
+      if (/\basks\b/.test(query) && /DESC LIMIT/.test(query)) queries.push({ query, params });
+      return all(query, ...params);
+    };
+    core.listAsks(PERSON, { kind: "fyi" });
+    core.listAsks(PERSON, { project: "game" });
+    core.listAsks(PERSON, { project: "game", lane: "main", before: 10 });
+    core.lastAnswers(PERSON, { limit: 8 });
+    core.listProjects(PERSON, undefined);
+    expect(queries.length).toBe(5);
+    for (const { query, params } of queries) {
+      const plan = sql.db.query(`EXPLAIN QUERY PLAN ${query}`).all(...(params as never[])) as {
+        detail: string;
+      }[];
+      const detail = plan.map((step) => step.detail).join("; ");
+      expect(detail).not.toMatch(/SCAN (asks|a)\b|TEMP B-TREE FOR ORDER BY/);
+    }
   });
 
   test("migrating or registering again keeps the data, and a refused operation changes nothing", () => {

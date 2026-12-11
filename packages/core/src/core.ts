@@ -497,14 +497,20 @@ export function createCore(deps: CoreDeps) {
   function summarize(rows: ProjectRow[], now: string): ProjectSummary[] {
     const view = windowNow(now);
     const focus = focusNow();
+    // Only unanswered asks are counted, through the state index, so the record's size costs nothing.
     const counts = new Map(
       sql
-        .all<{ project: string; open: number; held: number; last: string | null }>(
-          `SELECT project, SUM(state = 'open') AS open, SUM(state = 'held') AS held, MAX(created_at) AS last
-           FROM asks GROUP BY project`,
+        .all<{ project: string; open: number; held: number }>(
+          `SELECT project, SUM(state = 'open') AS open, SUM(state = 'held') AS held
+           FROM asks WHERE state IN ('open', 'held') GROUP BY project`,
         )
         .map((r) => [r.project, r]),
     );
+    const lastAskAt = (project: string) =>
+      get<{ at: string }>(
+        "SELECT created_at AS at FROM asks WHERE project = ? ORDER BY id DESC LIMIT 1",
+        project,
+      )?.at ?? null;
     const iconFields = icons.fieldsByProject();
     const inWindow = new Map<string, number>();
     for (const ask of openAsks()) {
@@ -522,7 +528,7 @@ export function createCore(deps: CoreDeps) {
         inWindow: inWindow.get(row.name) ?? 0,
         held: c?.held ?? 0,
         createdAt: row.created_at,
-        lastAskAt: c?.last || null,
+        lastAskAt: lastAskAt(row.name),
       });
       return { ...summary, ...iconFields.get(row.name) };
     });
