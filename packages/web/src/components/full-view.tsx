@@ -3,7 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { cn } from "cn";
 import { X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   containedRect,
@@ -39,7 +39,7 @@ import {
 import { client } from "@/lib/client";
 import { Key } from "./key";
 import type { StageState } from "./stage";
-import { FileTabs, FileView, fileTitle, TransportBar, useTransportState } from "./take";
+import { FileTabs, FileView, fileTitle, TransportBar } from "./take";
 
 type ViewAnswer = { k: string; label: string; act: () => void; quiet?: boolean };
 
@@ -270,7 +270,11 @@ function Room({
   onText?: () => void;
 }) {
   const { ask, transport } = stage;
-  useTransportState(transport);
+  // Only whether there is a clock, not its every frame: the bar subscribes for itself.
+  const clocked = useSyncExternalStore(
+    (listener) => transport.subscribe(listener),
+    () => transport.duration > 0,
+  );
   const room = useSize(box);
   // The stage's picture is already loaded: its size is known before this one loads.
   const [sizes, setSizes] = useState<Record<number, Size>>(() => {
@@ -412,7 +416,7 @@ function Room({
       onKeyDown={(event) => {
         const action = viewActionFor(event, {
           files: ask.files.length,
-          clocked: transport.duration > 0,
+          clocked,
           text: !!onText,
         });
         if (!action) return;
@@ -456,7 +460,7 @@ function Room({
         ref={bar}
         className="relative flex shrink-0 flex-col gap-1 border-t border-line/60 bg-stage pr-[max(env(safe-area-inset-right),0.75rem)] pb-[max(env(safe-area-inset-bottom),0.375rem)] pl-[max(env(safe-area-inset-left),0.75rem)] pt-1.5 text-xs"
       >
-        {transport.duration > 0 && <TransportBar transport={transport} />}
+        {clocked && <TransportBar transport={transport} />}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {several && <FileTabs ask={ask} selected={index} onSelect={flip} />}
           {!several && <span className="min-w-0 truncate text-dim">{fileTitle(ask, index)}</span>}

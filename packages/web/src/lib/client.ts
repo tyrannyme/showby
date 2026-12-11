@@ -3,7 +3,13 @@
 // page's "here" beats (presence.ts).
 import { createClient, PATHS, type ShowbyClient, type ShowbyEvent } from "@showby/protocol";
 import { createAccessWatch } from "./access.ts";
-import { type LivePhase, type LiveSignal, stepLive } from "./live.ts";
+import {
+  type LivePhase,
+  type LiveSignal,
+  type SocketChange,
+  stepLive,
+  stepSocket,
+} from "./live.ts";
 import {
   initialPresence,
   PRESENCE_LIMITS,
@@ -73,6 +79,15 @@ let presenceTimer: ReturnType<typeof setTimeout> | undefined;
 let presenceWake: number | null = null;
 /** This device was signed out: no socket until it signs in again. */
 let ended = false;
+/** A socket was lost since the last open: the next open refetches (live.ts). */
+let missed = false;
+
+function socketChanged(change: SocketChange) {
+  const step = stepSocket(missed, change);
+  missed = step.missed;
+  // A hidden page refetches only the badge's counts; the listeners decide (data.ts).
+  if (step.refetch) for (const listener of returns) listener();
+}
 
 /** Read every event after the last one seen and hand each to the listeners. */
 async function catchUp(hint?: number) {
@@ -115,6 +130,8 @@ function connect() {
   socket = ws;
   ws.addEventListener("open", () => {
     retry = 0;
+    // After a drop the feed has no place to resume from, so refetch what the page shows.
+    socketChanged("opened");
     void catchUp();
     // The server knows nothing of this socket yet: say "here" if it is so.
     sense({ kind: "connected" });
@@ -132,6 +149,7 @@ function connect() {
   ws.addEventListener("close", (event) => {
     if (socket !== ws) return;
     socket = undefined;
+    socketChanged("lost");
     // The server ended this device's access: never reconnect on its own.
     if (access.socketClosed(event.code)) ended = true;
     if (listeners.size === 0 || phase === "closed" || ended) return;
@@ -151,6 +169,7 @@ function disconnect() {
   retryTimer = undefined;
   const ws = socket;
   socket = undefined;
+  if (ws) socketChanged("lost");
   ws?.close();
 }
 
@@ -167,9 +186,8 @@ function signal(next: LiveSignal) {
   }
   if (step.reconnect) {
     retry = 0;
-    // Opening catches up on the feed; the listeners refetch everything else.
+    // The socket was closed when put away, so opening it again refetches.
     connect();
-    for (const listener of returns) listener();
   }
 }
 
@@ -219,6 +237,12 @@ function followVisibility() {
   document.addEventListener("resume", back);
   addEventListener("pagehide", () => signal("put-away"));
   document.addEventListener("freeze", () => signal("put-away"));
+  // Back on the network: try at once rather than wait out the backoff.
+  addEventListener("online", () => {
+    if (socket || phase !== "open") return;
+    retry = 0;
+    connect();
+  });
 }
 
 /** Every new event from the feed. Returns unsubscribe. */
@@ -232,7 +256,7 @@ export function onEvent(listener: (event: ShowbyEvent) => void): () => void {
   };
 }
 
-/** Called when the page comes back after its socket was closed: events were missed. */
+/** Called when the socket opens again after one was lost or closed: events may have been missed. */
 export function onReturn(listener: () => void): () => void {
   returns.add(listener);
   return () => returns.delete(listener);

@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  CONTRAST_PAIRS,
   THEME_TOKENS,
   builtinTokens,
   contrastRatio,
@@ -176,6 +177,22 @@ describe("colour maths", () => {
         warnings.some((w) => w.startsWith("Could not check accent-foreground on accent")),
       ).toBe(true);
       expect(themeContrast("dark", {}).every((r) => r.ratio !== undefined)).toBe(true);
+    }
+  });
+
+  test("both built-in themes clear every pair the page draws, with a margin", () => {
+    for (const scheme of ["dark", "light"] as const) {
+      const results = themeContrast(scheme, {});
+      expect(results).toHaveLength(CONTRAST_PAIRS.length);
+      for (const result of results) {
+        expect({
+          pair: `${scheme}: ${result.text} on ${result.on}`,
+          ok: result.ratio! >= result.least + 0.1,
+        }).toEqual({
+          pair: `${scheme}: ${result.text} on ${result.on}`,
+          ok: true,
+        });
+      }
     }
   });
 });

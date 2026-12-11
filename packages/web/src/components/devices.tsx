@@ -165,7 +165,6 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
   );
 
   const big = deck ? "h-[52px] w-full rounded-lg text-base" : "h-9 self-start";
-  const keyButton = "gap-2 bg-key text-key-foreground hover:bg-key/90";
 
   if (state.phase === "idle" || state.phase === "starting" || state.phase === "failed") {
     return (
@@ -176,7 +175,7 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
         </p>
         {choice}
         <Button
-          className={cn(big, keyButton)}
+          className={cn(big, "gap-2")}
           disabled={state.phase === "starting"}
           onClick={() => start()}
         >

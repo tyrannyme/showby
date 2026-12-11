@@ -448,8 +448,9 @@ export function DeckStage({
   bare?: boolean;
   onDuration?: (index: number, seconds: number) => void;
 }) {
+  // No subscription to the transport here: it ticks every frame while playing, and
+  // only the transport bar and the viewers, which subscribe themselves, change with it.
   const { ask, transport } = stage;
-  useTransportState(transport);
   const [shapes, onShape] = useShapes(ask);
   const [held, setHeld] = useState<number | null>(null);
   const [pageWidth, setPageWidth] = useState(DESK_PAGE);

@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
-import { peaks as measurePeaks, type Peak } from "@/lib/waveform";
+import { drawsWaveform, peaks as measurePeaks, type Peak, WAVEFORM_RATE } from "@/lib/waveform";
 import { Waiting } from "./waiting";
 
 export interface ViewerProps {
@@ -158,14 +158,18 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
   const [wave, setWave] = useState<Peak[] | null>(null);
   const [failed, setFailed] = useState(false);
   useJoin(audio, playback, onDuration);
+  // A long sound decodes to hundreds of MB of samples, enough to end a phone's tab.
+  const drawn = drawsWaveform(file);
 
   useEffect(() => {
+    if (!drawn) return;
     let alive = true;
     setWave(null);
     void (async () => {
       try {
         const data = await (await fetch(url)).arrayBuffer();
-        const decoded = await new OfflineAudioContext(1, 1, 44_100).decodeAudioData(data);
+        // Decoding resamples to the context's rate, so a low one keeps the samples small.
+        const decoded = await new OfflineAudioContext(1, 1, WAVEFORM_RATE).decodeAudioData(data);
         const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) =>
           decoded.getChannelData(i),
         );
@@ -177,7 +181,7 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
     return () => {
       alive = false;
     };
-  }, [url]);
+  }, [url, drawn]);
 
   useEffect(() => {
     const element = canvas.current;
@@ -236,7 +240,12 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
         <Unplayable file={file} url={url} />
       ) : (
         <div ref={box} className="relative min-h-24 flex-1">
-          {wave === null && (
+          {!drawn && (
+            <p className="absolute inset-0 flex items-center justify-center text-dim">
+              No waveform for a sound this long; it still plays.
+            </p>
+          )}
+          {drawn && wave === null && (
             <Waiting className="absolute inset-0 flex items-center justify-center text-dim">
               Reading the sound…
             </Waiting>
