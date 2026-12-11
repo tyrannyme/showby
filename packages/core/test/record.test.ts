@@ -131,6 +131,20 @@ describe("settings", () => {
     expect(r.core.events(PERSON, undefined).events.at(-1)?.type).toBe("settings.changed");
     expect(refusal(() => r.core.putSettings(PERSON, { windowSeconds: -1 })).code).toBe("invalid");
   });
+
+  test("a change may name one key of price, theme or notify, so two devices' changes both stay", () => {
+    const r = rig();
+    r.core.putSettings(PERSON, { price: { picture: 9 } });
+    r.core.putSettings(PERSON, { price: { unknown: 45 }, notify: { held: false } });
+    r.core.putSettings(PERSON, { theme: { dark: "ink" } });
+    expect(r.core.getSettings(PERSON, undefined)).toEqual({
+      ...DEFAULT_SETTINGS,
+      price: { ...DEFAULT_SETTINGS.price, picture: 9, unknown: 45 },
+      notify: { ...DEFAULT_SETTINGS.notify, held: false },
+      theme: { ...DEFAULT_SETTINGS.theme, dark: "ink" },
+    });
+    expect(refusal(() => r.core.putSettings(PERSON, { price: { page: -1 } })).code).toBe("invalid");
+  });
 });
 
 describe("themes", () => {

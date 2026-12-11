@@ -22,6 +22,7 @@ import {
   QueueView,
   Scope,
   Settings,
+  SettingsChange,
   Sha256,
   ShowbyEvent,
   Theme,
@@ -179,7 +180,7 @@ export const OPERATIONS = {
 
   // Settings, themes, plugins, tokens
   getSettings: op("watch", None, Settings),
-  putSettings: op("admin", Settings.partial(), Settings),
+  putSettings: op("admin", SettingsChange, Settings),
   listThemes: op("watch", None, z.object({ themes: z.array(Theme) })),
   putTheme: op("admin", Theme, Theme),
   deleteTheme: op("admin", z.object({ id: z.string() }), z.object({ deleted: z.boolean() })),

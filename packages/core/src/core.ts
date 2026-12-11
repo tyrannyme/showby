@@ -28,6 +28,7 @@ import {
   type PushLogEntry,
   type Scope,
   type Settings,
+  type SettingsChange,
   type ShowbyEvent,
   type EventType,
   type TakeFile,
@@ -272,7 +273,7 @@ function requireLane(actor: Actor, where: LanePlace) {
   );
 }
 
-function mergeSettings(base: Settings, change: Partial<Settings>): Settings {
+function mergeSettings(base: Settings, change: SettingsChange): Settings {
   return {
     ...base,
     ...change,
@@ -1197,10 +1198,7 @@ export function createCore(deps: CoreDeps) {
     },
 
     putSettings(actor, input, now) {
-      const merged = parse(
-        SettingsSchema,
-        mergeSettings(loadSettings(), input as Partial<Settings>),
-      );
+      const merged = parse(SettingsSchema, mergeSettings(loadSettings(), input));
       sql.run(
         "INSERT INTO settings (id, value) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET value = excluded.value",
         JSON.stringify(merged),

@@ -243,6 +243,14 @@ export const Settings = z.object({
 });
 export type Settings = z.infer<typeof Settings>;
 
+/** A change to the settings: any of them, and within price, theme and notify any of their keys. */
+export const SettingsChange = Settings.extend({
+  price: Settings.shape.price.partial(),
+  theme: Settings.shape.theme.partial(),
+  notify: Settings.shape.notify.partial(),
+}).partial();
+export type SettingsChange = z.infer<typeof SettingsChange>;
+
 export const DEFAULT_SETTINGS: Settings = {
   windowSeconds: 600,
   laneLimit: 4,

@@ -1,4 +1,9 @@
-import { DEFAULT_SETTINGS, Settings, type ShowbyClient } from "@showby/protocol";
+import {
+  DEFAULT_SETTINGS,
+  Settings,
+  type SettingsChange,
+  type ShowbyClient,
+} from "@showby/protocol";
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect, ifForbidden } from "../session.ts";
@@ -12,7 +17,7 @@ const asAdmin = (command: string, does = "changes the settings") =>
 async function change(
   client: ShowbyClient,
   command: string,
-  next: (current: Settings) => Partial<Settings>,
+  next: (current: Settings) => SettingsChange,
 ): Promise<{ current: Settings; saved: Settings }> {
   const current = await client.getSettings().catch(asAdmin(command));
   const saved = await client.putSettings(next(current)).catch(asAdmin(command));
@@ -132,8 +137,9 @@ export async function settings(argv: string[], ctx: Context): Promise<number> {
     );
   }
   const { client } = await connect(ctx);
-  const { current, saved } = await change(client, "settings set", (now) =>
-    sub ? { price: { ...now.price, [sub]: value } } : { [top]: value },
+  // Only the one key, so a change made meanwhile elsewhere is kept.
+  const { current, saved } = await change(client, "settings set", () =>
+    sub ? { price: { [sub]: value } } : { [top]: value },
   );
   line(ctx.stdout, `${key} is now ${numbers(saved)[key]} (it was ${numbers(current)[key]})`);
   return EXIT.done;
@@ -144,7 +150,7 @@ export async function notify(argv: string[], ctx: Context): Promise<number> {
   const [verb, value] = positionals;
   const { client } = await connect(ctx);
   const setNotify = (command: string, to: Partial<Settings["notify"]>) =>
-    change(client, `notify ${command}`, (now) => ({ notify: { ...now.notify, ...to } }));
+    change(client, `notify ${command}`, () => ({ notify: to }));
 
   if (verb === undefined) {
     const [current, { devices, looking = [] }] = await Promise.all([

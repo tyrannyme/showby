@@ -1,4 +1,11 @@
-import { type Me, Scope, type Settings, type Theme, type Token } from "@showby/protocol";
+import {
+  type Me,
+  Scope,
+  type Settings,
+  type SettingsChange,
+  type Theme,
+  type Token,
+} from "@showby/protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { PlainTop, signOut } from "@/components/deck";
@@ -24,6 +31,17 @@ import { useDeck } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, keys, queryClient, useMe, useSettings, useThemes } from "@/lib/data";
 import { relative } from "@/lib/format";
+import {
+  heldAfter,
+  holdLane,
+  NO_EDITS,
+  paceChange,
+  paceValue,
+  readPace,
+  unholdLane,
+  type PaceEdits,
+  type PaceKey,
+} from "@/lib/pace";
 import {
   belowOf,
   endingQuestion,
@@ -122,13 +140,7 @@ export function SettingsPage({ part }: { part?: string }) {
   );
 }
 
-type Price = keyof Settings["price"];
-
-const NUMBERS: [
-  label: string,
-  note: string,
-  key: "windowSeconds" | "laneLimit" | "notNowMinutes" | Price,
-][] = [
+const NUMBERS: [label: string, note: string, key: PaceKey][] = [
   ["Window", "seconds of price in front of you at once", "windowSeconds"],
   ["Per lane", "unanswered asks one lane may have at once", "laneLimit"],
   ["Not now", "minutes an ask is put back for", "notNowMinutes"],
@@ -155,28 +167,32 @@ const usePlugins = (enabled = true) =>
 
 function PaceSection({ admin }: { admin: boolean }) {
   const settings = useSettings();
-  const [draft, setDraft] = useState<Settings | null>(null);
+  const [edits, setEdits] = useState<PaceEdits>(NO_EDITS);
   const [lane, setLane] = useState("");
-  const value = draft ?? settings.data;
   const save = useMutation({
-    mutationFn: (next: Settings) =>
-      client.putSettings({
-        windowSeconds: next.windowSeconds,
-        laneLimit: next.laneLimit,
-        notNowMinutes: next.notNowMinutes,
-        price: next.price,
-        heldLanes: next.heldLanes,
-      }),
+    mutationFn: async ({ change, edits }: { change: SettingsChange; edits: PaceEdits }) => {
+      if (edits.added.length === 0 && edits.removed.length === 0) {
+        return client.putSettings(change);
+      }
+      // The list is the one whole value, so apply the edits to it as it is now.
+      const { heldLanes } = await client.getSettings();
+      return client.putSettings({ ...change, heldLanes: heldAfter(heldLanes, edits) });
+    },
     onSuccess: (saved) => {
       queryClient.setQueryData(keys.settings, saved);
-      setDraft(null);
+      setEdits(NO_EDITS);
     },
   });
+  const value = settings.data;
   if (!value) return null;
+  const heldLanes = heldAfter(value.heldLanes, edits);
+  const change = paceChange(value, edits);
+  const dirty =
+    Object.keys(edits.texts).length > 0 || edits.added.length > 0 || edits.removed.length > 0;
   const addLane = () => {
     const pattern = lane.trim();
-    if (!pattern || value.heldLanes.includes(pattern)) return;
-    setDraft({ ...value, heldLanes: [...value.heldLanes, pattern] });
+    if (!pattern || heldLanes.includes(pattern)) return;
+    setEdits(holdLane(edits, pattern));
     setLane("");
   };
 
@@ -185,29 +201,29 @@ function PaceSection({ admin }: { admin: boolean }) {
       <Section title="Pace" note="How much is in front of you, and what each ask costs.">
         <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
           {NUMBERS.map(([label, note, key]) => {
-            const priced = key in value.price;
+            const text = edits.texts[key];
+            const read = text === undefined ? null : readPace(key, text);
+            const problem = read !== null && typeof read !== "number" ? read.problem : null;
             return (
               <label key={label} className="flex items-center gap-3">
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span>{label}</span>
-                  <span className="text-xs text-dim">{note}</span>
+                  {problem ? (
+                    <span className="text-xs text-danger">{problem}</span>
+                  ) : (
+                    <span className="text-xs text-dim">{note}</span>
+                  )}
                 </span>
                 <Input
                   type="number"
                   min={0}
                   step="any"
                   disabled={!admin}
-                  value={
-                    priced ? value.price[key as Price] : value[key as Exclude<typeof key, Price>]
+                  value={text ?? String(paceValue(value, key))}
+                  aria-invalid={problem ? true : undefined}
+                  onChange={(event) =>
+                    setEdits({ ...edits, texts: { ...edits.texts, [key]: event.target.value } })
                   }
-                  onChange={(event) => {
-                    const v = Number(event.target.value);
-                    setDraft(
-                      priced
-                        ? { ...value, price: { ...value.price, [key]: v } }
-                        : { ...value, [key]: v },
-                    );
-                  }}
                   className="h-9 w-24 text-right font-mono tabular"
                 />
               </label>
@@ -220,17 +236,15 @@ function PaceSection({ admin }: { admin: boolean }) {
         note="Asks from these lanes wait for a second look first. A pattern matches <project>/<lane>, and * matches any run of characters: game/* holds the whole game project, game/art* some of its lanes."
       >
         <ul className="flex flex-col gap-1">
-          {value.heldLanes.length === 0 && <li className="text-dim">No lanes are held.</li>}
-          {value.heldLanes.map((pattern) => (
+          {heldLanes.length === 0 && <li className="text-dim">No lanes are held.</li>}
+          {heldLanes.map((pattern) => (
             <li key={pattern} className="flex items-center gap-3">
               <span className="font-mono">{pattern}</span>
               {admin && (
                 <button
                   type="button"
                   className="text-xs text-dim hover:text-foreground"
-                  onClick={() =>
-                    setDraft({ ...value, heldLanes: value.heldLanes.filter((p) => p !== pattern) })
-                  }
+                  onClick={() => setEdits(unholdLane(edits, pattern))}
                 >
                   Remove
                 </button>
@@ -262,18 +276,18 @@ function PaceSection({ admin }: { admin: boolean }) {
       {admin && (
         <div className="flex items-center gap-3">
           <Button
-            disabled={!draft || save.isPending}
-            onClick={() => draft && save.mutate(draft)}
+            disabled={!dirty || !change || save.isPending}
+            onClick={() => change && save.mutate({ change, edits })}
             className="h-9"
           >
             {save.isPending ? "Saving…" : "Save pace and held lanes"}
           </Button>
-          {draft && (
-            <Button variant="ghost" className="h-9" onClick={() => setDraft(null)}>
+          {dirty && (
+            <Button variant="ghost" className="h-9" onClick={() => setEdits(NO_EDITS)}>
               Undo changes
             </Button>
           )}
-          {save.isSuccess && !draft && <span className="text-xs text-dim">Saved.</span>}
+          {save.isSuccess && !dirty && <span className="text-xs text-dim">Saved.</span>}
           <Problem className="text-xs" error={save.error} />
         </div>
       )}
