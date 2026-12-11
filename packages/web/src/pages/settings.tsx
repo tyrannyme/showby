@@ -374,7 +374,7 @@ function Swatches({ theme }: { theme: Theme }) {
   const base =
     theme.scheme === "dark"
       ? { bg: "#181818", fg: "#e8e8e8", key: "#f0b429" }
-      : { bg: "#ededed", fg: "#161616", key: "#b25f00" };
+      : { bg: "#ededed", fg: "#161616", key: "#a25600" };
   const colours = [
     tokens["--background"] ?? base.bg,
     tokens["--foreground"] ?? base.fg,
