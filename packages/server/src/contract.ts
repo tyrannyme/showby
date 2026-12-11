@@ -33,6 +33,8 @@ export interface AppDeps {
 export interface App {
   fetch(request: Request): Promise<Response>;
   authenticate(request: Request): Actor | null;
+  /** Who is opening the live socket, or the refusal to send: closed, another site's page, or no sign-in. */
+  liveActor(request: Request): Actor | Response;
   onChange(listener: (seq: number) => void): () => void;
   /** Send what has come due: a notification held back by the gap, a retry, an ask back from "not now". */
   tick(): Promise<void>;
