@@ -132,10 +132,7 @@ export function SignIn({ signedOut = false }: { signedOut?: boolean }) {
         <>
           <div className="flex flex-col gap-2">
             <Button
-              className={cn(
-                "gap-2 rounded-lg",
-                deck ? "h-14 text-[17px]" : "h-12 text-base",
-              )}
+              className={cn("gap-2 rounded-lg", deck ? "h-14 text-[17px]" : "h-12 text-base")}
               disabled={waiting}
               onClick={() => void withPasskey()}
             >
