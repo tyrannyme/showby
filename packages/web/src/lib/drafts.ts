@@ -3,13 +3,14 @@
 
 const drafts = new Map<number, string>();
 
-export function draftOf(id: number): string {
-  return drafts.get(id) ?? "";
+// The queue can show a replacement before the feed tells us to carry its draft.
+export function draftOf(id: number, replaces?: number): string {
+  return drafts.get(id) ?? (replaces === undefined ? "" : (drafts.get(replaces) ?? ""));
 }
 
 export function keepDraft(id: number, text: string) {
-  if (text) drafts.set(id, text);
-  else drafts.delete(id);
+  // Clearing the line is also an edit. A delayed replacement must not refill it.
+  drafts.set(id, text);
 }
 
 export function dropDraft(id: number) {
@@ -20,4 +21,5 @@ export function dropDraft(id: number) {
 export function carryDraft(from: number, to: number) {
   const draft = drafts.get(from);
   if (draft && !drafts.has(to)) drafts.set(to, draft);
+  drafts.delete(from);
 }

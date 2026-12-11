@@ -145,9 +145,10 @@ export function QueuePage() {
     if (next === undefined) next = (await client.getAsk({ id: oldId })).ask.replacedBy;
     if (next === undefined) return;
     const detail = await client.getAsk({ id: next });
-    // The half-typed answer and the focus go over with the new version.
+    // The line may already be mounted from the queue. Keep any edits made in the meantime.
     carryDraft(oldId, next);
-    if (shown.current !== undefined) cause.current = { from: shown.current, by: "page" };
+    if (shown.current !== undefined && shown.current !== next)
+      cause.current = { from: shown.current, by: "page" };
     setFocusId(next);
     setOutside(detail.ask);
     say({ tone: "news", text: replacedWords(oldId, next, answering) });
@@ -356,7 +357,7 @@ export function QueuePage() {
         <AskScreen
           key={current.id}
           ask={current}
-          draft={draftOf(current.id)}
+          draft={draftOf(current.id, current.replaces)}
           onDraft={(text) => keepDraft(current.id, text)}
           line={field}
           onLeave={(typing) => (leftTyping.current = typing)}
@@ -400,7 +401,8 @@ function useAnswers(
   onAnswer: (verdict: VerdictInput) => Promise<void>,
 ) {
   const stage = useStage(ask);
-  const [text, setText] = useState(draft);
+  const [edited, setText] = useState<string>();
+  const text = edited ?? draft;
   const [typing, setTypingNow] = useState(false);
   // "Write a line" opened with a tap eases into a field; with "/", it is one at once.
   const typingBy = useChangedBy(typing);

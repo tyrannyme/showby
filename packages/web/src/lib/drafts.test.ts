@@ -22,3 +22,15 @@ test("a new version takes the old draft, unless it has its own", () => {
   carryDraft(99, 13);
   expect(draftOf(13)).toBe("");
 });
+
+test("a replacement mounted by the queue before its details arrive already has the draft", () => {
+  keepDraft(20, "make it quieter");
+  expect(draftOf(21, 20)).toBe("make it quieter");
+  keepDraft(21, "quieter still");
+  carryDraft(20, 21);
+  expect(draftOf(21, 20)).toBe("quieter still");
+  keepDraft(22, "another draft");
+  keepDraft(23, "");
+  carryDraft(22, 23);
+  expect(draftOf(23, 22)).toBe("");
+});
