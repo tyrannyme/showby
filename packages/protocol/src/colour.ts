@@ -58,8 +58,6 @@ export const COLOUR_NAMES: Record<string, string> = {
   transparent: "#00000000",
 };
 
-const UNCOMPUTED = /^(lab|lch|hwb|color|color-mix|light-dark)\(.*\)$/i;
-
 function clamp(value: number, low: number, high: number): number {
   return Math.min(Math.max(value, low), high);
 }
@@ -94,9 +92,11 @@ function amount(part: string | undefined, whole: number): number | undefined {
   return match[2] ? (value / 100) * whole : value;
 }
 
+/** The alpha after `at` channels, 1 when there is none, undefined when anything else follows. */
 function alpha(parts: string[], at: number): number | undefined {
   const slash = parts[at] === "/" ? at + 1 : at;
-  if (parts[slash] === undefined) return 1;
+  if (parts[slash] === undefined) return slash === at ? 1 : undefined;
+  if (parts.length > slash + 1) return undefined;
   return amount(parts[slash], 1);
 }
 
@@ -106,10 +106,15 @@ function hue(part: string | undefined): number | undefined {
   if (!match) return undefined;
   const value = Number(match[1]);
   const unit = match[2];
-  if (unit === "turn") return value * 360;
-  if (unit === "rad") return (value * 180) / Math.PI;
-  if (unit === "grad") return value * 0.9;
-  return value;
+  const degrees =
+    unit === "turn"
+      ? value * 360
+      : unit === "rad"
+        ? (value * 180) / Math.PI
+        : unit === "grad"
+          ? value * 0.9
+          : value;
+  return ((degrees % 360) + 360) % 360;
 }
 
 function rgb(text: string): Rgba | undefined {
@@ -183,12 +188,77 @@ function oklch(text: string): Rgba | undefined {
   return fromOklab(L, C * Math.cos(radians), C * Math.sin(radians), al);
 }
 
+/** `text` split at its commas outside brackets, each part trimmed. */
+function topLevel(text: string): string[] {
+  const out = [""];
+  let depth = 0;
+  for (const char of text) {
+    if (char === "(") depth++;
+    if (char === ")") depth--;
+    if (char === "," && depth === 0) out.push("");
+    else out[out.length - 1] += char;
+  }
+  return out.map((part) => part.trim());
+}
+
+const COLOR_SPACES = [
+  "srgb",
+  "srgb-linear",
+  "display-p3",
+  "a98-rgb",
+  "prophoto-rgb",
+  "rec2020",
+  "xyz",
+  "xyz-d50",
+  "xyz-d65",
+];
+
+/** A colour from `percent` and a colour in either order, as color-mix takes it. */
+function mixPart(part: string): boolean {
+  const match = /^(?:(\S+%)\s+)?(.+?)(?:\s+(\S+%))?$/.exec(part);
+  if (!match || (match[1] && match[3])) return false;
+  const percent = match[1] ?? match[3];
+  if (percent !== undefined && amount(percent, 1) === undefined) return false;
+  return parseColour(match[2]!).recognised;
+}
+
+/** Functions recognised but not computed: their arguments must have the shape CSS takes. */
+function uncomputed(text: string): boolean {
+  const match = /^(lab|lch|hwb|color|color-mix|light-dark)\((.*)\)$/.exec(text);
+  if (!match) return false;
+  const [, name, inside] = match as unknown as [string, string, string];
+  if (name === "light-dark") {
+    const sides = topLevel(inside);
+    return sides.length === 2 && sides.every((side) => parseColour(side).recognised);
+  }
+  if (name === "color-mix") {
+    const [method, ...colours] = topLevel(inside);
+    const space = /^in\s+[a-z0-9-]+(\s+(shorter|longer|increasing|decreasing)\s+hue)?$/;
+    return space.test(method ?? "") && colours.length === 2 && colours.every(mixPart);
+  }
+  // These take no commas: lab, lch, hwb and color() have only the space-separated form.
+  const parts = inside.includes(",") ? undefined : args(text, name);
+  if (!parts) return false;
+  const channels = name === "color" ? parts.slice(1) : parts;
+  if (name === "color" && !COLOR_SPACES.includes(parts[0] ?? "")) return false;
+  const isHue = (i: number) => (name === "hwb" && i === 0) || (name === "lch" && i === 2);
+  for (let i = 0; i < 3; i++) {
+    const part = channels[i];
+    const ok = isHue(i)
+      ? part === "none" || hue(part) !== undefined
+      : amount(part, 1) !== undefined;
+    if (!ok) return false;
+  }
+  // Their alpha always follows a slash.
+  return channels.length === 3 || (channels[3] === "/" && alpha(channels, 3) !== undefined);
+}
+
 export function parseColour(value: string): ParsedColour {
   const text = value.trim().toLowerCase();
   const named = COLOUR_NAMES[text];
   const computed = hex(named ?? text) ?? rgb(text) ?? hsl(text) ?? oklab(text) ?? oklch(text);
   if (computed) return { recognised: true, rgba: computed };
-  if (text === "currentcolor" || UNCOMPUTED.test(text)) return { recognised: true };
+  if (text === "currentcolor" || uncomputed(text)) return { recognised: true };
   return { recognised: false };
 }
 

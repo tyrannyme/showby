@@ -121,6 +121,46 @@ describe("colour maths", () => {
     expect(contrastRatio([119, 119, 119, 1], [255, 255, 255, 1])).toBeCloseTo(4.48, 2);
   });
 
+  test("a negative or large hue wraps, and a malformed function is not a colour", () => {
+    const round = (value: string) => parseColour(value).rgba?.map(Math.round);
+    expect(round("hsl(-120 100% 50%)")).toEqual([0, 0, 255, 1]);
+    expect(round("hsl(600 100% 50%)")).toEqual([0, 0, 255, 1]);
+    expect(round("hsl(-0.5turn 100% 50%)")).toEqual([0, 255, 255, 1]);
+    for (const bad of [
+      "rgb(1 2 3 4 5 6)",
+      "rgb(1, 2, 3, 0.5, 9)",
+      "rgb(1 2 3 / 0.5 9)",
+      "rgb(1 2 3 /)",
+      "hsl(10 50% 50% 1 1)",
+      "oklch(0.5 0.1 30 / 1 / 1)",
+      "color(nonsense)",
+      "color(srgb 1 0)",
+      "color(rainbow 1 0 0)",
+      "hwb(junk)",
+      "hwb(10 20% 30% 40%)",
+      "lab(50% 0)",
+      "lab(50%, 0, 0)",
+      "lch(50% 30 blue)",
+      "light-dark(red)",
+      "light-dark(red, nonsense)",
+      "color-mix(red, blue)",
+      "color-mix(in srgb, red, nonsense)",
+    ]) {
+      expect([bad, parseColour(bad).recognised]).toEqual([bad, false]);
+    }
+    for (const good of [
+      "rgba(1, 2, 3, 0.5)",
+      "color(display-p3 1 0.5 0 / 50%)",
+      "hwb(120deg 10% 20%)",
+      "lch(50% 30 120 / 0.5)",
+      "lab(50% none 20)",
+      "light-dark(#fff, rgb(0, 0, 0))",
+      "color-mix(in oklch longer hue, red 30%, 70% blue)",
+    ]) {
+      expect([good, parseColour(good).recognised]).toEqual([good, true]);
+    }
+  });
+
   test("the built-in themes pass their own check, and a low or uncomputable pair is named", () => {
     expect(contrastWarnings("dark", {})).toEqual([]);
     expect(contrastWarnings("light", {})).toEqual([]);
