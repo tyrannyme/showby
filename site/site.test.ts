@@ -39,6 +39,17 @@ test("the page points agents to /setup.md in its first part", () => {
   expect(text.slice(0, 1500)).toContain("Set this up https://showby.tyranny.me");
 });
 
+test("tabbing follows the screen, and the skip link says where it goes", () => {
+  const html = read(dist, "index.html");
+  // The agents' line is first in the source but last on screen, so its link is not tabbed to.
+  const agents = /<p class="agents"[\s\S]*?<\/p>/.exec(html)?.[0] ?? "";
+  expect(agents).toContain(POINTER.split(" ")[1]!);
+  for (const [link] of agents.matchAll(/<a [^>]*>/g)) expect(link).toContain('tabindex="-1"');
+  const skip = /<a class="skip" href="#([\w-]+)">([^<]+)<\/a>/.exec(html);
+  expect(skip?.slice(1)).toEqual(["start", "Skip to the line for your agent"]);
+  expect(html).toMatch(/id="start">\s*<h2 class="give-label">Give your agent this one line/);
+});
+
 test("the install commands are in Set it up, after How it works", () => {
   const text = asText(read(dist, "index.html"));
   const install = text.indexOf("Install it yourself");

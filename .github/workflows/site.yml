@@ -41,7 +41,9 @@ jobs:
             exit 0
           fi
           base="$(git rev-list --max-count=20 HEAD | tail -n 1)"
-          changed="$(git diff --name-only "$base" HEAD -- site SETUP.md 'scripts/install.*' 'packages/web/icon*.svg' .github/workflows/site.yml)"
+          # Every source site/build.ts and site/assets.ts read; the fonts' version is in bun.lock.
+          changed="$(git diff --name-only "$base" HEAD -- site SETUP.md docs/themes.md 'scripts/install.*' \
+            'packages/web/icon*.svg' packages/web/public/icons bun.lock .github/workflows/site.yml)"
           if [ -n "$changed" ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else

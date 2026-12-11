@@ -29,13 +29,13 @@ Every file in the folder is uploaded and served from `/plugins/stars/`. Relative
 }
 ```
 
-| Field      | Meaning                                                                                                  |
-| ---------- | -------------------------------------------------------------------------------------------------------- |
-| `id`       | Lower case, digits and `-`. Names the plugin everywhere: `/plugins/<id>/`, kinds, controls.              |
-| `entry`    | The module, relative to the folder. Leave it out for a plugin that only declares kinds and their prices. |
-| `kinds`    | `{ kind, name, match: { ext?, mime? }, price }`. A file of the kind is `"<id>/<kind>"`.                  |
-| `controls` | `{ id, name, kinds?, answers? }`. `kinds` limits it to asks with a file of those kinds.                  |
-| `panels`   | `{ id, name, slot }`. The slot is `queue.side`, `ask.below` or `page`.                                   |
+| Field      | Meaning                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `id`       | Lower case, digits and `-`. Names the plugin everywhere: `/plugins/<id>/`, kinds, controls.                               |
+| `entry`    | The module, relative to the folder. Leave it out for a plugin that only declares kinds and their prices.                  |
+| `kinds`    | `{ kind, name, match: { ext?, mime? }, price }`. A file of the kind is `"<id>/<kind>"`.                                   |
+| `controls` | `{ id, name, kinds?, answers? }`. `kinds` limits it to asks with a file of those kinds.                                   |
+| `panels`   | `{ id, name, slot }`. The slot is `queue.side`, `queue.empty` (on the empty queue, with no `ask`), `ask.below` or `page`. |
 
 The full shape is `PluginManifest` in `@showby/protocol`.
 
@@ -71,7 +71,7 @@ The three contexts:
 - **`ControlContext`**: `ask`, `playback`, `fileUrl(index)`, and `answer(value, text?)` for controls declared with `"answers": true`.
 - **`PanelContext`**: `client` (every operation in Showby, with the person's access), `ask` when the panel sits on one, and `onEvent` for the live feed.
 
-Use the page's CSS custom properties (`--foreground`, `--background`, `--muted`, `--muted-foreground`, `--border`, `--primary`, `--font-mono`) and no colours of your own, so the plugin looks at home in every theme. The page uses letters, digits, `Space`, arrows, `,` `.` `\` `[` `]` `/` `0` and `Backspace`; give your keys a modifier (the first-party plugins use `Shift+digit` and `Alt+letter`) and ignore presses inside text fields.
+Use the page's CSS custom properties (`--foreground`, `--background`, `--muted`, `--muted-foreground`, `--border`, `--primary`, `--font-mono`) and no colours of your own, so the plugin looks at home in every theme. The page uses letters, digits, `Space`, arrows, `,` `.` `\` `[` `]` `/` `0` and `Backspace`; give your keys a modifier (the first-party plugins use `Shift+digit` and `Alt+letter`) and ignore presses inside text fields. Shift+digit needs care: on layouts such as AZERTY a digit itself is typed with Shift, so the press the page reads as "show file 1" also has `shiftKey` and `code: "Digit1"`. Ignore the press when `event.key` is already a digit; people on such a layout can still click.
 
 ## 4. Install it
 

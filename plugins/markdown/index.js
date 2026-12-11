@@ -132,6 +132,38 @@ function render(list) {
   });
 }
 
+/**
+ * Reads at most `limit` bytes of a file asked for with a Range header, as text
+ * cut after the last whole character, and says whether the file goes on. A
+ * server may answer 206 with the range, 200 with the whole file (read only up
+ * to the limit), or 416 when the file is empty.
+ * @param {Response} response
+ * @param {number} limit
+ * @returns {Promise<{ text: string, cut: boolean }>}
+ */
+export async function readStart(response, limit) {
+  if (response.status === 416) return { text: "", cut: false };
+  if (!response.ok) throw new Error(`The file did not load (status ${response.status}).`);
+  const bytes = new Uint8Array(limit);
+  let length = 0;
+  let cut = false;
+  const reader = response.body?.getReader();
+  for (let read = await reader?.read(); read && !read.done; read = await reader?.read()) {
+    const room = limit - length;
+    bytes.set(read.value.subarray(0, room), length);
+    length += Math.min(room, read.value.length);
+    if (read.value.length > room) {
+      cut = true;
+      void reader?.cancel();
+      break;
+    }
+  }
+  const total = /\/(\d+)$/.exec(response.headers.get("Content-Range") ?? "")?.[1];
+  if (total !== undefined && Number(total) > length) cut = true;
+  // Streaming leaves out a character whose bytes run past the cut.
+  return { text: new TextDecoder().decode(bytes.subarray(0, length), { stream: cut }), cut };
+}
+
 /** @type {import("@showby/plugin").PluginModule} */
 export default {
   viewers: {
@@ -143,12 +175,9 @@ export default {
       element.append(root);
 
       const stop = new AbortController();
-      fetch(context.url, { signal: stop.signal })
+      fetch(context.url, { signal: stop.signal, headers: { Range: `bytes=0-${LIMIT - 1}` } })
         .then(async (response) => {
-          if (!response.ok) throw new Error(`The file did not load (status ${response.status}).`);
-          let text = await response.text();
-          const cut = text.length > LIMIT;
-          if (cut) text = text.slice(0, LIMIT);
+          const { text, cut } = await readStart(response, LIMIT);
           article.replaceChildren(...render(parse(text)));
           if (cut) article.append(note("This file is long, so only its first 2 MB is shown."));
         })

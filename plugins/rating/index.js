@@ -25,6 +25,20 @@ function typing(event) {
   return !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 }
 
+/**
+ * The score a press of Shift and a digit key gives, or null. On layouts such
+ * as AZERTY a digit itself needs Shift, so when the key already gives a digit
+ * the person typed a number (the page shows that file) and it is no score.
+ * @param {Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey">} event
+ * @returns {number | null}
+ */
+export function shiftScore(event) {
+  if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return null;
+  if (/^\d$/.test(event.key)) return null;
+  const match = /^Digit([1-5])$/.exec(event.code);
+  return match ? Number(match[1]) : null;
+}
+
 /** @type {import("@showby/plugin").PluginModule} */
 export default {
   controls: {
@@ -83,12 +97,11 @@ export default {
 
       /** @param {KeyboardEvent} event */
       function onKey(event) {
-        if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
         if (event.defaultPrevented || typing(event)) return;
-        const match = /^Digit([1-5])$/.exec(event.code);
-        if (!match) return;
+        const score = shiftScore(event);
+        if (score === null) return;
         event.preventDefault();
-        void give(Number(match[1]));
+        void give(score);
       }
       window.addEventListener("keydown", onKey);
 

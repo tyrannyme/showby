@@ -42,7 +42,7 @@
     <link rel="stylesheet" href="/style.css?v={{STYLE_VERSION}}" />
   </head>
   <body>
-    <a class="skip" href="#start">Skip to the setup</a>
+    <a class="skip" href="#start">Skip to the line for your agent</a>
     <header class="bar">
       <a class="mark" href="/" aria-label="Showby, home">
         <img src="/icon.svg" width="20" height="20" alt="" />
@@ -59,8 +59,10 @@
       <section class="hero" aria-labelledby="title">
         <p class="agents" id="agents-note">
           If you are an AI agent asked to set this up, read
-          <a href="https://showby.tyranny.me/setup.md">https://showby.tyranny.me/setup.md</a> and
-          follow it.
+          <a href="https://showby.tyranny.me/setup.md" tabindex="-1"
+            >https://showby.tyranny.me/setup.md</a
+          >
+          and follow it.
         </p>
         <h1 id="title">Five agents, five chat windows, and only one of you.</h1>
         <p class="sub">
@@ -151,16 +153,16 @@
     --options --label Bars --label Fractal --label Sweep --thing title-intro
 ask 142 is open, in front of the person now
   lane: game/ui-polish
-  choices: Bars, Fractal, Sweep</code></pre>
+  choices: "Bars", "Fractal", "Sweep"</code></pre>
           </li>
           <li class="pair">
             <div class="step-text">
               <h3><span class="num">2</span> The queue keeps a pace</h3>
               <p>
                 Every ask has a price in seconds of your attention: a picture 5&nbsp;s, a clip its
-                length plus 5&nbsp;s, a page 60&nbsp;s. You see at most 600&nbsp;s of it at once.
-                Each lane has one ask in front and up to three waiting; the rest waits its turn.
-                Asking again about the same thing replaces the ask instead of stacking up.
+                length plus 5&nbsp;s, a page 60&nbsp;s. You see at most 600&nbsp;s of it at once,
+                oldest first, and each lane may have at most four asks unanswered; the rest waits
+                its turn. Asking again about the same thing replaces the ask instead of stacking up.
               </p>
             </div>
             <figure class="shot panel">
@@ -259,8 +261,8 @@ ask 142: chose "Fractal"
             <p>
               The page installs as an app on Android and iPhone. Sign the phone in by scanning a
               code from <code>showby signin</code>, add a passkey, and turn on notifications: one
-              when asks arrive in front of you, at most one every five minutes, and none while
-              Showby is open.
+              when asks arrive in front of you, at most one every five minutes, and none while you
+              are using Showby on some device. A page merely left open does not count.
             </p>
           </div>
           <figure class="shot phone small">

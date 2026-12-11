@@ -11,7 +11,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Format, lint, typecheck and the tests on Linux, macOS and Windows, exactly as CI runs them.
+  check:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   release:
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -34,8 +41,6 @@ jobs:
             echo "::error::The tag is $GITHUB_REF_NAME but apps/cli/package.json says $version. Set the version, then tag again."
             exit 1
           fi
-
-      - run: bun run test
 
       - name: Build the page
         run: bun run build
