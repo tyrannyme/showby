@@ -165,7 +165,23 @@ function readCheckout(dir: string, dotGit: string): GitCheckout | undefined {
     return undefined;
   }
   const head = readOptional(join(gitDir, "HEAD"));
-  return head === undefined ? undefined : { project, branch: branchOf(head) };
+  if (head === undefined) return undefined;
+  // A reftable repository keeps its refs elsewhere and leaves this placeholder in HEAD.
+  if (head === "ref: refs/heads/.invalid") return { project, branch: askGit(dir) };
+  return { project, branch: branchOf(head) };
+}
+
+/** The branch, or the short commit when detached, as git itself reports it. */
+function askGit(dir: string): string | undefined {
+  const run = (...args: string[]) => {
+    try {
+      const done = Bun.spawnSync(["git", ...args], { cwd: dir, stdout: "pipe", stderr: "ignore" });
+      return done.exitCode === 0 ? done.stdout.toString().trim() || undefined : undefined;
+    } catch {
+      return undefined; // no git on this machine
+    }
+  };
+  return run("symbolic-ref", "-q", "--short", "HEAD") ?? run("rev-parse", "--short=7", "HEAD");
 }
 
 function repositoryName(commonDir: string): string {

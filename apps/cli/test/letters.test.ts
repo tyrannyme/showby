@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Letter } from "@showby/protocol";
+import { type Ask, type Letter, ShowbyError } from "@showby/protocol";
 import { fakeClient, harness, makeAsk, makeLetter } from "./helpers.ts";
 
 describe("answers", () => {
@@ -44,7 +44,7 @@ describe("answers", () => {
     const empty = fakeClient({ inbox: () => ({ letters: [] }) });
     const h = harness(empty);
     expect(await h.run(["answers", "--lane", "other"])).toBe(0);
-    expect(h.out()).toBe("no answers yet\n");
+    expect(h.out()).toBe("no answers yet in test/other\n");
     expect(empty.calls[0]?.args[0]).toEqual({ project: "test", lane: "other" });
 
     const at = "2026-01-01T00:00:00.000Z";
@@ -87,27 +87,84 @@ describe("wait", () => {
   });
 
   test("returns the letter when it arrives, then acks; --ask waits in the ask's own project and lane", async () => {
-    const client = fakeClient({ inbox: holding(2), ack: () => ({ acked: 1 }) });
+    const client = fakeClient({
+      getAsk: () => {
+        throw new ShowbyError("forbidden", "This token needs the watch scope.");
+      },
+      inbox: holding(2),
+      ack: () => ({ acked: 1 }),
+    });
     const h = harness(client);
     expect(await h.run(["wait", "--ask", "7", "--lane", "test/lane", "--timeout", "5"])).toBe(0);
     expect(h.out()).toContain('chose "B"');
     expect(client.calls.at(-1)?.method).toBe("ack");
-    expect(client.calls[0]?.args[0]).toMatchObject({ lane: "test/lane", ask: 7 });
+    expect(client.calls[1]?.args[0]).toMatchObject({ lane: "test/lane", ask: 7 });
 
     const own = fakeClient({
       getAsk: () => ({ ask: makeAsk({ project: "game", lane: "art" }) }),
       inbox: () => ({ letters: [makeLetter({ project: "game", lane: "art" })] }),
       ack: () => ({ acked: 1 }),
     });
+    // SHOWBY_PROJECT and SHOWBY_LANE are set, and --lane is given: the ask's own lane wins.
     const o = harness(own);
-    delete o.ctx.env.SHOWBY_PROJECT;
-    delete o.ctx.env.SHOWBY_LANE;
-    expect(await o.run(["wait", "--ask", "7"])).toBe(0);
+    expect(await o.run(["wait", "--ask", "7", "--lane", "elsewhere"])).toBe(0);
     expect(own.calls.find((c) => c.method === "inbox")?.args[0]).toMatchObject({
       project: "game",
       lane: "art",
       ask: 7,
     });
     expect(o.out()).toContain("lane: game/art");
+  });
+});
+
+describe("wait --ask for an ask that can never be answered", () => {
+  const asks: Record<number, Ask> = {
+    7: makeAsk({ state: "superseded", replacedBy: 8 }),
+    8: makeAsk({ id: 8, state: "superseded", replacedBy: 9 }),
+    9: makeAsk({ id: 9, project: "game", lane: "art" }),
+    10: makeAsk({ id: 10, state: "withdrawn" }),
+    11: makeAsk({ id: 11, state: "answered" }),
+    12: makeAsk({ id: 12, kind: "fyi", state: "seen" }),
+  };
+  const getAsk = (input: { id: number }) => {
+    const ask = asks[input.id];
+    if (!ask) throw new ShowbyError("not_found", `There is no ask ${input.id}.`);
+    return { ask };
+  };
+
+  test("a superseded ask is followed to its newest replacement, and says so", async () => {
+    const letter = makeLetter({ askId: 9, project: "game", lane: "art" });
+    const client = fakeClient({ getAsk, inbox: () => ({ letters: [letter] }), ack: () => ({}) });
+    const h = harness(client);
+    expect(await h.run(["wait", "--ask", "7"])).toBe(0);
+    expect(h.err()).toBe("Ask 7 was replaced by ask 9, so this waits for ask 9.\n");
+    expect(client.calls.find((c) => c.method === "inbox")?.args[0]).toMatchObject({
+      project: "game",
+      lane: "art",
+      ask: 9,
+    });
+  });
+
+  test("a withdrawn, missing, already-read ask or an fyi is refused at once", async () => {
+    const cases: [string, string][] = [
+      ["10", "Ask 10 was withdrawn, so it will never be answered."],
+      ["99", "There is no ask 99 on this Showby."],
+      ["11", "Ask 11 was answered and its answer was already read"],
+      ["12", "Fyi 12 has nothing to answer, so nothing comes back from it."],
+    ];
+    for (const [id, message] of cases) {
+      const client = fakeClient({ getAsk, inbox: () => ({ letters: [] }) });
+      const h = harness(client);
+      expect(await h.run(["wait", "--ask", id])).toBe(2);
+      expect(h.err()).toContain(message);
+    }
+  });
+
+  test("an answered ask whose letter is still unread prints it", async () => {
+    const letter = makeLetter({ askId: 11 });
+    const client = fakeClient({ getAsk, inbox: () => ({ letters: [letter] }), ack: () => ({}) });
+    const h = harness(client);
+    expect(await h.run(["wait", "--ask", "11", "--timeout", "1"])).toBe(0);
+    expect(h.out()).toContain('chose "B"');
   });
 });

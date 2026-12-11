@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { id, parse } from "../args.ts";
 import { resolveWhere, stateDir, where, WHERE_FLAGS } from "../config.ts";
@@ -80,6 +80,7 @@ export function savedNames(names: string[]): string[] {
 export async function files(argv: string[], ctx: Context): Promise<number> {
   const { values, positionals } = parse("files", argv, {
     out: { type: "string" },
+    force: { type: "boolean" },
     json: { type: "boolean" },
     ...WHERE_IGNORED,
   });
@@ -92,8 +93,19 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
   const dir = values.out
     ? resolve(ctx.cwd, values.out)
     : join(stateDir(ctx), "files", String(ask.id));
-  mkdirSync(dir, { recursive: true });
   const names = savedNames(ask.files.map((file) => file.name));
+  if (values.out && !values.force) {
+    for (const file of ask.files) {
+      const path = join(dir, names[file.index]!);
+      if (existsSync(path) && !(await sameBytes(path, file.blob))) {
+        throw new Exit(
+          EXIT.refused,
+          `${path} already exists and differs from the file ask ${ask.id} sent, so nothing was saved. Choose an empty folder with --out, or add --force to replace it.`,
+        );
+      }
+    }
+  }
+  mkdirSync(dir, { recursive: true });
   const saved: { index: number; path: string; blob: string; kind: string }[] = [];
   for (const file of ask.files) {
     const path = join(dir, names[file.index]!);
@@ -108,6 +120,16 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
     line(ctx.stdout, `  ${label ? `${label}: ` : ""}${file.path}`);
   }
   return EXIT.done;
+}
+
+async function sameBytes(path: string, sha256: string): Promise<boolean> {
+  try {
+    const hasher = new Bun.CryptoHasher("sha256");
+    for await (const chunk of Bun.file(path).stream()) hasher.update(chunk);
+    return hasher.digest("hex") === sha256;
+  } catch {
+    return false; // a folder, or a file that cannot be read
+  }
 }
 
 export async function withdraw(argv: string[], ctx: Context): Promise<number> {

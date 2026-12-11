@@ -124,4 +124,28 @@ describe("files", () => {
     expect(savedNames(["a.png", "b.png"])).toEqual(["a.png", "b.png"]);
     expect(savedNames(["x/../y.png", "..hidden"])).toEqual(["x_.._y.png", "_hidden"]);
   });
+
+  test("--out refuses to replace a file with other bytes, unless --force; the same bytes are fine", async () => {
+    const sent = "the old notes";
+    const sha = new Bun.CryptoHasher("sha256").update(sent).digest("hex");
+    const file = { index: 0, name: "notes.txt", blob: sha, size: 13, kind: "page", price: 5 };
+    const client = fakeClient({
+      getAsk: () => ({ ask: makeAsk({ id: 12, files: [file] as never }) }),
+      readFile: () => new Response(sent),
+    });
+    const out = tempDir();
+    writeFileSync(join(out, "notes.txt"), "my current notes");
+    const h = harness(client);
+    expect(await h.run(["files", "12", "--out", out])).toBe(2);
+    expect(h.err()).toContain(`${join(out, "notes.txt")} already exists and differs`);
+    expect(h.err()).toContain("--force");
+    expect(readFileSync(join(out, "notes.txt"), "utf8")).toBe("my current notes");
+
+    writeFileSync(join(out, "notes.txt"), sent);
+    expect(await harness(client).run(["files", "12", "--out", out])).toBe(0);
+
+    writeFileSync(join(out, "notes.txt"), "my current notes");
+    expect(await harness(client).run(["files", "12", "--out", out, "--force"])).toBe(0);
+    expect(readFileSync(join(out, "notes.txt"), "utf8")).toBe(sent);
+  });
 });

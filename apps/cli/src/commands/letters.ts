@@ -1,4 +1,4 @@
-import type { Letter, ShowbyClient } from "@showby/protocol";
+import { type Ask, type Letter, ShowbyError, type ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
@@ -25,7 +25,7 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   const { client } = await connect(ctx);
   const { letters } = await client.inbox(at);
   if (values.json) printJson(ctx, letters);
-  else if (letters.length === 0) line(ctx.stdout, "no answers yet");
+  else if (letters.length === 0) line(ctx.stdout, `no answers yet in ${where(at)}`);
   else line(ctx.stdout, letters.map(formatLetter).join("\n\n"));
   if (!values.peek) await ackPrinted(client, letters);
   return EXIT.done;
@@ -76,22 +76,71 @@ export async function wait(argv: string[], ctx: Context): Promise<number> {
     );
   }
   const { client } = await connect(ctx);
-  const named = Boolean(
-    values.project?.trim() ||
-    values.lane?.trim() ||
-    ctx.env.SHOWBY_PROJECT?.trim() ||
-    ctx.env.SHOWBY_LANE?.trim(),
-  );
-  let at: Where | undefined;
-  if (!named && askId !== undefined) {
-    // The ask knows its own project and lane; fall back to the usual ones if we may not look.
-    at = await client.getAsk({ id: askId }).then(
-      (detail) => ({ project: detail.ask.project, lane: detail.ask.lane }),
-      () => undefined,
+  if (askId === undefined) {
+    const at = resolveWhere(ctx, values);
+    return finishWait(ctx, client, { ...at, timeout, json: values.json ?? false });
+  }
+  const ask = await findAsk(ctx, client, askId);
+  // Without the scope to look the ask up, wait where the flags and the checkout say.
+  const at = ask ? { project: ask.project, lane: ask.lane } : resolveWhere(ctx, values);
+  const id = ask?.id ?? askId;
+  if (ask?.state === "answered" || ask?.state === "returned") {
+    const { letters } = await client.inbox({ ...at, ask: id });
+    if (letters.length === 0) {
+      throw new Exit(
+        EXIT.refused,
+        `Ask ${id} was ${ask.state === "answered" ? "answered" : "returned"} and its answer was already read, so there is nothing to wait for. showby show ${id} prints it.`,
+      );
+    }
+  }
+  return finishWait(ctx, client, { ...at, ask: id, timeout, json: values.json ?? false });
+}
+
+/**
+ * The ask to wait for, in its own project and lane: a superseded ask is
+ * followed to the ask that replaced it. Refuses an ask that can never be
+ * answered. Undefined when this token may not look asks up.
+ */
+async function findAsk(
+  ctx: Context,
+  client: ShowbyClient,
+  askId: number,
+): Promise<Ask | undefined> {
+  let ask: Ask;
+  try {
+    ({ ask } = await client.getAsk({ id: askId }));
+    for (let hops = 0; hops < 100 && ask.state === "superseded" && ask.replacedBy; hops++) {
+      ({ ask } = await client.getAsk({ id: ask.replacedBy }));
+    }
+  } catch (error) {
+    if (error instanceof ShowbyError && error.code === "forbidden") return undefined;
+    if (error instanceof ShowbyError && error.code === "not_found") {
+      throw new Exit(
+        EXIT.refused,
+        `There is no ask ${askId} on this Showby. Check the id with showby status, or wait for the lane's next answer with showby wait.`,
+      );
+    }
+    throw error;
+  }
+  if (ask.id !== askId) {
+    line(
+      ctx.stderr,
+      `Ask ${askId} was replaced by ask ${ask.id}, so this waits for ask ${ask.id}.`,
     );
   }
-  at ??= resolveWhere(ctx, values);
-  return finishWait(ctx, client, { ...at, ask: askId, timeout, json: values.json ?? false });
+  if (ask.kind === "fyi") {
+    throw new Exit(
+      EXIT.refused,
+      `Fyi ${ask.id} has nothing to answer, so nothing comes back from it. To get an answer, ask with showby ask.`,
+    );
+  }
+  if (ask.state === "withdrawn") {
+    throw new Exit(
+      EXIT.refused,
+      `Ask ${ask.id} was withdrawn, so it will never be answered. Ask again with showby ask if it still matters.`,
+    );
+  }
+  return ask;
 }
 
 export async function finishWait(

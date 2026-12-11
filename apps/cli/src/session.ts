@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ShowbyError, type ShowbyClient } from "@showby/protocol";
 import { DEFAULT_PORT, resolveServer, stateDir, type Server } from "./config.ts";
 import { EXIT, Exit, line, type Context } from "./context.ts";
+import { count } from "./print.ts";
 
 export interface Session {
   client: ShowbyClient;
@@ -11,6 +12,7 @@ export interface Session {
 }
 
 const START_TIMEOUT_MS = 15_000;
+const CHECK_TIMEOUT_MS = 10_000;
 
 export async function connect(ctx: Context): Promise<Session> {
   const server = resolveServer(ctx);
@@ -18,7 +20,7 @@ export async function connect(ctx: Context): Promise<Session> {
   if (!ctx.makeClient) throw new Exit(EXIT.error, "No way to reach a server was set up.");
   const client = ctx.makeClient({ baseUrl: server.url, token: server.token });
   if (server.startPort !== undefined && ctx.background) {
-    await ensureLocal(ctx, client, dir, server.startPort);
+    await ensureLocal(ctx, client, dir, server.url, server.startPort);
   }
   return { client, server, stateDir: dir };
 }
@@ -27,9 +29,11 @@ async function ensureLocal(
   ctx: Context,
   client: ShowbyClient,
   dir: string,
+  url: string,
   port: number,
 ): Promise<void> {
-  const first = await probe(client);
+  const check = () => probe(client, url, port, ctx.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+  const first = await check();
   if (first === "up") return;
   if (first !== "down") {
     throw new Exit(
@@ -42,47 +46,94 @@ async function ensureLocal(
     );
   }
   const log = join(dir, "serve.log");
-  ctx.background?.(port === DEFAULT_PORT ? ["serve"] : ["serve", "--port", String(port)], log);
+  // The log is appended to; only what this start writes is shown if it fails.
+  const logStart = sizeOf(log);
+  const child = { exited: false };
+  const started = ctx.background?.(
+    port === DEFAULT_PORT ? ["serve"] : ["serve", "--port", String(port)],
+    log,
+  );
+  void started?.then(() => (child.exited = true));
   line(
     ctx.stderr,
     `Showby was not running, so it was started in the background on port ${port}; its log is ${log}`,
   );
   const deadline = Date.now() + START_TIMEOUT_MS;
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && !child.exited) {
     await Bun.sleep(150);
-    if ((await probe(client)) !== "down") return;
+    if ((await check()) !== "down") return;
   }
+  // It may have stopped because another Showby took the port first.
+  if (child.exited && (await check()) !== "down") return;
   throw new Exit(
     EXIT.error,
     [
-      `Showby did not start within 15 seconds. The end of its log (${log}):`,
-      ...tail(log).map((each) => `  ${each}`),
+      child.exited
+        ? `Showby stopped right after it was started. What it wrote to its log (${log}):`
+        : `Showby did not start within 15 seconds. What it wrote to its log (${log}):`,
+      ...tail(log, logStart).map((each) => `  ${each}`),
       `If another program holds port ${port}, use another port: showby login http://127.0.0.1:${port + 10}, then run this again.`,
       "If this runs in a sandbox, it may block servers on 127.0.0.1; run showby serve outside it.",
     ].join("\n"),
   );
 }
 
-function tail(path: string, lines = 5): string[] {
+function sizeOf(path: string): number {
   try {
-    const text = readFileSync(path, "utf8").trimEnd();
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+}
+
+/** The last lines of the log written after byte `from`. */
+function tail(path: string, from: number, lines = 5): string[] {
+  try {
+    const text = readFileSync(path).subarray(from).toString("utf8").trimEnd();
     if (text) return text.split(/\r?\n/).slice(-lines);
   } catch {
     // no log yet
   }
-  return ["(empty)"];
+  return ["(nothing)"];
 }
 
 /**
  * "up" when Showby answers, "down" when nothing does, or the error when
  * something answers but refuses: with no token, a Showby on this machine
  * answers `me`, so that is another program or a Showby that wants a token.
+ * Something that takes the connection and never answers is an error at once.
  */
-function probe(client: ShowbyClient): Promise<"up" | "down" | ShowbyError> {
-  return client.me().then(
-    () => "up",
+async function probe(
+  client: ShowbyClient,
+  url: string,
+  port: number,
+  timeoutMs: number,
+): Promise<"up" | "down" | ShowbyError> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silent = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new ShowbyError(
+            "unreachable",
+            `Showby at ${url} did not answer within ${count(timeoutMs / 1000, "second")}.`,
+            {
+              hint: `Something at that address accepted the connection but did not answer. If another program holds port ${port}, stop it or use another port: showby login http://127.0.0.1:${port + 10}, then run this again.`,
+            },
+          ),
+        ),
+      timeoutMs,
+    );
+  });
+  const answer = client.me().then(
+    () => "up" as const,
     (error) => (error instanceof ShowbyError && error.code !== "unreachable" ? error : "down"),
   );
+  try {
+    return await Promise.race([answer, silent]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function ifForbidden(message: string) {
@@ -109,7 +160,20 @@ export function exitCodeFor(error: ShowbyError): number {
   return REFUSALS.has(error.code) ? EXIT.refused : EXIT.error;
 }
 
-export function describeError(error: ShowbyError): string {
+/** With `ctx`, a refused token says where it came from and how to replace it. */
+export function describeError(error: ShowbyError, ctx?: Context): string {
+  const server = ctx && error.code === "unauthorized" ? resolveServer(ctx) : undefined;
+  if (ctx && server?.token) {
+    const fromEnv = server.token === ctx.env.SHOWBY_TOKEN;
+    const from = fromEnv
+      ? "SHOWBY_TOKEN"
+      : `the saved login (${join(stateDir(ctx), "login.json")})`;
+    return [
+      `Showby at ${server.url} did not accept the token from ${from}.`,
+      `It may be mistyped, cut short or revoked. ${fromEnv ? "Fix or unset SHOWBY_TOKEN, or save" : "Save"} a working one with: showby login ${server.url} --token <token>`,
+      "A new token comes from showby token new <name> --scope ask, run where you have admin.",
+    ].join("\n");
+  }
   const lines = [error.message];
   if (error.replacedBy !== undefined) lines.push(`It was replaced by ask ${error.replacedBy}.`);
   if (error.hint) lines.push(error.hint);

@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   type AskInput,
@@ -91,8 +91,22 @@ function filesAndAfter(
 export function checkFiles(cwd: string, names: string[]): string[] {
   return names.map((name) => {
     const path = resolve(cwd, name);
-    if (!existsSync(path) || !statSync(path).isFile()) {
+    if (!existsSync(path)) {
       throw new Exit(EXIT.error, `There is no file at ${name}. Check the path and ask again.`);
+    }
+    if (!statSync(path).isFile()) {
+      throw new Exit(
+        EXIT.error,
+        `${name} is a folder, not a file. Name the files in it one by one, such as ${join(name, "a.png")}.`,
+      );
+    }
+    try {
+      accessSync(path, constants.R_OK);
+    } catch {
+      throw new Exit(
+        EXIT.error,
+        `The file ${name} cannot be read; check its permissions, or send another file.`,
+      );
     }
     return path;
   });

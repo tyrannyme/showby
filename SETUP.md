@@ -60,10 +60,11 @@ It draws three small sample pictures and asks the person about them, as options 
 Showby was not running, so it was started in the background on port 4747; its log is …/serve.log
 ask 1 is open, in front of the person now
   lane: my-project/main
-  choices: A, B, C
+  choices: "A", "B", "C"
 
 This is a sample ask. Answer it at http://127.0.0.1:4747: press A, B or C, or click one.
 The answer comes back here. Wait for it with: showby wait --ask 1
+or read it later with: showby answers
 ```
 
 Now run `showby try` once more, as a separate command. It replaces the first sample, so nothing piles up. If it says again that Showby was not running, your tool stops background programs when a command ends (Codex does), so the page will not stay up after you finish. Then tell the person to run `showby serve` in their own terminal and keep it open; the ask is kept. Do not wait for the answer now; the person answers when they open the page.

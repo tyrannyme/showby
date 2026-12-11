@@ -170,7 +170,9 @@ showby wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]
 showby withdraw <id>
 showby status [--project P] [--lane L] [--json]
 showby show <id> [--json]
-showby files <id> [--out DIR] [--json]          save an ask's files exactly as they were sent
+showby files <id> [--out DIR] [--force] [--json]
+                                                save an ask's files exactly as they were sent;
+                                                refuses to replace a different file in DIR without --force
 showby held [--json]                            the held lane patterns and the held asks
 showby release <id> [--question TEXT]
 showby return <id> --reason TEXT
@@ -209,7 +211,10 @@ showby open                                     open the page in a browser
 
 - `--options` makes each file a choice, labelled A, B, C or by `--label`.
 - `ask` warns on stderr when the question is over 140 characters, and when it offers no choices, since the person must then type.
-- Commands that name an ask by id (`show`, `files`, `withdraw`, `release`, `return`) accept `--project` and `--lane` and ignore them: the id already says where the ask is.
+- Commands that name an ask by id (`show`, `files`, `withdraw`, `release`, `return`, `wait --ask`) accept `--project` and `--lane` and ignore them, as they do `SHOWBY_PROJECT` and `SHOWBY_LANE`: the id already says where the ask is. (`wait --ask` with a token that lacks `watch` cannot look the ask up, so it waits where the flags and the checkout say.)
+- `wait --ask` follows a replaced ask to the ask that replaced it, and says so on stderr. It exits 2 at once for an ask that does not exist, was withdrawn, is an fyi, or was answered or returned and its answer already read (`show` prints it).
+- `token new` warns on stderr when `--project` or `--lane` comes with a scope other than `ask`: the limits hold only for asking, withdrawing and reading answers.
+- A check that the server answers gives up after 10 seconds, so something that takes the connection and never answers is an error, not a hang. Uploads and `wait` have no such limit.
 - `showby serve --remote` without `--host` still listens only on 127.0.0.1, and says so on stderr.
 - `status` needs the `watch` scope as well as `ask`; with an ask-only token it says so and counts the unread answers. `hold`, `unhold`, `settings set`, `notify on|off|held|gap` and `notify log` need `admin`.
 - `theme add` and `theme check` refuse what cannot work with exit 2 and warn about contrast below WCAG's 4.5:1 for text and 3:1 for marks; `theme add`, `use` and `remove` need `admin`. The guide for agents is [themes.md](themes.md), served as `/themes.md`.

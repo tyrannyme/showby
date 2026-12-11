@@ -25,7 +25,8 @@ export function backgroundOptions(
   return { cwd: dirname(absolute(logFile)), env: rest };
 }
 
-export function startBackground(args: string[], logFile: string): void {
+/** Settles when the started program exits, or fails to start. */
+export function startBackground(args: string[], logFile: string): Promise<void> {
   mkdirSync(dirname(logFile), { recursive: true });
   const fd = openSync(logFile, "a");
   const [file, ...rest] = [...selfCommand(), ...args];
@@ -35,8 +36,13 @@ export function startBackground(args: string[], logFile: string): void {
     stdio: ["ignore", fd, fd],
     windowsHide: true,
   });
+  const exited = new Promise<void>((done) => {
+    child.once("exit", () => done());
+    child.once("error", () => done());
+  });
   child.unref();
   closeSync(fd);
+  return exited;
 }
 
 export function openCommand(url: string, platform = process.platform): string[] {
