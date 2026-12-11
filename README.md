@@ -18,7 +18,7 @@ One queue where AI agents show you what they made and ask one question about it.
 Agents make pictures, clips, sounds and pages faster than one person can look at them, and only a person can say whether they look or sound right. Today each agent asks in its own chat window, so you hunt for the ones that are waiting, get flooded when several finish at once, and relay answers by hand. Showby puts every ask in one place and sends each answer back to the agent that asked.
 
 - **One queue for every agent.** Claude Code, Codex, a shell script or you at a terminal all ask the same way: `showby ask "<question>" <files…>`. Each asker is a lane within a project, such as `my-game/main`, and one queue serves every project.
-- **A pace the queue protects.** Every ask has a price in seconds of attention: a picture 5 s, a clip its length plus 5 s, a page 60 s. You see at most 600 s of it at once, and each lane has one ask in front and up to three waiting. The rest waits its turn.
+- **A pace the queue protects.** Every ask has a price in seconds of attention: a picture 5 s, a clip its length plus 5 s, a page 60 s. You see at most 600 s of it at once, oldest first, and each lane may have at most four asks unanswered. The rest waits its turn.
 - **Answers go back to the agent that asked.** A choice, "none of these", a line of text, or "not now". The agent reads it with `showby answers`, waits for it, or is woken if it had stopped.
 - **A record of everything.** Every ask, every take's bytes and every answer is kept. Nothing is deleted and ids are never reused.
 
@@ -47,7 +47,7 @@ $ showby try
 Showby was not running, so it was started in the background on port 4747; its log is ~/.local/share/showby/serve.log
 ask 1 is open, in front of the person now
   lane: my-game/main
-  choices: A, B, C
+  choices: "A", "B", "C"
 
 This is a sample ask. Answer it at http://127.0.0.1:4747: press A, B or C, or click one.
 The answer comes back here. Wait for it with: showby wait --ask 1
@@ -60,7 +60,7 @@ With nothing running, the first `showby` command starts the server in the backgr
 $ showby ask "Which cover reads better at small size?" cover-a.png cover-b.png --thing cover --options
 ask 2 is open, in front of the person now
   lane: my-game/main
-  choices: A, B
+  choices: "A", "B"
 ```
 
 **3. Tell your agent.** Paste one paragraph into its instructions. Pick the recipe for your tool:
@@ -90,7 +90,7 @@ $ showby ask "Which intro reads best on the title screen?" \
     --options --label Bars --label Fractal --label Sweep --thing title-intro
 ask 2 is open, in front of the person now
   lane: game/ui-polish
-  choices: Bars, Fractal, Sweep
+  choices: "Bars", "Fractal", "Sweep"
 $ showby answers
 ask 2: chose "Fractal"
   note: Calm, and it holds on the logo
@@ -118,7 +118,7 @@ no answers yet
 $ showby ask "Which cover?" cover-a.png cover-b.png --options --label Blue --label Orange --choice "Neither, try warmer" --thing cover
 ask 2 is open, in front of the person now
   lane: my-game/main
-  choices: Blue, Orange, Neither, try warmer
+  choices: "Blue", "Orange", "Neither, try warmer"
 ```
 
 `--note` says what the take is for. A clip's length is read from the file, so a 4-second clip costs 9 s.
@@ -187,7 +187,7 @@ fyi 15 is posted; the person has not seen it yet
   lane: my-game/walking
 ```
 
-Fyis never enter the window, never notify, need no answer and do not count against the lane's limit. They wait in the FYI list in the menu, newest first, one line each, with how many are new; opening the list marks them seen. A new fyi with the same `--thing` replaces the lane's unseen one, so a lane reporting progress on one piece of work shows only its latest line. So you can follow what every agent did at a glance, instead of reading their long messages.
+Fyis never enter the window, never notify, need no answer and do not count against the lane's limit. They wait in the FYI list, in the rail down the left edge (on a phone, in the menu), newest first, one line each, with how many are new; opening the list marks them seen. A new fyi with the same `--thing` replaces the lane's unseen one, so a lane reporting progress on one piece of work shows only its latest line. So you can follow what every agent did at a glance, instead of reading their long messages.
 
 ### Waking an agent that stopped
 
