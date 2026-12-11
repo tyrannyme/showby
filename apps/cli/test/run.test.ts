@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { join, resolve } from "node:path";
 import { cssTokens } from "../src/commands/theme.ts";
-import { selfCommand } from "../src/platform.ts";
+import { backgroundOptions, selfCommand } from "../src/platform.ts";
 import { shellArgv } from "../src/waker/run.ts";
 import { fakeClient, harness } from "./helpers.ts";
 
@@ -49,5 +50,15 @@ describe("helpers", () => {
       "/usr/local/bin/showby",
     ]);
     expect(selfCommand("B:\\~BUN\\root\\showby.exe", "C:\\showby.exe")).toEqual(["C:\\showby.exe"]);
+  });
+
+  test("a background waker or server runs in the state directory, without the agent's token", () => {
+    const options = backgroundOptions(join("state", "waker.log"), {
+      SHOWBY_TOKEN: "agent-token",
+      SHOWBY_HOME: "state",
+      PATH: "/bin",
+    });
+    expect(options.cwd).toBe(resolve("state"));
+    expect(options.env).toEqual({ SHOWBY_HOME: resolve("state"), PATH: "/bin" });
   });
 });

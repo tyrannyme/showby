@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve as absolute } from "node:path";
 
 /**
  * How to run this same program again. A compiled binary is its own
@@ -11,15 +11,29 @@ export function selfCommand(main = Bun.main, execPath = process.execPath): strin
   return compiled ? [execPath] : [execPath, main];
 }
 
+/**
+ * A background process outlives the agent that started it. It runs in the log's folder, the
+ * state directory, so it never holds the agent's folder open, and without the agent's token,
+ * since each wake keeps its own.
+ */
+export function backgroundOptions(
+  logFile: string,
+  env: Record<string, string | undefined> = process.env,
+): { cwd: string; env: Record<string, string | undefined> } {
+  const { SHOWBY_TOKEN: _, ...rest } = env;
+  if (rest.SHOWBY_HOME) rest.SHOWBY_HOME = absolute(rest.SHOWBY_HOME);
+  return { cwd: dirname(absolute(logFile)), env: rest };
+}
+
 export function startBackground(args: string[], logFile: string): void {
   mkdirSync(dirname(logFile), { recursive: true });
   const fd = openSync(logFile, "a");
   const [file, ...rest] = [...selfCommand(), ...args];
   const child = spawn(file as string, rest, {
+    ...backgroundOptions(logFile),
     detached: true,
     stdio: ["ignore", fd, fd],
     windowsHide: true,
-    env: process.env,
   });
   child.unref();
   closeSync(fd);
