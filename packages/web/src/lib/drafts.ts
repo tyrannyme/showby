@@ -13,6 +13,10 @@ export function keepDraft(id: number, text: string) {
   drafts.set(id, text);
 }
 
+export function clearDrafts() {
+  drafts.clear();
+}
+
 export function dropDraft(id: number) {
   drafts.delete(id);
 }

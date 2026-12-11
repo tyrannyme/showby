@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { access, signedInAgain } from "./client.ts";
+import { keys, queryClient } from "./data.ts";
 import { carryDraft, draftOf, dropDraft, keepDraft } from "./drafts.ts";
 
 test("a draft is kept by ask, and dropped when emptied or answered", () => {
@@ -33,4 +35,16 @@ test("a replacement mounted by the queue before its details arrive already has t
   keepDraft(23, "");
   carryDraft(22, 23);
   expect(draftOf(23, 22)).toBe("");
+});
+
+test("a new session in the same tab inherits no drafts after remote sign-out", () => {
+  signedInAgain();
+  queryClient.setQueryData(keys.queue, { window: [] });
+  keepDraft(30, "private answer");
+  keepDraft(31, "another answer");
+  access.response("/api/queue", 401);
+  expect(queryClient.getQueryData(keys.queue)).toBeUndefined();
+  signedInAgain();
+  expect(draftOf(30)).toBe("");
+  expect(draftOf(31)).toBe("");
 });

@@ -13,6 +13,7 @@ import {
   signedInAgain,
   wasSignedOut,
 } from "./client.ts";
+import { clearDrafts } from "./drafts.ts";
 import { keys, refreshFor, staleFor } from "./stale.ts";
 
 export { keys, staleFor };
@@ -63,7 +64,9 @@ export function useLive() {
 
 // Signed out from elsewhere: what the page held belonged to that session.
 onSignedOut(() => {
-  if (wasSignedOut()) queryClient.clear();
+  if (!wasSignedOut()) return;
+  clearDrafts();
+  queryClient.clear();
 });
 
 /** True while the page shows the sign-in screen because this device was signed out. */
