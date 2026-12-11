@@ -246,6 +246,76 @@ describe("open mode", () => {
       });
       expect(program.status).toBe(200);
     }
+    {
+      // behind a proxy that rewrites Host, the public origin is the page's own; another site still is not
+      const { app } = setup({ ...remote, publicOrigin: "https://showby.example" });
+      const behindProxy = (origin: string) =>
+        call(
+          app,
+          "/api/session",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: origin },
+            body: JSON.stringify({ token: PERSON_TOKEN }),
+          },
+          "http://127.0.0.1:4747",
+        );
+      expect((await behindProxy("https://showby.example")).status).toBe(200);
+      const elsewhere = await behindProxy("https://evil.example");
+      expect(elsewhere.status).toBe(403);
+      expect((await read(elsewhere)).error.message).toContain("Another site");
+      expect((await behindProxy("http://showby.example")).status).toBe(403);
+    }
+  });
+});
+
+const live = (app: Setup["app"], headers: Record<string, string>, base = ORIGIN) =>
+  app.liveActor(new Request(`${base}/api/live`, { headers }));
+
+describe("the live socket", () => {
+  const bearer = { Authorization: `Bearer ${PERSON_TOKEN}` };
+
+  test("it opens from the page's own origin, the public origin or no browser at all, never another site's page", async () => {
+    {
+      const { app } = setup();
+      expect(live(app, {})).not.toBeInstanceOf(Response);
+      expect(live(app, { Origin: ORIGIN })).not.toBeInstanceOf(Response);
+      for (const origin of ["https://evil.example", "http://127.0.0.1:4747.evil.example", "null"]) {
+        const refused = live(app, { Origin: origin });
+        expect(refused).toBeInstanceOf(Response);
+        expect((refused as Response).status).toBe(403);
+      }
+    }
+    {
+      // behind a proxy that rewrites Host
+      const { app } = setup({ ...remote, publicOrigin: "https://showby.example" });
+      const behind = (origin: string) =>
+        live(app, { ...bearer, Origin: origin }, "http://127.0.0.1:4747");
+      expect(behind("https://showby.example")).not.toBeInstanceOf(Response);
+      expect((behind("https://evil.example") as Response).status).toBe(403);
+    }
+  });
+
+  test("a closed Showby answers closed, open mode refuses another Host, and no sign-in is unauthorized", async () => {
+    {
+      const { app } = setup({ open: false, personToken: "short" });
+      const refused = live(app, bearer) as Response;
+      expect(refused.status).toBe(503);
+      expect((await read(refused)).error.code).toBe("closed");
+    }
+    {
+      const { app } = setup();
+      const refused = live(app, {}, "http://showby.example") as Response;
+      expect(refused.status).toBe(403);
+      expect((await read(refused)).error.message).toContain("only serves this machine");
+    }
+    {
+      const { app } = setup(remote);
+      const refused = live(app, {}) as Response;
+      expect(refused.status).toBe(401);
+      expect((await read(refused)).error.code).toBe("unauthorized");
+      expect(live(app, bearer)).not.toBeInstanceOf(Response);
+    }
   });
 });
 

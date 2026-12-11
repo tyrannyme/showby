@@ -193,15 +193,14 @@ export function createApp(deps: AppDeps): App {
 
   app.onError((error) => errorResponse(error));
 
-  app.use(async (c, next) => {
-    const request = c.req.raw;
+  /** Refusals every request gets before anything else, the live socket's included. */
+  function refuseFirst(request: Request) {
     if (deps.open && !isLoopbackHost(request)) {
       throw new ShowbyError("forbidden", "Open mode only serves this machine.", {
         hint: "Use http://127.0.0.1 or http://localhost, or run `showby serve --remote` with SHOWBY_PERSON_TOKEN set.",
       });
     }
     if (closed) {
-      if (isDocumentRequest(request)) return closedPage();
       throw new ShowbyError(
         "closed",
         "This Showby refuses everything until its person token is set.",
@@ -210,6 +209,25 @@ export function createApp(deps: AppDeps): App {
         },
       );
     }
+  }
+
+  /** The page's own origin is the Host it was sent to, or SHOWBY_ORIGIN behind a proxy that rewrites Host. */
+  function isOwnOrigin(origin: string, request: Request): boolean {
+    const url = URL.parse(origin);
+    if (!url) return false;
+    return url.host.toLowerCase() === requestHost(request) || url.origin === publicOrigin;
+  }
+
+  function isCrossOrigin(request: Request): boolean {
+    const origin = request.headers.get("origin");
+    if (origin === null) return request.headers.get("sec-fetch-site") === "cross-site";
+    return !isOwnOrigin(origin, request);
+  }
+
+  app.use(async (c, next) => {
+    const request = c.req.raw;
+    if (closed && isDocumentRequest(request)) return closedPage();
+    refuseFirst(request);
     if (!isSafeMethod(request.method) && !readBearer(request) && isCrossOrigin(request)) {
       throw new ShowbyError("forbidden", "Another site may not act on this Showby.", {
         hint: "Call it from its own page, or send a token as `Authorization: Bearer <token>`.",
@@ -631,6 +649,25 @@ export function createApp(deps: AppDeps): App {
   return {
     fetch: async (request) => app.fetch(request),
     authenticate,
+    liveActor(request) {
+      try {
+        refuseFirst(request);
+        // No Origin is the waker; a browser always sends one.
+        const origin = request.headers.get("origin");
+        if (origin !== null && !isOwnOrigin(origin, request)) {
+          throw new ShowbyError("forbidden", "The live feed only opens from Showby's own page.");
+        }
+        const actor = authenticate(request);
+        if (!actor) {
+          throw new ShowbyError("unauthorized", "Sign in with a token to follow changes.", {
+            hint: "Send `Authorization: Bearer <token>`, or sign in on the page first.",
+          });
+        }
+        return actor;
+      } catch (error) {
+        return errorResponse(error);
+      }
+    },
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -821,12 +858,6 @@ function isLoopbackHost(request: Request): boolean {
 
 function isSafeMethod(method: string): boolean {
   return method === "GET" || method === "HEAD" || method === "OPTIONS";
-}
-
-function isCrossOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (origin === null) return request.headers.get("sec-fetch-site") === "cross-site";
-  return URL.parse(origin)?.host.toLowerCase() !== requestHost(request);
 }
 
 function blobName(sha256: string): string {

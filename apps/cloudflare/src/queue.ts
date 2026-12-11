@@ -13,7 +13,6 @@ import {
   takeBeat,
   viewingTag,
 } from "./live.ts";
-import { sameOrigin } from "./origin.ts";
 import { createSql } from "./sql.ts";
 
 export type ShowbyEnv = Env & {
@@ -116,19 +115,8 @@ export class Queue extends DurableObject<ShowbyEnv> {
   }
 
   private live(request: Request): Response {
-    if (!sameOrigin(request)) {
-      return refuse(
-        new ShowbyError("forbidden", "The live feed only opens from Showby's own page."),
-      );
-    }
-    const actor = this.app.authenticate(request);
-    if (!actor) {
-      return refuse(
-        new ShowbyError("unauthorized", "Sign in with a token to follow changes.", {
-          hint: "Send `Authorization: Bearer <token>`, or sign in on the page first.",
-        }),
-      );
-    }
+    const actor = this.app.liveActor(request);
+    if (actor instanceof Response) return actor;
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       return refuse(new ShowbyError("invalid", "This address only takes a WebSocket upgrade."));
     }

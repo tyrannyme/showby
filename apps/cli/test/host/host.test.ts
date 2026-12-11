@@ -115,7 +115,7 @@ describe("local host", () => {
     const response = await fetch(`${host.url}/api/live`, {
       headers: { host: `evil.example:${url.port}`, upgrade: "websocket", connection: "Upgrade" },
     });
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(403);
   });
 
   test("twenty asks at once get unique ids and the lane limit holds", async () => {

@@ -84,11 +84,6 @@ function ownerOnly(path: string) {
   }
 }
 
-function sameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  return !origin || URL.parse(origin)?.host === request.headers.get("host");
-}
-
 export async function startLocalHost(options: LocalHostOptions): Promise<LocalHost> {
   checkBinding(options);
   mkdirSync(options.dataDir, { recursive: true, mode: 0o700 });
@@ -188,14 +183,9 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
           const url = URL.parse(request.url);
           if (!url) return plain(400, "The request's address or Host header is not valid.");
           if (url.pathname !== PATHS.live || request.method !== "GET") return app.fetch(request);
-          if (!sameOrigin(request)) {
-            return refuse(403, "forbidden", "The live feed only opens from Showby's own page.");
-          }
           // In open mode this also refuses a Host that is not a loopback name.
-          const actor = app.authenticate(request);
-          if (!actor) {
-            return refuse(401, "unauthorized", "Sign in with a token to follow live changes.");
-          }
+          const actor = app.liveActor(request);
+          if (actor instanceof Response) return actor;
           const data: LiveData = {
             viewing: viewingScopes(request, actor),
             access: app.accessKey(actor),
