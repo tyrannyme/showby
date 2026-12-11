@@ -92,7 +92,7 @@ Running it again replaces the earlier sample ask (its thing is "showby-try").`,
     usage: "showby wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]",
     about: "wait for an answer, then print it and mark it read",
     details:
-      "Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.",
+      "Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.\n--ask waits in that ask's own project and lane, and follows it if it was replaced. It exits 2\nat once if the ask does not exist, was withdrawn, or its answer was already read.",
     run: wait,
   },
   withdraw: {
@@ -237,7 +237,8 @@ a phone rarely needs it, and a stolen phone is worse with it.
 watch (read every project's asks and the settings; needed by status and to clear stale wakes),
 admin (settings, tokens, plugins, themes). An agent usually gets --scope ask --project NAME.
 --project limits asking, answers and withdrawing to projects matching PATTERN (* matches anything).
---lane limits them to lanes, within the project, matching PATTERN.`,
+--lane limits them to lanes, within the project, matching PATTERN.
+The limits do nothing for review, answer, watch and admin: those reach every project.`,
     run: token,
   },
   plugin: {
@@ -365,7 +366,7 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
       return error.code;
     }
     if (error instanceof ShowbyError) {
-      line(ctx.stderr, describeError(error));
+      line(ctx.stderr, describeError(error, ctx));
       return exitCodeFor(error);
     }
     line(

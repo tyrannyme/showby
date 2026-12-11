@@ -36,10 +36,18 @@ export async function token(argv: string[], ctx: Context): Promise<number> {
         "showby token new needs a name and at least one --scope, such as: showby token new agent --scope ask --project game",
       );
     }
+    const checked = checkScopes(scopes);
+    const unlimited = checked.filter((scope) => scope !== "ask");
+    if ((values.project || values.lane) && unlimited.length > 0) {
+      line(
+        ctx.stderr,
+        `warning: --project and --lane limit only asking, withdrawing and reading answers. The ${unlimited.join(", ")} ${unlimited.length === 1 ? "scope reaches" : "scopes reach"} every project and lane. To keep a token to one project, give it only --scope ask.`,
+      );
+    }
     const { client } = await connect(ctx);
     const made = await client.createToken({
       name,
-      scopes: checkScopes(scopes),
+      scopes: checked,
       project: values.project,
       lane: values.lane,
     });

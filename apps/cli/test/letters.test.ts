@@ -150,7 +150,7 @@ describe("wait --ask for an ask that can never be answered", () => {
       ["10", "Ask 10 was withdrawn, so it will never be answered."],
       ["99", "There is no ask 99 on this Showby."],
       ["11", "Ask 11 was answered and its answer was already read"],
-      ["12", "12 is an fyi, and nothing comes back from an fyi."],
+      ["12", "Fyi 12 has nothing to answer, so nothing comes back from it."],
     ];
     for (const [id, message] of cases) {
       const client = fakeClient({ getAsk, inbox: () => ({ letters: [] }) });

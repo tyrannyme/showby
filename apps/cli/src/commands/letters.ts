@@ -131,7 +131,7 @@ async function findAsk(
   if (ask.kind === "fyi") {
     throw new Exit(
       EXIT.refused,
-      `${ask.id} is an fyi, and nothing comes back from an fyi. To get an answer, ask with showby ask.`,
+      `Fyi ${ask.id} has nothing to answer, so nothing comes back from it. To get an answer, ask with showby ask.`,
     );
   }
   if (ask.state === "withdrawn") {
