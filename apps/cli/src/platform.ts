@@ -11,7 +11,8 @@ export function selfCommand(main = Bun.main, execPath = process.execPath): strin
   return compiled ? [execPath] : [execPath, main];
 }
 
-export function startBackground(args: string[], logFile: string): void {
+/** Settles when the started program exits, or fails to start. */
+export function startBackground(args: string[], logFile: string): Promise<void> {
   mkdirSync(dirname(logFile), { recursive: true });
   const fd = openSync(logFile, "a");
   const [file, ...rest] = [...selfCommand(), ...args];
@@ -21,8 +22,13 @@ export function startBackground(args: string[], logFile: string): void {
     windowsHide: true,
     env: process.env,
   });
+  const exited = new Promise<void>((done) => {
+    child.once("exit", () => done());
+    child.once("error", () => done());
+  });
   child.unref();
   closeSync(fd);
+  return exited;
 }
 
 export function openCommand(url: string, platform = process.platform): string[] {

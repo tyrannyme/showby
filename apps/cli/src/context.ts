@@ -11,8 +11,13 @@ export interface Context {
   stderr: Out;
   platform?: NodeJS.Platform;
   makeClient?: (options: { baseUrl: string; token?: string }) => ShowbyClient;
-  /** Starts this same program detached with these arguments, output to the log file. */
-  background?: (args: string[], logFile: string) => void;
+  /**
+   * Starts this same program detached with these arguments, output appended
+   * to the log file. May return a promise that settles when it exits.
+   */
+  background?: (args: string[], logFile: string) => Promise<unknown> | void;
+  /** How long the check that the server answers may take; 10 seconds unless set (tests). */
+  checkTimeoutMs?: number;
   openUrl?: (url: string) => Promise<void>;
   /** Stops long-running commands (wait, waker, serve). */
   signal?: AbortSignal;
