@@ -1,12 +1,18 @@
 import type { PasskeyRequestOptions } from "./devices.ts";
-import { ERROR_CODES, type ErrorCode, type Me, ShowbyError } from "./model.ts";
+import type { Me } from "./model.ts";
+import { ERROR_CODES, type ErrorCode, ShowbyError } from "./runtime.ts";
+import { PATHS } from "./paths.ts";
 import {
   type BlobRecord,
   OPERATIONS,
-  PATHS,
   type PutBlobOptions,
   type ShowbyClient,
 } from "./operations.ts";
+
+// The page build needs only the operation names. Other hosts read them here.
+declare const SHOWBY_OPERATION_NAMES: string[];
+const names =
+  typeof SHOWBY_OPERATION_NAMES === "undefined" ? Object.keys(OPERATIONS) : SHOWBY_OPERATION_NAMES;
 
 /** Far under Cloudflare's 100 MB request limit, and cheap to hold and hash. */
 const PART_SIZE = 32 * 1024 * 1024;
@@ -96,7 +102,7 @@ export function createClient(options: ClientOptions): ShowbyClient {
     async (input?: unknown) =>
       json<T>(await post(path, input));
   const operations = Object.fromEntries(
-    Object.keys(OPERATIONS).map((name) => [name, call(PATHS.operation(name as never))]),
+    names.map((name) => [name, call(PATHS.operation(name as never))]),
   );
 
   return {

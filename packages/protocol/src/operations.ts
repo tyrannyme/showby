@@ -44,7 +44,7 @@ import {
   Session,
   DeviceLabel,
 } from "./devices.ts";
-import { BackdropScheme, EmptyPage, EmptyWordsInput, SetBackdropInput } from "./backdrop.ts";
+import { EmptyPage, EmptyWordsInput, SetBackdropInput } from "./backdrop-schema.ts";
 
 const Id = z.object({ id: z.number().int() });
 const None = z.object({}).optional();
@@ -290,48 +290,3 @@ export type ShowbyClient = {
   passkeyOptions(): Promise<PasskeyRequestOptions>;
   passkeySignIn(assertion: PasskeyAssertion): Promise<Me>;
 };
-
-/**
- * HTTP surface. Everything is under /api, JSON unless noted.
- *
- *   POST   /api/<operation>           body: the operation's input; 200 with its output
- *   HEAD   /api/blobs/<sha256>        200 if stored, 404 if not           (scope: ask, answer or admin)
- *   PUT    /api/blobs/<sha256>        body: the bytes; 200 BlobRecord     (scope: ask, answer or admin)
- *   PUT    /api/blobs/<sha256>?part   a part of a larger upload: stored, not registered; HEAD ?part too
- *   POST   /api/blobs/<sha256>/join   { parts: [sha256, ...] } -> BlobRecord (scope: ask, answer or admin)
- *   GET    /api/files/<ask>/<index>   the file, with Range support        (scope: answer, review or watch)
- *   GET    /api/projects/<project>/icon?v=<version>
- *                                      a project's icon, as an image only     (any caller who may read its name)
- *   GET    /api/backdrop/<dark|light>?v=<version>
- *                                      the empty queue's backdrop, as an image only (scope: answer, review or watch)
- *   GET    /plugins/<id>/<path>       a plugin's file                     (scope: any)
- *   POST   /api/session               { token, label? } -> Me; makes a session and sets its cookie
- *   DELETE /api/session               ends the session and clears the cookie
- *   POST   /api/pair                  { secret, label? } or { code, label? } -> Me, sets the cookie
- *   POST   /api/passkey/options       -> PasskeyRequestOptions
- *   POST   /api/passkey/verify        PasskeyAssertion -> Me, sets the cookie
- *   GET    /api/live                  WebSocket; {"seq":n} after each change, presence beats in (scope: any)
- *
- * A token travels as `Authorization: Bearer <secret>`. The session cookie holds
- * a session's secret, never a token; the three sign-in routes need no token.
- * Errors are an ErrorBody with the status from ERROR_CODES.
- */
-export const PATHS = {
-  operation: (name: OperationName) => `/api/${name}`,
-  blob: (sha256: string) => `/api/blobs/${sha256}`,
-  blobJoin: (sha256: string) => `/api/blobs/${sha256}/join`,
-  file: (askId: number, index: number) => `/api/files/${askId}/${index}`,
-  plugin: (id: string, path: string) => `/plugins/${id}/${path}`,
-  projectIcon: (project: string, version: number) =>
-    `/api/projects/${encodeURIComponent(project)}/icon?v=${version}`,
-  backdrop: (scheme: BackdropScheme, version: number) => `/api/backdrop/${scheme}?v=${version}`,
-  session: "/api/session",
-  pair: "/api/pair",
-  passkeyOptions: "/api/passkey/options",
-  passkeyVerify: "/api/passkey/verify",
-  live: "/api/live",
-} as const;
-
-export const SESSION_COOKIE = "showby_session";
-export const TOKEN_PREFIX = "sby_";
-export const DEFAULT_PORT = 4747;

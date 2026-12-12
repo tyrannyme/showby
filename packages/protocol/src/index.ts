@@ -7,3 +7,6 @@ export * from "./presence.ts";
 export * from "./themes.ts";
 export * from "./colour.ts";
 export * from "./backdrop.ts";
+export * from "./backdrop-schema.ts";
+export * from "./runtime.ts";
+export * from "./paths.ts";

@@ -1,3 +1,4 @@
+import { OPERATIONS } from "@showby/protocol";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { createHash } from "node:crypto";
@@ -60,6 +61,7 @@ function serviceWorker(): Plugin {
 
 export default defineConfig({
   base: "/",
+  define: { SHOWBY_OPERATION_NAMES: JSON.stringify(Object.keys(OPERATIONS)) },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   plugins: [tailwindcss(), react(), serviceWorker()],
   server: {

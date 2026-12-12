@@ -7,9 +7,6 @@ export const SESSION_PREFIX = "sbs_";
 export const SESSION_IDLE_DAYS = 90;
 /** How long a sign-in link and its short code last. */
 export const PAIRING_MINUTES = 10;
-/** The short code's alphabet: no 0, O, 1, I or L, which are easy to mix up. */
-export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-
 export const DeviceLabel = z.string().trim().min(1).max(100);
 
 /** Bytes as unpadded base64url, as WebAuthn values are sent. */
@@ -132,7 +129,3 @@ export type PasskeyAssertion = z.infer<typeof PasskeyAssertion>;
 /** They need the request's address or Web Crypto, so the server answers them. */
 export const SERVER_OPERATIONS = ["passkeyRegisterOptions", "passkeyRegister"] as const;
 export type ServerOperationName = (typeof SERVER_OPERATIONS)[number];
-
-export function normalizeCode(code: string): string {
-  return code.toUpperCase().replace(/[^0-9A-Z]/g, "");
-}

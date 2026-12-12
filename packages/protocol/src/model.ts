@@ -254,16 +254,6 @@ export const SettingsChange = Settings.extend({
 }).partial();
 export type SettingsChange = z.infer<typeof SettingsChange>;
 
-export const DEFAULT_SETTINGS: Settings = {
-  windowSeconds: 600,
-  laneLimit: 4,
-  price: { clipExtra: 5, soundExtra: 5, picture: 5, page: 60, unknown: 30 },
-  heldLanes: [],
-  notNowMinutes: 30,
-  theme: { follow: "system", light: "paper", dark: "room" },
-  notify: { enabled: true, minGapMinutes: 5, held: true },
-};
-
 export const QueueView = z.object({
   window: z.array(Ask),
   windowPrice: z.number(),
@@ -472,30 +462,6 @@ export const PushPayload = z.object({
 });
 export type PushPayload = z.infer<typeof PushPayload>;
 
-export function badgeCount(
-  scopes: readonly string[],
-  counts: { window: number; waiting: number; held: number },
-): number | null {
-  if (scopes.includes("answer")) return counts.window + counts.waiting;
-  if (scopes.includes("review")) return counts.held;
-  return null;
-}
-
-export const ERROR_CODES = {
-  invalid: 400,
-  unauthorized: 401,
-  forbidden: 403,
-  not_found: 404,
-  conflict: 409,
-  lane_full: 409,
-  superseded: 409,
-  missing_blob: 409,
-  closed: 503,
-  internal: 500,
-  unreachable: 503,
-} as const;
-export type ErrorCode = keyof typeof ERROR_CODES;
-
 export const ErrorBody = z.object({
   error: z.object({
     code: z.string(),
@@ -505,36 +471,3 @@ export const ErrorBody = z.object({
   }),
 });
 export type ErrorBody = z.infer<typeof ErrorBody>;
-
-export class ShowbyError extends Error {
-  readonly code: ErrorCode;
-  readonly hint?: string;
-  readonly replacedBy?: number;
-
-  constructor(
-    code: ErrorCode,
-    message: string,
-    extra: { hint?: string; replacedBy?: number } = {},
-  ) {
-    super(message);
-    this.name = "ShowbyError";
-    this.code = code;
-    this.hint = extra.hint;
-    this.replacedBy = extra.replacedBy;
-  }
-
-  get status(): number {
-    return ERROR_CODES[this.code];
-  }
-
-  toBody(): ErrorBody {
-    return {
-      error: {
-        code: this.code,
-        message: this.message,
-        hint: this.hint,
-        replacedBy: this.replacedBy,
-      },
-    };
-  }
-}
