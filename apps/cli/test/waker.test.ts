@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Letter, ShowbyError } from "@showby/protocol";
+import { saveLogin, tokenFor } from "../src/config.ts";
 import { liveUrl, runWaker, type LiveSocket } from "../src/waker/run.ts";
 import {
   addWake,
@@ -14,7 +15,7 @@ import {
   wakesDir,
   type Wake,
 } from "../src/waker/store.ts";
-import { fakeClient, makeAsk, makeLetter, tempDir } from "./helpers.ts";
+import { fakeClient, harness, makeAsk, makeLetter, tempDir } from "./helpers.ts";
 
 const SERVER = "http://127.0.0.1:4747";
 
@@ -46,6 +47,11 @@ async function until(done: () => boolean, ms = 2000): Promise<void> {
   for (const end = Date.now() + ms; !done() && Date.now() < end;) await Bun.sleep(10);
 }
 
+/** Leave only the initial inbox check and the scan for new wakes active. */
+function quietLive(): LiveSocket {
+  return { addEventListener() {}, close() {} };
+}
+
 function inboxWith(letters: Letter[]) {
   return fakeClient({
     inbox: (input: { ask?: number }) => ({
@@ -55,6 +61,68 @@ function inboxWith(letters: Letter[]) {
 }
 
 describe("waker", () => {
+  for (const code of ["unauthorized", "unreachable"] as const) {
+    test(`--once exits with an error for an ${code} inbox`, async () => {
+      const error = new ShowbyError(code, "Inbox failed.");
+      const fail = () => {
+        throw error;
+      };
+      const h = harness(fakeClient({ getAsk: fail, inbox: fail }));
+      addWake(h.ctx.cwd, wake());
+      expect(await h.run(["waker", "--once"])).toBe(1);
+      expect(h.err()).toContain("Inbox failed.");
+      expect(listWaiting(h.ctx.cwd)).toHaveLength(1);
+    });
+  }
+
+  test("--once exits with an error when a wake runs out of tries", async () => {
+    const h = harness(fakeClient({}));
+    addWake(h.ctx.cwd, wake({ command: "exit 1", attempts: 4, letter: makeLetter() }));
+    expect(await h.run(["waker", "--once"])).toBe(1);
+    expect(h.out()).toContain("gave up on 1");
+    expect(listFinished(h.ctx.cwd, "failed")).toHaveLength(1);
+  });
+
+  test("a running waker uses a new saved login for the inbox and checks watch again", async () => {
+    const stateDir = tempDir();
+    const ctx = { env: { SHOWBY_HOME: stateDir } };
+    saveLogin(stateDir, { url: SERVER, token: "old" });
+    addWake(stateDir, wake());
+    const reads: (string | undefined)[] = [];
+    const sockets: (string | undefined)[] = [];
+    const controller = new AbortController();
+    const done = runWaker({
+      stateDir,
+      tokenFor: (server) => tokenFor(ctx, server),
+      clientFor: (_, token) =>
+        fakeClient({
+          getAsk: ({ id }: { id: number }) => {
+            if (token === "old") throw new ShowbyError("forbidden", "No watch scope.");
+            return { ask: makeAsk({ id, state: id === 7 ? "withdrawn" : "open" }) };
+          },
+          inbox: () => {
+            reads.push(token);
+            return { letters: [] };
+          },
+        }),
+      openLive: (_, token) => {
+        sockets.push(token);
+        return quietLive();
+      },
+      signal: controller.signal,
+      scanMs: 10,
+    });
+    await until(() => reads.length > 0);
+    saveLogin(stateDir, { url: SERVER, token: "new" });
+    addWake(stateDir, wake({ askId: 8 }));
+    await until(() => reads.length > 1);
+    controller.abort();
+    await done;
+    expect(reads).toEqual(["old", "new"]);
+    expect(sockets).toEqual(["old", "new"]);
+    expect(listFinished(stateDir, "dropped").map((s) => s.wake.askId)).toEqual([7]);
+  });
+
   test("a stored wake survives a restart, runs once, and never leaves this machine", async () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
@@ -523,6 +591,128 @@ describe("waker", () => {
     await runWaker(options);
     expect(listWaiting(stateDir).map((w) => w.wake.command)).toEqual(["the newer one"]);
     expect(listFinished(stateDir, "dropped").map((d) => d.wake.askId)).toEqual([7]);
+  });
+
+  for (const exit of [0, 1]) {
+    test(`an earlier wake cannot reuse a replacement's unread answer after its command exited ${exit}`, async () => {
+      const stateDir = tempDir();
+      addWake(stateDir, wake({ command: "older" }));
+      addWake(stateDir, wake({ askId: 8, command: "newer" }));
+      let watch = false;
+      const client = fakeClient({
+        getAsk: ({ id }: { id: number }) => {
+          if (!watch) throw new ShowbyError("forbidden", "No watch scope.");
+          return {
+            ask:
+              id === 7
+                ? makeAsk({ state: "superseded", replacedBy: 8 })
+                : makeAsk({ id, state: "answered" }),
+          };
+        },
+        inbox: () => ({ letters: [makeLetter({ askId: 8 })] }),
+      });
+      const runs: string[] = [];
+      const options = {
+        stateDir,
+        once: true,
+        clientFor: () => client,
+        maxAttempts: 1,
+        exec: async (w: Wake) => (runs.push(w.command), exit),
+      };
+      await runWaker(options);
+      watch = true;
+      await runWaker(options);
+      expect(runs).toEqual(["newer"]);
+      expect(listFinished(stateDir, "dropped").map((s) => s.wake.askId)).toEqual([7]);
+    });
+  }
+
+  test("following several replacements respects the newer wake in the middle", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake({ command: "older" }));
+    addWake(stateDir, wake({ askId: 8, command: "newer" }));
+    const client = fakeClient({
+      getAsk: ({ id }: { id: number }) => ({
+        ask: id === 9 ? makeAsk({ id }) : makeAsk({ id, state: "superseded", replacedBy: id + 1 }),
+      }),
+      inbox: () => ({ letters: [] }),
+    });
+    await runWaker({ stateDir, clientFor: () => client, once: true });
+    expect(listWaiting(stateDir).map((s) => [s.wake.askId, s.wake.command])).toEqual([
+      [9, "newer"],
+    ]);
+  });
+
+  test("a replacement owns its answer while its command is still running", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake());
+    addWake(stateDir, wake({ askId: 8, command: "newer" }));
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<number>();
+    const client = fakeClient({
+      getAsk: async ({ id }: { id: number }) => {
+        await started.promise;
+        return {
+          ask:
+            id === 7
+              ? makeAsk({ state: "superseded", replacedBy: 8 })
+              : makeAsk({ id, state: "answered" }),
+        };
+      },
+      inbox: () => ({ letters: [makeLetter({ askId: 8 })] }),
+    });
+    const controller = new AbortController();
+    const done = runWaker({
+      stateDir,
+      clientFor: () => client,
+      signal: controller.signal,
+      openLive: quietLive,
+      exec: () => {
+        started.resolve();
+        return finish.promise;
+      },
+    });
+    await until(() => !listWaiting(stateDir).some((s) => s.wake.askId === 7));
+    controller.abort();
+    finish.resolve(0);
+    await done;
+    expect(listWaiting(stateDir)).toHaveLength(0);
+    expect(listFinished(stateDir, "dropped").map((s) => s.wake.askId)).toEqual([7]);
+  });
+
+  test("cleanup keeps the retry saved while checking whether the letter was read", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake());
+    const saved = Promise.withResolvers<void>();
+    let checked = false;
+    const client = fakeClient({
+      getAsk: () => ({ ask: makeAsk({ state: "answered" }) }),
+      inbox: async ({ ask }: { ask?: number }) => {
+        if (!ask) return { letters: [makeLetter()] };
+        await saved.promise;
+        checked = true;
+        return { letters: [] };
+      },
+    });
+    const controller = new AbortController();
+    const done = runWaker({
+      stateDir,
+      clientFor: () => client,
+      signal: controller.signal,
+      openLive: quietLive,
+      exec: async () => 1,
+      log: {
+        write: (text) => {
+          if (text.includes("trying again")) saved.resolve();
+        },
+      },
+    });
+    await until(() => checked);
+    controller.abort();
+    await done;
+    expect(checked).toBe(true);
+    expect(listWaiting(stateDir)[0]?.wake).toMatchObject({ attempts: 1, letter: makeLetter() });
+    expect(listFinished(stateDir, "dropped")).toHaveLength(0);
   });
 
   test("an answered ask's wake is dropped once its answer was read, and runs while it is unread", async () => {

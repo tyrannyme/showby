@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { id, parse } from "../args.ts";
 import { resolveWhere, stateDir, where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
-import { ShowbyError } from "@showby/protocol";
+import { type Ask, ShowbyError } from "@showby/protocol";
 import { askRow, askState, count, formatAsk } from "../print.ts";
 import { connect } from "../session.ts";
 
@@ -19,27 +19,32 @@ export async function status(argv: string[], ctx: Context): Promise<number> {
   const at = resolveWhere(ctx, values);
   const pair = where(at);
   const { client } = await connect(ctx);
-  const asks = await client.listAsks({ ...at, limit: 200 }).then(
-    (result) => result.asks,
-    async (error: unknown) => {
-      // An ask-only token may read its answers but not list asks.
-      const forbidden = error instanceof ShowbyError && error.code === "forbidden";
-      if (!forbidden || !/watch/.test(error.message)) throw error;
-      const { letters } = await client.inbox(at);
-      const unread =
-        letters.length > 0
-          ? `\n${count(letters.length, "answer")} for lane ${pair} not read yet; showby answers prints ${letters.length === 1 ? "it" : "them"}.`
-          : "";
-      throw new Exit(
-        EXIT.refused,
-        `This token may ask and read answers, but showby status also needs the "watch" scope to list asks.${unread}\nTo use showby status, ask for a token made with --scope ask --scope watch.`,
-      );
-    },
-  );
-  const waiting = asks
-    .filter((ask) => ask.state === "open" || ask.state === "held")
-    .toSorted((a, b) => a.id - b.id);
-  const unseen = asks.filter((ask) => ask.state === "unseen").length;
+  const query = { ...at, limit: 200 };
+  let page = await client.listAsks(query).catch(async (error: unknown) => {
+    // An ask-only token may read its answers but not list asks.
+    const forbidden = error instanceof ShowbyError && error.code === "forbidden";
+    if (!forbidden || !/watch/.test(error.message)) throw error;
+    const { letters } = await client.inbox(at);
+    const unread =
+      letters.length > 0
+        ? `\n${count(letters.length, "answer")} for lane ${pair} not read yet; showby answers prints ${letters.length === 1 ? "it" : "them"}.`
+        : "";
+    throw new Exit(
+      EXIT.refused,
+      `This token may ask and read answers, but showby status also needs the "watch" scope to list asks.${unread}\nTo use showby status, ask for a token made with --scope ask --scope watch.`,
+    );
+  });
+  const waiting: Ask[] = [];
+  let unseen = 0;
+  for (;;) {
+    for (const ask of page.asks) {
+      if (ask.state === "open" || ask.state === "held") waiting.push(ask);
+      if (ask.state === "unseen") unseen++;
+    }
+    if (!page.next) break;
+    page = await client.listAsks({ ...query, before: page.next });
+  }
+  waiting.reverse(); // listAsks returns newest first
   if (values.json) return json(ctx.stdout, { ...at, asks: waiting, unseenFyis: unseen });
   if (waiting.length === 0) line(ctx.stdout, `no unanswered asks in lane ${pair}`);
   else {
@@ -69,15 +74,20 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
   return EXIT.done;
 }
 
+// Reserve names the same way even on a case-sensitive disk.
+const nameKey = (name: string) => name.normalize().toLowerCase();
+
 /** File names on disk: the names sent, with the file's index in front when two are the same. */
 export function savedNames(names: string[]): string[] {
   const safe = names.map((name) => name.replace(/[/\\]/g, "_").replace(/^\.+/, "_") || "file");
-  const reserved = new Set(safe);
+  const keys = safe.map(nameKey);
+  const reserved = new Set(keys);
   return safe.map((name, index) => {
-    if (safe.indexOf(name) === safe.lastIndexOf(name)) return name;
+    const original = keys[index]!;
+    if (keys.indexOf(original) === keys.lastIndexOf(original)) return name;
     let candidate = `${index}-${name}`;
-    while (reserved.has(candidate)) candidate = `${index}-${candidate}`;
-    reserved.add(candidate);
+    while (reserved.has(nameKey(candidate))) candidate = `${index}-${candidate}`;
+    reserved.add(nameKey(candidate));
     return candidate;
   });
 }
@@ -99,23 +109,29 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
     ? resolve(ctx.cwd, values.out)
     : join(stateDir(ctx), "files", String(ask.id));
   const names = savedNames(ask.files.map((file) => file.name));
-  if (values.out && !values.force) {
+  const existing = new Set<string>();
+  if (!values.force) {
     for (const file of ask.files) {
       const path = join(dir, names[file.index]!);
-      if (existsSync(path) && !(await sameBytes(path, file.blob))) {
+      if (!existsSync(path)) continue;
+      if (!(await sameBytes(path, file.blob))) {
         throw new Exit(
           EXIT.refused,
           `${path} already exists and differs from the file ask ${ask.id} sent, so nothing was saved. Choose an empty folder with --out, or add --force to replace it.`,
         );
       }
+      existing.add(path);
     }
   }
   mkdirSync(dir, { recursive: true });
   const saved: { index: number; path: string; blob: string; kind: string }[] = [];
   for (const file of ask.files) {
     const path = join(dir, names[file.index]!);
-    const response = await client.readFile(ask.id, file.index);
-    await Bun.write(path, response);
+    if (!existing.has(path)) {
+      const response = await client.readFile(ask.id, file.index);
+      if (values.force) await Bun.write(path, response);
+      else await saveNew(path, response, file.blob);
+    }
     saved.push({ index: file.index, path, blob: file.blob, kind: file.kind });
   }
   if (values.json) return json(ctx.stdout, { ask: ask.id, dir, files: saved });
@@ -125,6 +141,27 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
     line(ctx.stdout, `  ${label ? `${label}: ` : ""}${file.path}`);
   }
   return EXIT.done;
+}
+
+/** A file can appear after the directory check, even while the download is in progress. */
+async function saveNew(path: string, response: Response, blob: string): Promise<void> {
+  let fd: number;
+  try {
+    fd = openSync(path, "wx");
+  } catch (error) {
+    await response.body?.cancel();
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (await sameBytes(path, blob)) return;
+    throw new Exit(
+      EXIT.refused,
+      `${path} appeared during the download and was left untouched. Choose an empty folder with --out, or add --force to replace it.`,
+    );
+  }
+  try {
+    await Bun.write(Bun.file(fd), response);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 async function sameBytes(path: string, sha256: string): Promise<boolean> {

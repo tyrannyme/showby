@@ -119,8 +119,20 @@ function readFolder(dir: string): Stored[] {
     });
 }
 
-export function isWaiting(stateDir: string, key: string): boolean {
-  return existsSync(join(wakesDir(stateDir), `${key}.json`));
+function runningPath(dir: string, key: string): string {
+  return join(dir, "running", `${process.pid}~${key}.json`);
+}
+
+/** The lock holder recovered all other claims. A finished command still owns its answer. */
+export function hasWake(stateDir: string, key: string): boolean {
+  const dir = wakesDir(stateDir);
+  const file = `${key}.json`;
+  return (
+    existsSync(join(dir, file)) ||
+    existsSync(runningPath(dir, key)) ||
+    existsSync(join(dir, "done", file)) ||
+    existsSync(join(dir, "failed", file))
+  );
 }
 
 export interface Claim {
@@ -132,7 +144,7 @@ export interface Claim {
 export function claim(stateDir: string, key: string): Claim | undefined {
   const dir = wakesDir(stateDir);
   mkdirSync(join(dir, "running"), { recursive: true });
-  const path = join(dir, "running", `${process.pid}~${key}.json`);
+  const path = runningPath(dir, key);
   try {
     renameSync(join(dir, `${key}.json`), path);
   } catch {

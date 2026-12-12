@@ -67,7 +67,7 @@ function startWaker(ctx: Context, tokenOf: (server: string) => string | undefine
   if (!makeClient) throw new Exit(EXIT.error, "No way to reach a server was set up.");
   return runWaker({
     stateDir: stateDir(ctx),
-    clientFor: (server, token) => makeClient({ baseUrl: server, token: token ?? tokenOf(server) }),
+    clientFor: (server, token) => makeClient({ baseUrl: server, token }),
     tokenFor: tokenOf,
     once,
     signal: ctx.signal,
@@ -84,6 +84,7 @@ export async function waker(argv: string[], ctx: Context): Promise<number> {
   const result = await startWaker(ctx, (server) => tokenFor(ctx, server), values.once);
   if (values.once) {
     line(ctx.stdout, `ran ${count(result.ran, "wake")}; gave up on ${result.failed}`);
+    if (result.checkFailed || result.failed > 0) return EXIT.error;
   }
   return EXIT.done;
 }

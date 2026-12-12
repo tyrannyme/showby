@@ -5,7 +5,7 @@ import { PATHS, type Letter, type ShowbyClient } from "@showby/protocol";
 import type { Out } from "../context.ts";
 import {
   claim,
-  isWaiting,
+  hasWake,
   listWaiting,
   lockWaker,
   recover,
@@ -43,6 +43,7 @@ export interface WakerOptions {
 export interface WakerResult {
   ran: number;
   failed: number;
+  checkFailed: boolean;
 }
 
 /** How often every wake is checked though the server said nothing, and how long a long-poll lasts. */
@@ -67,7 +68,7 @@ function openWebSocket(server: string, token: string | undefined): LiveSocket {
 }
 
 class Waker {
-  readonly result: WakerResult = { ran: 0, failed: 0 };
+  readonly result: WakerResult = { ran: 0, failed: 0, checkFailed: false };
   private readonly links = new Map<string, Link>();
   /** Keys being run right now, so the scan does not start them twice. */
   private readonly running = new Set<string>();
@@ -106,9 +107,9 @@ class Waker {
     try {
       const servers = new Set(listWaiting(this.o.stateDir).map((stored) => stored.wake.server));
       for (const server of servers) {
-        const link = new Link(this, server);
+        const link = new Link(this, server, this.o.tokenFor?.(server));
         await link.tidy();
-        await link.check();
+        if (!(await link.check())) this.result.checkFailed = true;
       }
       this.runDue();
     } finally {
@@ -126,9 +127,12 @@ class Waker {
         const waiting = listWaiting(this.o.stateDir);
         const servers = new Set(waiting.map((stored) => stored.wake.server));
         for (const server of servers) {
+          const token = this.o.tokenFor?.(server);
           let link = this.links.get(server);
-          if (!link) {
-            link = new Link(this, server);
+          // A new login needs a fresh socket, clients and watch-scope checks.
+          if (!link || link.token !== token) {
+            link?.stop();
+            link = new Link(this, server, token);
             this.links.set(server, link);
             link.start();
           }
@@ -255,6 +259,7 @@ class Link {
   constructor(
     private readonly w: Waker,
     private readonly server: string,
+    readonly token: string | undefined,
   ) {}
 
   private client(token: string | undefined): ShowbyClient {
@@ -298,6 +303,7 @@ class Link {
   }
 
   private later(ms: number, then: () => void): void {
+    if (this.done) return;
     const timer = setTimeout(() => {
       this.timers.delete(timer);
       if (!this.done) then();
@@ -325,8 +331,7 @@ class Link {
     if (this.done) return;
     // Every valid token hears every change, so one socket serves the wakes of all tokens.
     const token =
-      this.w.o.tokenFor?.(this.server) ??
-      this.w.waitingFor(this.server).find((stored) => stored.wake.token)?.wake.token;
+      this.token ?? this.w.waitingFor(this.server).find((stored) => stored.wake.token)?.wake.token;
     let socket: LiveSocket;
     try {
       socket = (this.w.o.openLive ?? openWebSocket)(this.server, token);
@@ -400,7 +405,7 @@ class Link {
     const lanes = new Map<string, At>();
     for (const stored of this.w.waitingFor(this.server)) {
       if (stored.wake.letter) continue;
-      const { project, lane, token } = stored.wake;
+      const { project, lane, token = this.token } = stored.wake;
       lanes.set(JSON.stringify([token, project, lane]), { project, lane, token });
     }
     return [...lanes.values()];
@@ -432,7 +437,7 @@ class Link {
       const { letters } = await this.client(at.token).inbox(
         wait === undefined ? where : { ...where, wait },
       );
-      this.deliver(letters, at.token);
+      if (!this.done) this.deliver(letters, at.token);
       return true;
     } catch (error) {
       const lane = `${at.project}/${at.lane}`;
@@ -449,7 +454,7 @@ class Link {
     if (letters.length === 0) return;
     for (const stored of this.w.waitingFor(this.server)) {
       if (stored.wake.letter) continue; // a retry, run by the scan when due
-      if (stored.wake.token !== token) continue;
+      if ((stored.wake.token ?? this.token) !== token) continue;
       const letter = letters.find((each) => each.askId === stored.wake.askId);
       if (letter) this.w.start(stored, letter);
     }
@@ -467,7 +472,7 @@ class Link {
 
   private async tidyEach(): Promise<void> {
     for (const stored of this.w.waitingFor(this.server)) {
-      const token = stored.wake.token;
+      const token = stored.wake.token ?? this.token;
       if (stored.wake.letter || this.done || this.blind.has(token)) continue;
       const client = this.client(token);
       let ask;
@@ -515,12 +520,24 @@ class Link {
       hops++
     ) {
       ({ ask } = await client.getAsk({ id: ask.replacedBy }));
+      // Let a newer wake follow the rest of the chain itself.
+      if (ask.state === "superseded" && hasWake(this.w.o.stateDir, wakeKey(this.server, ask.id)))
+        break;
     }
     return ask;
   }
 
-  private drop(key: string, reason: string): void {
+  /** Delivery can save a retry while cleanup is looking up the ask or its letter. */
+  private claimForCleanup(key: string): Claim | undefined {
+    if (this.done) return undefined;
     const held = claim(this.w.o.stateDir, key);
+    if (!held?.wake.letter) return held;
+    settle(this.w.o.stateDir, held, "waiting");
+    return undefined;
+  }
+
+  private drop(key: string, reason: string): void {
+    const held = this.claimForCleanup(key);
     if (held) this.retire(held, reason);
   }
 
@@ -535,10 +552,10 @@ class Link {
     const askId = to.id;
     const stateDir = this.w.o.stateDir;
     const next = wakeKey(this.server, askId);
-    const held = claim(stateDir, key);
+    const held = this.claimForCleanup(key);
     if (!held) return undefined;
     const from = held.wake.askId;
-    if (isWaiting(stateDir, next)) {
+    if (hasWake(stateDir, next)) {
       this.retire(held, `ask ${from} was replaced by ask ${askId}, which has a wake of its own`);
       return undefined;
     }

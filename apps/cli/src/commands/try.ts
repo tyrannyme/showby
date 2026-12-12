@@ -135,6 +135,7 @@ export async function tryCommand(argv: string[], ctx: Context): Promise<number> 
       project: created.project,
       lane: created.lane,
       ask: created.id,
+      follow: created,
       json: asJson,
       extra: { ...summary, page },
     });

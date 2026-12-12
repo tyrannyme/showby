@@ -147,10 +147,17 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   const created = result.ask;
   if (input.kind === "fyi" && created.kind !== "fyi") {
     // A Showby from before fyis reads this as an ask; take it back at once.
-    await client.withdraw({ id: created.id }).catch(() => {});
+    const withdrawn = await client.withdraw({ id: created.id }).catch(() => undefined);
+    const reason = `The Showby at ${server.url} is too old to take an fyi.`;
+    if (withdrawn?.id !== created.id || withdrawn.state !== "withdrawn") {
+      throw new Exit(
+        EXIT.refused,
+        `${reason} It created ask ${created.id} instead. Withdrawal could not be confirmed. Run showby withdraw ${created.id} to take it back.`,
+      );
+    }
     throw new Exit(
       EXIT.refused,
-      `The Showby at ${server.url} is too old to take an fyi, so nothing was sent. Update it, then send the fyi again.`,
+      `${reason} The CLI withdrew ask ${created.id}. Update the server, then send the fyi again.`,
     );
   }
   for (const warning of result.warnings) line(ctx.stderr, `warning: ${warning}`);
@@ -245,6 +252,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
       project: created.project,
       lane: created.lane,
       ask: created.id,
+      follow: created,
       json: values.json ?? false,
       extra: summary,
     });

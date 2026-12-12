@@ -26,6 +26,21 @@ function fyiClient(kind: "ask" | "fyi" = "fyi") {
 }
 
 describe("fyi", () => {
+  test("gives the ask id and recovery command when an old server fails to withdraw it", async () => {
+    const h = harness(
+      fakeClient({
+        ask: () => ({ ask: makeAsk(), replaced: [], warnings: [] }),
+        withdraw: () => {
+          throw new Error("connection lost");
+        },
+      }),
+    );
+    expect(await h.run(["fyi", "Deployed"])).toBe(2);
+    expect(h.err()).not.toContain("nothing was sent");
+    expect(h.err()).toContain("ask 7");
+    expect(h.err()).toContain("showby withdraw 7");
+  });
+
   test("showby fyi sends one line as an fyi, with no file needed, or with files", async () => {
     const client = fyiClient();
     const h = harness(client);
@@ -58,6 +73,7 @@ describe("fyi", () => {
     expect(await o.run(["fyi", "Deployed"])).toBe(2);
     expect(old.calls.map((c) => c.method)).toContain("withdraw");
     expect(o.err()).toContain("too old to take an fyi");
+    expect(o.err()).toContain("withdrew ask 7");
   });
 });
 
@@ -82,6 +98,56 @@ describe("asking advice", () => {
 });
 
 describe("files", () => {
+  const notes = {
+    index: 0,
+    name: "notes.txt",
+    blob: new Bun.CryptoHasher("sha256").update("sent").digest("hex"),
+    size: 4,
+    mime: "text/plain",
+    kind: "page",
+    price: 5,
+  };
+
+  test("reserves original and generated names regardless of case", () => {
+    expect(savedNames(["take.wav", "take.wav", "0-TAKE.wav"])).toEqual([
+      "0-0-take.wav",
+      "1-take.wav",
+      "0-TAKE.wav",
+    ]);
+    expect(savedNames(["TAKE.wav", "take.wav"])).toEqual(["0-TAKE.wav", "1-take.wav"]);
+  });
+
+  test("without --force a file created during the download is never overwritten", async () => {
+    const out = tempDir();
+    const path = join(out, "notes.txt");
+    const client = fakeClient({
+      getAsk: () => ({ ask: makeAsk({ files: [notes] }) }),
+      readFile: () => {
+        writeFileSync(path, "someone else's notes");
+        return new Response("sent");
+      },
+    });
+    const h = harness(client);
+    expect(await h.run(["files", "7", "--out", out])).toBe(2);
+    expect(readFileSync(path, "utf8")).toBe("someone else's notes");
+    expect(h.err()).toContain("--force");
+  });
+
+  test("the default download folder also keeps other files unless forced", async () => {
+    const h = harness(
+      fakeClient({
+        getAsk: () => ({ ask: makeAsk({ files: [notes] }) }),
+        readFile: () => new Response("sent"),
+      }),
+    );
+    const path = join(h.ctx.cwd, "files", "7", "notes.txt");
+    await Bun.write(path, "keep me");
+    expect(await h.run(["files", "7"])).toBe(2);
+    expect(readFileSync(path, "utf8")).toBe("keep me");
+    expect(await h.run(["files", "7", "--force"])).toBe(0);
+    expect(readFileSync(path, "utf8")).toBe("sent");
+  });
+
   test("showby files saves each file of an ask as it was sent, under a safe name", async () => {
     const out = tempDir();
     const client = fakeClient({

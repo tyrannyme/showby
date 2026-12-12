@@ -74,6 +74,59 @@ function holding(at: number, letter = makeLetter()) {
   };
 }
 
+for (const command of [["ask", "Ship?", "--choice", "Yes"], ["try"]]) {
+  describe(`${command[0]} --wait`, () => {
+    const submit = {
+      hasBlob: () => true,
+      ask: () => ({ ask: makeAsk(), replaced: [], warnings: [] }),
+    };
+
+    test("follows a replacement and acks its letter", async () => {
+      let polled = false;
+      const client = fakeClient({
+        ...submit,
+        getAsk: ({ id }: { id: number }) => ({
+          ask:
+            id === 7
+              ? makeAsk({ state: "superseded", replacedBy: 8 })
+              : makeAsk({ id, state: "answered" }),
+        }),
+        inbox: ({ ask }: { ask: number }) => {
+          if (ask === 8) return { letters: [makeLetter({ id: 42, askId: 8 })] };
+          if (polled) throw new Error("still polling the superseded ask");
+          polled = true;
+          return { letters: [] };
+        },
+        ack: () => ({ acked: 1 }),
+      });
+      const h = harness(client);
+      expect(await h.run([...command, "--wait", "--json"])).toBe(0);
+      expect(h.err()).toContain("Ask 7 was replaced by ask 8");
+      expect(JSON.parse(h.out())).toMatchObject({ ask: { id: 7 }, letters: [{ askId: 8 }] });
+      expect(client.calls.at(-1)).toMatchObject({ method: "ack", args: [{ ids: [42] }] });
+    });
+
+    for (const state of ["withdrawn", "answered"] as const) {
+      test(`stops when the ask is ${state} and there is no letter left`, async () => {
+        let polled = false;
+        const h = harness(
+          fakeClient({
+            ...submit,
+            getAsk: () => ({ ask: makeAsk({ state }) }),
+            inbox: ({ wait }: { wait: number }) => {
+              if (polled && wait) throw new Error("still polling a finished ask");
+              polled = true;
+              return { letters: [] };
+            },
+          }),
+        );
+        expect(await h.run([...command, "--wait"])).toBe(2);
+        expect(h.err()).toContain(state === "withdrawn" ? "was withdrawn" : "already read");
+      });
+    }
+  });
+}
+
 describe("wait", () => {
   test("times out with exit 3, acking nothing", async () => {
     const client = fakeClient({ inbox: holding(Infinity) });

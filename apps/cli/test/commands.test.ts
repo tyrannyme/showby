@@ -155,6 +155,25 @@ describe("plugin add", () => {
 });
 
 describe("status", () => {
+  test("counts unseen fyis and finds unanswered asks behind a full page of fyis", async () => {
+    const fyi = makeAsk({ kind: "fyi", state: "unseen", id: 8 });
+    const client = fakeClient({
+      listAsks: ({ before }: { before?: number }) => {
+        if (before === 9) return { asks: [fyi, makeAsk()], next: 7 };
+        if (before === 7) return { asks: [makeAsk({ id: 6, state: "held" })] };
+        return { asks: Array.from({ length: 200 }, (_, i) => ({ ...fyi, id: 208 - i })), next: 9 };
+      },
+    });
+    const h = harness(client);
+    expect(await h.run(["status", "--json"])).toBe(0);
+    expect(JSON.parse(h.out())).toMatchObject({ asks: [{ id: 6 }, { id: 7 }], unseenFyis: 201 });
+    expect(client.calls.at(-1)?.args[0]).toMatchObject({
+      project: "test",
+      lane: "lane",
+      before: 7,
+    });
+  });
+
   test("lists the lane's unanswered asks; an ask-only token is told it needs watch, and how many answers wait", async () => {
     const client = fakeClient({ listAsks: () => ({ asks: [makeAsk()] }) });
     const h = harness(client);

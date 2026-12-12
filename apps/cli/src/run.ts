@@ -110,10 +110,10 @@ Running it again replaces the earlier sample ask (its thing is "showby-try").`,
   files: {
     usage: "showby files <id> [--out DIR] [--force] [--json]",
     about: "save an ask's files exactly as they were sent, to open them",
-    details: `Each file is saved under its own name, with its index in front when two share a name.
+    details: `Each file keeps its name, with its index in front when names match ignoring case.
 --out DIR    where to save them; by default files/<id> in the state directory
---force      replace files already in --out DIR; without it, a file there with other bytes
-             makes it refuse (exit 2) and save nothing
+--force      replace existing files. Without it, different bytes at a destination cause
+             a refusal (exit 2). Files with the same bytes are left in place.
 Use it to look at what the person was shown, not whatever now has the same name on disk.`,
     run: files,
   },
@@ -203,7 +203,8 @@ log shows the last 200 notifications sent or tried, and why any was not sent; it
   waker: {
     usage: "showby waker [--once]",
     about: "run stored wake commands when their answers arrive",
-    details: "--once checks every stored wake once and exits.",
+    details:
+      "--once checks every stored wake once. It exits 1 if an inbox check fails or a wake runs out of tries.",
     run: waker,
   },
   login: {
