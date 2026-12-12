@@ -87,7 +87,12 @@ export function formatAsk(ask: Ask): string {
   if (ask.verdict) {
     const { answer } = ask.verdict;
     const label = answer.kind === "choice" ? ask.choices[answer.choice]?.label : undefined;
-    lines.push(`  verdict: ${verdictWords(answer, label)}`);
+    // A line written beside a choice is part of the answer: on the same line, so it is never missed.
+    const line =
+      answer.kind !== "text" && answer.kind !== "not_now" && answer.text
+        ? `, and wrote: ${JSON.stringify(answer.text)}`
+        : "";
+    lines.push(`  verdict: ${verdictWords(answer, label)}${line}`);
   }
   return lines.join("\n");
 }

@@ -169,7 +169,15 @@ fn show(detail: &Value) {
     }
     if let Some(answer) = a["verdict"].get("answer") {
         let label = &a["choices"][answer["choice"].as_u64().unwrap_or(0) as usize]["label"];
-        println!("  verdict: {}", letters::verdict(answer, label));
+        // A line written beside a choice is part of the answer: on the same line, so it is never missed.
+        let kind = answer["kind"].as_str().unwrap_or("");
+        let line = match answer["text"].as_str() {
+            Some(t) if !t.is_empty() && kind != "text" && kind != "not_now" => {
+                format!(", and wrote: {}", answer["text"])
+            }
+            _ => String::new(),
+        };
+        println!("  verdict: {}{line}", letters::verdict(answer, label));
     }
     let takes = list(&detail["takes"]);
     if takes.len() > 1 {
