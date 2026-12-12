@@ -3,9 +3,10 @@
 import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCw, WifiOff } from "lucide-react";
-import { Component, lazy, Suspense, useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
+import { lazyView, LoadBoundary } from "@/components/load-boundary";
 import { Rail } from "@/components/rail";
 import { DeckScreen, Plain } from "@/components/screens";
 import { Button } from "@/components/ui/button";
@@ -20,13 +21,13 @@ import { useDeck, useVisualViewport } from "@/lib/use-layout";
 import { useTheme } from "@/lib/use-theme";
 import { QueuePage } from "@/pages/queue";
 
-const FyiPage = lazy(async () => ({ default: (await import("@/pages/fyi")).FyiPage }));
-const ReviewPage = lazy(async () => ({ default: (await import("@/pages/review")).ReviewPage }));
-const RecordPage = lazy(async () => ({ default: (await import("@/pages/record")).RecordPage }));
-const RecordAskPage = lazy(async () => ({
+const FyiPage = lazyView(async () => ({ default: (await import("@/pages/fyi")).FyiPage }));
+const ReviewPage = lazyView(async () => ({ default: (await import("@/pages/review")).ReviewPage }));
+const RecordPage = lazyView(async () => ({ default: (await import("@/pages/record")).RecordPage }));
+const RecordAskPage = lazyView(async () => ({
   default: (await import("@/pages/record")).RecordAskPage,
 }));
-const SettingsPage = lazy(async () => ({
+const SettingsPage = lazyView(async () => ({
   default: (await import("@/pages/settings")).SettingsPage,
 }));
 
@@ -230,38 +231,36 @@ function Signed({ me }: { me: Me }) {
   useVisualViewport(deck);
 
   const routes = (
-    <Crash key={path}>
-      <Suspense fallback={null}>
-        <Switch>
-          {answer && <Route path="/" component={QueuePage} />}
-          {review && <Route path="/review" component={ReviewPage} />}
-          {watch && <Route path="/fyi" component={FyiPage} />}
-          {watch && <Route path="/record" component={RecordPage} />}
-          {watch && (
-            <Route path="/record/:id">{(params) => <RecordAskPage id={Number(params.id)} />}</Route>
+    <LoadBoundary key={path}>
+      <Switch>
+        {answer && <Route path="/" component={QueuePage} />}
+        {review && <Route path="/review" component={ReviewPage} />}
+        {watch && <Route path="/fyi" component={FyiPage} />}
+        {watch && <Route path="/record" component={RecordPage} />}
+        {watch && (
+          <Route path="/record/:id">{(params) => <RecordAskPage id={Number(params.id)} />}</Route>
+        )}
+        {(watch || answer || review) && (
+          <Route path="/settings/:part?">{(params) => <SettingsPage part={params.part} />}</Route>
+        )}
+        <Route path="/p/:id">
+          {(params) => (
+            <DeckPage title={pages.find((page) => page.id === params.id)?.name ?? "Plugin"}>
+              <PluginPanels slot="page" panelId={params.id} />
+            </DeckPage>
           )}
-          {(watch || answer || review) && (
-            <Route path="/settings/:part?">{(params) => <SettingsPage part={params.part} />}</Route>
+        </Route>
+        <Route>
+          {home ? (
+            <Redirect to={home} replace />
+          ) : (
+            <Plain title="Nothing to show">
+              <p className="text-dim">This token may not answer, review or read the record.</p>
+            </Plain>
           )}
-          <Route path="/p/:id">
-            {(params) => (
-              <DeckPage title={pages.find((page) => page.id === params.id)?.name ?? "Plugin"}>
-                <PluginPanels slot="page" panelId={params.id} />
-              </DeckPage>
-            )}
-          </Route>
-          <Route>
-            {home ? (
-              <Redirect to={home} replace />
-            ) : (
-              <Plain title="Nothing to show">
-                <p className="text-dim">This token may not answer, review or read the record.</p>
-              </Plain>
-            )}
-          </Route>
-        </Switch>
-      </Suspense>
-    </Crash>
+        </Route>
+      </Switch>
+    </LoadBoundary>
   );
 
   if (deck) {
@@ -294,25 +293,4 @@ function DeckPage({ title, children }: { title: string; children: React.ReactNod
       <div className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">{children}</div>
     </>
   );
-}
-
-/** A bug on one screen says so instead of blanking the whole page. */
-class Crash extends Component<{ children: React.ReactNode }, { error: unknown }> {
-  override state: { error: unknown } = { error: null };
-
-  static getDerivedStateFromError(error: unknown) {
-    return { error };
-  }
-
-  override render() {
-    if (this.state.error === null) return this.props.children;
-    return (
-      <Plain title="This screen stopped working">
-        <p className="text-dim">{describe(this.state.error).message}</p>
-        <Button variant="outline" className="h-9 self-start" onClick={() => location.reload()}>
-          Reload
-        </Button>
-      </Plain>
-    );
-  }
 }

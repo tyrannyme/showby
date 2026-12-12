@@ -29,6 +29,7 @@ import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { client } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient } from "@/lib/data";
+import { clearDrafts } from "@/lib/drafts";
 import { clock, playhead, relative, rough } from "@/lib/format";
 import { actionFor } from "@/lib/keys";
 import { menuRows, stageHeight } from "@/lib/layout";
@@ -93,7 +94,10 @@ export const signOut = () =>
   void client
     .signOut()
     .catch(() => {})
-    .then(() => window.location.assign("/"));
+    .then(() => {
+      clearDrafts();
+      window.location.assign("/");
+    });
 
 export function MenuButton({ dot, small }: { dot?: boolean; small?: boolean }) {
   return (

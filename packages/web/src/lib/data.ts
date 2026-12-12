@@ -21,7 +21,7 @@ import {
   wasSignedOut,
 } from "./client.ts";
 import { withoutAnswered } from "./queue-view.ts";
-import { clearDrafts } from "./drafts.ts";
+import { clearDrafts, restoreDrafts } from "./drafts.ts";
 import { keys, refreshBatch, staleFor } from "./stale.ts";
 
 export { keys, staleFor };
@@ -159,6 +159,7 @@ export function keep(key: string, value: string | null) {
  * another. (Being signed out already dropped what the page held.)
  */
 export function signedIn(me: Me, via: "token" | "pairing" | "passkey") {
+  restoreDrafts(me);
   queryClient.setQueryData(keys.me, me);
   signedInAgain();
   keep(SIGNED_IN_HERE, "1");
@@ -193,7 +194,11 @@ export function useMe() {
   return useQuery({
     queryKey: keys.me,
     queryFn: async () => {
-      const me = await client.me();
+      const me = await client.me().catch((error) => {
+        if (error instanceof ShowbyError && error.code === "unauthorized") clearDrafts();
+        throw error;
+      });
+      restoreDrafts(me);
       if (!me.open) access.signedIn();
       return me;
     },

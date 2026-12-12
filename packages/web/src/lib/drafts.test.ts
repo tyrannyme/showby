@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { access, signedInAgain } from "./client.ts";
 import { keys, queryClient } from "./data.ts";
-import { carryDraft, draftOf, dropDraft, keepDraft } from "./drafts.ts";
+import { carryDraft, clearDrafts, draftOf, dropDraft, keepDraft, restoreDrafts } from "./drafts.ts";
 
 test("a draft is kept by ask, and dropped when emptied or answered", () => {
   expect(draftOf(1)).toBe("");
@@ -47,4 +47,47 @@ test("a new session in the same tab inherits no drafts after remote sign-out", (
   signedInAgain();
   expect(draftOf(30)).toBe("");
   expect(draftOf(31)).toBe("");
+});
+
+test("a reload restores pending edits only for the same session, including a cleared line", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  const stored = new Map<string, string>();
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    },
+  });
+  const me = { open: false, session: { id: 7, label: "This tab" } };
+  try {
+    restoreDrafts(me);
+    keepDraft(1, "a pending answer");
+    carryDraft(1, 2);
+    keepDraft(3, "");
+    keepDraft(4, "sent");
+    dropDraft(4);
+    // Simulate losing the module's memory while keeping the tab's storage.
+    const snapshot = [...stored];
+    clearDrafts();
+    for (const [key, value] of snapshot) stored.set(key, value);
+    restoreDrafts(me);
+    expect(draftOf(1)).toBe("");
+    expect(draftOf(2)).toBe("a pending answer");
+    expect(draftOf(3, 2)).toBe("");
+    expect(draftOf(4)).toBe("");
+    restoreDrafts({ ...me, session: { id: 8, label: "This tab" } });
+    expect(draftOf(2)).toBe("");
+    expect(stored.size).toBe(0);
+    restoreDrafts({ open: true });
+    keepDraft(5, "local draft");
+    expect(stored.size).toBe(1);
+    clearDrafts();
+    expect(stored.size).toBe(0);
+  } finally {
+    clearDrafts();
+    if (original) Object.defineProperty(globalThis, "sessionStorage", original);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
 });

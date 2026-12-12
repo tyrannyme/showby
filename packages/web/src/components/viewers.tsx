@@ -1,10 +1,11 @@
 import type { Playback } from "@showby/plugin";
 import type { Ask, TakeFile } from "@showby/protocol";
 import { cn } from "cn";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
 import { drawsWaveform, loadWaveform, type Peak } from "@/lib/waveform";
+import { lazyView, LoadBoundary } from "./load-boundary";
 import { Waiting } from "./waiting";
 
 export interface ViewerProps {
@@ -301,17 +302,11 @@ export function FileViewer({ file, url }: ViewerProps) {
   );
 }
 
-const PageViewer = lazy(() => import("./page-viewer"));
-
 const VIEWERS: Record<string, (props: ViewerProps) => React.ReactNode> = {
   clip: ClipViewer,
   picture: PictureViewer,
   sound: SoundViewer,
-  page: (props) => (
-    <Suspense fallback={null}>
-      <PageViewer {...props} />
-    </Suspense>
-  ),
+  page: lazyView(() => import("./page-viewer")),
 };
 
 export function BuiltinViewer(props: ViewerProps) {
@@ -321,5 +316,9 @@ export function BuiltinViewer(props: ViewerProps) {
   if (props.visible && !seen) setSeen(true);
   if (!seen && (props.file.kind === "page" || props.file.kind === "picture")) return null;
   const Viewer = VIEWERS[props.file.kind] ?? FileViewer;
-  return <Viewer {...props} />;
+  return (
+    <LoadBoundary file={props.file.name}>
+      <Viewer {...props} />
+    </LoadBoundary>
+  );
 }
