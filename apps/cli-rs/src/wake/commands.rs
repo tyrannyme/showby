@@ -63,6 +63,8 @@ fn shell(script: &str) -> Command {
 
 #[derive(Default)]
 pub struct Commands {
+    // Keep the environment token bound to the original server across login changes.
+    pub selected: String,
     pub ran: usize,
     pub failed: usize,
     pub check_failed: bool,
@@ -70,6 +72,13 @@ pub struct Commands {
 }
 
 impl Commands {
+    pub fn new() -> Self {
+        Self {
+            selected: config::server(),
+            ..Self::default()
+        }
+    }
+
     pub fn start(&mut self, key: &str, letter: &Value) -> Result {
         let Some(claim) = Claim::take(key)? else {
             return Ok(());
@@ -89,7 +98,7 @@ impl Commands {
             .env("SHOWBY_LETTER", letter.to_string());
         if let Some(token) = w["token"].as_str() {
             cmd.env("SHOWBY_TOKEN", token);
-        } else if w["server"] != config::server() {
+        } else if w["server"] != self.selected {
             cmd.env_remove("SHOWBY_TOKEN");
         }
         match cmd.spawn() {

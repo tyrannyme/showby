@@ -1,7 +1,14 @@
 import { join, resolve } from "node:path";
 import { ShowbyError } from "@showby/protocol";
 import { parse } from "../args.ts";
-import { normalizeUrl, resolveServer, saveLogin, stateDir, tokenFor } from "../config.ts";
+import {
+  normalizeUrl,
+  resolveServer,
+  saveLogin,
+  selectedUrl,
+  stateDir,
+  tokenFor,
+} from "../config.ts";
 import { EXIT, Exit, line, type Context } from "../context.ts";
 import { count } from "../print.ts";
 import { connect, describeError } from "../session.ts";
@@ -54,25 +61,29 @@ export async function serve(argv: string[], ctx: Context): Promise<number> {
     );
   }
 
-  const tokenOf = (server: string) => (server === own ? personToken : tokenFor(ctx, server));
-  const wakes = ctx.makeClient ? startWaker(ctx, tokenOf) : Promise.resolve();
+  const wakes = ctx.makeClient ? startWaker(ctx, false, own) : Promise.resolve();
   await waitForAbort(ctx.signal);
   await host.stop();
   await wakes;
   return EXIT.done;
 }
 
-function startWaker(ctx: Context, tokenOf: (server: string) => string | undefined, once = false) {
+function startWaker(ctx: Context, once = false, own?: string) {
   const makeClient = ctx.makeClient;
   if (!makeClient) throw new Exit(EXIT.error, "No way to reach a server was set up.");
+  // A later login may change the saved token but must never redirect this process's token.
+  const env: Context["env"] = { ...ctx.env, SHOWBY_URL: selectedUrl(ctx) };
   return runWaker({
     stateDir: stateDir(ctx),
     clientFor: (server, token) => makeClient({ baseUrl: server, token }),
-    tokenFor: tokenOf,
+    tokenFor: (server) =>
+      server === own
+        ? env.SHOWBY_PERSON_TOKEN || undefined
+        : tokenFor({ env, platform: ctx.platform }, server),
     once,
     signal: ctx.signal,
     log: ctx.stderr,
-    env: ctx.env,
+    env,
   });
 }
 
@@ -81,7 +92,7 @@ export async function waker(argv: string[], ctx: Context): Promise<number> {
   if (!ctx.makeClient) throw new Exit(EXIT.error, "No way to reach a server was set up.");
   const dir = stateDir(ctx);
   if (!values.once) line(ctx.stderr, `waker: following stored wakes in ${join(dir, "wakes")}`);
-  const result = await startWaker(ctx, (server) => tokenFor(ctx, server), values.once);
+  const result = await startWaker(ctx, values.once);
   if (values.once) {
     line(ctx.stdout, `ran ${count(result.ran, "wake")}; gave up on ${result.failed}`);
     if (result.checkFailed || result.failed > 0) return EXIT.error;

@@ -2,6 +2,7 @@
 // It never acks; the woken agent does.
 import { spawn } from "node:child_process";
 import { PATHS, type Letter, type ShowbyClient } from "@showby/protocol";
+import { selectedUrl } from "../config.ts";
 import type { Out } from "../context.ts";
 import {
   claim,
@@ -617,8 +618,11 @@ export function shellExec(
         SHOWBY_LANE: wake.lane,
         SHOWBY_URL: wake.server,
         SHOWBY_LETTER: JSON.stringify(letter),
-        // The agent's own token, never that of whoever started the waker.
-        ...(wake.token === undefined ? {} : { SHOWBY_TOKEN: wake.token }),
+        SHOWBY_TOKEN:
+          wake.token ??
+          (baseEnv.SHOWBY_TOKEN && selectedUrl({ env: baseEnv }) === wake.server
+            ? baseEnv.SHOWBY_TOKEN
+            : undefined),
       },
       stdio: ["ignore", "inherit", "inherit"],
       windowsVerbatimArguments: process.platform === "win32",

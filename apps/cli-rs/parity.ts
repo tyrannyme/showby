@@ -490,9 +490,9 @@ async function suite() {
   await downloads();
   await wakes();
   await parts();
-  for (const socket of [true, false]) {
-    const reference = await follow(ts, socket);
-    const actual = await follow(rust, socket);
+  for (const mode of ["socket", "poll", "change-server"] as const) {
+    const reference = await follow(ts, mode);
+    const actual = await follow(rust, mode);
     assert.deepStrictEqual(actual, reference);
     passed++;
   }
@@ -558,6 +558,20 @@ async function wakes() {
   });
   const once = ["waker", "--once"];
   await check(once);
+  await check(once, {
+    env: { SHOWBY_URL: undefined },
+    setup() {
+      writeFileSync(join(home, "login.json"), JSON.stringify({ url: url + "/primary" }));
+      addWake(home, { ...wake(), token: undefined });
+    },
+    reply: respond({ getAsk: { ask }, inbox: { letters: [letter] } }),
+    after() {
+      const state = done();
+      assert(requests.length > 0 && requests.every((r) => r.auth === null));
+      assert(!JSON.stringify(state).includes(token));
+      return state;
+    },
+  });
   await check(once, { lock: true });
   await check(once, {
     setup() {
@@ -666,26 +680,35 @@ async function until(test: () => boolean) {
 
 // Socket open, sequence frames and new-file scans may coalesce or race. Compare
 // the distinct requests, plus the exact process output and wake side effects.
-async function follow(cli: string[], socket: boolean) {
+async function follow(cli: string[], mode: "socket" | "poll" | "change-server") {
+  const socket = mode !== "poll";
+  const changeServer = mode === "change-server";
   const sql = reset();
   live = socket;
   let ready = false;
-  const login = (secret: string) =>
-    writeFileSync(join(home, "login.json"), JSON.stringify({ url, token: secret }));
-  login("old");
-  addWake(home, { ...wake(), token: undefined, command: 'echo "$SHOWBY_ASK" > result' });
+  const login = (secret: string, server = url) =>
+    writeFileSync(join(home, "login.json"), JSON.stringify({ url: server, token: secret }));
+  login("old", changeServer ? url + "/primary" : url);
+  addWake(home, { ...wake(), token: undefined });
   intercept = (path, input) => {
     if (path === "/api/getAsk") return json({ ask });
     if (path === "/api/inbox")
       return json({ letters: (socket ? ready : input.wait === 25) ? [letter] : [] });
     return new Response(null, { status: 404 });
   };
-  const proc = spawn(cli, ["waker"], { SHOWBY_TOKEN: undefined });
+  const proc = spawn(cli, ["waker"], {
+    SHOWBY_URL: undefined,
+    SHOWBY_TOKEN: changeServer ? token : undefined,
+  });
   const timeout = setTimeout(() => proc.kill("SIGKILL"), 10000);
 
   try {
     if (socket) {
-      await until(() => seen("live", "old") && seen("inbox", "old") && sockets.size > 0);
+      const initial = changeServer ? null : "Bearer old";
+      await until(
+        () =>
+          requests.some((r) => r.path === "/api/inbox" && r.auth === initial) && sockets.size > 0,
+      );
       assert(wakerRunning(home), "Bun must recognize the active lock");
       login("new");
       await until(() => seen("live", "new") && seen("inbox", "new") && seen("getAsk", "new"));
@@ -695,6 +718,10 @@ async function follow(cli: string[], socket: boolean) {
     }
     await until(() => listFinished(home, "done").length === 1);
     assert(existsSync(join(cwd, "result")));
+    if (changeServer) {
+      assert(requests.every((r) => r.auth !== "Bearer " + token));
+      assert(!readFileSync(join(cwd, "result"), "utf8").includes(token));
+    }
     assert(!requests.some((r) => r.path === "/api/ack"));
     if (!socket) assert(requests.some((r) => r.raw?.includes('"wait":25')));
     proc.kill("SIGTERM");
@@ -739,25 +766,8 @@ async function parts() {
     },
   });
 }
-async function prototypeChecks() {
-  const secondary = await run(rust, ["waker", "--once"], {
-    env: { SHOWBY_URL: undefined },
-    setup() {
-      writeFileSync(join(home, "login.json"), JSON.stringify({ url: url + "/primary" }));
-      addWake(home, { ...wake(), token: undefined });
-    },
-    reply: respond({ getAsk: { ask }, inbox: { letters: [letter] } }),
-    after: done,
-  });
-  assert.equal(secondary.code, 0);
-  assert(secondary.requests.length > 0 && secondary.requests.every((r) => r.auth === null));
-  assert(!JSON.stringify(secondary.state).includes(token));
-  console.log("1 prototype-only check passed");
-}
-
 try {
   await suite();
-  await prototypeChecks();
   console.log(passed + " matched, " + failed + " failed");
   if (failed) process.exitCode = 1;
 } finally {

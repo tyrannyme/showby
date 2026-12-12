@@ -69,23 +69,20 @@ export function loopbackPort(url: string): number | undefined {
   return parsed.port ? Number(parsed.port) : 80;
 }
 
+export function selectedUrl(ctx: Pick<Context, "env" | "platform">): string {
+  return normalizeUrl(ctx.env.SHOWBY_URL || (readLogin(stateDir(ctx))?.url ?? DEFAULT_SERVER));
+}
+
 export function resolveServer(ctx: Pick<Context, "env" | "platform">): Server {
-  const login = readLogin(stateDir(ctx));
-  const url = normalizeUrl(ctx.env.SHOWBY_URL || (login?.url ?? DEFAULT_SERVER));
+  const url = selectedUrl(ctx);
   const token = tokenFor(ctx, url);
   const port = token ? undefined : loopbackPort(url);
   return port === undefined ? { url, token } : { url, token, startPort: port };
 }
 
-/**
- * SHOWBY_TOKEN, then the saved login. The saved token is only sent to the
- * server it was saved for, so pointing SHOWBY_URL elsewhere never leaks it.
- */
+/** Environment and saved tokens each belong to one server, even when a waker follows several. */
 export function tokenFor(ctx: Pick<Context, "env" | "platform">, url: string): string | undefined {
-  const env = ctx.env;
-  if (env.SHOWBY_TOKEN && (!env.SHOWBY_URL || normalizeUrl(env.SHOWBY_URL) === url)) {
-    return env.SHOWBY_TOKEN;
-  }
+  if (ctx.env.SHOWBY_TOKEN && selectedUrl(ctx) === url) return ctx.env.SHOWBY_TOKEN;
   const login = readLogin(stateDir(ctx));
   if (login && normalizeUrl(login.url) === url) return login.token;
   return undefined;

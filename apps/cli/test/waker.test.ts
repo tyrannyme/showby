@@ -61,6 +61,37 @@ function inboxWith(letters: Letter[]) {
 }
 
 describe("waker", () => {
+  test("a manual waker only uses SHOWBY_TOKEN for the selected server, including in commands", async () => {
+    const h = harness(fakeClient({}), { env: { SHOWBY_TOKEN: "from-env" } });
+    const primary = "http://127.0.0.1:4848";
+    saveLogin(h.ctx.cwd, { url: primary + "/" });
+    const tokens: Record<string, string | undefined> = {};
+    h.ctx.makeClient = ({ baseUrl, token }) => {
+      tokens[baseUrl] = token;
+      return fakeClient({
+        getAsk: () => ({ ask: makeAsk() }),
+        inbox: () => ({ letters: [makeLetter()] }),
+      });
+    };
+    const commands: Record<string, string> = {};
+    for (const server of [primary, SERVER]) {
+      const cwd = tempDir();
+      writeFileSync(join(cwd, "env.ts"), 'console.log(process.env.SHOWBY_TOKEN ?? "absent")');
+      addWake(h.ctx.cwd, wake({ server, cwd, command: `"${process.execPath}" env.ts > token` }));
+      commands[server] = join(cwd, "token");
+    }
+    expect(await h.run(["waker", "--once"])).toBe(0);
+    expect({
+      tokens,
+      primary: readFileSync(commands[primary]!, "utf8").trim(),
+      other: readFileSync(commands[SERVER]!, "utf8").trim(),
+    }).toEqual({
+      tokens: { [primary]: "from-env", [SERVER]: undefined },
+      primary: "from-env",
+      other: "absent",
+    });
+  });
+
   for (const code of ["unauthorized", "unreachable"] as const) {
     test(`--once exits with an error for an ${code} inbox`, async () => {
       const error = new ShowbyError(code, "Inbox failed.");

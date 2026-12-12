@@ -206,7 +206,7 @@ fn work(once: bool, commands: &mut Commands) -> Result {
             }
             feeds.retain(|url, _| servers.contains(&url.as_str()));
             for url in servers {
-                let token = config::token_for(url);
+                let token = config::token_for(url, &commands.selected);
                 let new_link = || Link {
                     server: url.into(),
                     login: token.clone(),
@@ -258,7 +258,7 @@ pub fn run(once: bool) -> Result {
             store::dir().display()
         );
     }
-    let mut commands = Commands::default();
+    let mut commands = Commands::new();
     let lock = store::lock()?;
     if lock.is_some() {
         store::recover()?;

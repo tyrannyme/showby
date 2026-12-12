@@ -32,7 +32,7 @@ impl Client {
 
     pub fn connect() -> Result<Self> {
         let url = config::server();
-        let mut client = Self::new(url.clone(), config::token_for(&url));
+        let mut client = Self::new(url.clone(), config::token_for(&url, &url));
         client.explain_token = true;
         if client.token.is_none()
             && let Ok(uri) = url.parse::<Uri>()

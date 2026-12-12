@@ -109,9 +109,9 @@ pub fn server() -> String {
     )
 }
 
-pub fn token_for(url: &str) -> Option<String> {
+pub fn token_for(url: &str, selected: &str) -> Option<String> {
     if let Some(token) = var("SHOWBY_TOKEN")
-        && server() == url
+        && selected == url
     {
         return Some(token);
     }

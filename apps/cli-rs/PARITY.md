@@ -88,7 +88,7 @@ On Linux x86-64, 152 comparisons passed against the TypeScript CLI at both `0127
 
 Both clients treat help flags after `--` as text. The harness checks that `ask --choice Yes -- --help` sends the question `--help`.
 
-One reference defect is excluded from matching. When a manually launched waker has SHOWBY_TOKEN without SHOWBY_URL, the reference token resolver will return that token even for another server in a stored wake. Rust restricts the environment token to the resolved server and avoids handing it to a wake for another server. This has a separate prototype check.
+The harness also compares a manually launched waker with SHOWBY_TOKEN and no SHOWBY_URL. Neither requests nor commands for a different stored server receive that token.
 
 ## Dependency choices
 
