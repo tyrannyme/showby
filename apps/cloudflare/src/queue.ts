@@ -3,6 +3,7 @@ import { type Core, createCore } from "@showby/core";
 import { PATHS, ShowbyError } from "@showby/protocol";
 import { type App, createApp, presenceLimits, redirectedPush, viewingScopes } from "@showby/server";
 import pkg from "../package.json" with { type: "json" };
+import { cacheAsset } from "./assets.ts";
 import { createBlobs } from "./blobs.ts";
 import {
   accessTag,
@@ -110,8 +111,12 @@ export class Queue extends DurableObject<ShowbyEnv> {
   }
 
   override async fetch(request: Request): Promise<Response> {
-    if (new URL(request.url).pathname === PATHS.live) return this.live(request);
-    return this.app.fetch(request);
+    const { pathname } = new URL(request.url);
+    if (pathname === PATHS.live) return this.live(request);
+    const response = await this.app.fetch(request);
+    if (request.method !== "GET" && request.method !== "HEAD") return response;
+    if (pathname.startsWith("/api/") || pathname.startsWith("/plugins/")) return response;
+    return cacheAsset(pathname, response);
   }
 
   private live(request: Request): Response {
