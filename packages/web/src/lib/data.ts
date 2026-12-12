@@ -43,6 +43,8 @@ const refreshing = new Map<number, Promise<void>>();
 export function refreshAnswered(id: number) {
   const underway = refreshing.get(id);
   if (underway) return underway;
+  // The tab can go into the background while the answer is being sent.
+  void queryClient.cancelQueries({ queryKey: keys.badge });
   queryClient.setQueryData<QueueView>(keys.queue, (view) => withoutAnswered(view, id));
   const read = invalidateLive(keys.queue, true).finally(() => refreshing.delete(id));
   refreshing.set(id, read);
@@ -89,7 +91,12 @@ function invalidateLive(queryKey: QueryKey | undefined, refetch: boolean) {
 }
 
 function shown() {
-  if (!hidden()) {
+  if (hidden()) {
+    void queryClient.invalidateQueries({ queryKey: keys.badge }, { cancelRefetch: false });
+  } else {
+    // Disabling an observer leaves its request alive. Discard that request
+    // before a visible read can overtake it, keeping the last completed count.
+    void queryClient.cancelQueries({ queryKey: keys.badge });
     // A quick return can be within staleTime. Join any read already started by focus.
     for (const queryKey of [keys.queue, keys.held]) {
       if (queryClient.getQueryState(queryKey)?.isInvalidated) {
@@ -97,7 +104,6 @@ function shown() {
       }
     }
   }
-  void queryClient.invalidateQueries({ queryKey: keys.badge });
 }
 
 /**
@@ -148,7 +154,7 @@ export function followQueries(scopes: readonly Scope[]) {
     for (const queryKey of affected) void invalidateLive(queryKey, refetch);
     if (can(scopes, "answer") || can(scopes, "review")) void invalidateLive(keys.badge, true);
   });
-  // Timers in a background tab are throttled, so the badge is also checked whenever the page comes back.
+  // Switch between the background count and the visible queries.
   document.addEventListener("visibilitychange", shown);
   addEventListener("pageshow", shown);
   return () => {

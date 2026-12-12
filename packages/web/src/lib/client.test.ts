@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { QueryObserver } from "@tanstack/react-query";
 import { client } from "./client.ts";
-import { followQueries, keys, queryClient } from "./data.ts";
+import { followQueries, keys, queryClient, refreshAnswered } from "./data.ts";
 
 function livePage() {
   const original = new Map<string, PropertyDescriptor | undefined>();
@@ -184,6 +184,40 @@ test("a hidden arrival during the first badge read refreshes only the badge", as
     expect(queryClient.getQueryData(keys.badge)).toBe(2);
     expect(queryClient.getQueryState(keys.queue)?.isInvalidated).toBe(true);
   } finally {
+    stop();
+    off();
+    page.close();
+  }
+});
+
+test("a badge read left behind on return cannot restore a count from before an answer", async () => {
+  const page = livePage();
+  const off = followQueries(["watch", "answer"]);
+  queryClient.setQueryData(keys.queue, queueWith(1, 2));
+  const queue = new QueryObserver(queryClient, {
+    queryKey: keys.queue,
+    queryFn: async () => queueWith(2),
+  });
+  const stop = queue.subscribe(() => {});
+  const old = Promise.withResolvers<number>();
+  const options = { queryKey: keys.badge, queryFn: () => old.promise };
+  const badge = new QueryObserver(queryClient, { ...options, enabled: false });
+  const stopBadge = badge.subscribe(() => {});
+  try {
+    page.visibility("hidden");
+    badge.setOptions({ ...options, enabled: true });
+    expect(queryClient.isFetching({ queryKey: keys.badge })).toBe(1);
+    page.visibility("visible");
+    badge.setOptions({ ...options, enabled: false });
+    expect(queryClient.isFetching({ queryKey: keys.badge })).toBe(0);
+    await refreshAnswered(1);
+    expect(queryClient.getQueryData(keys.queue)).toEqual(queueWith(2));
+    old.resolve(2);
+    await Bun.sleep(0);
+    expect(queryClient.getQueryData(keys.badge)).toBeUndefined();
+    expect(queryClient.getQueryData(keys.queue)).toEqual(queueWith(2));
+  } finally {
+    stopBadge();
     stop();
     off();
     page.close();

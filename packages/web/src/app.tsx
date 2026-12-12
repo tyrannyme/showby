@@ -183,6 +183,7 @@ function AppBadge({ me }: { me: Me }) {
   const badge = useQuery({
     queryKey: keys.badge,
     enabled: hidden && (answer || review),
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       if (!answer) return (await client.held()).asks.length;
       const view = await client.queue();
