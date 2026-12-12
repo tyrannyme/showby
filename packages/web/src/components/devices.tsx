@@ -22,7 +22,7 @@ import {
   endsDevice,
   howWords,
   offersSettings,
-  pairedLabel,
+  pairedDevice,
   pairingScopes,
   qrPath,
   secondsLeft,
@@ -114,9 +114,9 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
   useEffect(
     () =>
       onEvent((event) => {
-        const label = pairedLabel(event);
-        if (label === null) return;
-        dispatch({ type: "paired", label });
+        const paired = pairedDevice(event);
+        if (!paired) return;
+        dispatch(paired);
         refresh();
       }),
     [],
@@ -124,13 +124,14 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
 
   const start = (changeSettings = settings) => {
     const mine = ++latest.current;
+    const requestedAt = Date.now();
     dispatch({ type: "start" });
     client.startPairing({ scopes: pairingScopes(scopes, changeSettings) }).then(
       (pairing) => {
         if (mine !== latest.current) return;
         const at = Date.now();
         setNow(at);
-        dispatch({ type: "started", pairing, now: at });
+        dispatch({ type: "started", pairing, requestedAt, now: at });
       },
       (error: unknown) => mine === latest.current && dispatch({ type: "failed", error }),
     );

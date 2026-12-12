@@ -335,13 +335,17 @@ export function createDevices(deps: DeviceDeps) {
     return sql.all<{ n: number }>(query, ...params)[0]!.n;
   }
 
+  function liveSessions(maker: Parent, now: string): number {
+    return countOf(
+      "SELECT COUNT(*) AS n FROM sessions WHERE parent = ? AND ended IS NULL AND last_used_at > ?",
+      maker,
+      liveSince(now),
+    );
+  }
+
   function directCount(maker: Parent, now: string): number {
     return (
-      countOf(
-        "SELECT COUNT(*) AS n FROM sessions WHERE parent = ? AND ended IS NULL AND last_used_at > ?",
-        maker,
-        liveSince(now),
-      ) +
+      liveSessions(maker, now) +
       countOf("SELECT COUNT(*) AS n FROM passkeys WHERE parent = ?", maker) +
       countOf("SELECT COUNT(*) AS n FROM tokens WHERE parent = ? AND revoked_at IS NULL", maker)
     );
@@ -350,7 +354,7 @@ export function createDevices(deps: DeviceDeps) {
   /** Only the holder of that credential can cause this. A session with nothing below it is deleted, so signing in again and again leaves no rows. */
   function renewRoom(maker: Parent, now: string) {
     for (;;) {
-      if (directCount(maker, now) < MAX_PER_MAKER) return;
+      if (liveSessions(maker, now) < MAX_PER_MAKER) return;
       const oldest = sql.all<{ id: number }>(
         "SELECT id FROM sessions WHERE parent = ? AND ended IS NULL AND last_used_at > ? ORDER BY last_used_at, id LIMIT 1",
         maker,
@@ -737,9 +741,9 @@ export function createDevices(deps: DeviceDeps) {
       const secret = base64url(random(24));
       const { code, hash } = makeCode();
       const expiresAt = later(now, PAIRING_MS);
-      sql.run(
+      const id = sql.all<{ id: number }>(
         `INSERT INTO pairings (parent, scopes, project, lane, label, secret_hash, code_hash, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         parent,
         JSON.stringify(scopes),
         actor.project ?? null,
@@ -749,9 +753,15 @@ export function createDevices(deps: DeviceDeps) {
         hash,
         now,
         expiresAt,
-      );
+      )[0]!.id;
       // The server puts its own origin in front of the path.
-      return { code: `${code.slice(0, 4)}-${code.slice(4)}`, url: `/pair#${secret}`, expiresAt };
+      return {
+        id,
+        createdAt: now,
+        code: `${code.slice(0, 4)}-${code.slice(4)}`,
+        url: `/pair#${secret}`,
+        expiresAt,
+      };
     },
 
     listPasskeys(_actor, _input, now) {
@@ -855,7 +865,7 @@ export function createDevices(deps: DeviceDeps) {
           parent: row.parent,
         });
         emit("device.paired", now, {
-          data: { session: made.actor.sessionId, label: name, scopes },
+          data: { pairingId: row.id, session: made.actor.sessionId, label: name, scopes },
         });
         return made;
       });

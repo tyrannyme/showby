@@ -55,6 +55,9 @@ export const PairingInput = z
   .optional();
 
 export const Pairing = z.object({
+  /** Public reference for matching the device.paired event. */
+  id: z.number().int().positive(),
+  createdAt: z.string(),
   /** For typing by hand, as XXXX-XXXX. */
   code: z.string(),
   /** `<origin>/pair#<secret>`: open it, or scan it as a picture. */

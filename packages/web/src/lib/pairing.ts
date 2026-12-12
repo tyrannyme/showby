@@ -15,8 +15,8 @@ export type PairingState =
 
 export type PairingEvent =
   | { type: "start" }
-  | { type: "started"; pairing: Pairing; now: number }
-  | { type: "paired"; label: string }
+  | { type: "started"; pairing: Pairing; requestedAt: number; now: number }
+  | { type: "paired"; pairingId: number; label: string }
   | { type: "tick"; now: number }
   | { type: "failed"; error: unknown }
   | { type: "close" };
@@ -29,15 +29,22 @@ export function stepPairing(state: PairingState, event: PairingEvent): PairingSt
       return { phase: "starting" };
     case "close":
       return { phase: "idle" };
-    case "started":
-      // A late answer to a start that was closed or replaced is dropped.
-      return state.phase === "starting"
-        ? { phase: "waiting", pairing: event.pairing, deadline: event.now + PAIRING_MS }
-        : state;
+    case "started": {
+      if (state.phase !== "starting") return state;
+      // Only compare times from the same clock. Charge the full round trip so a
+      // delayed response never gives the code more time than the server allows.
+      const { pairing, requestedAt, now } = event;
+      const lifetime = Date.parse(pairing.expiresAt) - Date.parse(pairing.createdAt);
+      const deadline =
+        requestedAt + (Number.isFinite(lifetime) ? Math.min(lifetime, PAIRING_MS) : PAIRING_MS);
+      return now >= deadline ? { phase: "lapsed" } : { phase: "waiting", pairing, deadline };
+    }
     case "failed":
       return state.phase === "starting" ? { phase: "failed", error: event.error } : state;
     case "paired":
-      return state.phase === "waiting" ? { phase: "used", label: event.label } : state;
+      return state.phase === "waiting" && state.pairing.id === event.pairingId
+        ? { phase: "used", label: event.label }
+        : state;
     case "tick":
       return state.phase === "waiting" && event.now >= state.deadline ? { phase: "lapsed" } : state;
   }
@@ -55,11 +62,16 @@ export function countdown(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** The name of the device a `device.paired` event signed in, or null for any other event. */
-export function pairedLabel(event: Pick<ShowbyEvent, "type" | "data">): string | null {
+/** Old events without a pairing id cannot identify which code was spent. */
+export function pairedDevice(event: Pick<ShowbyEvent, "type" | "data">) {
   if (event.type !== "device.paired") return null;
-  const label = (event.data as { label?: unknown } | undefined)?.label;
-  return typeof label === "string" && label.trim() ? label : "A new device";
+  const { pairingId, label } = (event.data ?? {}) as { pairingId?: unknown; label?: unknown };
+  if (typeof pairingId !== "number") return null;
+  return {
+    type: "paired" as const,
+    pairingId,
+    label: typeof label === "string" && label.trim() ? label : "A new device",
+  };
 }
 
 /**

@@ -693,6 +693,11 @@ export function createCore(deps: CoreDeps) {
     const replaced = rows.filter(
       (r) => (input.thing !== undefined && r.thing === input.thing) || r.id === input.after,
     );
+    if (replaced.length > 1) {
+      throw new ShowbyError("conflict", "--after and --thing refer to different questions.", {
+        hint: "Use just one of them, or name the same question with both.",
+      });
+    }
     const missed = input.after !== undefined && !replaced.some((r) => r.id === input.after);
     return { rows, replaced, missed };
   }
@@ -710,7 +715,7 @@ export function createCore(deps: CoreDeps) {
       input.project,
       now,
     );
-    const replaces = replaced.length > 0 ? Math.max(...replaced.map((r) => r.id)) : null;
+    const replaces = replaced[0]?.id ?? null;
     const id = sql.all<{ id: number }>(
       `INSERT INTO asks (kind, project, lane, question, note, thing, choices, state, price, created_at, queued_at, snoozed_until, replaces)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,

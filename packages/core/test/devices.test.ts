@@ -142,6 +142,37 @@ describe("the core checks the caller inside each transaction", () => {
     }
   });
 
+  test("agent tokens never consume the person's browser slots, but delegated credentials share a limit", () => {
+    const r = rig();
+    const first = personSession(r);
+    for (let i = 0; i < 20; i++) {
+      r.core.createToken(PERSON, { name: `agent ${i}`, scopes: ["ask"] });
+    }
+    const second = personSession(r);
+    expect(r.core.sessionInfo(first.sessionId!)).not.toBeNull();
+    for (let i = 0; i < 19; i++) {
+      r.core.createToken(second, { name: `child ${i}`, scopes: ["ask"] });
+    }
+    const { code } = r.core.startPairing(second, undefined);
+    expect(r.core.redeemPairing({ code }, "Phone", "x")).not.toBeNull();
+    expect(refusal(() => r.core.startPairing(second, undefined)).code).toBe("conflict");
+  });
+
+  test("only the redeemed pairing is named in the feed when two devices are waiting", () => {
+    const r = rig();
+    const first = r.core.startPairing(personSession(r), undefined);
+    const second = r.core.startPairing(personSession(r), undefined);
+    expect(r.core.redeemPairing({ code: second.code }, "Tablet", "x")).not.toBeNull();
+    const paired = r.core
+      .events(PERSON, undefined)
+      .events.filter((event) => event.type === "device.paired");
+    expect(first.id).not.toBe(second.id);
+    expect(paired.map((event) => event.data)).toMatchObject([
+      { pairingId: second.id, label: "Tablet" },
+    ]);
+    expect(r.core.redeemPairing({ code: first.code }, "Phone", "x")).not.toBeNull();
+  });
+
   test("offering a sign-in link at the person's limit ends no session; using it does", () => {
     const r = rig();
     const first = personSession(r);

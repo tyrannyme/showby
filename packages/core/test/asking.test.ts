@@ -154,6 +154,21 @@ describe("asking", () => {
     }
   });
 
+  test("conflicting after and thing selectors leave both predecessors alone", () => {
+    for (const kind of ["ask", "fyi"] as const) {
+      const r = rig();
+      const a = r.ask({ kind, thing: "a" }).ask;
+      const b = r.ask({ kind, thing: "b" }).ask;
+      const seq = r.core.lastSeq();
+      const error = refusal(() => r.ask({ kind, after: a.id, thing: "b" }));
+      expect(error.code).toBe("conflict");
+      expect(r.core.lastSeq()).toBe(seq);
+      for (const ask of [a, b])
+        expect(r.core.getAsk(PERSON, { id: ask.id }).ask.state).toBe(ask.state);
+      expect(r.ask({ kind, after: b.id, thing: "b" }).replaced).toEqual([b.id]);
+    }
+  });
+
   test("an after that replaces nothing, or a missing thing, warns", () => {
     {
       const r = rig();

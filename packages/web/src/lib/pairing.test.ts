@@ -11,7 +11,7 @@ import {
   offersSettings,
   PAIRING_MS,
   type PairingState,
-  pairedLabel,
+  pairedDevice,
   pairingScopes,
   qrPath,
   secondsLeft,
@@ -23,6 +23,8 @@ import {
 } from "./pairing.ts";
 
 const PAIRING: Pairing = {
+  id: 42,
+  createdAt: "2026-11-29T12:00:00.000Z",
   code: "K7MW-3QXP",
   url: "https://showby.test/pair#Scd6eNUYdzaA9mEE9vCt2cxyBpsCq4Zk",
   expiresAt: "2026-11-29T12:10:00.000Z",
@@ -30,33 +32,57 @@ const PAIRING: Pairing = {
 
 function waiting(now = 1000): PairingState {
   const started = stepPairing({ phase: "idle" }, { type: "start" });
-  return stepPairing(started, { type: "started", pairing: PAIRING, now });
+  return stepPairing(started, { type: "started", pairing: PAIRING, requestedAt: now, now });
 }
 
 describe("the pairing panel", () => {
+  test("a different panel's pairing event leaves this code waiting", () => {
+    const current = waiting();
+    expect(stepPairing(current, { type: "paired", pairingId: 41, label: "Tablet" })).toBe(current);
+  });
+
+  test("the countdown charges the request time and respects the server lifetime despite clock skew", () => {
+    const pairing = { ...PAIRING, expiresAt: "2026-11-29T12:08:00.000Z" };
+    for (const requestedAt of [1000, Date.parse("2030-02-01T23:00:00Z")]) {
+      const now = requestedAt + 30_000;
+      const start = (at: number) =>
+        stepPairing({ phase: "starting" }, { type: "started", pairing, requestedAt, now: at });
+      expect(secondsLeft(start(now), now)).toBe(450);
+      expect(start(requestedAt + 480_000)).toEqual({ phase: "lapsed" });
+    }
+  });
+
   test("a pairing waits ten minutes by this device's clock, until device.paired names who used it, or it lapses", () => {
     const state = waiting(1000);
     expect(state).toEqual({ phase: "waiting", pairing: PAIRING, deadline: 1000 + PAIRING_MS });
     expect(secondsLeft(state, 1000)).toBe(600);
     expect(countdown(secondsLeft(state, 1000))).toBe("10:00");
     expect(countdown(secondsLeft(state, 1000 + 19_500))).toBe("9:41");
-    expect(pairedLabel({ type: "device.paired", data: { label: "Chrome on Pixel" } })).toBe(
-      "Chrome on Pixel",
+    const paired = pairedDevice({
+      type: "device.paired",
+      data: { pairingId: PAIRING.id, label: "Safari on iPhone" },
+    });
+    expect(pairedDevice({ type: "device.paired", data: { pairingId: 1 } })?.label).toBe(
+      "A new device",
     );
-    expect(pairedLabel({ type: "device.paired", data: {} })).toBe("A new device");
-    expect(pairedLabel({ type: "ask.created", data: { label: "x" } })).toBeNull();
-    const used = stepPairing(waiting(), { type: "paired", label: "Safari on iPhone" });
+    expect(pairedDevice({ type: "device.paired", data: {} })).toBeNull();
+    expect(pairedDevice({ type: "ask.created", data: { label: "x" } })).toBeNull();
+    const used = stepPairing(waiting(), paired!);
     expect(used).toEqual({ phase: "used", label: "Safari on iPhone" });
     // A late tick does not undo it.
     expect(stepPairing(used, { type: "tick", now: Number.MAX_SAFE_INTEGER })).toBe(used);
     const fresh = waiting(0);
     expect(stepPairing(fresh, { type: "tick", now: PAIRING_MS - 1 })).toBe(fresh);
     expect(stepPairing(fresh, { type: "tick", now: PAIRING_MS })).toEqual({ phase: "lapsed" });
-    expect(stepPairing({ phase: "lapsed" }, { type: "paired", label: "x" })).toEqual({
+    expect(
+      stepPairing({ phase: "lapsed" }, { type: "paired", pairingId: PAIRING.id, label: "x" }),
+    ).toEqual({
       phase: "lapsed",
     });
     const closed = stepPairing({ phase: "starting" }, { type: "close" });
-    expect(stepPairing(closed, { type: "started", pairing: PAIRING, now: 0 })).toEqual({
+    expect(
+      stepPairing(closed, { type: "started", pairing: PAIRING, requestedAt: 0, now: 0 }),
+    ).toEqual({
       phase: "idle",
     });
     const error = new Error("At most 20 pairings");
@@ -65,7 +91,9 @@ describe("the pairing panel", () => {
       error,
     });
     // A pairing event while nothing is shown is not ours.
-    expect(stepPairing({ phase: "idle" }, { type: "paired", label: "x" })).toEqual({
+    expect(
+      stepPairing({ phase: "idle" }, { type: "paired", pairingId: PAIRING.id, label: "x" }),
+    ).toEqual({
       phase: "idle",
     });
   });
