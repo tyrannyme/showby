@@ -935,6 +935,22 @@ function AskScreen({
 }
 
 function Choices({ a, desk, compact }: { a: Answers; desk?: boolean; compact?: boolean }) {
+  const { ask } = a;
+  if (ask.choices.length === 0) return null;
+  // Many choices scroll in their own box, so the question, the take and the other answers stay in view.
+  return (
+    <div
+      className={cn(
+        "-mx-1 flex max-h-[calc(var(--vv-height,100dvh)*0.45)] shrink-0 flex-col overflow-y-auto overscroll-contain px-1",
+        compact ? "gap-1.5" : "gap-2",
+      )}
+    >
+      <ChoiceButtons a={a} desk={desk} compact={compact} />
+    </div>
+  );
+}
+
+function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compact?: boolean }) {
   const { ask, stage } = a;
   return ask.choices.map((choice, index) => {
     const file = ask.files.length > 1 ? choice.file : undefined;
