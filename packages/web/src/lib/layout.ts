@@ -88,8 +88,16 @@ export function sidewaysWidth(width: number, height: number, aspect: number, res
 }
 
 /** The desk menu's rows are a single line. Keep a few beyond either edge,
- * both ways into the list with Tab, and the focused button and its neighbours. */
-export function menuRows(count: number, top: number, height: number, row: number, focus: number) {
+ * both ways into the list with Tab, the current ask and the focused button
+ * and its neighbours. */
+export function menuRows(
+  count: number,
+  top: number,
+  height: number,
+  row: number,
+  focus: number,
+  current = -1,
+) {
   const first = Math.max(0, Math.floor(top / row) - 5);
   const end = Math.min(count, Math.ceil((top + height) / row) + 5);
   const rows = new Set<number>();
@@ -98,6 +106,7 @@ export function menuRows(count: number, top: number, height: number, row: number
     rows.add(count - 1);
   }
   for (let i = first; i < end; i++) rows.add(i);
+  if (current >= 0 && current < count) rows.add(current);
   if (focus >= 0) {
     for (let i = Math.max(0, focus - 1); i <= Math.min(count - 1, focus + 1); i++) rows.add(i);
   }

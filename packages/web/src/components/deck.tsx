@@ -24,7 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { client } from "@/lib/client";
@@ -1007,11 +1007,14 @@ function FrontList({
   const icons = useProjectIcons();
   const [focused, setFocused] = useState<number | null>(null);
   const [box, setBox] = useState({ top: 0, height: 900, row: 40 });
+  const listId = useId();
+  const [showAll, setShowAll] = useState(false);
   const large = asks.length > 40;
+  const virtual = large && !showAll;
   useLayoutEffect(() => {
     const element = list.current;
     const sheet = element?.closest<HTMLElement>('[data-slot="sheet-content"]');
-    if (!large || !element || !sheet) return;
+    if (!virtual || !element || !sheet) return;
     const measure = () => {
       const row = element.firstElementChild?.getBoundingClientRect().height;
       if (!row) return;
@@ -1033,56 +1036,72 @@ function FrontList({
       observer.disconnect();
       sheet.removeEventListener("scroll", measure);
     };
-  }, [large, asks.length]);
+  }, [virtual, asks.length]);
 
-  const rows = large
+  const rows = virtual
     ? menuRows(
         asks.length,
         box.top,
         box.height,
         box.row,
         asks.findIndex((ask) => ask.id === focused),
+        asks.findIndex((ask) => ask.id === current),
       )
     : asks.map((_, index) => index);
   return (
-    <ul
-      ref={list}
-      className="relative"
-      style={large ? { height: asks.length * box.row } : undefined}
-    >
-      {rows.map((index) => {
-        const ask = asks[index]!;
-        const on = current === ask.id;
-        return (
-          <li
-            key={ask.id}
-            aria-posinset={index + 1}
-            aria-setsize={asks.length}
-            className={large ? "absolute inset-x-0" : undefined}
-            style={large ? { top: index * box.row } : undefined}
-          >
-            <button
-              type="button"
-              onClick={() => choose(ask.id)}
-              onFocus={() => setFocused(ask.id)}
-              aria-current={on ? "true" : undefined}
-              title={ask.question}
-              className={cn(
-                "flex min-h-10 w-full items-center gap-2.5 px-5 text-left text-sm",
-                on ? "bg-raised text-foreground" : "hover:bg-raised/60",
-              )}
+    <>
+      {large && (
+        <button
+          type="button"
+          aria-controls={listId}
+          aria-pressed={showAll}
+          onClick={() => setShowAll((all) => !all)}
+          className="flex min-h-10 w-full items-center gap-2 px-5 text-left text-sm text-dim hover:bg-raised/60 aria-pressed:text-foreground"
+        >
+          Show all questions
+          {showAll && <Check className="size-4" aria-hidden />}
+        </button>
+      )}
+      <ul
+        id={listId}
+        ref={list}
+        className="relative"
+        style={virtual ? { height: asks.length * box.row } : undefined}
+      >
+        {rows.map((index) => {
+          const ask = asks[index]!;
+          const on = current === ask.id;
+          return (
+            <li
+              key={ask.id}
+              aria-posinset={index + 1}
+              aria-setsize={asks.length}
+              className={virtual ? "absolute inset-x-0" : undefined}
+              style={virtual ? { top: index * box.row } : undefined}
             >
-              <span className="w-9 shrink-0 font-mono text-xs text-dim tabular">#{ask.id}</span>
-              <ProjectMark project={ask.project} url={icons.get(ask.project)} />
-              <span className="min-w-0 flex-1 truncate">{ask.question}</span>
-              <span className="shrink-0 font-mono text-xs text-dim tabular">
-                {clock(ask.price)}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+              <button
+                type="button"
+                onClick={() => choose(ask.id)}
+                onFocus={() => setFocused(ask.id)}
+                aria-current={on ? "true" : undefined}
+                title={ask.question}
+                className={cn(
+                  "flex min-h-10 w-full items-center gap-2.5 px-5 text-left text-sm",
+                  on ? "bg-raised text-foreground" : "hover:bg-raised/60",
+                )}
+              >
+                <span className="w-9 shrink-0 font-mono text-xs text-dim tabular">#{ask.id}</span>
+                <ProjectMark project={ask.project} url={icons.get(ask.project)} />
+                <span className="min-w-0 flex-1 truncate">{ask.question}</span>
+                <span className="shrink-0 font-mono text-xs text-dim tabular">
+                  {clock(ask.price)}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 

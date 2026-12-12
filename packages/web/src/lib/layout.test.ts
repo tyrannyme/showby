@@ -74,3 +74,12 @@ test("the menu keeps visible rows, keyboard entry points and focus while scrolli
   expect(menuRows(2, -80, 500, 40, -1)).toEqual([0, 1]);
   expect(menuRows(0, 0, 400, 40, -1)).toEqual([]);
 });
+
+test("the current question stays in the menu even when focus and the viewport are elsewhere", () => {
+  const rows = menuRows(100, 0, 600, 40, 70, 54);
+  expect(rows).toContain(54);
+  expect(rows).toContain(70);
+  expect(rows).not.toContain(53);
+  expect(rows).toEqual([...new Set(rows)].toSorted((a, b) => a - b));
+  expect(menuRows(100, 0, 600, 40, -1, 54)).toContain(54);
+});
