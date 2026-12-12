@@ -137,3 +137,55 @@ test("a hidden arrival outlives a delayed queue response and refreshes on a quic
     page.close();
   }
 });
+
+test("arrivals during the first empty queue read get one follow-up after it settles", async () => {
+  const page = livePage();
+  const off = followQueries(["watch", "answer"]);
+  const first = Promise.withResolvers<ReturnType<typeof queueWith>>();
+  let reads = 0;
+  const queue = new QueryObserver(queryClient, {
+    queryKey: keys.queue,
+    queryFn: async () => (++reads === 1 ? first.promise : queueWith(1, 2)),
+  });
+  const stop = queue.subscribe(() => {});
+  try {
+    await page.arrive(1);
+    await page.arrive(2);
+    expect(reads).toBe(1);
+    first.resolve(queueWith());
+    await Bun.sleep(0);
+    expect(reads).toBe(2);
+    expect(queryClient.getQueryData(keys.queue)).toEqual(queueWith(1, 2));
+  } finally {
+    stop();
+    off();
+    page.close();
+  }
+});
+
+test("a hidden arrival during the first badge read refreshes only the badge", async () => {
+  const page = livePage();
+  const off = followQueries(["watch", "answer"]);
+  queryClient.setQueryData(keys.queue, queueWith(1));
+  page.visibility("hidden");
+  const first = Promise.withResolvers<number>();
+  let reads = 0;
+  const badge = new QueryObserver(queryClient, {
+    queryKey: keys.badge,
+    queryFn: async () => (++reads === 1 ? first.promise : 2),
+  });
+  const stop = badge.subscribe(() => {});
+  try {
+    await page.arrive(2);
+    expect(reads).toBe(1);
+    first.resolve(1);
+    await Bun.sleep(0);
+    expect(reads).toBe(2);
+    expect(queryClient.getQueryData(keys.badge)).toBe(2);
+    expect(queryClient.getQueryState(keys.queue)?.isInvalidated).toBe(true);
+  } finally {
+    stop();
+    off();
+    page.close();
+  }
+});

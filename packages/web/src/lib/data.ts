@@ -1,7 +1,7 @@
 // Queries over the client, and what keeps them fresh: every event from the
 // feed refetches what it touches. Local state (a half-typed answer) lives in
 // components, so a refetch never loses it.
-import { QueryClient, type QueryKey, useQuery } from "@tanstack/react-query";
+import { isCancelledError, QueryClient, type QueryKey, useQuery } from "@tanstack/react-query";
 import {
   DEFAULT_SETTINGS,
   type Me,
@@ -44,17 +44,39 @@ export function refreshAnswered(id: number) {
   const underway = refreshing.get(id);
   if (underway) return underway;
   queryClient.setQueryData<QueueView>(keys.queue, (view) => withoutAnswered(view, id));
-  const read = queryClient
-    .invalidateQueries({ queryKey: keys.queue })
-    .finally(() => refreshing.delete(id));
+  const read = invalidateLive(keys.queue, true).finally(() => refreshing.delete(id));
   refreshing.set(id, read);
   return read;
 }
 
 const hidden = () => document.visibilityState === "hidden";
 
+// With no cached data, invalidating reuses the first request. Several events
+// during that request need just one more read, even if the first one fails.
+const followUp = new WeakSet<Promise<unknown>>();
+
+function afterFirstRead(queryKey: QueryKey) {
+  const query = queryClient.getQueryCache().find({ queryKey });
+  const read = query?.promise;
+  if (!query || !read || query.state.data !== undefined || followUp.has(read)) return;
+  followUp.add(read);
+  const again = () => {
+    // A newer read or a cancelled session has already taken care of this one.
+    if (query.state.fetchStatus !== "idle" || !query.isActive()) return;
+    const refetch = queryKey === keys.badge ? hidden() : !hidden();
+    void queryClient.invalidateQueries({ queryKey, refetchType: refetch ? "active" : "none" });
+  };
+  void read.then(again, (error) => {
+    if (!isCancelledError(error)) again();
+  });
+}
+
 function invalidateLive(queryKey: QueryKey | undefined, refetch: boolean) {
-  if (!refetch) {
+  if (refetch) {
+    for (const key of [keys.queue, keys.held, keys.badge]) {
+      if (!queryKey || key === queryKey) afterFirstRead(key);
+    }
+  } else {
     // A late success clears isInvalidated and could replace a newer badge.
     // Cancel the superseded view before leaving it stale for the next visit.
     void queryClient.cancelQueries({
@@ -115,7 +137,7 @@ export function followQueries(scopes: readonly Scope[]) {
     const refetch = !hidden();
     if (can(scopes, "watch")) {
       void invalidateLive(undefined, refetch);
-      if (hidden()) void queryClient.invalidateQueries({ queryKey: keys.badge });
+      if (!refetch) void invalidateLive(keys.badge, true);
       return;
     }
     const affected = [];
@@ -124,8 +146,7 @@ export function followQueries(scopes: readonly Scope[]) {
     if (can(scopes, "admin"))
       affected.push(keys.sessions, keys.passkeys, keys.tokens, keys.pushLog);
     for (const queryKey of affected) void invalidateLive(queryKey, refetch);
-    if (can(scopes, "answer") || can(scopes, "review"))
-      void queryClient.invalidateQueries({ queryKey: keys.badge });
+    if (can(scopes, "answer") || can(scopes, "review")) void invalidateLive(keys.badge, true);
   });
   // Timers in a background tab are throttled, so the badge is also checked whenever the page comes back.
   document.addEventListener("visibilitychange", shown);
