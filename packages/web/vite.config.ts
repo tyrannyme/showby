@@ -47,12 +47,18 @@ function serviceWorker(): Plugin {
       const icons = readdirSync(join(here, "public", "icons")).map((file) => `icons/${file}`);
       const shell = precacheList([...emitted, "manifest.webmanifest", "favicon.svg", ...icons]);
       const hash = createHash("sha256");
-      for (const path of shell) hash.update(path).update(readFileSync(join(outDir, path)));
+      const index = createHash("sha256");
+      for (const path of shell) {
+        const bytes = readFileSync(join(outDir, path));
+        hash.update(path).update(bytes);
+        if (path === "/index.html") index.update(bytes);
+      }
       await build({
         configFile: false,
         logLevel: "warn",
         define: {
           SHOWBY_PRECACHE: JSON.stringify(shell),
+          SHOWBY_INDEX_SHA256: JSON.stringify(index.digest("hex")),
           SHOWBY_BUILD: JSON.stringify(hash.digest("hex").slice(0, 16)),
         },
         build: {

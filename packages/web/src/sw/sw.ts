@@ -13,10 +13,12 @@ import {
   subscriptionInput,
 } from "../lib/device.ts";
 import { hashedAsset } from "../lib/shell.ts";
+import { verifiedIndex } from "./verify.ts";
 
 declare const self: ServiceWorkerGlobalScope;
 /** The app shell, written in by the build. */
 declare const SHOWBY_PRECACHE: string[];
+declare const SHOWBY_INDEX_SHA256: string;
 /** Changes whenever the app shell does. */
 declare const SHOWBY_BUILD: string;
 
@@ -29,6 +31,11 @@ const NAVIGATION_TIMEOUT_MS = 4000;
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
+      // Check before touching any cache, including one still in use.
+      const index = await verifiedIndex(
+        await fetch("/index.html", { cache: "reload" }),
+        SHOWBY_INDEX_SHA256,
+      );
       const cache = await caches.open(CACHE);
       const earlier = (await caches.keys()).filter(
         (name) => name.startsWith(PREFIX) && name !== CACHE,
@@ -36,6 +43,7 @@ self.addEventListener("install", (event) => {
       try {
         await Promise.all(
           SHOWBY_PRECACHE.map(async (path) => {
+            if (path === "/index.html") return cache.put(path, index);
             const hashed = hashedAsset(path);
             if (hashed && (await copied(path, cache, earlier))) return;
             // The page has usually fetched the entry script and styles already.
