@@ -16,7 +16,7 @@ export type Sample = "open" | "remote" | "empty";
 const folder = join(import.meta.dir, "..", "sample");
 
 /** Each sample file: its name in the folder, its type, its kind and its length. */
-const MEDIA = {
+export const MEDIA = {
   "clip-a": ["clip-a.webm", "video/webm", "clip", 6],
   "clip-b": ["clip-b.webm", "video/webm", "clip", 6],
   "clip-c": ["clip-c.webm", "video/webm", "clip", 6],

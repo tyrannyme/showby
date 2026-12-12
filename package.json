@@ -16,6 +16,7 @@
     "test": "bun test --parallel",
     "dev": "bun run --filter showby dev",
     "build": "bun run --filter @showby/web build",
+    "bench:queue": "bun run build && bun run site/queue-bench.ts",
     "build:binary": "bun run build && bun run --filter showby build",
     "deploy": "wrangler deploy",
     "site:build": "bun run site/build.ts"
