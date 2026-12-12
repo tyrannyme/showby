@@ -36,9 +36,11 @@ self.addEventListener("install", (event) => {
       try {
         await Promise.all(
           SHOWBY_PRECACHE.map(async (path) => {
-            if (hashedAsset(path) && (await copied(path, cache, earlier))) return;
-            // "reload" skips the HTTP cache, so the shell is this build's files.
-            await cache.add(new Request(path, { cache: "reload" }));
+            const hashed = hashedAsset(path);
+            if (hashed && (await copied(path, cache, earlier))) return;
+            // The page has usually fetched the entry script and styles already.
+            // Only unversioned names need to bypass the HTTP cache.
+            await cache.add(new Request(path, { cache: hashed ? "default" : "reload" }));
           }),
         );
       } catch (error) {

@@ -29,7 +29,19 @@ function serviceWorker(): Plugin {
       outDir = resolve(config.root, config.build.outDir);
     },
     generateBundle(_, bundle) {
-      emitted = Object.keys(bundle);
+      // The offline screen needs the entry and its static dependencies. Fetch
+      // secondary screens only when opened, just as on the first visit.
+      const files = new Set<string>();
+      function include(name: string) {
+        const file = bundle[name];
+        if (!file || files.has(name)) return;
+        files.add(name);
+        if (file.type === "chunk") file.imports.forEach(include);
+      }
+      for (const [name, file] of Object.entries(bundle)) {
+        if (file.type === "asset" || file.isEntry) include(name);
+      }
+      emitted = [...files];
     },
     async closeBundle() {
       const icons = readdirSync(join(here, "public", "icons")).map((file) => `icons/${file}`);
