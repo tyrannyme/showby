@@ -1,8 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
+import { QueryObserver } from "@tanstack/react-query";
 import { client } from "./client.ts";
 import { followQueries, keys, queryClient } from "./data.ts";
 
-test("a sequence refreshes devices without watch and a failed event read falls back to a refresh", async () => {
+function livePage() {
   const original = new Map<string, PropertyDescriptor | undefined>();
   const install = (name: string, value: unknown) => {
     original.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
@@ -19,12 +20,43 @@ test("a sequence refreshes devices without watch and a failed event read falls b
   const events = spyOn(client, "events").mockRejectedValue(new Error("Unable to read events"));
   install("WebSocket", Socket);
   install("location", { href: "http://localhost/" });
-  install(
-    "document",
-    Object.assign(new EventTarget(), { visibilityState: "visible", hasFocus: () => true }),
-  );
+  const page = Object.assign(new EventTarget(), {
+    visibilityState: "visible",
+    hasFocus: () => true,
+  });
+  install("document", page);
   install("addEventListener", () => {});
   install("removeEventListener", () => {});
+  const wake = (seq: number) =>
+    sockets.at(-1)!.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ seq }) }));
+  return {
+    events,
+    wake,
+    visibility(state: "visible" | "hidden") {
+      page.visibilityState = state;
+      page.dispatchEvent(new Event("visibilitychange"));
+    },
+    async arrive(id: number) {
+      events.mockResolvedValueOnce({
+        events: [{ seq: id, at: "2026-12-01", type: "ask.created", askId: id }],
+        next: id,
+      });
+      wake(id);
+      await Bun.sleep(0);
+    },
+    close() {
+      queryClient.clear();
+      events.mockRestore();
+      for (const [name, descriptor] of original) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        else Reflect.deleteProperty(globalThis, name);
+      }
+    },
+  };
+}
+
+test("a sequence refreshes devices without watch and a failed event read falls back to a refresh", async () => {
+  const { events, wake, close } = livePage();
   try {
     for (const scope of ["watch", "answer", "review"] as const) {
       events.mockClear();
@@ -32,9 +64,7 @@ test("a sequence refreshes devices without watch and a failed event read falls b
       try {
         for (const seq of [10, 11]) {
           for (const key of [keys.queue, keys.held, keys.badge]) queryClient.setQueryData(key, seq);
-          sockets
-            .at(-1)!
-            .dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ seq }) }));
+          wake(seq);
           await Bun.sleep(0);
           expect(queryClient.getQueryState(keys.queue)?.isInvalidated).toBe(scope !== "review");
           expect(queryClient.getQueryState(keys.held)?.isInvalidated).toBe(scope !== "answer");
@@ -49,10 +79,6 @@ test("a sequence refreshes devices without watch and a failed event read falls b
     events.mockResolvedValue({ events: [], next: 2 });
     const off = followQueries(["watch"]);
     try {
-      const wake = (seq: number) =>
-        sockets
-          .at(-1)!
-          .dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ seq }) }));
       wake(0);
       expect(events).not.toHaveBeenCalled();
       wake(1);
@@ -65,11 +91,49 @@ test("a sequence refreshes devices without watch and a failed event read falls b
       off();
     }
   } finally {
-    queryClient.clear();
-    events.mockRestore();
-    for (const [name, descriptor] of original) {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
-    }
+    close();
+  }
+});
+
+const queueWith = (...ids: number[]) => ({
+  window: ids.map((id) => ({ id, price: 1 })),
+  windowPrice: ids.length,
+  waiting: { count: 0 },
+});
+
+test("a hidden arrival outlives a delayed queue response and refreshes on a quick return", async () => {
+  const page = livePage();
+  const off = followQueries(["watch", "answer"]);
+  const old = Promise.withResolvers<ReturnType<typeof queueWith>>();
+  queryClient.setQueryData(keys.queue, queueWith(1));
+  let reads = 0;
+  const queue = new QueryObserver(queryClient, {
+    queryKey: keys.queue,
+    queryFn: async () => (++reads === 1 ? old.promise : queueWith(1, 2, 3)),
+  });
+  const stop = queue.subscribe(() => {});
+  const badge = new QueryObserver(queryClient, { queryKey: keys.badge, queryFn: async () => 3 });
+  try {
+    await page.arrive(2);
+    expect(reads).toBe(1);
+    page.visibility("hidden");
+    const stopBadge = badge.subscribe(() => {});
+    await page.arrive(3);
+    expect(queryClient.getQueryData(keys.badge)).toBe(3);
+    old.resolve(queueWith(1, 2));
+    await Bun.sleep(0);
+    expect(reads).toBe(1);
+    expect(queryClient.getQueryData(keys.queue)).toEqual(queueWith(1));
+    expect(queryClient.getQueryState(keys.queue)?.isInvalidated).toBe(true);
+    stopBadge();
+    page.visibility("visible");
+    await Bun.sleep(0);
+    expect(reads).toBe(2);
+    expect(queryClient.getQueryData(keys.queue)).toEqual(queueWith(1, 2, 3));
+  } finally {
+    stop();
+    badge.destroy();
+    off();
+    page.close();
   }
 });

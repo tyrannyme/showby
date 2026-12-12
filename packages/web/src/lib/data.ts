@@ -1,7 +1,7 @@
 // Queries over the client, and what keeps them fresh: every event from the
 // feed refetches what it touches. Local state (a half-typed answer) lives in
 // components, so a refetch never loses it.
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { QueryClient, type QueryKey, useQuery } from "@tanstack/react-query";
 import {
   DEFAULT_SETTINGS,
   type Me,
@@ -52,7 +52,31 @@ export function refreshAnswered(id: number) {
 }
 
 const hidden = () => document.visibilityState === "hidden";
-const shown = () => void queryClient.invalidateQueries({ queryKey: keys.badge });
+
+function invalidateLive(queryKey: QueryKey | undefined, refetch: boolean) {
+  if (!refetch) {
+    // A late success clears isInvalidated and could replace a newer badge.
+    // Cancel the superseded view before leaving it stale for the next visit.
+    void queryClient.cancelQueries({
+      queryKey,
+      predicate: (query) =>
+        query.queryKey[0] === keys.queue[0] || query.queryKey[0] === keys.held[0],
+    });
+  }
+  return queryClient.invalidateQueries({ queryKey, refetchType: refetch ? "active" : "none" });
+}
+
+function shown() {
+  if (!hidden()) {
+    // A quick return can be within staleTime. Join any read already started by focus.
+    for (const queryKey of [keys.queue, keys.held]) {
+      if (queryClient.getQueryState(queryKey)?.isInvalidated) {
+        void queryClient.refetchQueries({ queryKey, type: "active" }, { cancelRefetch: false });
+      }
+    }
+  }
+  void queryClient.invalidateQueries({ queryKey: keys.badge });
+}
 
 /**
  * Refetch on every event, and everything when the page comes back from being
@@ -83,17 +107,14 @@ export function followQueries(scopes: readonly Scope[]) {
           void refreshAnswered(single.askId);
           continue;
         }
-        void queryClient.invalidateQueries({
-          queryKey: key,
-          refetchType: refetch ? "active" : "none",
-        });
+        void invalidateLive(key, refetch);
       }
     });
   });
   const back = followFeed(scopes, () => {
-    const refetchType = hidden() ? "none" : "active";
+    const refetch = !hidden();
     if (can(scopes, "watch")) {
-      void queryClient.invalidateQueries({ refetchType });
+      void invalidateLive(undefined, refetch);
       if (hidden()) void queryClient.invalidateQueries({ queryKey: keys.badge });
       return;
     }
@@ -102,7 +123,7 @@ export function followQueries(scopes: readonly Scope[]) {
     if (can(scopes, "review")) affected.push(keys.held);
     if (can(scopes, "admin"))
       affected.push(keys.sessions, keys.passkeys, keys.tokens, keys.pushLog);
-    for (const queryKey of affected) void queryClient.invalidateQueries({ queryKey, refetchType });
+    for (const queryKey of affected) void invalidateLive(queryKey, refetch);
     if (can(scopes, "answer") || can(scopes, "review"))
       void queryClient.invalidateQueries({ queryKey: keys.badge });
   });
