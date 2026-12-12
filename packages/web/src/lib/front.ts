@@ -14,6 +14,17 @@ export type Cause =
   | { from: number; by: "person"; to: number }
   | null;
 
+/** Bringing an ask back can leave it queued behind a full window. */
+export function requestedMove(
+  window: readonly Pick<Ask, "id">[],
+  from: number | undefined,
+  to: number,
+) {
+  const index = window.findIndex((ask) => ask.id === to);
+  if (index < 0 || from === to) return null;
+  return { index, cause: from === undefined ? null : { from, to, by: "person" as const } };
+}
+
 export interface FrontChange {
   from: number | null;
   to: number | null;

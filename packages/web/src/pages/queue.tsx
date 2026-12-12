@@ -2,7 +2,7 @@ import { ShowbyError, type Ask, type VerdictInput } from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
 import { Ban, ChevronRight, Clock, Eye, Megaphone, PauseCircle, PenLine, Send } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
   Along,
@@ -45,7 +45,15 @@ import { client, onEvent } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient, useMe, useProjects } from "@/lib/data";
 import { relative } from "@/lib/format";
 import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
-import { afterChange, answers, goneWords, notSentWords, QUIET_MS, type Cause } from "@/lib/front";
+import {
+  afterChange,
+  answers,
+  goneWords,
+  notSentWords,
+  QUIET_MS,
+  requestedMove,
+  type Cause,
+} from "@/lib/front";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import {
   moveFocus,
@@ -151,20 +159,28 @@ export function QueuePage() {
       setOutsideId(null);
   }, [current?.id, screen?.index, outsideId]);
 
+  const shown = useRef<number | undefined>(undefined);
+  shown.current = current?.id;
+  const goTo = useCallback(
+    (id: number) => {
+      if (!queue.data) return;
+      const move = requestedMove(queue.data.window, shown.current, id);
+      if (!move) return;
+      lookup.cancel();
+      arrival.current = null;
+      cause.current = move.cause;
+      setOutsideId(null);
+      setFocusId(id);
+      setLastIndex(move.index);
+    },
+    [queue.data, lookup],
+  );
   const wanted = useDeckState().focus;
   useEffect(() => {
     if (wanted === null || !queue.data) return;
     setDeck({ focus: null });
-    // Bringing an ask back can put it behind a full window. Nothing moved.
-    const index = queue.data.window.findIndex((ask) => ask.id === wanted);
-    if (index < 0 || wanted === shown.current) return;
-    lookup.cancel();
-    if (shown.current !== undefined)
-      cause.current = { from: shown.current, by: "person", to: wanted };
-    setOutsideId(null);
-    setFocusId(wanted);
-    setLastIndex(index);
-  }, [wanted, queue.data, lookup]);
+    goTo(wanted);
+  }, [wanted, queue.data, goTo]);
   useEffect(() => {
     setDeck({ onScreen: current?.id ?? null });
   }, [current?.id]);
@@ -198,8 +214,6 @@ export function QueuePage() {
     void queryClient.invalidateQueries({ queryKey: keys.queue });
   };
 
-  const shown = useRef<number | undefined>(undefined);
-  shown.current = current?.id;
   const replacedRef = useRef(replaced);
   replacedRef.current = replaced;
   useEffect(
@@ -257,8 +271,8 @@ export function QueuePage() {
       open.setSelectionRange(open.value.length, open.value.length);
     }
     if (change.explain) void replacedRef.current(from).catch(() => {});
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only a change of ask counts
-  }, [current?.id]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- consume a focus request even if the displayed ask stayed put
+  }, [current?.id, focusId]);
 
   const answer = async (ask: Ask, verdict: VerdictInput) => {
     lookup.cancel();
@@ -306,13 +320,7 @@ export function QueuePage() {
   const move = (by: number) => {
     if (!screen) return;
     const next = moveFocus(screen.strip, screen.index, by);
-    if (next === null) return;
-    lookup.cancel();
-    arrival.current = null;
-    if (current) cause.current = { from: current.id, by: "person", to: next };
-    setOutsideId(null);
-    setFocusId(next);
-    setLastIndex(screen.strip.findIndex((ask) => ask.id === next));
+    if (next !== null) goTo(next);
   };
 
   // The line says what happened to the ask before: it waits while that ask is on screen,

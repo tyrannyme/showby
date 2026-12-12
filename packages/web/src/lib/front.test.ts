@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { afterChange, answers, goneWords, notSentWords } from "./front.ts";
+import { afterChange, answers, goneWords, notSentWords, requestedMove } from "./front.ts";
 
 describe("when the ask in front changes", () => {
   test("nothing to do when nothing left, or the person made it leave", () => {
@@ -10,7 +10,13 @@ describe("when the ask in front changes", () => {
   });
 
   test("bringing back a queued ask that never came to the front does not waive the next guard", () => {
-    const request = { from: 1, to: 2, by: "person" } as const;
+    const behind = requestedMove([{ id: 1 }], 1, 2);
+    expect(behind).toBeNull();
+    // Withdrawing #1 lets #2 in later. Even that exact destination needs the guard.
+    expect(
+      afterChange({ from: 1, to: 2, cause: behind?.cause ?? null, typing: false })?.quiet,
+    ).toBe(true);
+    const request = requestedMove([{ id: 1 }, { id: 2 }], 1, 2)!.cause;
     expect(afterChange({ from: 1, to: 1, cause: request, typing: false })).toBeNull();
     expect(afterChange({ from: 1, to: 3, cause: request, typing: false })).toEqual({
       keepLine: false,
