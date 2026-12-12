@@ -97,20 +97,25 @@ export function followFeed(scopes: readonly Scope[], refresh: () => void) {
   const watch = scopes.includes("watch");
   let lastSeq: number | undefined;
   let fetching = false;
-  let pending = false;
+  let pending: number | undefined;
 
   async function catchUp(hint?: number) {
     if (!watch) {
       if (hint !== undefined) refresh();
       return;
     }
+    // An empty feed has no event to read. Subsequent hints can already be
+    // covered by a page fetched for an earlier one.
+    if (hint === 0 && lastSeq === undefined) lastSeq = 0;
+    if (hint !== undefined && lastSeq !== undefined && hint <= lastSeq) return;
     if (lastSeq === undefined) {
       // Start from the event that woke us: earlier ones happened before we looked.
       if (hint === undefined) return;
       lastSeq = hint - 1;
     }
     if (fetching) {
-      pending = true;
+      // An unnumbered wake always needs another check.
+      pending = Math.max(pending ?? 0, hint ?? Infinity);
       return;
     }
     fetching = true;
@@ -127,9 +132,10 @@ export function followFeed(scopes: readonly Scope[], refresh: () => void) {
       if (feed === current) refresh();
     } finally {
       fetching = false;
-      if (pending && feed === current) {
-        pending = false;
-        void catchUp();
+      if (pending !== undefined && feed === current) {
+        const next = pending;
+        pending = undefined;
+        void catchUp(next);
       }
     }
   }

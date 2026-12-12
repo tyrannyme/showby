@@ -63,3 +63,25 @@ export function refreshFor(
   }
   return plan;
 }
+
+/** One read per affected query for a page of feed events. The first socket
+ * message can replay the creation of an ask already in the initial window. */
+export function refreshBatch(
+  events: readonly Pick<ShowbyEvent, "type" | "askId">[],
+  hidden: boolean,
+  window: readonly { id: number }[] = [],
+) {
+  const plan = new Map<string, ReturnType<typeof refreshFor>[number]>();
+  for (const event of events) {
+    for (const step of refreshFor(event, hidden)) {
+      if (
+        step.key === keys.queue &&
+        event.type === "ask.created" &&
+        window.some((ask) => ask.id === event.askId)
+      )
+        continue;
+      plan.set(JSON.stringify(step.key), step);
+    }
+  }
+  return [...plan.values()];
+}

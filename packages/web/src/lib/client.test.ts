@@ -45,6 +45,25 @@ test("a sequence refreshes devices without watch and a failed event read falls b
         off();
       }
     }
+    events.mockClear();
+    events.mockResolvedValue({ events: [], next: 2 });
+    const off = followQueries(["watch"]);
+    try {
+      const wake = (seq: number) =>
+        sockets
+          .at(-1)!
+          .dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ seq }) }));
+      wake(0);
+      expect(events).not.toHaveBeenCalled();
+      wake(1);
+      wake(2);
+      await Bun.sleep(0);
+      wake(2);
+      expect(events).toHaveBeenCalledTimes(1);
+      expect(events).toHaveBeenCalledWith({ after: 0, limit: 500 });
+    } finally {
+      off();
+    }
   } finally {
     queryClient.clear();
     events.mockRestore();

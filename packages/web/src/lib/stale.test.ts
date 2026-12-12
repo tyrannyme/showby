@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { keys, refreshFor } from "./stale.ts";
+import { keys, refreshBatch, refreshFor } from "./stale.ts";
 
 describe("refreshing after an event", () => {
   test("a shown page refetches what the event touched, and the badge", () => {
@@ -17,4 +17,39 @@ describe("refreshing after an event", () => {
     const quiet = refreshFor({ type: "theme.changed" }, true);
     expect(quiet.map((step) => step.key)).not.toContainEqual(keys.badge);
   });
+});
+
+test("one batch refreshes each list and detail once and still defers hidden views", () => {
+  const events = [
+    { type: "ask.created", askId: 7 },
+    { type: "ask.superseded", askId: 6 },
+    { type: "ask.held", askId: 7 },
+  ] as const;
+  const keysRead = refreshBatch(events, false).map((step) => step.key);
+  expect(keysRead).toEqual([
+    keys.queue,
+    keys.held,
+    keys.asks,
+    keys.projects,
+    keys.pushLog,
+    keys.ask(7),
+    keys.badge,
+    keys.ask(6),
+  ]);
+  expect(refreshBatch(events, true).filter((step) => step.refetch)).toEqual([
+    { key: keys.badge, refetch: true },
+  ]);
+});
+
+test("a creation already in the window needs no second queue read, but a later change does", () => {
+  const created = { type: "ask.created", askId: 7 } as const;
+  const window = [{ id: 7 }];
+  const replay = refreshBatch([created], false, window).map((step) => step.key);
+  expect(replay).not.toContain(keys.queue);
+  expect(replay).toContain(keys.projects);
+  expect(refreshBatch([created], false, [{ id: 6 }]).some((step) => step.key === keys.queue)).toBe(
+    true,
+  );
+  const changed = refreshBatch([created, { type: "ask.answered", askId: 7 }], false, window);
+  expect(changed.some((step) => step.key === keys.queue)).toBe(true);
 });

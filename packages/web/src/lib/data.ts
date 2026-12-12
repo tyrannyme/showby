@@ -2,7 +2,14 @@
 // feed refetches what it touches. Local state (a half-typed answer) lives in
 // components, so a refetch never loses it.
 import { QueryClient, useQuery } from "@tanstack/react-query";
-import { DEFAULT_SETTINGS, type Me, ShowbyError, type Scope } from "@showby/protocol";
+import {
+  DEFAULT_SETTINGS,
+  type Me,
+  type QueueView,
+  ShowbyError,
+  type ShowbyEvent,
+  type Scope,
+} from "@showby/protocol";
 import { useEffect, useSyncExternalStore } from "react";
 import {
   access,
@@ -14,7 +21,7 @@ import {
   wasSignedOut,
 } from "./client.ts";
 import { clearDrafts } from "./drafts.ts";
-import { keys, refreshFor, staleFor } from "./stale.ts";
+import { keys, refreshBatch, staleFor } from "./stale.ts";
 
 export { keys, staleFor };
 
@@ -34,20 +41,28 @@ const shown = () => void queryClient.invalidateQueries({ queryKey: keys.badge })
 /**
  * Refetch on every event, and everything when the page comes back from being
  * put away. A hidden page only marks things stale and refetches the badge's
- * counts (refreshFor); being shown again refetches what is stale.
+ * counts (refreshBatch); being shown again refetches what is stale.
  */
 export function useLive(scopes: readonly Scope[]) {
   useEffect(() => followQueries(scopes), [scopes]);
 }
 
 export function followQueries(scopes: readonly Scope[]) {
+  // Every listener still hears each event in order. Only query reads are batched.
+  const pending: ShowbyEvent[] = [];
   const stop = onEvent((event) => {
-    for (const { key, refetch } of refreshFor(event, hidden())) {
-      void queryClient.invalidateQueries({
-        queryKey: key,
-        refetchType: refetch ? "active" : "none",
-      });
-    }
+    if (pending.push(event) !== 1) return;
+    queueMicrotask(() => {
+      if (!pending.length) return;
+      const queue = queryClient.getQueryState<QueueView>(keys.queue);
+      const window = queue?.status === "success" ? queue.data?.window : undefined;
+      for (const { key, refetch } of refreshBatch(pending.splice(0), hidden(), window)) {
+        void queryClient.invalidateQueries({
+          queryKey: key,
+          refetchType: refetch ? "active" : "none",
+        });
+      }
+    });
   });
   const back = followFeed(scopes, () => {
     const refetchType = hidden() ? "none" : "active";
@@ -69,6 +84,7 @@ export function followQueries(scopes: readonly Scope[]) {
   document.addEventListener("visibilitychange", shown);
   addEventListener("pageshow", shown);
   return () => {
+    pending.length = 0;
     stop();
     back();
     document.removeEventListener("visibilitychange", shown);
