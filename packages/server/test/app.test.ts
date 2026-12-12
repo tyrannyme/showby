@@ -681,13 +681,16 @@ describe("waiting", () => {
       // a change for another lane does not end the wait early
       const { app, state } = setup();
       const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
-      const waiting = client.inbox({ project: "other", lane: "lane", wait: 0.3 });
+      const waiting = client.inbox({ project: "repo", lane: "main", wait: 10 });
       await Bun.sleep(20);
-      await client.answer({ id: 1, verdict: { kind: "none" } });
-      expect((await waiting).letters).toEqual([]);
+      state.lanes.set(2, "other");
+      await client.answer({ id: 2, verdict: { kind: "none" } });
+      expect(await Promise.race([waiting, Bun.sleep(20).then(() => "pending")])).toBe("pending");
       expect(state.calls.filter((entry) => entry.name === "inbox").length).toBeGreaterThanOrEqual(
         2,
       );
+      await client.answer({ id: 1, verdict: { kind: "none" } });
+      expect((await waiting).letters.map((letter) => letter.askId)).toEqual([1]);
     }
     {
       // an aborted request stops waiting

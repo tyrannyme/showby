@@ -1,4 +1,5 @@
 // A small stand-in for the core and the blob store, enough to drive the app.
+import { expect, onTestFinished, spyOn } from "bun:test";
 import { type Blobs, type Core, createCore } from "@showby/core";
 import {
   type Actor,
@@ -15,6 +16,20 @@ import { NOTIFIER } from "../src/push/notifier.ts";
 import type { AppDeps } from "../src/contract.ts";
 import { memorySql } from "./sqlite.ts";
 
+// The app logs notifier errors so a failed push cannot break the request.
+export function checkNotifierErrors() {
+  if ("mock" in console.error) return;
+  const errors = spyOn(console, "error");
+  onTestFinished(() => {
+    const failures = errors.mock.calls.filter(
+      ([message]) =>
+        message === "The notifier failed:" || message === "Could not write the notification log:",
+    );
+    errors.mockRestore();
+    expect(failures).toEqual([]);
+  });
+}
+
 export const PERSON_TOKEN = "person-secret-0123456789abcdef";
 export const AGENT_TOKEN = "sby_agent_secret";
 export const ORIGIN = "http://127.0.0.1:4747";
@@ -29,6 +44,7 @@ export function fakeCore() {
   const state = {
     seq: 0,
     calls: [] as { name: string; actor: Actor; input: unknown }[],
+    lanes: new Map<number, string>(),
     letters: [] as (Letter & { acked?: boolean })[],
     blobs: new Map<string, BlobRecord>(),
     files: new Map<string, FakeFile>(),
@@ -64,7 +80,7 @@ export function fakeCore() {
       state.letters.push({
         id: state.letters.length + 1,
         project: "repo",
-        lane: "main",
+        lane: state.lanes.get(input.id) ?? "main",
         askId: input.id,
         question: "Ship it?",
         kind: "verdict",
@@ -113,6 +129,7 @@ export function fakeCore() {
     [
       "createSession",
       "authenticateSession",
+      "requireLive",
       "sessionInfo",
       "endSession",
       "redeemPairing",
@@ -171,7 +188,7 @@ export function fakeCore() {
   // What the notifier reads, so it never counts as a call a test made.
   const notifierReads: Partial<Record<OperationName, () => unknown>> = {
     getSettings: () => ({ notify: { enabled: false, minGapMinutes: 5, held: true } }),
-    queue: () => ({ window: [], windowPrice: 0 }),
+    queue: () => ({ window: [], windowPrice: 0, waiting: { count: 0, price: 0 } }),
     held: () => ({ asks: [] }),
   };
   for (const name of Object.keys(OPERATIONS) as OperationName[]) {
@@ -214,6 +231,7 @@ export function memoryBlobs() {
 }
 
 export function setup(overrides: Partial<AppDeps> = {}) {
+  checkNotifierErrors();
   const { core, state } = fakeCore();
   const { blobs, stored } = memoryBlobs();
   const app = createApp({

@@ -11,7 +11,7 @@ import {
 } from "@showby/protocol";
 import { createApp } from "../src/app.ts";
 import type { AppDeps } from "../src/contract.ts";
-import { appFetch, PERSON_TOKEN, sha256Hex } from "./fake.ts";
+import { appFetch, checkNotifierErrors, PERSON_TOKEN, sha256Hex } from "./fake.ts";
 import { pushService } from "./push-fake.ts";
 import { memorySql } from "./sqlite.ts";
 
@@ -25,6 +25,7 @@ function rig(
     timeoutMs?: number;
   } = {},
 ) {
+  checkNotifierErrors();
   const sql = options.sql ?? memorySql();
   const clock = options.clock ?? { at: Date.parse("2026-11-28T09:00:00.000Z") };
   const now = () => new Date(clock.at);
@@ -367,6 +368,26 @@ describe("when to send", () => {
       await r.settle();
       expect(r.service.received).toHaveLength(0);
     }
+  });
+
+  test("a snooze expiring during delivery still schedules a push at the end of the gap", async () => {
+    const r = rig();
+    const later = await r.ask("Later?");
+    await r.person.answer({ id: later.id, verdict: { kind: "not_now", minutes: 1 } });
+    await r.device();
+    await r.ask("Now?");
+    const send = r.service.fetch;
+    r.service.fetch = async (request) => {
+      r.advance(1);
+      return send(request);
+    };
+    await r.app.tick();
+    expect(r.service.received).toHaveLength(1);
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:05:00.000Z");
+    r.advance(4);
+    await r.app.tick();
+    expect(r.service.received.at(-1)?.payload.title).toBe("2 asks are waiting");
+    expect(r.app.nextTick()).toBeNull();
   });
 
   test('an ask back from "not now" notifies at the time nextTick named, sharing the one alarm with a retry', async () => {

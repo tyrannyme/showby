@@ -73,21 +73,19 @@ export function createApp(deps: AppDeps): App {
     wait: deps.pushWait,
   });
 
-  function noticeChanges(notify = true) {
+  function noticeChanges(schedule = true) {
     const seq = core.lastSeq();
     if (seq <= seen) return;
     seen = seq;
-    if (notify) {
-      // Decided inside the request and sent from the host's tick, never from work the runtime may drop.
-      try {
-        notifier.decide();
-      } catch (error) {
-        console.error("The notifier failed:", error);
-      }
-      deps.schedule?.();
-      // Deciding reads the queue, which can end a "not now".
-      seen = Math.max(seen, core.lastSeq());
+    // Delivery can itself wake a snoozed ask. Decide before the host sets its next alarm.
+    try {
+      notifier.decide();
+    } catch (error) {
+      console.error("The notifier failed:", error);
     }
+    if (schedule) deps.schedule?.();
+    // Deciding reads the queue, which can end a "not now".
+    seen = Math.max(seen, core.lastSeq());
     for (const wake of waiters) wake();
     callEach(listeners, "A change listener failed:", seen);
   }
@@ -119,7 +117,10 @@ export function createApp(deps: AppDeps): App {
     if (bearer) return actorForSecret(bearer);
     const cookie = readCookie(request, SESSION_COOKIE);
     if (!cookie) return null;
-    return upgraded.get(request) ?? core.authenticateSession(cookie);
+    const actor = upgraded.get(request);
+    if (!actor) return core.authenticateSession(cookie);
+    core.requireLive(actor);
+    return actor;
   }
 
   /** A cookie from before sessions holds a token: it is spent once on a session, and the cookie replaced. */
@@ -319,6 +320,7 @@ export function createApp(deps: AppDeps): App {
     requireActor(c.req.raw, ["ask", "answer", "admin"]);
     const sha256 = blobName(c.req.param("sha256"));
     const parts = readParts(await readJson(c.req.raw));
+    requireActor(c.req.raw, ["ask", "answer", "admin"]);
     const existing = core.getBlob(sha256);
     if (existing) {
       await deleteParts(sha256, parts);
@@ -326,6 +328,7 @@ export function createApp(deps: AppDeps): App {
     }
     // Another join of the same file may finish first and delete the parts: then its record is the answer.
     const joinedElsewhere = (error: ShowbyError) => {
+      requireActor(c.req.raw, ["ask", "answer", "admin"]);
       const record = core.getBlob(sha256);
       if (record) return Response.json(record);
       throw error;
@@ -349,7 +352,7 @@ export function createApp(deps: AppDeps): App {
 
   // A part can be a whole take in another request. Protect its bytes through
   // probing and registration, and let a deletion already started finish before writing.
-  const writing = new Map<string, { count: number; refused: boolean }>();
+  const writing = new Map<string, { count: number; refused: boolean; accepted: boolean }>();
   const deleting = new Map<string, Promise<void>>();
 
   async function deleteUnused(sha256: string) {
@@ -411,7 +414,7 @@ export function createApp(deps: AppDeps): App {
     request: Request,
     options: { register: boolean; declared?: string },
   ): Promise<BlobRecord> {
-    const uploads = writing.get(sha256) ?? { count: 0, refused: false };
+    const uploads = writing.get(sha256) ?? { count: 0, refused: false, accepted: false };
     uploads.count++;
     writing.set(sha256, uploads);
     try {
@@ -426,11 +429,12 @@ export function createApp(deps: AppDeps): App {
         throw error;
       }
       if (options.register) core.registerBlob(record);
+      uploads.accepted = true;
       return record;
     } finally {
       if (--uploads.count === 0) {
         writing.delete(sha256);
-        if (uploads.refused) await deleteUnused(sha256);
+        if (uploads.refused && !uploads.accepted) await deleteUnused(sha256);
       }
     }
   }

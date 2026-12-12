@@ -1,7 +1,7 @@
 // Large takes go up in parts, each an ordinary blob, then are joined.
 import { describe, expect, test } from "bun:test";
 import type { Blobs } from "@showby/core";
-import { createClient } from "@showby/protocol";
+import { createClient, SESSION_COOKIE } from "@showby/protocol";
 import {
   AGENT_TOKEN,
   appFetch,
@@ -186,7 +186,7 @@ describe("uploading in parts", () => {
     }
   });
 
-  test("a join needs the ask or admin scope and a list of parts that are all there, even while it reads them", async () => {
+  test("a join needs a list of parts that are all there, even while it reads them", async () => {
     {
       // a join naming a part never uploaded is refused
       const { app, stored } = setup();
@@ -225,13 +225,30 @@ describe("uploading in parts", () => {
       expect(state.blobs.size).toBe(0);
     }
     {
-      // a join needs a list of SHA-256 names and the ask or admin scope
+      // a join needs a list of SHA-256 names and upload access
       const { app } = setup();
       expect((await join(app, "d".repeat(64), [])).status).toBe(400);
       expect((await join(app, "d".repeat(64), ["nope"])).status).toBe(400);
       expect((await join(app, "NOTAHASH", ["e".repeat(64)])).status).toBe(400);
       const remote = setup({ open: false, personToken: "person-secret-0123456789abcdef" });
       expect((await join(remote.app, "d".repeat(64), ["e".repeat(64)])).status).toBe(401);
+      const bytes = take(100);
+      const part = await sha256Hex(bytes);
+      remote.stored.set(part, bytes);
+      for (const [i, scope] of (["ask", "answer", "admin", "watch"] as const).entries()) {
+        remote.state.tokens.set(scope, { scopes: [scope] });
+        const parts = Array.from({ length: i + 2 }, () => part);
+        const sha = await sha256Hex(new Uint8Array(parts.flatMap(() => [...bytes])));
+        const response = await remote.app.fetch(
+          new Request(`${ORIGIN}/api/blobs/${sha}/join`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${scope}` },
+            body: JSON.stringify({ parts }),
+          }),
+        );
+        expect(response.status).toBe(scope === "watch" ? 403 : 200);
+        expect(remote.state.blobs.has(sha)).toBe(scope !== "watch");
+      }
     }
   });
 
@@ -338,6 +355,108 @@ describe("uploading in parts", () => {
       expect(stored.has(shaA)).toBe(false);
       expect(stored.has(shaB)).toBe(true);
     }
+  });
+
+  for (const refusedFirst of [true, false]) {
+    test(`concurrent part uploads keep the successful writer's bytes when the refused writer finishes ${refusedFirst ? "first" : "last"}`, async () => {
+      const { blobs, stored } = gated("get");
+      const { app, state } = setup({ blobs, open: false, personToken: PERSON_TOKEN });
+      const bytes = take(100);
+      const sha = await sha256Hex(bytes);
+      const entered = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<void>();
+      const put = (token: string, body: RequestInit["body"]) =>
+        app.fetch(
+          new Request(`${ORIGIN}/api/blobs/${sha}?part`, {
+            method: "PUT",
+            headers: { Authorization: `Bearer ${token}` },
+            body,
+            duplex: "half",
+          } as RequestInit),
+        );
+      const slow = put(
+        refusedFirst ? PERSON_TOKEN : AGENT_TOKEN,
+        new ReadableStream(
+          {
+            async pull(controller) {
+              entered.resolve();
+              await finish.promise;
+              controller.enqueue(bytes);
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      );
+      await entered.promise;
+      const fast = put(refusedFirst ? AGENT_TOKEN : PERSON_TOKEN, bytes);
+      state.tokens.delete(AGENT_TOKEN);
+      const first = await fast;
+      finish.resolve();
+      const last = await slow;
+      expect(first.status).toBe(refusedFirst ? 401 : 200);
+      expect(last.status).toBe(refusedFirst ? 200 : 401);
+      expect(stored.get(sha)).toEqual(bytes);
+      expect(state.blobs.has(sha)).toBe(false);
+    });
+  }
+
+  test("a caller revoked while sending a join cannot use a registered blob to delete parts", async () => {
+    const { blobs, stored } = gated("get");
+    const { app, state } = setup({ blobs, open: false, personToken: PERSON_TOKEN });
+    const sha = "a".repeat(64);
+    const part = "b".repeat(64);
+    state.blobs.set(sha, { sha256: sha, size: 100 });
+    stored.set(part, take(50));
+    const body = new ReadableStream(
+      {
+        pull(controller) {
+          state.tokens.delete(AGENT_TOKEN);
+          controller.enqueue(new TextEncoder().encode(JSON.stringify({ parts: [part] })));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const response = await app.fetch(
+      new Request(`${ORIGIN}/api/blobs/${sha}/join`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${AGENT_TOKEN}` },
+        body,
+        duplex: "half",
+      } as RequestInit),
+    );
+    expect(response.status).toBe(401);
+    expect(stored.has(part)).toBe(true);
+  });
+
+  test("ending an upgraded cookie session during upload refuses the bytes", async () => {
+    const { blobs, stored } = gated("get");
+    const { app, core, state } = setup({ blobs, open: false, personToken: PERSON_TOKEN });
+    const bytes = take(100);
+    const sha = await sha256Hex(bytes);
+    const body = new ReadableStream(
+      {
+        pull(controller) {
+          const [session] = core.listSessions({ scopes: ["admin"] }, undefined).sessions;
+          core.endSession(session!.id);
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const response = await app.fetch(
+      new Request(`${ORIGIN}/api/blobs/${sha}`, {
+        method: "PUT",
+        headers: { Cookie: `${SESSION_COOKIE}=${PERSON_TOKEN}` },
+        body,
+        duplex: "half",
+      } as RequestInit),
+    );
+    expect(response.status).toBe(401);
+    expect(stored.has(sha)).toBe(false);
+    expect(state.blobs.has(sha)).toBe(false);
   });
 
   test("an upload whose caller is refused once the body has arrived is 401 and leaves nothing stored", async () => {
