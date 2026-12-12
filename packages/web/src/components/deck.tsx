@@ -64,7 +64,7 @@ const deckState = shared({
 });
 export const setDeck = (next: Partial<ReturnType<typeof deckState.get>>) =>
   deckState.set({ ...deckState.get(), ...next });
-export const useDeckState = deckState.useValue;
+export const useDeckField = deckState.useField;
 
 function IconButton({
   label,
@@ -773,7 +773,7 @@ export function MenuSheet({
   pages: { id: string; name: string }[];
   desk?: boolean;
 }) {
-  const { menu, onScreen } = useDeckState();
+  const { menu, onScreen } = deckState.useValue();
   // Opened or closed by a key ("-", Esc): at once. By a click or a tap: from its edge.
   const instant = useChangedBy(menu) === "keyboard";
   const [location, navigate] = useLocation();

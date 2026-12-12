@@ -158,5 +158,6 @@ export function shared<T>(value: T) {
       for (const listener of listeners) listener();
     },
     useValue: () => useSyncExternalStore(subscribe, () => value),
+    useField: <K extends keyof T>(key: K) => useSyncExternalStore(subscribe, () => value[key]),
   };
 }

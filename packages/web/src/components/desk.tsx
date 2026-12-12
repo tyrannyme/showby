@@ -11,7 +11,7 @@ import { hasClock } from "@/lib/queue-view";
 import { useSize } from "@/lib/use-layout";
 import { motionMs } from "@/lib/motion";
 import { useChangedBy, usePresence } from "@/lib/use-motion";
-import { defaultAspect, noFiles, setDeck, useDeckState } from "./deck";
+import { defaultAspect, noFiles, setDeck, useDeckField } from "./deck";
 import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
@@ -144,7 +144,7 @@ export function KeysFoot({
   context: SheetContext;
   instead?: React.ReactNode;
 }) {
-  const open = useDeckState().keys;
+  const open = useDeckField("keys");
   // Opened or closed with "?" or Esc: at once. With a click: out of its corner.
   const instant = useChangedBy(open) === "keyboard";
   const sheet = usePresence(open, instant ? 0 : motionMs("fast"));

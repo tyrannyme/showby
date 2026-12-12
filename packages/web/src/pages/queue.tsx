@@ -19,7 +19,7 @@ import {
   setDeck,
   Thumb,
   TopCount,
-  useDeckState,
+  useDeckField,
   useSnoozed,
 } from "@/components/deck";
 import {
@@ -184,7 +184,7 @@ export function QueuePage() {
     },
     [queue.data, lookup],
   );
-  const wanted = useDeckState().focus;
+  const wanted = useDeckField("focus");
   useEffect(() => {
     if (wanted === null || !queue.data) return;
     setDeck({ focus: null });
@@ -1003,8 +1003,9 @@ function LineField({
   placeholder: string;
   className: string;
 }) {
-  useLayoutEffect(() => {
-    const field = a.input.current;
+  const { input, text } = a;
+  const fit = useCallback(() => {
+    const field = input.current;
     if (!field) return;
     const style = getComputedStyle(field);
     const line = parseFloat(style.lineHeight);
@@ -1015,7 +1016,26 @@ function LineField({
     field.style.height = `${Math.min(full, most)}px`;
     field.style.overflowY = full > most ? "auto" : "hidden";
     onTall(full > line * 1.5 + pad);
-  });
+  }, [input, lines, onTall]);
+  // Reading scrollHeight forces layout. A live update to the queue or a menu
+  // opening does not change the line. Its text, available width or font can.
+  useLayoutEffect(fit, [fit, text, placeholder, className]);
+  useEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    let width = field.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === field.offsetWidth) return;
+      width = field.offsetWidth;
+      fit();
+    });
+    observer.observe(field);
+    document.fonts.addEventListener("loadingdone", fit);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", fit);
+    };
+  }, [input, fit]);
   return (
     <textarea
       ref={a.input}
