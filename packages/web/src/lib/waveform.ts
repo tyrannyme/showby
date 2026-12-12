@@ -46,18 +46,39 @@ export function drawsWaveform(file: { size: number; duration?: number }): boolea
 
 export async function loadWaveform(
   url: string,
+  audio: EventTarget & { readonly duration: number },
   signal: AbortSignal,
   decode = (data: ArrayBuffer) =>
     new OfflineAudioContext(1, 1, WAVEFORM_RATE).decodeAudioData(data),
   request: (url: string, init?: RequestInit) => Promise<Response> = fetch,
-): Promise<Peak[]> {
-  const data = await (await request(url, { signal })).arrayBuffer();
-  // The duration can arrive as the fetch finishes. Decoding itself cannot be cancelled.
-  signal.throwIfAborted();
-  const decoded = await decode(data);
-  signal.throwIfAborted();
-  const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) =>
-    decoded.getChannelData(i),
-  );
-  return peaks(channels, 2000);
+): Promise<Peak[] | null> {
+  // Listen to the player itself. Reporting the length to the queue may take
+  // longer than reading the entire sound, or the report may never arrive.
+  const tooLong = new AbortController();
+  const check = () => {
+    if (audio.duration > WAVEFORM_MAX_SECONDS) tooLong.abort();
+  };
+  const reading = AbortSignal.any([signal, tooLong.signal]);
+  audio.addEventListener("loadedmetadata", check);
+  audio.addEventListener("durationchange", check);
+  try {
+    check();
+    if (tooLong.signal.aborted) return null;
+    const data = await (await request(url, { signal: reading })).arrayBuffer();
+    // The length may have changed before the event arrived. Decoding cannot be cancelled.
+    check();
+    reading.throwIfAborted();
+    const decoded = await decode(data);
+    reading.throwIfAborted();
+    const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) =>
+      decoded.getChannelData(i),
+    );
+    return peaks(channels, 2000);
+  } catch (error) {
+    if (tooLong.signal.aborted) return null;
+    throw error;
+  } finally {
+    audio.removeEventListener("loadedmetadata", check);
+    audio.removeEventListener("durationchange", check);
+  }
 }

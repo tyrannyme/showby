@@ -28,26 +28,32 @@ test("a waveform is drawn for a sound up to ten minutes long, or 16 MB when its 
   expect(drawsWaveform({ size: WAVEFORM_MAX_BYTES + 1 })).toBe(false);
 });
 
-test("learning a sound is too long cancels the fetch and skips decoding late bytes", async () => {
-  const response = Promise.withResolvers<Response>();
-  let fetching: AbortSignal | null | undefined;
-  let decoded = false;
-  const stop = new AbortController();
-  const pending = loadWaveform(
-    "/sound",
-    stop.signal,
-    async () => {
-      decoded = true;
-      throw new Error("Unexpected decode");
-    },
-    (_url, init) => {
-      fetching = init?.signal;
-      return response.promise;
-    },
-  );
-  stop.abort();
-  response.resolve(new Response("late bytes"));
-  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
-  expect(decoded).toBe(false);
-  expect(fetching?.aborted).toBe(true);
-});
+for (const when of ["loadedmetadata", "durationchange", "before decoding"]) {
+  test(`a long duration learned ${when} prevents waveform decoding without a server response`, async () => {
+    const audio = Object.assign(new EventTarget(), { duration: Number.NaN });
+    const response = Promise.withResolvers<Response>();
+    let fetching: AbortSignal | null | undefined;
+    let decoded = false;
+    const pending = loadWaveform(
+      "/sound",
+      audio,
+      new AbortController().signal,
+      async () => {
+        decoded = true;
+        throw new Error("Unexpected decode");
+      },
+      (_url, init) => {
+        fetching = init?.signal;
+        return response.promise;
+      },
+    );
+    expect(fetching?.aborted).toBe(false);
+    audio.duration = WAVEFORM_MAX_SECONDS + 1;
+    if (when !== "before decoding") audio.dispatchEvent(new Event(when));
+    const cancelledImmediately = fetching?.aborted;
+    response.resolve(new Response("late bytes"));
+    await expect(pending).resolves.toBeNull();
+    if (when !== "before decoding") expect(cancelledImmediately).toBe(true);
+    expect(decoded).toBe(false);
+  });
+}

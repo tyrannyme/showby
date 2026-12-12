@@ -163,15 +163,18 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
   const [failed, setFailed] = useState(false);
   useJoin(audio, playback, onDuration);
   // A long sound decodes to hundreds of MB of samples, enough to end a phone's tab.
-  const drawn = drawsWaveform(file);
+  const [longSound, setLongSound] = useState<string>();
+  const drawn = drawsWaveform(file) && longSound !== url;
 
   useEffect(() => {
-    if (!drawn) return;
+    if (!drawn || !audio.current) return;
     const stop = new AbortController();
     setWave(null);
-    void loadWaveform(url, stop.signal).then(
+    void loadWaveform(url, audio.current, stop.signal).then(
       (samples) => {
-        if (!stop.signal.aborted) setWave(samples);
+        if (stop.signal.aborted) return;
+        if (samples === null) setLongSound(url);
+        else setWave(samples);
       },
       () => {
         if (!stop.signal.aborted) setWave([]);
