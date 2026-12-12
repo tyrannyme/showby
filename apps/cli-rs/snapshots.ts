@@ -1,4 +1,15 @@
 // Refresh the static text and sample art from the reference CLI. No server or login.
+import { join } from "node:path";
+import { format } from "oxfmt";
+import {
+  COLOUR_NAMES,
+  CONTRAST_PAIRS,
+  PluginManifest,
+  Theme,
+  THEME_TOKENS,
+} from "../../packages/protocol/src/index.ts";
+import { anyPictureScrim } from "../cli/src/commands/backdrop.ts";
+import { previewPage } from "../cli/src/commands/theme.ts";
 import { VERSION } from "../cli/src/commands/local.ts";
 import { run } from "../cli/src/run.ts";
 import { sampleTake } from "../cli/src/commands/try.ts";
@@ -43,3 +54,32 @@ const lines = extensions.toSorted().flatMap((ext) => {
   return mime && mime !== "application/octet-stream" ? [ext + " " + mime] : [];
 });
 await Bun.write(import.meta.dir + "/assets/mime.txt", lines.join("\n") + "\n");
+
+// Keep the data and file field order in sync with the protocol.
+async function snapshot(name: string, value: unknown) {
+  const path = join(import.meta.dir, "assets", name);
+  const result = await format(path, JSON.stringify(value), { printWidth: 100 });
+  if (result.errors.length) throw new Error(JSON.stringify(result.errors));
+  await Bun.write(path, result.code);
+}
+await snapshot("schemas.json", {
+  plugin: PluginManifest.toJSONSchema(),
+  theme: Theme.toJSONSchema(),
+});
+await snapshot("theme.json", {
+  tokens: THEME_TOKENS,
+  colours: COLOUR_NAMES,
+  pairs: CONTRAST_PAIRS,
+  safeScrim: anyPictureScrim(),
+});
+
+// Use the reference markup, including the exact whitespace in stdout and files.
+const preview = previewPage({
+  id: "{{id}}",
+  name: "{{name}}",
+  scheme: "dark",
+  tokens: Object.fromEntries(THEME_TOKENS.map(({ name }) => [name, "{{" + name + "}}"])),
+})
+  .replace(/:root \{ .* color-scheme: dark;/, ":root { {{vars}} color-scheme: {{scheme}};")
+  .replace("{{id}} · dark", "{{id}} · {{scheme}}");
+await Bun.write(join(import.meta.dir, "assets/preview.html.txt"), preview);

@@ -288,3 +288,43 @@ fn checkout(cwd: &Path) -> Option<(String, Option<String>)> {
     };
     Some((project, branch))
 }
+
+pub fn open() -> Result {
+    use std::process::Stdio;
+    let url = Client::connect()?.url;
+    #[cfg(target_os = "macos")]
+    let mut cmd = Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = Command::new("xdg-open");
+    #[cfg(windows)]
+    let mut cmd = Command::new("rundll32.exe");
+    #[cfg(windows)]
+    cmd.arg("url.dll,FileProtocolHandler");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    // A browser can outlive the CLI.
+    let _opener = cmd
+        .arg(&url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| {
+            let reason = if e.kind() == std::io::ErrorKind::NotFound {
+                format!(
+                    "Executable not found in $PATH: \"{}\"",
+                    cmd.get_program().to_string_lossy()
+                )
+            } else {
+                e.to_string()
+            };
+            Exit::error(format!(
+                "showby open failed: Could not open a browser ({reason}). Open {url} yourself."
+            ))
+        })?;
+    println!("opened {url}");
+    Ok(())
+}

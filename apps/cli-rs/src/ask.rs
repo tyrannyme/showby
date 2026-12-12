@@ -64,7 +64,13 @@ pub fn sha256(file: &mut File) -> Result<String> {
     Ok(hex(hash.finish()))
 }
 
-fn send_parts(client: &Client, file: &mut File, size: u64, name: &str, blob: &str) -> Result {
+fn send_parts(
+    client: &Client,
+    file: &mut File,
+    size: u64,
+    progress: Option<&str>,
+    blob: &str,
+) -> Result {
     file.rewind()?;
     let mut parts = vec![];
     let mut bytes = vec![0; PART as usize];
@@ -80,7 +86,9 @@ fn send_parts(client: &Client, file: &mut File, size: u64, name: &str, blob: &st
         }
         parts.push(sha);
         sent += len as u64;
-        if size >= 64 * MIB {
+        if size >= 64 * MIB
+            && let Some(name) = progress
+        {
             eprintln!(
                 "uploading {name}: {} of {} MB",
                 (sent + MIB / 2) / MIB,
@@ -93,9 +101,14 @@ fn send_parts(client: &Client, file: &mut File, size: u64, name: &str, blob: &st
 }
 
 pub fn upload(client: &Client, path: &Path) -> Result<(Value, bool)> {
+    upload_file(client, path, false)
+}
+
+fn upload_file(client: &Client, path: &Path, progress: bool) -> Result<(Value, bool)> {
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
     let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let report = progress.then_some(name.as_ref());
     let sha = sha256(&mut file)?;
     let blob = format!("blobs/{sha}");
     let uploaded = !client.exists(&blob)?;
@@ -105,11 +118,11 @@ pub fn upload(client: &Client, path: &Path) -> Result<(Value, bool)> {
             let mut bytes = vec![0; size as usize];
             file.read_exact(&mut bytes)?;
             client.put(&blob, &bytes)?;
-        } else if let Err(e) = send_parts(client, &mut file, size, &name, &blob) {
+        } else if let Err(e) = send_parts(client, &mut file, size, report, &blob) {
             if e.kind != "missing_blob" {
                 return Err(e);
             }
-            send_parts(client, &mut file, size, &name, &blob)?;
+            send_parts(client, &mut file, size, report, &blob)?;
         }
     }
     let mut input = json!({"name":name,"blob":sha});
@@ -258,7 +271,7 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     let mut files = vec![];
     let mut uploaded = vec![];
     for (index, path) in paths.iter().enumerate() {
-        let (mut file, sent) = upload(&client, path)?;
+        let (mut file, sent) = upload_file(&client, path, true)?;
         if let Some(label) = labels.get(index).filter(|s| !s.is_empty()) {
             file["label"] = json!(label);
         }

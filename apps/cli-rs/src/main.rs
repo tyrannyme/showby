@@ -1,11 +1,18 @@
+mod access;
 mod api;
 mod args;
 mod ask;
+mod backdrop;
 mod config;
 mod letters;
+mod notify;
+mod plugin;
 mod projects;
+mod qr;
 mod record;
+mod schema;
 mod settings;
+mod theme;
 mod wake;
 
 use args::Args;
@@ -20,6 +27,8 @@ struct Exit {
     code: u8,
     kind: &'static str,
     message: String,
+    // Preserve multiline server messages separately from the CLI hint and replacement.
+    server_message: Option<String>,
 }
 
 impl Exit {
@@ -28,6 +37,7 @@ impl Exit {
             code,
             kind: "",
             message: message.into(),
+            server_message: None,
         }
     }
 
@@ -121,6 +131,14 @@ fn run(name: &str, argv: &[String]) -> Result {
     match name {
         "ask" | "fyi" | "try" => ask::submit(name, &args),
         "wait" | "answers" => letters::read(name, &args),
+        "open" => config::open(),
+        "notify" => notify::run(&args),
+        "signin" => access::signin(&args),
+        "token" => access::token(&args),
+        "devices" => access::devices(&args),
+        "plugin" => plugin::run(&args),
+        "backdrop" => backdrop::run(&args),
+        "theme" => theme::run(&args),
         "login" => config::login(&args),
         "waker" => wake::run(args.has("once")),
         "projects" | "project" | "pause" | "resume" | "focus" => projects::run(name, &args),

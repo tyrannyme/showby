@@ -3,6 +3,7 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 pub struct Args {
+    pub verb: String,
     pub words: Vec<String>,
     flags: HashMap<String, Vec<String>>,
 }
@@ -22,11 +23,15 @@ impl Args {
     }
 
     pub fn id(&self, cmd: &str) -> Result<i64> {
+        self.named_id(cmd, "an ask id")
+    }
+
+    pub fn named_id(&self, cmd: &str, what: &str) -> Result<i64> {
         integer(self.first())
             .filter(|&n| n >= 0 && !self.first().is_empty())
             .ok_or_else(|| {
                 Exit::error(format!(
-                    r#""showby {cmd}" needs an ask id, such as "showby {cmd} 12"."#
+                    r#""showby {cmd}" needs {what}, such as "showby {cmd} 12"."#
                 ))
             })
     }
@@ -42,6 +47,36 @@ impl Args {
     }
 
     pub fn parse(cmd: &str, argv: &[String]) -> Result<Self> {
+        let first = argv.first().map_or("", String::as_str);
+        let verbs = match cmd {
+            "token" => "new list revoke",
+            "plugin" => "add list enable disable remove",
+            "theme" => "tokens new check add use list show preview remove",
+            _ => "",
+        };
+        if !verbs.is_empty() && !verbs.split_whitespace().any(|v| v == first) {
+            let hint = if cmd == "theme" { "the recipe" } else { "more" };
+            return Err(Exit::error(format!(
+                r#"showby {cmd} needs one of: {}. Run "showby {cmd} --help" for {hint}."#,
+                verbs.replace(' ', ", ")
+            )));
+        }
+        if cmd == "devices"
+            && !argv.is_empty()
+            && !first.starts_with('-')
+            && !matches!(first, "revoke" | "remove-passkey")
+        {
+            return Err(Exit::error(
+                r#"showby devices takes revoke <id> or remove-passkey <id>, or nothing to list them. Run "showby devices --help" for more."#,
+            ));
+        }
+        let subcommand =
+            !verbs.is_empty() || cmd == "backdrop" || (cmd == "devices" && !first.starts_with('-'));
+        let (verb, argv) = if subcommand {
+            (first, argv.get(1..).unwrap_or_default())
+        } else {
+            ("", argv)
+        };
         let (strings, switches) = match cmd {
             "ask" => (
                 "project lane thing after choice label note wake",
@@ -58,7 +93,14 @@ impl Args {
             "files" => ("project lane out", "force json"),
             "login" => ("token", ""),
             "waker" => ("", "once"),
-            "held" | "projects" | "settings" => ("", "json"),
+            "open" => ("", ""),
+            "token" if verb == "new" => ("scope project lane", "json"),
+            "token" | "devices" if matches!(verb, "revoke" | "remove-passkey") => ("", ""),
+            "plugin" => ("", "enable json"),
+            "signin" => ("label scope", "admin no-qr json"),
+            "backdrop" => ("scheme fit anchor pixels scrim", "json"),
+            "theme" => ("scheme name out", "json"),
+            "token" | "devices" | "notify" | "held" | "projects" | "settings" => ("", "json"),
             "project" => ("project", "person clear json"),
             "pause" | "resume" | "hold" | "unhold" => ("", ""),
             "focus" => ("", "off"),
@@ -68,7 +110,10 @@ impl Args {
                 )));
             }
         };
-        let mut args = Self::default();
+        let mut args = Self {
+            verb: verb.into(),
+            ..Self::default()
+        };
         let mut iter = argv.iter();
         let problem = |message: String| {
             Exit::error(format!(
@@ -169,4 +214,12 @@ fn unknown(cmd: &str, arg: &str) -> Exit {
     Exit::error(format!(
         "{what} that starts with \"-\" reads as an option. Put it after --, with any options before the --, as in: showby {cmd} -- {q}{files}"
     ))
+}
+
+pub fn number(n: f64) -> crate::Value {
+    if n.fract() == 0. && n.abs() < i64::MAX as f64 {
+        crate::json!(n as i64)
+    } else {
+        crate::json!(n)
+    }
 }

@@ -1,0 +1,83 @@
+{
+  "plugin": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+      "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "version": { "type": "string", "minLength": 1, "maxLength": 50 },
+      "description": { "type": "string", "maxLength": 500 },
+      "entry": { "type": "string" },
+      "kinds": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+            "name": { "type": "string" },
+            "match": {
+              "type": "object",
+              "properties": {
+                "ext": { "type": "array", "items": { "type": "string" } },
+                "mime": { "type": "array", "items": { "type": "string" } }
+              },
+              "additionalProperties": false
+            },
+            "price": { "type": "number", "minimum": 0 }
+          },
+          "required": ["kind", "name", "match", "price"],
+          "additionalProperties": false
+        }
+      },
+      "controls": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+            "name": { "type": "string" },
+            "kinds": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+            },
+            "answers": { "type": "boolean" }
+          },
+          "required": ["id", "name"],
+          "additionalProperties": false
+        }
+      },
+      "panels": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+            "name": { "type": "string" },
+            "slot": { "type": "string", "enum": ["queue.side", "queue.empty", "ask.below", "page"] }
+          },
+          "required": ["id", "name", "slot"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["id", "name", "version"],
+    "additionalProperties": false
+  },
+  "theme": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+      "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+      "scheme": { "type": "string", "enum": ["light", "dark"] },
+      "tokens": {
+        "type": "object",
+        "propertyNames": { "type": "string" },
+        "additionalProperties": { "type": "string" }
+      },
+      "builtin": { "type": "boolean" }
+    },
+    "required": ["id", "name", "scheme", "tokens"],
+    "additionalProperties": false
+  }
+}

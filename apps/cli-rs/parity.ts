@@ -2,6 +2,7 @@
 import { VERSION } from "../cli/src/commands/local.ts";
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -192,7 +193,21 @@ async function run(cli: string[], args: string[], s: Scenario) {
         proc.stderr.text(),
       ]);
       assert.equal(proc.signalCode, null, "command timed out or crashed");
-      return { code, stdout, stderr, requests: [...requests], state: s.after?.() };
+      // The two reads in each of these commands run concurrently.
+      const trace = [...requests];
+      if (args[0] === "devices" || args[0] === "notify") {
+        const last = trace.at(-1);
+        const previous = trace.at(-2);
+        if (
+          last &&
+          previous &&
+          ((last.path === "/api/getSettings" && previous.path === "/api/listPushDevices") ||
+            (last.path === "/api/listSessions" && previous.path === "/api/listPasskeys"))
+        ) {
+          trace.splice(-2, 2, last, previous);
+        }
+      }
+      return { code, stdout, stderr, requests: trace, state: await s.after?.() };
     } finally {
       clearTimeout(timer);
     }
@@ -487,6 +502,12 @@ async function suite() {
     reply: respond({ clearProjectIcon: fault("forbidden") }),
     code: 2,
   });
+  await notifications();
+  await access();
+  await plugins();
+  await themes();
+  await backdrops();
+  await opener();
   await downloads();
   await wakes();
   await parts();
@@ -686,8 +707,8 @@ async function follow(cli: string[], mode: "socket" | "poll" | "change-server") 
   const sql = reset();
   live = socket;
   let ready = false;
-  const login = (secret: string, server = url) =>
-    writeFileSync(join(home, "login.json"), JSON.stringify({ url: server, token: secret }));
+  const login = (secret: string, address = url) =>
+    writeFileSync(join(home, "login.json"), JSON.stringify({ url: address, token: secret }));
   login("old", changeServer ? url + "/primary" : url);
   addWake(home, { ...wake(), token: undefined });
   intercept = (path, input) => {
@@ -744,30 +765,573 @@ async function follow(cli: string[], mode: "socket" | "poll" | "change-server") 
 
 async function parts() {
   let joins = 0;
-  await check(["ask", "Which?", "clip.webm", "--options", "--json"], {
+  for (const args of [
+    ["ask", "Which?", "clip.webm", "--options", "--json"],
+    ["plugin", "add", "large"],
+  ]) {
+    const plugin = args[0] === "plugin";
+    const manifest = { id: "large", name: "Large", version: "1" };
+    await check(args, {
+      setup() {
+        joins = 0;
+        const data = new Uint8Array(64 * 1024 ** 2);
+        data[0] = 9;
+        if (plugin) {
+          mkdirSync(join(cwd, "large"));
+          writeFileSync(join(cwd, "large/showby.json"), JSON.stringify(manifest));
+        }
+        writeFileSync(join(cwd, plugin ? "large/clip.webm" : "clip.webm"), data);
+      },
+      reply: (path) => {
+        if (path.endsWith("/join"))
+          return ++joins === 1 ? fault("missing_blob") : json({ size: 64 * 1024 ** 2 });
+        if (path.endsWith("?part"))
+          return requests.length === 2
+            ? new Response(null, { status: 404 })
+            : json({ size: 32 * 1024 ** 2 });
+        if (path.startsWith("/api/blobs/")) return new Response(null, { status: 404 });
+        if (path === "/api/putPlugin") return json({ manifest, enabled: false });
+        if (path === "/api/ask") return json({ ask, replaced: [], warnings: [] });
+      },
+      after: () => {
+        assert.equal(joins, 2);
+      },
+    });
+  }
+}
+
+async function notifications() {
+  const device = { id: 3, label: "Phone", scopes: ["answer", "review"] };
+  const push = {
+    devices: [device, { ...device, failed: true }, { ...device, scopes: [] }],
+    looking: [device],
+  };
+  const entry = { at: now().toISOString(), kind: "queue", device, attempt: 2 };
+  const next = now().toISOString();
+  const entries = [
+    { ...entry, outcome: "sent", service: "localhost", status: 201, ms: 10 },
+    { ...entry, outcome: "failed", next, error: "No reply" },
+    { ...entry, outcome: "failed", kind: "test", status: 410 },
+    { ...entry, outcome: "failed", kind: "held" },
+    { ...entry, outcome: "off", kind: "held" },
+    ...["looking", "gap", "nothing", "no_devices", "off"].map((outcome) => ({
+      ...entry,
+      outcome,
+      next,
+    })),
+  ];
+  await check(["notify"]);
+  for (const flags of [[], ["--json"]]) {
+    await check(["notify", ...flags], {
+      reply: respond({
+        getSettings: { notify: { enabled: false, held: false, minGapMinutes: 3 } },
+        listPushDevices: push,
+      }),
+    });
+    await check(["notify", "log", ...flags], { reply: respond({ pushLog: { entries } }) });
+  }
+  for (const args of [
+    ["on"],
+    ["off", "--json"],
+    ["held", "off"],
+    ["held", "on"],
+    ["gap", "1.5"],
+    ["gap", "0"],
+    ["log"],
+  ])
+    await check(["notify", ...args]);
+  for (const args of [
+    ["gap", "1441"],
+    ["gap", "NaN"],
+    ["held", "no"],
+    ["off", "more"],
+  ])
+    await check(["notify", ...args], { code: 1 });
+  await check(["notify", "test"], { reply: respond({ testPush: { sent: true, devices: 1 } }) });
+  await check(["notify", "test", "--json"], {
+    reply: respond({ testPush: { sent: false } }),
+    code: 1,
+  });
+  await check(["notify", "log"], { reply: respond({ pushLog: fault("forbidden") }), code: 2 });
+  await check(["notify", "on"], { reply: respond({ putSettings: fault("forbidden") }), code: 2 });
+}
+
+async function access() {
+  const me = {
+    open: false,
+    scopes: ["ask", "answer", "watch", "admin"],
+    project: "app",
+    lane: "work*",
+  };
+  const pairing = { url: url + "/pair#fixture", code: "AA22-BB33", expiresAt: now().toISOString() };
+  const reply = respond({ me, startPairing: pairing });
+  for (const flags of [
+    [],
+    ["--no-qr", "--admin"],
+    ["--scope", "answer", "--scope", "watch", "--label", "Mobile", "--admin", "--json"],
+  ])
+    await check(["signin", ...flags], { reply });
+  for (const size of [32, 55, 80, 110, 160, 215, 300, 700, 1500, 2200]) {
+    const link = pairing.url + "f".repeat(size);
+    await check(["signin", "--scope", "answer"], {
+      reply: respond({ startPairing: { ...pairing, url: link } }),
+    });
+  }
+  await check(["signin", "--no-qr", "--scope", "admin", "--admin"], {
+    reply: respond({
+      me,
+      startPairing: { ...pairing, expiresAt: new Date(Date.now() + 600_000).toISOString() },
+    }),
+  });
+  await check(["signin"], {
+    code: 1,
+    reply: respond({ startPairing: { ...pairing, url: pairing.url + "f".repeat(2400) } }),
+  });
+  await check(["signin"], { code: 1, open: true, env: { SHOWBY_TOKEN: undefined } });
+  await check(["signin", "--scope", "bad"], { code: 1 });
+  await check(["signin"], { code: 2, reply: respond({ startPairing: fault("forbidden") }) });
+  const session = {
+    ...me,
+    id: 42,
+    label: "Mobile",
+    via: "token",
+    lastUsedAt: "yesterday",
+    descendants: 2,
+  };
+  const sessions = [
+    session,
+    { ...session, id: 43, state: "left" },
+    { ...session, id: 44, state: "lapsed" },
+  ];
+  const passkeys = [
+    { ...session, createdAt: "today" },
+    { ...session, createdAt: "today", lastUsedAt: undefined },
+  ];
+  const madeBy = { kind: "session", id: 3, label: "Desk", state: "left" };
+  const info = { ...me, name: "fixture", id: 9, madeBy, descendants: 1 };
+  const createToken = { token: info, secret: "fixture-secret" };
+  await check(["devices"]);
+  await check(["token", "list"]);
+  for (const flags of [[], ["--json"]]) {
+    await check(["devices", ...flags], {
+      reply: respond({ listSessions: { sessions }, listPasskeys: { passkeys } }),
+    });
+    await check(
+      [
+        "token",
+        "new",
+        "fixture",
+        "--scope",
+        "ask",
+        "--scope",
+        "watch",
+        "--project",
+        "app",
+        "--lane",
+        "work*",
+        ...flags,
+      ],
+      { reply: respond({ createToken }) },
+    );
+    await check(["token", "list", ...flags], {
+      reply: respond({ listTokens: { tokens: [info, { ...info, madeBy: undefined }] } }),
+    });
+  }
+  await check(["token", "new", "fixture", "--scope", "ask"], { reply: respond({ createToken }) });
+  for (const [cmd, verb, op] of [
+    ["devices", "revoke", "revokeSession"],
+    ["devices", "remove-passkey", "removePasskey"],
+    ["token", "revoke", "revokeToken"],
+  ] as const) {
+    await check([cmd, verb, "bad"], { code: 1 });
+    for (const ok of [true, false]) {
+      const result = {
+        [op === "removePasskey" ? "removed" : "revoked"]: ok,
+        ended: ok ? (cmd === "devices" ? 1 : 2) : 0,
+        pluginsOff: ok ? 2 : 0,
+      };
+      await check([cmd, verb, "9"], { reply: respond({ [op]: result }) });
+    }
+    await check([cmd, verb, "9"], { reply: respond({ [op]: fault("forbidden") }), code: 2 });
+  }
+  for (const args of [
+    ["devices", "bad"],
+    ["token"],
+    ["token", "new"],
+    ["token", "new", "name", "--scope", "unknown"],
+    ["token", "list", "--scope", "ask"],
+    ["token", "revoke", "1", "--json"],
+  ])
+    await check(args, { code: 1 });
+}
+
+async function plugins() {
+  const manifest = {
+    name: "Demo",
+    id: "demo",
+    version: "1.0",
+    entry: "lib/app.js",
+    kinds: [{ kind: "demo", name: "Demo", price: 1, match: { ext: [".test"] } }],
+    panels: [{ slot: "page", id: "main", name: "Demo" }],
+    controls: [{ id: "score", name: "Score", answers: true }],
+  };
+  const setup = () => {
+    mkdirSync(join(cwd, "demo/lib"), { recursive: true });
+    writeFileSync(join(cwd, "demo/showby.json"), JSON.stringify({ ...manifest, ignored: true }));
+    writeFileSync(join(cwd, "demo/.hidden"), "skip");
+    writeFileSync(join(cwd, "demo/lib/app.js"), "export default {}");
+    writeFileSync(join(cwd, "demo/lib/.skip"), "skip");
+    writeFileSync(join(cwd, "demo/demo.css"), "body {}");
+  };
+  const plugin = { manifest, enabled: true, madeBy: { kind: "person" } };
+  await check(["plugin", "list"]);
+  for (const flags of [[], ["--enable"], ["--enable", "--json"]]) {
+    await check(["plugin", "add", "demo", ...flags], { setup });
+    await check(["plugin", "list", ...flags], {
+      reply: respond({ listPlugins: { plugins: [plugin] } }),
+    });
+  }
+  for (const verb of ["enable", "disable", "remove"]) {
+    await check(["plugin", verb, "demo"], {
+      reply: respond({
+        setPluginEnabled: { ...plugin, enabled: verb === "enable" },
+        deletePlugin: { deleted: true },
+      }),
+    });
+    await check(["plugin", verb], { code: 1 });
+  }
+  await check(["plugin", "remove", "absent"]);
+  await check(["plugin", "add", "demo"], {
+    setup,
+    reply: respond({ putPlugin: fault("forbidden") }),
+    code: 2,
+  });
+  for (const args of [["plugin"], ["plugin", "add"], ["plugin", "add", "missing"]])
+    await check(args, { code: 1 });
+  for (const input of [
+    "{",
+    "{}",
+    JSON.stringify({ ...manifest, id: "A", kinds: [{ price: -1 }] }),
+  ]) {
+    await check(["plugin", "add", "."], {
+      code: 1,
+      setup() {
+        writeFileSync(join(cwd, "showby.json"), input);
+      },
+    });
+  }
+}
+
+async function backdrops() {
+  const picture = {
+    mime: "image/png",
+    size: 1025,
+    fit: "cover",
+    anchor: "center",
+    pixels: "auto",
+    scrim: null,
+  };
+  const page = { dark: picture, headline: "Ready", line: "All done" };
+  await check(["backdrop", "show"]);
+  for (const flags of [[], ["--json"]]) {
+    await check(["backdrop", "show", ...flags], { reply: respond({ emptyPage: page }) });
+    await check(["backdrop", "clear", "--scheme", "light", ...flags]);
+    await check(
+      [
+        "backdrop",
+        "set",
+        "a.png",
+        "--fit",
+        "contain",
+        "--pixels",
+        "crisp",
+        "--anchor",
+        "top-left",
+        "--scrim",
+        "0.2",
+        ...flags,
+      ],
+      { reply: respond({ setBackdrop: page }) },
+    );
+  }
+  await check(["backdrop", "clear"]);
+  const dot = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  const png = () => writeFileSync(join(cwd, "dot.png"), dot);
+  await check(["backdrop", "set", "dot.png", "--json"], { setup: png });
+  await check(["backdrop", "set", "dot.png", "--scheme", "dark", "--scrim", "0.5"], { setup: png });
+  await check(["backdrop", "set", "a.png"], { code: 1 });
+  await check(["backdrop", "set", "--scheme", "light", "--scrim", "1"], {
+    reply: respond({ setBackdrop: { light: { ...picture, scrim: 1 } } }),
+  });
+  await check(["backdrop", "set", "a.png"], {
+    code: 2,
+    reply: respond({ me: { scopes: ["ask"] } }),
+  });
+  await check(["backdrop", "clear"], {
+    code: 2,
+    reply: respond({ clearBackdrop: fault("forbidden") }),
+  });
+  await check(["backdrop", "set", "big.png"], {
+    code: 2,
     setup() {
-      joins = 0;
-      const data = new Uint8Array(64 * 1024 ** 2);
-      data[0] = 9;
-      writeFileSync(join(cwd, "clip.webm"), data);
+      writeFileSync(join(cwd, "big.png"), new Uint8Array(9 * 1024 ** 2));
     },
-    reply: (path) => {
-      if (path.endsWith("/join"))
-        return ++joins === 1 ? fault("missing_blob") : json({ size: 64 * 1024 ** 2 });
-      if (path.endsWith("?part"))
-        return requests.length === 2
-          ? new Response(null, { status: 404 })
-          : json({ size: 32 * 1024 ** 2 });
-      if (path.startsWith("/api/blobs/")) return new Response(null, { status: 404 });
-      if (path === "/api/ask") return json({ ask, replaced: [], warnings: [] });
+  });
+  for (const args of [
+    [],
+    ["set"],
+    ["set", "missing"],
+    ["set", "a", "b"],
+    ["show", "--scheme", "bad"],
+    ["set", "--fit", "bad"],
+    ["set", "--anchor", "bad"],
+    ["set", "--pixels", "bad"],
+    ["set", "--scrim", "2"],
+  ])
+    await check(["backdrop", ...args], { code: 1 });
+}
+
+async function opener() {
+  // A private PATH makes it impossible to launch an actual browser.
+  const openerEnv = { PATH: cwd };
+  await check(["open", "--bad"], { code: 1, env: openerEnv });
+  if (process.platform === "win32") return;
+  await check(["open"], { code: 1, env: openerEnv });
+  const file = join(cwd, process.platform === "darwin" ? "open" : "xdg-open");
+  await check(["open"], {
+    env: openerEnv,
+    setup() {
+      writeFileSync(file, '#!/bin/sh\nprintf "%s" "$1" > opened\n');
+      chmodSync(file, 0o700);
     },
-    after: () => {
-      assert.equal(joins, 2);
+    async after() {
+      const path = join(cwd, "opened");
+      await until(() => existsSync(path) && readFileSync(path, "utf8") === url);
+      return readFileSync(path, "utf8");
     },
   });
 }
+
+// Only the unauthenticated loopback probe has a deadline. Exercise the real
+// ten-second timeout for all eight clients at once, on an isolated listener.
+async function probeTimeouts() {
+  let probes = 0;
+  const silent = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 30,
+    async fetch(req) {
+      assert.equal(new URL(req.url).pathname, "/api/me");
+      assert.equal(req.method, "POST");
+      assert.equal(req.headers.get("authorization"), null);
+      probes++;
+      await new Promise<void>((resolve) =>
+        req.signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+      return new Response(null, { status: 503 });
+    },
+  });
+  const address = "http://127.0.0.1:" + silent.port;
+  const commands = [
+    ["notify"],
+    ["signin"],
+    ["devices"],
+    ["token", "list"],
+    ["plugin", "list"],
+    ["theme", "list"],
+    ["backdrop", "show"],
+    ["open"],
+  ];
+  async function timeout(cli: string[], args: string[]) {
+    const child = spawn(cli, args, {
+      PATH: cwd,
+      SHOWBY_HOME: join(root, "probe"),
+      SHOWBY_URL: address,
+      SHOWBY_TOKEN: undefined,
+    });
+    const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
+    try {
+      const [code, out, err] = await Promise.all([
+        child.exited,
+        child.stdout.text(),
+        child.stderr.text(),
+      ]);
+      assert.equal(child.signalCode, null, args.join(" ") + ": " + err);
+      return { code, out, err };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  try {
+    const pairs = await Promise.all(
+      commands.map((args) => Promise.all([timeout(ts, args), timeout(rust, args)])),
+    );
+    assert.equal(probes, commands.length * 2);
+    for (const [reference, actual] of pairs) {
+      assert.equal(reference.code, 1);
+      assert.match(reference.err, /did not answer within 10 seconds/);
+      assert.deepStrictEqual(actual, reference);
+      passed++;
+    }
+  } finally {
+    await silent.stop(true);
+  }
+}
+
+const writeFixture = (file: string, data: unknown) => () => {
+  writeFileSync(join(cwd, file), typeof data === "string" ? data : JSON.stringify(data));
+};
+const readFixture = (file: string) => () => readFileSync(join(cwd, file), "utf8");
+
+async function themes() {
+  const calm = {
+    id: "calm",
+    name: 'Calm <&>"',
+    scheme: "light",
+    tokens: { accent: "#0071e3", dim: "#ddd" },
+  };
+  const saved = { listThemes: { themes: [calm] } };
+  const current = { getSettings: { theme: { follow: "system", light: "calm", dark: "room" } } };
+  const setup = writeFixture("calm.json", {
+    ...calm,
+    tokens: { "--accent": "#0071e3", dim: "#ddd" },
+  });
+  for (const flags of [[], ["--json"]]) {
+    await check(["theme", "tokens", ...flags]);
+    await check(["theme", "list", ...flags], { reply: respond(saved) });
+    await check(["theme", "show", "room", ...flags]);
+    await check(["theme", "show", "calm", ...flags], { reply: respond(saved) });
+    await check(["theme", "add", "calm.json", ...flags], { setup });
+  }
+  await check(["theme", "new", "calm-dark", "--scheme", "dark"], {
+    after: readFixture("calm-dark.json"),
+  });
+  await check(
+    ["theme", "new", "custom", "--name", "Quiet", "--scheme", "light", "--out", "custom.txt"],
+    { after: readFixture("custom.txt") },
+  );
+  await check(["theme", "new", "simple", "--scheme", "light", "-"]);
+  await check(["theme", "new", "simple", "--scheme", "dark", "a.png"], {
+    code: 1,
+    after: readFixture("a.png"),
+  });
+  await check(["theme", "check", "calm.json"], { setup });
+  const css = writeFixture(
+    "Bright Day.css",
+    "/* ignored */ :root { --accent: #123; --space: .3rem; } .x { --a: 3 } :root{ --accent: hsl(.5turn 80% 55%); --type-ui: Inter, sans-serif }",
+  );
+  await check(["theme", "check", "Bright Day.css", "--scheme", "light"], { setup: css });
+  await check(["theme", "add", "Bright Day.css", "--scheme", "dark"], { setup: css });
+  await check(["theme", "check", "Bright Day.css"], { code: 1, setup: css });
+  for (const tokens of [
+    {
+      background: "#eee",
+      foreground: "rgb(250 222 205 / 75%)",
+      accent: "hsl(120deg, 50%, 50%)",
+      dim: "rgba(10, 35, 70, .2)",
+    },
+    {
+      background: "white",
+      foreground: "oklab(0.9 0.01 -.1)",
+      accent: "oklch(80% 0.08 280)",
+      dim: "salmon",
+    },
+    { background: "#aaa8", accent: "light-dark(#000, #fff)", foreground: "currentColor" },
+    {
+      accent: "color-mix(in srgb, blue 20%, red)",
+      dim: "color(display-p3 1 0 0 / .5)",
+      ok: "hwb(120deg 3% 5%)",
+    },
+  ])
+    await check(["theme", "check", "theme.json"], {
+      setup: writeFixture("theme.json", { ...calm, tokens }),
+    });
+  for (const input of [
+    { ...calm, id: "room" },
+    {
+      ...calm,
+      tokens: {
+        border: "blue",
+        acccent: "#333",
+        accent: "bad",
+        space: "small",
+        Unknown: "?",
+        dim: "foo;bar",
+        radius: "",
+        "z-unknown-thing": "?",
+      },
+    },
+    { ...calm, tokens: { accent: "rgb(1,2)", foreground: "color-mix(red, blue)", space: "10" } },
+  ])
+    await check(["theme", "add", "bad.json"], { setup: writeFixture("bad.json", input), code: 2 });
+  for (const bad of ["{", {}, { ...calm, id: "Bad", scheme: "bad", tokens: { space: 5 } }])
+    await check(["theme", "check", "bad.json"], { setup: writeFixture("bad.json", bad), code: 1 });
+  await check(["theme", "check", "empty.css", "--scheme", "dark"], {
+    code: 1,
+    setup: writeFixture("empty.css", ".body { --accent: red }"),
+  });
+  await check(["theme", "preview", "calm.json"], {
+    setup,
+    after: readFixture("calm-preview.html"),
+  });
+  await check(["theme", "preview", "room", "--out", "-"]);
+  await check(["theme", "preview", "calm", "--out", "demo.html"], {
+    reply: respond(saved),
+    after: readFixture("demo.html"),
+  });
+  await check(["theme", "add", "calm.json"], {
+    setup,
+    reply: respond({ ...saved, ...current, putTheme: calm }),
+  });
+  for (const code of ["invalid", "forbidden"])
+    await check(["theme", "add", "calm.json"], {
+      setup,
+      code: 2,
+      reply: respond({ putTheme: fault(code, "This theme cannot be saved:\n  Check the accent.") }),
+    });
+  await check(["theme", "use", "room"]);
+  for (const mode of ["light", "dark", "system"]) {
+    await check(["theme", "use", "calm"], {
+      reply: respond({
+        ...saved,
+        getSettings: { theme: { follow: mode, light: "paper", dark: "room" } },
+        putSettings: {},
+      }),
+    });
+  }
+  await check(["theme", "remove", "calm"], {
+    reply: respond({ ...saved, ...current, putSettings: {}, deleteTheme: { deleted: true } }),
+  });
+  await check(["theme", "remove", "calm"], {
+    reply: respond({ ...saved, deleteTheme: fault("forbidden") }),
+    code: 2,
+  });
+  await check(["theme", "use", "paper"], {
+    reply: respond({ putSettings: fault("forbidden") }),
+    code: 2,
+  });
+  for (const args of [
+    [],
+    ["wrong"],
+    ["new"],
+    ["new", "bad"],
+    ["new", "BAD", "--scheme", "dark"],
+    ["new", "paper", "--scheme", "light"],
+    ["check"],
+    ["add", "missing.css"],
+    ["show"],
+    ["use", "missing"],
+    ["remove", "room"],
+  ])
+    await check(["theme", ...args], { code: 1 });
+}
+
 try {
   await suite();
+  await probeTimeouts();
   console.log(passed + " matched, " + failed + " failed");
   if (failed) process.exitCode = 1;
 } finally {

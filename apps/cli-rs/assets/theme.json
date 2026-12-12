@@ -1,0 +1,182 @@
+{
+  "tokens": [
+    {
+      "name": "background",
+      "about": "The page around everything.",
+      "kind": "colour",
+      "room": "#181818",
+      "paper": "#ededed"
+    },
+    {
+      "name": "foreground",
+      "about": "Text and the main marks.",
+      "kind": "colour",
+      "room": "#e8e8e8",
+      "paper": "#161616"
+    },
+    {
+      "name": "surface",
+      "about": "Thin chrome at the edges: the top bar and the strip of the window.",
+      "kind": "colour",
+      "room": "#1f1f1f",
+      "paper": "#e4e4e4"
+    },
+    {
+      "name": "raised",
+      "about": "Buttons, fields and key caps.",
+      "kind": "colour",
+      "room": "#2a2a2a",
+      "paper": "#fafafa"
+    },
+    {
+      "name": "stage",
+      "about": "Behind a take. Keep it neutral; it surrounds the media being judged.",
+      "kind": "colour",
+      "room": "#0e0e0e",
+      "paper": "#d6d6d6"
+    },
+    {
+      "name": "line",
+      "about": "Borders and rules.",
+      "kind": "colour",
+      "room": "#333333",
+      "paper": "#c9c9c9"
+    },
+    {
+      "name": "dim",
+      "about": "Secondary text: lanes, times, hints.",
+      "kind": "colour",
+      "room": "#929292",
+      "paper": "#5c5c5c"
+    },
+    {
+      "name": "accent",
+      "about": "What the keyboard does next: the choice keys, focus and the playhead. The one brand colour.",
+      "kind": "colour",
+      "room": "#f0b429",
+      "paper": "#a25600"
+    },
+    {
+      "name": "accent-foreground",
+      "about": "Text on the accent.",
+      "kind": "colour",
+      "room": "#181818",
+      "paper": "#ffffff"
+    },
+    {
+      "name": "danger",
+      "about": "Refusals, returns and destructive actions.",
+      "kind": "colour",
+      "room": "#e86c64",
+      "paper": "#b9332a"
+    },
+    {
+      "name": "ok",
+      "about": "Answered asks in the record.",
+      "kind": "colour",
+      "room": "#7fb069",
+      "paper": "#3b7128"
+    },
+    {
+      "name": "type-ui",
+      "about": "The font family of the page.",
+      "kind": "font family",
+      "room": "\"Inter Variable\", \"Inter\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "paper": "\"Inter Variable\", \"Inter\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif"
+    },
+    {
+      "name": "type-mono",
+      "about": "The font family of ids, prices, times and lanes.",
+      "kind": "font family",
+      "room": "\"JetBrains Mono Variable\", \"JetBrains Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "paper": "\"JetBrains Mono Variable\", \"JetBrains Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace"
+    },
+    {
+      "name": "radius",
+      "about": "The corner radius; smaller and larger radii are derived from it.",
+      "kind": "length",
+      "room": "0.25rem",
+      "paper": "0.25rem"
+    },
+    {
+      "name": "space",
+      "about": "The spacing unit every gap and padding is a multiple of.",
+      "kind": "length",
+      "room": "0.25rem",
+      "paper": "0.25rem"
+    }
+  ],
+  "colours": {
+    "black": "#000000",
+    "white": "#ffffff",
+    "gray": "#808080",
+    "grey": "#808080",
+    "silver": "#c0c0c0",
+    "dimgray": "#696969",
+    "dimgrey": "#696969",
+    "darkgray": "#a9a9a9",
+    "darkgrey": "#a9a9a9",
+    "lightgray": "#d3d3d3",
+    "lightgrey": "#d3d3d3",
+    "gainsboro": "#dcdcdc",
+    "whitesmoke": "#f5f5f5",
+    "snow": "#fffafa",
+    "ivory": "#fffff0",
+    "red": "#ff0000",
+    "crimson": "#dc143c",
+    "tomato": "#ff6347",
+    "orange": "#ffa500",
+    "gold": "#ffd700",
+    "yellow": "#ffff00",
+    "green": "#008000",
+    "lime": "#00ff00",
+    "seagreen": "#2e8b57",
+    "teal": "#008080",
+    "cyan": "#00ffff",
+    "aqua": "#00ffff",
+    "blue": "#0000ff",
+    "navy": "#000080",
+    "royalblue": "#4169e1",
+    "dodgerblue": "#1e90ff",
+    "steelblue": "#4682b4",
+    "purple": "#800080",
+    "rebeccapurple": "#663399",
+    "indigo": "#4b0082",
+    "violet": "#ee82ee",
+    "magenta": "#ff00ff",
+    "fuchsia": "#ff00ff",
+    "pink": "#ffc0cb",
+    "hotpink": "#ff69b4",
+    "brown": "#a52a2a",
+    "maroon": "#800000",
+    "olive": "#808000",
+    "coral": "#ff7f50",
+    "salmon": "#fa8072",
+    "beige": "#f5f5dc",
+    "transparent": "#00000000"
+  },
+  "pairs": [
+    { "text": "foreground", "on": "background", "least": 4.5, "what": "text on the page" },
+    { "text": "foreground", "on": "surface", "least": 4.5, "what": "text on the top bar" },
+    { "text": "foreground", "on": "raised", "least": 4.5, "what": "text on buttons and fields" },
+    { "text": "foreground", "on": "stage", "least": 4.5, "what": "text behind a take" },
+    { "text": "dim", "on": "background", "least": 4.5, "what": "secondary text on the page" },
+    { "text": "dim", "on": "surface", "least": 4.5, "what": "secondary text on the top bar" },
+    { "text": "dim", "on": "raised", "least": 4.5, "what": "key caps and hints on buttons" },
+    { "text": "dim", "on": "stage", "least": 4.5, "what": "the file line behind a take" },
+    { "text": "accent-foreground", "on": "accent", "least": 4.5, "what": "text on the accent" },
+    {
+      "text": "accent",
+      "on": "background",
+      "least": 4.5,
+      "what": "choice letters and focus on the page"
+    },
+    { "text": "accent", "on": "raised", "least": 4.5, "what": "choice letters on answer rows" },
+    { "text": "danger", "on": "background", "least": 4.5, "what": "refusals on the page" },
+    { "text": "danger", "on": "surface", "least": 4.5, "what": "refusals on the top bar and rows" },
+    { "text": "danger", "on": "raised", "least": 4.5, "what": "destructive buttons" },
+    { "text": "ok", "on": "background", "least": 4.5, "what": "answered words on the page" },
+    { "text": "ok", "on": "surface", "least": 4.5, "what": "answered words on a row in hover" }
+  ],
+  "safeScrim": 0.6236171722412109
+}

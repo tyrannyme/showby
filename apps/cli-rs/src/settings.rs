@@ -11,12 +11,17 @@ const KEYS: [&str; 8] = [
     "price.unknown",
 ];
 
-fn admin(cmd: &str, err: Exit) -> Exit {
+pub fn admin(cmd: &str, err: Exit) -> Exit {
     if err.kind != "forbidden" {
         return err;
     }
+    let action = if cmd == "notify log" {
+        "reads the notification log"
+    } else {
+        "changes the settings"
+    };
     Exit::refused(format!(
-        "showby {cmd} changes the settings, so it needs a token with the \"admin\" scope, such as the person's token."
+        "showby {cmd} {action}, so it needs a token with the \"admin\" scope, such as the person's token."
     ))
 }
 
@@ -146,11 +151,7 @@ pub fn run(cmd: &str, args: &Args) -> Result {
             };
             Exit::error(format!("{key} takes {kind} {range}; got \"{raw}\"."))
         })?;
-    let number = if n.fract() == 0. && n < i64::MAX as f64 {
-        json!(n as i64)
-    } else {
-        json!(n)
-    };
+    let number = crate::args::number(n);
     let patch = if let Some(sub) = price {
         json!({"price":{(sub):number}})
     } else {
