@@ -20,6 +20,7 @@ import {
   signedInAgain,
   wasSignedOut,
 } from "./client.ts";
+import { withoutAnswered } from "./queue-view.ts";
 import { clearDrafts } from "./drafts.ts";
 import { keys, refreshBatch, staleFor } from "./stale.ts";
 
@@ -34,6 +35,21 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+// An answer has one terminal event. Its response and the socket can arrive in
+// either order. Share the queue refresh while both are in flight.
+const refreshing = new Map<number, Promise<void>>();
+
+export function refreshAnswered(id: number) {
+  const underway = refreshing.get(id);
+  if (underway) return underway;
+  queryClient.setQueryData<QueueView>(keys.queue, (view) => withoutAnswered(view, id));
+  const read = queryClient
+    .invalidateQueries({ queryKey: keys.queue })
+    .finally(() => refreshing.delete(id));
+  refreshing.set(id, read);
+  return read;
+}
 
 const hidden = () => document.visibilityState === "hidden";
 const shown = () => void queryClient.invalidateQueries({ queryKey: keys.badge });
@@ -54,9 +70,19 @@ export function followQueries(scopes: readonly Scope[]) {
     if (pending.push(event) !== 1) return;
     queueMicrotask(() => {
       if (!pending.length) return;
+      const single = pending.length === 1 ? pending[0] : undefined;
       const queue = queryClient.getQueryState<QueueView>(keys.queue);
       const window = queue?.status === "success" ? queue.data?.window : undefined;
       for (const { key, refetch } of refreshBatch(pending.splice(0), hidden(), window)) {
+        if (
+          refetch &&
+          key === keys.queue &&
+          single?.type === "ask.answered" &&
+          single.askId !== undefined
+        ) {
+          void refreshAnswered(single.askId);
+          continue;
+        }
         void queryClient.invalidateQueries({
           queryKey: key,
           refetchType: refetch ? "active" : "none",

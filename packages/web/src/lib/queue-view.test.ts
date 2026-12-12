@@ -11,6 +11,7 @@ import {
   replacedWords,
   shapeQueue,
   shouldReportDuration,
+  withoutAnswered,
 } from "./queue-view.ts";
 
 function ask(id: number, kinds: string[] = ["clip"]): Ask {
@@ -252,4 +253,13 @@ describe("a new version of the ask on screen", () => {
       "Your answer to #68 was not sent: its agent had just sent a new version. This is it, #72.",
     );
   });
+});
+
+test("only advance from a confirmed answer when the rest of the line is known", () => {
+  const all = { ...view([1, 2, 3]), waiting: { count: 0, price: 0 } };
+  expect(withoutAnswered(all, 2)).toEqual({ ...all, window: [ask(1), ask(3)], windowPrice: 20 });
+  expect(all.window).toHaveLength(3);
+  expect(withoutAnswered(view([1, 2]), 1)).toBeUndefined();
+  expect(withoutAnswered(all, 4)).toBeUndefined();
+  expect(withoutAnswered({ ...all, window: [ask(1)] }, 1)).toBeUndefined();
 });

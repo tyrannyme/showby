@@ -20,6 +20,19 @@ export interface QueueScreen {
   };
 }
 
+/** Once the server confirms an answer, the next ask is already here if the
+ * whole line fits. Let the server decide who enters a full or empty window. */
+export function withoutAnswered(view: QueueView | undefined, id: number): QueueView | undefined {
+  if (!view || view.waiting.count || view.window.length < 2) return undefined;
+  const answered = view.window.find((ask) => ask.id === id);
+  if (!answered) return undefined;
+  return {
+    ...view,
+    window: view.window.filter((ask) => ask.id !== id),
+    windowPrice: view.windowPrice - answered.price,
+  };
+}
+
 /** A copy from getAsk may have left the queue or been replaced in the meantime. */
 export function eligible(ask: Ask, view: QueueView): boolean {
   return (

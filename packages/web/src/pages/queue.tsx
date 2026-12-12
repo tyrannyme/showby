@@ -42,7 +42,16 @@ import { useArriving, useKeys, useStage } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { followingAsk, warmAhead } from "@/lib/ahead";
 import { client, onEvent } from "@/lib/client";
-import { can, changeProjects, describe, keys, queryClient, useMe, useProjects } from "@/lib/data";
+import {
+  can,
+  changeProjects,
+  describe,
+  keys,
+  queryClient,
+  refreshAnswered,
+  useMe,
+  useProjects,
+} from "@/lib/data";
 import { relative } from "@/lib/format";
 import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
 import {
@@ -278,8 +287,10 @@ export function QueuePage() {
     lookup.cancel();
     arrival.current = { from: ask.id, by: lastInput() };
     cause.current = { from: ask.id, by: "answer" };
+    let answered = false;
     try {
       const after = await client.answer({ id: ask.id, verdict });
+      answered = after.state === "answered";
       dropDraft(ask.id);
       setLastIndex(Math.max(0, screen?.index ?? 0));
       if (outside?.id === ask.id) {
@@ -313,7 +324,8 @@ export function QueuePage() {
       if (now?.state === "answered") dropDraft(ask.id);
       say({ tone: "warn", text: notSentWords(ask.id, describe(error).message, now) });
     } finally {
-      await queryClient.invalidateQueries({ queryKey: keys.queue });
+      if (answered) await refreshAnswered(ask.id);
+      else await queryClient.invalidateQueries({ queryKey: keys.queue });
     }
   };
 
