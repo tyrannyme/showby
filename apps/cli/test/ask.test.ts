@@ -33,6 +33,16 @@ function askClient(held: Set<string> = new Set()) {
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 describe("ask", () => {
+  test("after --, help flags are question text and file names", async () => {
+    const client = askClient();
+    const h = harness(client, { cwd: files({ "-h": "picture" }) });
+    expect(await h.run(["ask", "--", "--help", "-h"])).toBe(0);
+    expect(client.calls.find((c) => c.method === "ask")?.args[0]).toMatchObject({
+      question: "--help",
+      files: [{ name: "-h" }],
+    });
+  });
+
   test("hashes each file by streaming, uploads only those the server lacks, then asks", async () => {
     const cwd = files({ "a.png": "aaa", "b.png": "bbb" });
     expect(await sha256File(join(cwd, "a.png"))).toBe(sha("aaa"));

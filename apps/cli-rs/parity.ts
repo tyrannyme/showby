@@ -271,6 +271,9 @@ async function suite() {
   ]);
   await check(["ask", "a".repeat(141), "a.png"]);
   await check(["ask", "--choice", "Y", "--", "-Q"]);
+  await check(["ask", "--choice", "Yes", "--", "--help"], {
+    after: () => assert.equal(JSON.parse(requests[0]!.raw!).question, "--help"),
+  });
   await check([
     "fyi",
     "  Done!  ",
@@ -736,11 +739,7 @@ async function parts() {
     },
   });
 }
-// These two cases intentionally do not reproduce the reference defects.
 async function prototypeChecks() {
-  const literal = await run(rust, ["ask", "--choice", "Yes", "--", "--help"], {});
-  assert.equal(literal.code, 0);
-  assert.equal(JSON.parse(literal.requests[0]!.raw!).question, "--help");
   const secondary = await run(rust, ["waker", "--once"], {
     env: { SHOWBY_URL: undefined },
     setup() {
@@ -753,7 +752,7 @@ async function prototypeChecks() {
   assert.equal(secondary.code, 0);
   assert(secondary.requests.length > 0 && secondary.requests.every((r) => r.auth === null));
   assert(!JSON.stringify(secondary.state).includes(token));
-  console.log("2 prototype-only checks passed");
+  console.log("1 prototype-only check passed");
 }
 
 try {

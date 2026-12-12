@@ -355,9 +355,12 @@ export async function run(argv: string[], ctx: Context): Promise<number> {
     line(ctx.stderr, `"${name}" is not a showby command. Run "showby --help" to see them.`);
     return EXIT.error;
   }
-  if (rest.includes("--help") || rest.includes("-h")) {
-    line(ctx.stdout, commandHelp(name, command));
-    return EXIT.done;
+  for (const arg of rest) {
+    if (arg === "--") break;
+    if (arg === "--help" || arg === "-h") {
+      line(ctx.stdout, commandHelp(name, command));
+      return EXIT.done;
+    }
   }
   try {
     return await command.run(rest, ctx);
