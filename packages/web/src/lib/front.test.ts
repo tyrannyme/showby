@@ -5,8 +5,19 @@ describe("when the ask in front changes", () => {
   test("nothing to do when nothing left, or the person made it leave", () => {
     expect(afterChange({ from: null, to: 3, cause: null, typing: false })).toBeNull();
     expect(afterChange({ from: 3, to: 3, cause: null, typing: true })).toBeNull();
-    const person = { from: 3, by: "person" } as const;
+    const person = { from: 3, by: "answer" } as const;
     expect(afterChange({ from: 3, to: 4, cause: person, typing: true })).toBeNull();
+  });
+
+  test("bringing back a queued ask that never came to the front does not waive the next guard", () => {
+    const request = { from: 1, to: 2, by: "person" } as const;
+    expect(afterChange({ from: 1, to: 1, cause: request, typing: false })).toBeNull();
+    expect(afterChange({ from: 1, to: 3, cause: request, typing: false })).toEqual({
+      keepLine: false,
+      quiet: true,
+      explain: true,
+    });
+    expect(afterChange({ from: 1, to: 2, cause: request, typing: false })).toBeNull();
   });
 
   test("a change the person did not make quiets the answer keys, keeps the line and is explained", () => {
@@ -16,7 +27,7 @@ describe("when the ask in front changes", () => {
       explain: true,
     });
     // An answer given to another ask long ago is no cause.
-    const old = { from: 1, by: "person" } as const;
+    const old = { from: 1, by: "answer" } as const;
     expect(afterChange({ from: 3, to: 4, cause: old, typing: false })).toEqual({
       keepLine: false,
       quiet: true,

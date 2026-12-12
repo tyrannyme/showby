@@ -124,13 +124,17 @@ export function QueuePage() {
 
   const wanted = useDeckState().focus;
   useEffect(() => {
-    if (wanted === null) return;
-    if (shown.current !== undefined && wanted !== shown.current)
-      cause.current = { from: shown.current, by: "person" };
+    if (wanted === null || !queue.data) return;
+    setDeck({ focus: null });
+    // Bringing an ask back can put it behind a full window. Nothing moved.
+    const index = queue.data.window.findIndex((ask) => ask.id === wanted);
+    if (index < 0 || wanted === shown.current) return;
+    if (shown.current !== undefined)
+      cause.current = { from: shown.current, by: "person", to: wanted };
     setOutside(null);
     setFocusId(wanted);
-    setDeck({ focus: null });
-  }, [wanted]);
+    setLastIndex(index);
+  }, [wanted, queue.data]);
   useEffect(() => {
     setDeck({ onScreen: current?.id ?? null });
   }, [current?.id]);
@@ -228,7 +232,7 @@ export function QueuePage() {
 
   const answer = async (ask: Ask, verdict: VerdictInput) => {
     arrival.current = { from: ask.id, by: lastInput() };
-    cause.current = { from: ask.id, by: "person" };
+    cause.current = { from: ask.id, by: "answer" };
     try {
       const after = await client.answer({ id: ask.id, verdict });
       dropDraft(ask.id);
@@ -273,7 +277,7 @@ export function QueuePage() {
     const next = moveFocus(screen.strip, screen.index, by);
     if (next === null) return;
     arrival.current = null;
-    if (current) cause.current = { from: current.id, by: "person" };
+    if (current) cause.current = { from: current.id, by: "person", to: next };
     setOutside(null);
     setFocusId(next);
     setLastIndex(screen.strip.findIndex((ask) => ask.id === next));

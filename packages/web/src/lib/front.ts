@@ -9,7 +9,10 @@ export const QUIET_MS = 500;
  * The ask the page last left on purpose: the person answered it or moved off
  * it, or the page brought up its new version.
  */
-export type Cause = { from: number; by: "person" | "page" } | null;
+export type Cause =
+  | { from: number; by: "answer" | "page" }
+  | { from: number; by: "person"; to: number }
+  | null;
 
 export interface FrontChange {
   from: number | null;
@@ -32,11 +35,12 @@ export interface AfterChange {
 export function afterChange(change: FrontChange): AfterChange | null {
   const { from, to, cause } = change;
   if (from === null || from === to) return null;
-  if (cause?.from === from && cause.by === "person") return null;
+  if (cause?.from === from && (cause.by === "answer" || (cause.by === "person" && cause.to === to)))
+    return null;
   return {
     keepLine: change.typing && to !== null,
     quiet: true,
-    explain: cause?.from !== from,
+    explain: cause?.from !== from || cause.by !== "page",
   };
 }
 
