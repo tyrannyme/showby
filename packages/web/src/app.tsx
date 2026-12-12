@@ -56,7 +56,12 @@ export function App() {
     }
     return <Unreachable error={error} retry={() => void me.refetch()} />;
   }
-  return <Signed me={me.data} />;
+  return (
+    <>
+      <AppBadge me={me.data} />
+      <Signed me={me.data} />
+    </>
+  );
 }
 
 /** When the page last reached Showby, and how many asks were in front then. */
@@ -157,28 +162,48 @@ function useOnline(): boolean {
   );
 }
 
-/** The app icon's badge and the tab's: their own small query, so a hidden tab refreshes only this. */
-function useAppBadge(answer: boolean, review: boolean) {
+function subscribeVisibility(changed: () => void) {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+}
+
+/** The visible tab already reads the queue or held asks. Only a background tab
+ * needs a separate count, so it can update without changing the take on screen. */
+function AppBadge({ me }: { me: Me }) {
+  const answer = can(me.scopes, "answer");
+  const review = !answer && can(me.scopes, "review");
+  const hidden = useSyncExternalStore(subscribeVisibility, () => document.hidden);
   const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
-  // The same count a push message carries, so the badge does not jump.
-  const scopes = answer ? ["answer"] : review ? ["review"] : [];
+  const held = useQuery({
+    queryKey: keys.held,
+    queryFn: async () => (await client.held()).asks,
+    enabled: review,
+  });
   const badge = useQuery({
     queryKey: keys.badge,
+    enabled: hidden && (answer || review),
     queryFn: async () => {
-      if (answer) {
-        const view = await client.queue();
-        return badgeCount(scopes, {
-          window: view.window.length,
-          waiting: view.waiting.count,
-          held: 0,
-        });
-      }
-      return badgeCount(scopes, { window: 0, waiting: 0, held: (await client.held()).asks.length });
+      if (!answer) return (await client.held()).asks.length;
+      const view = await client.queue();
+      return badgeCount(me.scopes, {
+        window: view.window.length,
+        waiting: view.waiting.count,
+        held: 0,
+      });
     },
-    enabled: answer || review,
   });
-  // Not known (an error, or offline): the plain icon, never a stale count.
-  const count = badge.isError || badge.data === undefined ? null : badge.data;
+  const view = answer ? queue : held;
+  // Keep the latest count while the tab switches and the stale view catches up.
+  let count: number | null = null;
+  if (badge.dataUpdatedAt > view.dataUpdatedAt && !badge.isError && (hidden || !view.isError)) {
+    count = badge.data ?? null;
+  } else if (view.data && !view.isError && !(hidden && badge.isError)) {
+    count = badgeCount(me.scopes, {
+      window: queue.data?.window.length ?? 0,
+      waiting: queue.data?.waiting.count ?? 0,
+      held: held.data?.length ?? 0,
+    });
+  }
   const online = useOnline();
   useEffect(() => {
     if (count !== null) setBadge(count);
@@ -190,6 +215,7 @@ function useAppBadge(answer: boolean, review: boolean) {
   useEffect(() => {
     if (front !== undefined) keep(LAST_REACHED, JSON.stringify({ at: Date.now(), front }));
   }, [front, queue.dataUpdatedAt]);
+  return null;
 }
 
 function Signed({ me }: { me: Me }) {
@@ -200,7 +226,6 @@ function Signed({ me }: { me: Me }) {
   const review = can(me.scopes, "review");
   const watch = can(me.scopes, "watch");
   const home = answer ? "/" : review ? "/review" : watch ? "/record" : null;
-  useAppBadge(answer, review);
   const deck = useDeck();
   useVisualViewport(deck);
 
