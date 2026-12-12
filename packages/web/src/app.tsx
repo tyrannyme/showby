@@ -187,7 +187,7 @@ function useAppBadge(answer: boolean, review: boolean) {
 }
 
 function Signed({ me }: { me: Me }) {
-  useLive();
+  useLive(me.scopes);
   const [path] = useLocation();
   const pages = usePluginPages();
   const answer = can(me.scopes, "answer");

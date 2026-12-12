@@ -1,7 +1,13 @@
 // The page's one way to the data: the client every program uses, plus the feed
 // of events, woken by the /api/live socket (live.ts), which also carries this
 // page's "here" beats (presence.ts).
-import { createClient, PATHS, type ShowbyClient, type ShowbyEvent } from "@showby/protocol";
+import {
+  createClient,
+  PATHS,
+  type Scope,
+  type ShowbyClient,
+  type ShowbyEvent,
+} from "@showby/protocol";
 import { createAccessWatch } from "./access.ts";
 import {
   type LivePhase,
@@ -66,11 +72,8 @@ const watched = async (input: RequestInfo | URL, init?: RequestInit) => {
 export const client: ShowbyClient = createClient({ baseUrl: "", fetch: watched as typeof fetch });
 
 const listeners = new Set<(event: ShowbyEvent) => void>();
-const returns = new Set<() => void>();
+let feed: { catchUp: (hint?: number) => Promise<void>; refresh: () => void } | undefined;
 let socket: WebSocket | undefined;
-let lastSeq: number | undefined;
-let fetching = false;
-let pending = false;
 let retry = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let phase: LivePhase | undefined;
@@ -86,37 +89,55 @@ function socketChanged(change: SocketChange) {
   const step = stepSocket(missed, change);
   missed = step.missed;
   // A hidden page refetches only the badge's counts; the listeners decide (data.ts).
-  if (step.refetch) for (const listener of returns) listener();
+  if (step.refetch) feed?.refresh();
 }
 
-/** Read every event after the last one seen and hand each to the listeners. */
-async function catchUp(hint?: number) {
-  if (lastSeq === undefined) {
-    // Start from the event that woke us: earlier ones happened before we looked.
-    if (hint === undefined) return;
-    lastSeq = hint - 1;
-  }
-  if (fetching) {
-    pending = true;
-    return;
-  }
-  fetching = true;
-  try {
-    for (;;) {
-      const { events, next } = await client.events({ after: lastSeq, limit: 500 });
-      lastSeq = Math.max(lastSeq, next);
-      for (const event of events) listeners.forEach((listener) => listener(event));
-      if (events.length < 500) break;
+/** One cursor per sign-in. Devices without watch hear sequence numbers too. */
+export function followFeed(scopes: readonly Scope[], refresh: () => void) {
+  const watch = scopes.includes("watch");
+  let lastSeq: number | undefined;
+  let fetching = false;
+  let pending = false;
+
+  async function catchUp(hint?: number) {
+    if (!watch) {
+      if (hint !== undefined) refresh();
+      return;
     }
-  } catch {
-    // The next message or reconnect tries again.
-  } finally {
-    fetching = false;
-    if (pending) {
-      pending = false;
-      void catchUp();
+    if (lastSeq === undefined) {
+      // Start from the event that woke us: earlier ones happened before we looked.
+      if (hint === undefined) return;
+      lastSeq = hint - 1;
+    }
+    if (fetching) {
+      pending = true;
+      return;
+    }
+    fetching = true;
+    try {
+      for (;;) {
+        const { events, next } = await client.events({ after: lastSeq, limit: 500 });
+        if (feed !== current) return;
+        lastSeq = Math.max(lastSeq, next);
+        for (const event of events) listeners.forEach((listener) => listener(event));
+        if (events.length < 500) break;
+      }
+    } catch {
+      // Keep the cursor for the next try, but update the page even if there is no next message.
+      if (feed === current) refresh();
+    } finally {
+      fetching = false;
+      if (pending && feed === current) {
+        pending = false;
+        void catchUp();
+      }
     }
   }
+  const current = { catchUp, refresh };
+  feed = current;
+  return () => {
+    if (feed === current) feed = undefined;
+  };
 }
 
 function connect() {
@@ -132,7 +153,7 @@ function connect() {
     retry = 0;
     // After a drop the feed has no place to resume from, so refetch what the page shows.
     socketChanged("opened");
-    void catchUp();
+    void feed?.catchUp();
     // The server knows nothing of this socket yet: say "here" if it is so.
     sense({ kind: "connected" });
   });
@@ -144,7 +165,7 @@ function connect() {
     } catch {
       // Not ours to read; still a sign that something changed.
     }
-    void catchUp(seq);
+    void feed?.catchUp(seq);
   });
   ws.addEventListener("close", (event) => {
     if (socket !== ws) return;
@@ -225,12 +246,13 @@ function followPresence() {
   }
 }
 
+const back = () => signal("back");
+
 function followVisibility() {
   if (phase !== undefined) return;
   // Open whether shown or hidden: a background tab keeps its badge true.
   phase = "open";
   followPresence();
-  const back = () => signal("back");
   document.addEventListener("visibilitychange", back);
   // Back from the back-forward cache, or thawed.
   addEventListener("pageshow", back);
@@ -254,10 +276,4 @@ export function onEvent(listener: (event: ShowbyEvent) => void): () => void {
     listeners.delete(listener);
     if (listeners.size === 0) disconnect();
   };
-}
-
-/** Called when the socket opens again after one was lost or closed: events may have been missed. */
-export function onReturn(listener: () => void): () => void {
-  returns.add(listener);
-  return () => returns.delete(listener);
 }

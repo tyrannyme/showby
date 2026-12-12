@@ -8,7 +8,7 @@ import {
   access,
   client,
   onEvent,
-  onReturn,
+  followFeed,
   onSignedOut,
   signedInAgain,
   wasSignedOut,
@@ -29,37 +29,51 @@ export const queryClient = new QueryClient({
 });
 
 const hidden = () => document.visibilityState === "hidden";
+const shown = () => void queryClient.invalidateQueries({ queryKey: keys.badge });
 
 /**
  * Refetch on every event, and everything when the page comes back from being
  * put away. A hidden page only marks things stale and refetches the badge's
  * counts (refreshFor); being shown again refetches what is stale.
  */
-export function useLive() {
-  useEffect(() => {
-    const stop = onEvent((event) => {
-      for (const { key, refetch } of refreshFor(event, hidden())) {
-        void queryClient.invalidateQueries({
-          queryKey: key,
-          refetchType: refetch ? "active" : "none",
-        });
-      }
-    });
-    const back = onReturn(() => {
-      void queryClient.invalidateQueries({ refetchType: hidden() ? "none" : "active" });
+export function useLive(scopes: readonly Scope[]) {
+  useEffect(() => followQueries(scopes), [scopes]);
+}
+
+export function followQueries(scopes: readonly Scope[]) {
+  const stop = onEvent((event) => {
+    for (const { key, refetch } of refreshFor(event, hidden())) {
+      void queryClient.invalidateQueries({
+        queryKey: key,
+        refetchType: refetch ? "active" : "none",
+      });
+    }
+  });
+  const back = followFeed(scopes, () => {
+    const refetchType = hidden() ? "none" : "active";
+    if (can(scopes, "watch")) {
+      void queryClient.invalidateQueries({ refetchType });
+      if (hidden()) void queryClient.invalidateQueries({ queryKey: keys.badge });
+      return;
+    }
+    const affected = [];
+    if (can(scopes, "answer")) affected.push(keys.queue, keys.emptyPage);
+    if (can(scopes, "review")) affected.push(keys.held);
+    if (can(scopes, "admin"))
+      affected.push(keys.sessions, keys.passkeys, keys.tokens, keys.pushLog);
+    for (const queryKey of affected) void queryClient.invalidateQueries({ queryKey, refetchType });
+    if (can(scopes, "answer") || can(scopes, "review"))
       void queryClient.invalidateQueries({ queryKey: keys.badge });
-    });
-    // Timers in a background tab are throttled, so the badge is also checked whenever the page comes back.
-    const shown = () => void queryClient.invalidateQueries({ queryKey: keys.badge });
-    document.addEventListener("visibilitychange", shown);
-    addEventListener("pageshow", shown);
-    return () => {
-      stop();
-      back();
-      document.removeEventListener("visibilitychange", shown);
-      removeEventListener("pageshow", shown);
-    };
-  }, []);
+  });
+  // Timers in a background tab are throttled, so the badge is also checked whenever the page comes back.
+  document.addEventListener("visibilitychange", shown);
+  addEventListener("pageshow", shown);
+  return () => {
+    stop();
+    back();
+    document.removeEventListener("visibilitychange", shown);
+    removeEventListener("pageshow", shown);
+  };
 }
 
 // Signed out from elsewhere: what the page held belonged to that session.
