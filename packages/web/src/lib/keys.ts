@@ -321,7 +321,7 @@ export function keySheet(context: SheetContext): SheetGroup[] {
           ? [row(["Alt", letters[0]!], "send with a choice", [press("a", "choice", altA)])]
           : []),
         row([KEYS.blur], "leave the line", [typed("Escape", "blur")]),
-        row([KEYS.notNow], "not now", [press("Backspace", "notNow")]),
+        row([KEYS.notNow], "not now: pick when it comes back", [press("Backspace", "notNow")]),
       ],
     });
   }

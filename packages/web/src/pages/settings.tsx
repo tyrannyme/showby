@@ -143,7 +143,7 @@ export function SettingsPage({ part }: { part?: string }) {
 const NUMBERS: [label: string, note: string, key: PaceKey][] = [
   ["Window", "seconds of price in front of you at once", "windowSeconds"],
   ["Per lane", "unanswered asks one lane may have at once", "laneLimit"],
-  ["Not now", "minutes an ask is put back for", "notNowMinutes"],
+  ["Not now", "minutes of the first time Not now offers", "notNowMinutes"],
   ["Clip extra", "seconds added to a clip's length", "clipExtra"],
   ["Sound extra", "seconds added to a sound's length", "soundExtra"],
   ["Picture", "seconds per picture", "picture"],
@@ -898,7 +898,7 @@ function DeckSettings() {
             <Group title="Pace">
               {[
                 ["Window", "Price in front of you at once", `${s.windowSeconds} s`],
-                ["Not now", "How long an ask is put back for", `${s.notNowMinutes} min`],
+                ["Not now", "The first time Not now offers", `${s.notNowMinutes} min`],
                 ["Per lane", "Unanswered asks one lane may have", String(s.laneLimit)],
               ].map(([name, hint, value]) => (
                 <Row key={name} name={name!} hint={hint} value={value} href="/settings/pace" />

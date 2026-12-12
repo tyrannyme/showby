@@ -38,6 +38,7 @@ import {
   useFirstRunScreen,
 } from "@/components/this-device";
 import { FullView } from "@/components/full-view";
+import { PutBack } from "@/components/put-back";
 import { useArriving, useKeys, useStage } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { followingAsk, warmAhead } from "@/lib/ahead";
@@ -53,6 +54,7 @@ import {
   useProjects,
 } from "@/lib/data";
 import { relative } from "@/lib/format";
+import { returnsWords } from "@/lib/put-back";
 import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
 import {
   afterChange,
@@ -298,7 +300,9 @@ export function QueuePage() {
         setFocusId(null);
       }
       if (verdict.kind === "not_now") {
-        const back = after.snoozedUntil ? ` It returns ${relative(after.snoozedUntil)}.` : "";
+        const back = after.snoozedUntil
+          ? ` It returns ${returnsWords(new Date(after.snoozedUntil), new Date())}.`
+          : "";
         say({ tone: "plain", text: `Put #${ask.id} back.${back}`, back: ask.id, after: ask.id });
       } else {
         say({
@@ -467,6 +471,8 @@ function useAnswers(
   const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(leaving.current), []);
   const [busy, setBusy] = useState(false);
+  // "Not now" first asks how long.
+  const [puttingBack, setPuttingBack] = useState(false);
   // The answer given looks pressed at once; the others dim only if it takes a while.
   const [pressed, setPressed] = useState<string | null>(null);
   const submit = async (verdict: VerdictInput, which?: string) => {
@@ -489,6 +495,7 @@ function useAnswers(
     busy,
     pressed,
     typing,
+    puttingBack,
     submit,
     waiting: useDelayed(busy),
     tapped: typing && typingBy !== "keyboard",
@@ -504,7 +511,16 @@ function useAnswers(
     choose: (index: number) =>
       void submit({ kind: "choice", choice: index, ...line }, `choice:${index}`),
     none: () => void submit({ kind: "none", ...line }, "none"),
-    notNow: () => void submit({ kind: "not_now" }, "notNow"),
+    // From the full-size view too, which gives way to the sheet.
+    notNow: () => {
+      if (stage.full !== null) stage.closeFull();
+      setPuttingBack(true);
+    },
+    stayNow: () => setPuttingBack(false),
+    putBack: (minutes: number) => {
+      setPuttingBack(false);
+      void submit({ kind: "not_now", minutes }, "notNow");
+    },
     sendText: () => {
       if (text.trim()) void submit({ kind: "text", text: text.trim() }, "text");
     },
@@ -562,6 +578,8 @@ function AskScreen({
   const reported = useRef(new Set<number>());
 
   useKeys((event, inText) => {
+    // The sheet that asks how long has the keys while it is open.
+    if (a.puttingBack) return;
     if (event.repeat && event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     const action = actionFor(event, {
       choices: ask.choices.length,
@@ -902,6 +920,7 @@ function AskScreen({
           { k: KEYS.notNow, label: "Not now", act: notNow, quiet: true },
         ]}
       />
+      <PutBack open={a.puttingBack} layout={layout} onClose={a.stayNow} onPick={a.putBack} />
       <div
         className="flex min-h-0 flex-1 flex-col"
         data-arrive={arriving ? (entry === "room" ? "room" : "") : undefined}

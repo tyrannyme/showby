@@ -73,7 +73,7 @@ ask 2 is open, in front of the person now
 
 From then on, when the agent has something you must judge by eye or ear, it runs `showby ask` like the one above. The project comes from the repository it runs in and the lane from the branch, so an agent on `main` of `my-game` asks in `my-game/main`. A project needs no setting up: it exists from its first ask.
 
-**4. Answer it.** Open http://127.0.0.1:4747. The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now. `?` lists every key.
+**4. Answer it.** Open http://127.0.0.1:4747. The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now, then a number for when it comes back. `?` lists every key.
 
 <p align="center"><img alt="The desk screen on ask 142 from game/ui-polish: three intro clips, Bars, Fractal and Sweep, fill the left, and the column on the right holds the question Which intro reads best on the title screen?, its note, and the answers A Bars, B Fractal, C Sweep, 0 None of these, / Write a line and Not now, each beside its key." src="docs/images/desk.webp" width="880"></p>
 
