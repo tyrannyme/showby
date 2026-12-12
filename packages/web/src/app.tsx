@@ -3,7 +3,7 @@
 import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCw, WifiOff } from "lucide-react";
-import { Component, useEffect, useSyncExternalStore } from "react";
+import { Component, lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
 import { Rail } from "@/components/rail";
@@ -18,11 +18,17 @@ import { setBadge } from "@/lib/pwa";
 import { showTabBadge } from "@/lib/tab-badge";
 import { useDeck, useVisualViewport } from "@/lib/use-layout";
 import { useTheme } from "@/lib/use-theme";
-import { FyiPage } from "@/pages/fyi";
 import { QueuePage } from "@/pages/queue";
-import { RecordAskPage, RecordPage } from "@/pages/record";
-import { ReviewPage } from "@/pages/review";
-import { SettingsPage } from "@/pages/settings";
+
+const FyiPage = lazy(async () => ({ default: (await import("@/pages/fyi")).FyiPage }));
+const ReviewPage = lazy(async () => ({ default: (await import("@/pages/review")).ReviewPage }));
+const RecordPage = lazy(async () => ({ default: (await import("@/pages/record")).RecordPage }));
+const RecordAskPage = lazy(async () => ({
+  default: (await import("@/pages/record")).RecordAskPage,
+}));
+const SettingsPage = lazy(async () => ({
+  default: (await import("@/pages/settings")).SettingsPage,
+}));
 
 export function App() {
   const me = useMe();
@@ -200,34 +206,36 @@ function Signed({ me }: { me: Me }) {
 
   const routes = (
     <Crash key={path}>
-      <Switch>
-        {answer && <Route path="/" component={QueuePage} />}
-        {review && <Route path="/review" component={ReviewPage} />}
-        {watch && <Route path="/fyi" component={FyiPage} />}
-        {watch && <Route path="/record" component={RecordPage} />}
-        {watch && (
-          <Route path="/record/:id">{(params) => <RecordAskPage id={Number(params.id)} />}</Route>
-        )}
-        {(watch || answer || review) && (
-          <Route path="/settings/:part?">{(params) => <SettingsPage part={params.part} />}</Route>
-        )}
-        <Route path="/p/:id">
-          {(params) => (
-            <DeckPage title={pages.find((page) => page.id === params.id)?.name ?? "Plugin"}>
-              <PluginPanels slot="page" panelId={params.id} />
-            </DeckPage>
+      <Suspense fallback={null}>
+        <Switch>
+          {answer && <Route path="/" component={QueuePage} />}
+          {review && <Route path="/review" component={ReviewPage} />}
+          {watch && <Route path="/fyi" component={FyiPage} />}
+          {watch && <Route path="/record" component={RecordPage} />}
+          {watch && (
+            <Route path="/record/:id">{(params) => <RecordAskPage id={Number(params.id)} />}</Route>
           )}
-        </Route>
-        <Route>
-          {home ? (
-            <Redirect to={home} replace />
-          ) : (
-            <Plain title="Nothing to show">
-              <p className="text-dim">This token may not answer, review or read the record.</p>
-            </Plain>
+          {(watch || answer || review) && (
+            <Route path="/settings/:part?">{(params) => <SettingsPage part={params.part} />}</Route>
           )}
-        </Route>
-      </Switch>
+          <Route path="/p/:id">
+            {(params) => (
+              <DeckPage title={pages.find((page) => page.id === params.id)?.name ?? "Plugin"}>
+                <PluginPanels slot="page" panelId={params.id} />
+              </DeckPage>
+            )}
+          </Route>
+          <Route>
+            {home ? (
+              <Redirect to={home} replace />
+            ) : (
+              <Plain title="Nothing to show">
+                <p className="text-dim">This token may not answer, review or read the record.</p>
+              </Plain>
+            )}
+          </Route>
+        </Switch>
+      </Suspense>
     </Crash>
   );
 
