@@ -368,23 +368,55 @@ export function Thumb({ ask, index, className }: { ask: Ask; index: number; clas
       )}
     >
       {kind === "clip" ? (
-        <video
-          src={`${url}#t=0.5`}
-          muted
-          playsInline
-          preload="metadata"
-          tabIndex={-1}
-          aria-hidden
-          className="pointer-events-none size-full object-cover"
-        />
+        <ClipThumb key={url} url={url} />
       ) : kind === "picture" ? (
-        <img src={url} alt="" loading="lazy" draggable={false} className="size-full object-cover" />
+        <img
+          src={url}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          className="size-full object-cover"
+        />
       ) : kind === "sound" ? (
         <AudioLines className="size-5" />
       ) : kind ? (
         <FileText className="size-5" />
       ) : null}
     </span>
+  );
+}
+
+/** A list of clips should not start a player for every row below the fold. */
+function ClipThumb({ url }: { url: string }) {
+  const clip = useRef<HTMLVideoElement>(null);
+  useLayoutEffect(() => {
+    const element = clip.current!;
+    const load = () => {
+      element.src = `${url}#t=0.5`;
+    };
+    if (typeof IntersectionObserver === "undefined") return load();
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return;
+        observer.disconnect();
+        load();
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [url]);
+  return (
+    <video
+      ref={clip}
+      muted
+      playsInline
+      preload="metadata"
+      tabIndex={-1}
+      aria-hidden
+      className="pointer-events-none size-full object-cover"
+    />
   );
 }
 
@@ -500,6 +532,7 @@ export function DeckStage({
       ask={ask}
       index={index}
       transport={transport}
+      visible={side || index === shown}
       focused={index === shown && stage.full === null}
       onOpen={() => stage.openFull(index)}
       onDuration={onDuration}

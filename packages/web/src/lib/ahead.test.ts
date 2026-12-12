@@ -78,3 +78,10 @@ describe("fetching ahead", () => {
     });
   });
 });
+
+test("sounds without a waveform never need a speculative whole-file read", () => {
+  const next = ask(1, ["sound", "sound"]);
+  next.files[0]!.duration = 601;
+  next.files[1]!.size = 17 * 1024 * 1024;
+  expect(warmPlan(next, url)).toEqual([]);
+});

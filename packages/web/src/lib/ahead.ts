@@ -1,6 +1,7 @@
 // Fetches the next ask's files while the person looks at one, so its take is
 // whole, and laid out right, in its first frame.
 import type { Ask } from "@showby/protocol";
+import { drawsWaveform } from "./waveform.ts";
 
 export interface Shape {
   width: number;
@@ -21,7 +22,9 @@ export function warmPlan(
   fileUrl: (askId: number, index: number) => string,
 ): { url: string; how: Warming }[] {
   return ask.files.flatMap((file, index) =>
-    file.kind === "picture" || file.kind === "clip" || file.kind === "sound"
+    file.kind === "picture" ||
+    file.kind === "clip" ||
+    (file.kind === "sound" && drawsWaveform(file))
       ? [{ url: fileUrl(ask.id, index), how: file.kind }]
       : [],
   );
@@ -59,7 +62,7 @@ export function warmAhead(
   fileUrl: (askId: number, index: number) => string,
 ) {
   const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-  const plan = next && !saveData ? warmPlan(next, fileUrl) : [];
+  const plan = next && !document.hidden && !saveData ? warmPlan(next, fileUrl) : [];
   const keep = new Set(plan.map((item) => item.url));
   if (onScreen) for (const item of warmPlan(onScreen, fileUrl)) keep.add(item.url);
   for (const [url, release] of warming) {
@@ -75,6 +78,7 @@ function warm({ url, how }: { url: string; how: Warming }): () => void {
     case "picture": {
       // Held, and decoded, until it is let go: the stage's <img> finds it ready.
       let picture: HTMLImageElement | null = new Image();
+      picture.fetchPriority = "low";
       picture.src = url;
       picture
         .decode()
@@ -90,7 +94,7 @@ function warm({ url, how }: { url: string; how: Warming }): () => void {
     case "clip": {
       const clip = document.createElement("video");
       clip.muted = true;
-      clip.preload = "auto";
+      clip.preload = "metadata";
       const shaped = () => rememberShape(url, { width: clip.videoWidth, height: clip.videoHeight });
       clip.addEventListener("loadedmetadata", shaped, { once: true });
       clip.src = url;

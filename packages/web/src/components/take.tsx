@@ -131,6 +131,7 @@ export function FileView({
   index,
   transport,
   focused,
+  visible = true,
   onOpen,
   onDuration,
   onShape,
@@ -140,6 +141,7 @@ export function FileView({
   index: number;
   transport: Transport;
   focused: boolean;
+  visible?: boolean;
   onOpen?: () => void;
   onDuration?: (index: number, seconds: number) => void;
   onShape?: (index: number, width: number, height: number) => void;
@@ -159,11 +161,13 @@ export function FileView({
       focused={focused}
       fallback={
         <BuiltinViewer
+          key={url}
           ask={ask}
           file={file}
           url={url}
           playback={transport}
           focused={focused}
+          visible={visible}
           onOpen={onOpen}
           onDuration={onDuration ? (seconds) => onDuration(index, seconds) : undefined}
           onShape={onShape ? (width, height) => onShape(index, width, height) : undefined}

@@ -13,6 +13,7 @@ export interface ViewerProps {
   url: string;
   playback: Playback;
   focused: boolean;
+  visible: boolean;
   onOpen?: () => void;
   onDuration?: (seconds: number) => void;
   onShape?: (width: number, height: number) => void;
@@ -107,6 +108,7 @@ export function ClipViewer({
   url,
   playback,
   focused,
+  visible,
   onDuration,
   onShape,
   onStall,
@@ -121,7 +123,7 @@ export function ClipViewer({
       src={url}
       muted={!focused}
       playsInline
-      preload="auto"
+      preload={visible ? "auto" : "metadata"}
       {...stallHandlers(onStall)}
       onError={() => setFailed(true)}
       onLoadedMetadata={(event) =>
@@ -154,7 +156,15 @@ function readVar(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-export function SoundViewer({ file, url, playback, focused, onDuration, onStall }: ViewerProps) {
+export function SoundViewer({
+  file,
+  url,
+  playback,
+  focused,
+  visible,
+  onDuration,
+  onStall,
+}: ViewerProps) {
   const audio = useRef<HTMLAudioElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -165,11 +175,11 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
   // A long sound decodes to hundreds of MB of samples, enough to end a phone's tab.
   const [longSound, setLongSound] = useState<string>();
   const drawn = drawsWaveform(file) && longSound !== url;
+  const read = drawn && visible && wave === null;
 
   useEffect(() => {
-    if (!drawn || !audio.current) return;
+    if (!read || !audio.current) return;
     const stop = new AbortController();
-    setWave(null);
     void loadWaveform(url, audio.current, stop.signal).then(
       (samples) => {
         if (stop.signal.aborted) return;
@@ -181,11 +191,11 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
       },
     );
     return () => stop.abort();
-  }, [url, drawn]);
+  }, [url, read]);
 
   useEffect(() => {
     const element = canvas.current;
-    if (!element || !wave || size.width === 0) return;
+    if (!visible || !element || !wave || size.width === 0) return;
     const draw = () => {
       const ratio = devicePixelRatio || 1;
       const width = Math.round(size.width * ratio);
@@ -217,7 +227,7 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
     };
     draw();
     return playback.subscribe(draw);
-  }, [wave, size, playback]);
+  }, [wave, size, playback, visible]);
 
   const scrub = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const length = audio.current?.duration;
@@ -232,7 +242,7 @@ export function SoundViewer({ file, url, playback, focused, onDuration, onStall 
         ref={audio}
         src={url}
         muted={!focused}
-        preload="auto"
+        preload={visible ? "auto" : "metadata"}
         {...stallHandlers(onStall)}
         onError={() => setFailed(true)}
       />
@@ -305,6 +315,11 @@ const VIEWERS: Record<string, (props: ViewerProps) => React.ReactNode> = {
 };
 
 export function BuiltinViewer(props: ViewerProps) {
+  // Clocks join the transport from the start. Pages and pictures in other tabs
+  // wait for their first showing, then stay mounted across comparisons.
+  const [seen, setSeen] = useState(props.visible);
+  if (props.visible && !seen) setSeen(true);
+  if (!seen && (props.file.kind === "page" || props.file.kind === "picture")) return null;
   const Viewer = VIEWERS[props.file.kind] ?? FileViewer;
   return <Viewer {...props} />;
 }
