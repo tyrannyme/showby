@@ -36,7 +36,7 @@ export function relative(iso: string, now: number = Date.now()): string {
   if (abs < 45) return "just now";
   if (abs < 3600) return say(Math.round(abs / 60), "min");
   if (abs < 86400) return say(Math.round(abs / 3600), "h");
-  return new Date(then).toISOString().slice(0, 16).replace("T", " ");
+  return `${new Date(then).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 export function bytes(size: number): string {
