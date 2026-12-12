@@ -1,0 +1,28 @@
+[package]
+name = "showby-rs"
+version = "0.4.10"
+edition = "2024"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+ctrlc = { version = "3", features = ["termination"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+ring = "0.17"
+tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+unicode-normalization = "0.1"
+ureq = { version = "3.6", default-features = false, features = [
+  "rustls-no-provider",
+  "rustls-webpki-roots",
+] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

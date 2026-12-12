@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+<rect width="800" height="500" fill="#18181b"/>
+<rect x="40" y="40" width="720" height="320" rx="14" fill="#232326"/>
+<rect x="92" y="197.0" width="7" height="6.0" rx="3.5" fill="#a78bfa"/>
+<rect x="105" y="179.4" width="7" height="41.3" rx="3.5" fill="#a78bfa"/>
+<rect x="118" y="179.6" width="7" height="40.8" rx="3.5" fill="#a78bfa"/>
+<rect x="131" y="173.2" width="7" height="53.6" rx="3.5" fill="#a78bfa"/>
+<rect x="144" y="170.3" width="7" height="59.4" rx="3.5" fill="#a78bfa"/>
+<rect x="157" y="156.3" width="7" height="87.4" rx="3.5" fill="#a78bfa"/>
+<rect x="170" y="147.8" width="7" height="104.4" rx="3.5" fill="#a78bfa"/>
+<rect x="183" y="143.5" width="7" height="113.0" rx="3.5" fill="#a78bfa"/>
+<rect x="196" y="134.2" width="7" height="131.6" rx="3.5" fill="#a78bfa"/>
+<rect x="209" y="148.4" width="7" height="103.2" rx="3.5" fill="#a78bfa"/>
+<rect x="222" y="147.1" width="7" height="105.9" rx="3.5" fill="#a78bfa"/>
+<rect x="235" y="151.0" width="7" height="98.0" rx="3.5" fill="#a78bfa"/>
+<rect x="248" y="124.6" width="7" height="150.8" rx="3.5" fill="#a78bfa"/>
+<rect x="261" y="144.4" width="7" height="111.2" rx="3.5" fill="#a78bfa"/>
+<rect x="274" y="104.7" width="7" height="190.7" rx="3.5" fill="#a78bfa"/>
+<rect x="287" y="131.1" width="7" height="137.9" rx="3.5" fill="#a78bfa"/>
+<rect x="300" y="119.6" width="7" height="160.8" rx="3.5" fill="#a78bfa"/>
+<rect x="313" y="137.4" width="7" height="125.2" rx="3.5" fill="#a78bfa"/>
+<rect x="326" y="133.5" width="7" height="132.9" rx="3.5" fill="#a78bfa"/>
+<rect x="339" y="117.3" width="7" height="165.5" rx="3.5" fill="#a78bfa"/>
+<rect x="352" y="117.0" width="7" height="166.0" rx="3.5" fill="#a78bfa"/>
+<rect x="365" y="95.4" width="7" height="209.3" rx="3.5" fill="#a78bfa"/>
+<rect x="378" y="126.8" width="7" height="146.5" rx="3.5" fill="#a78bfa"/>
+<rect x="391" y="110.2" width="7" height="179.6" rx="3.5" fill="#a78bfa"/>
+<rect x="404" y="139.1" width="7" height="121.7" rx="3.5" fill="#a78bfa"/>
+<rect x="417" y="127.3" width="7" height="145.4" rx="3.5" fill="#a78bfa"/>
+<rect x="430" y="133.1" width="7" height="133.7" rx="3.5" fill="#a78bfa"/>
+<rect x="443" y="98.6" width="7" height="202.8" rx="3.5" fill="#a78bfa"/>
+<rect x="456" y="119.1" width="7" height="161.8" rx="3.5" fill="#a78bfa"/>
+<rect x="469" y="107.4" width="7" height="185.2" rx="3.5" fill="#a78bfa"/>
+<rect x="482" y="124.3" width="7" height="151.4" rx="3.5" fill="#a78bfa"/>
+<rect x="495" y="138.6" width="7" height="122.9" rx="3.5" fill="#a78bfa"/>
+<rect x="508" y="135.7" width="7" height="128.7" rx="3.5" fill="#a78bfa"/>
+<rect x="521" y="134.6" width="7" height="130.9" rx="3.5" fill="#a78bfa"/>
+<rect x="534" y="111.8" width="7" height="176.3" rx="3.5" fill="#a78bfa"/>
+<rect x="547" y="142.7" width="7" height="114.6" rx="3.5" fill="#a78bfa"/>
+<rect x="560" y="118.1" width="7" height="163.8" rx="3.5" fill="#a78bfa"/>
+<rect x="573" y="153.1" width="7" height="93.8" rx="3.5" fill="#a78bfa"/>
+<rect x="586" y="150.9" width="7" height="98.3" rx="3.5" fill="#a78bfa"/>
+<rect x="599" y="156.8" width="7" height="86.4" rx="3.5" fill="#a78bfa"/>
+<rect x="612" y="144.3" width="7" height="111.4" rx="3.5" fill="#a78bfa"/>
+<rect x="625" y="151.3" width="7" height="97.5" rx="3.5" fill="#a78bfa"/>
+<rect x="638" y="149.9" width="7" height="100.3" rx="3.5" fill="#a78bfa"/>
+<rect x="651" y="158.2" width="7" height="83.6" rx="3.5" fill="#a78bfa"/>
+<rect x="664" y="170.9" width="7" height="58.3" rx="3.5" fill="#a78bfa"/>
+<rect x="677" y="179.7" width="7" height="40.6" rx="3.5" fill="#a78bfa"/>
+<rect x="690" y="187.2" width="7" height="25.7" rx="3.5" fill="#a78bfa"/>
+<rect x="703" y="197.0" width="7" height="6.0" rx="3.5" fill="#a78bfa"/>
+<rect x="40" y="398" width="10" height="56" rx="3" fill="#a78bfa"/>
+<text x="68" y="424" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="30" font-weight="600" fill="#f4f4f5">A sound</text>
+<text x="68" y="452" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="19" fill="#a1a1aa">a voice line, a mix, a jingle: judged by ear</text>
+</svg>

@@ -1,0 +1,125 @@
+# Showby CLI parity
+
+Showby 0.4.10 at `0f4075e`, including the CLI fixes in `0127846`. The prototype implements 22 of 31 top-level commands. This prototype builds separately. Nothing installs it or changes the current CLI. Checked items are implemented. Open items are outstanding, including the qualifications below. Help describes the reference CLI, so check this list before using a command.
+
+## Commands and output
+
+All human output ends with a newline. JSON is two-space indented, in insertion order, with a final newline. Diagnostics go to stderr even with `--json`. No generic JSON error envelope. Repeated options are marked with `…`.
+
+- [x] No arguments prints program help on stdout with exit 1. `help [COMMAND]`, `--help`, `-h`, `COMMAND --help`, `COMMAND -h` print help with exit 0. `--version`, `-v` print the version. Unknown commands and option errors print usage hints. Supports interleaved operands, `--key=value` and `--`.
+- [x] `ask QUESTION [FILE…] [--project P] [--lane L] [--thing T] [--after ID] [--choice LABEL]… [--options] [--label LABEL]… [--note TEXT] [--wake COMMAND] [--wait] [--json]` prints state, lane, choices, replacements and wake path, or AskResult plus uploaded names, optional wake.file and optional letters. Advice, upload progress, warnings, daily icon hint and background start go to stderr.
+- [x] `fyi LINE [FILE…] [--project P] [--lane L] [--thing T] [--after ID] [--label LABEL]… [--json]` prints fyi state and lane or the submission JSON. Refuses over 280 UTF-16 code units. Withdraws an accidental ask on old servers.
+- [x] `try [--project P] [--lane L] [--wait] [--json]` adds three SVGs and instructions or submission JSON plus page URL and optional letters.
+- [x] `answers [--project P] [--lane L] [--peek] [--json]` prints unread letters separated by blank lines or an empty notice. JSON wraps letters with a summary per letter. Prints before ack, skips ack with peek.
+- [x] `wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]` prints and acks letters, follows replacements, warns on stderr, times out with empty JSON letters if requested. An ask-only token uses the supplied or inferred lane.
+- [x] `waker --once` prints ran and failed counts. Diagnostics and outcomes go to stderr. Commands inherit stdout and stderr. No ack.
+- [x] `waker` follows waiting wakes. Logs directory, live feed, failures, retries and outcomes on stderr.
+- [x] `status [--project P] [--lane L] [--json]` prints open and held asks plus unseen fyi count or project, lane, asks and unseenFyis. Scope refusal includes unread count.
+- [x] `show ID [--json]` prints AskDetail as JSON or state, lane, question or line, thing, note, choices, files, links, return, verdict, takes, history and files hint as applicable.
+- [x] `files ID [--out DIR] [--force] [--json]` prints count and labelled paths or ask, dir and files with index, path, blob and kind. Saves original bytes.
+- [x] `withdraw ID` prints kind, id and lane.
+- [x] `held [--json]` prints patterns if readable and held rows or optional heldLanes and asks.
+- [x] `release ID [--question TEXT]` prints released state.
+- [x] `return ID --reason TEXT` prints returned id and lane.
+- [x] ID commands show, files, withdraw, release and return also accept and ignore `--project P` and `--lane L`.
+- [x] `projects [--json]` prints project counts, focus, pause, icon state and an icon hint or a projects array under projects.
+- [x] `project icon [FILE] [--project P] [--person] [--clear] [--json]` prints set or removal confirmation or project and optional icon.
+- [x] `pause PROJECT`, `resume PROJECT`, `focus PROJECT`, `focus --off` print the effect on the queue and any lifted focus.
+- [x] `hold PATTERN`, `unhold PATTERN` print the held lane pattern and effect.
+- [x] `settings [--json]` prints aligned values or Settings. `settings set KEY VALUE` prints new and old values even with `--json`. Keys are windowSeconds, laneLimit, notNowMinutes, price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown.
+- [ ] `notify [--json]` prints settings, devices and presence or notification fields, devices and looking. `notify on|off`, `notify held on|off`, `notify gap MINUTES` print confirmation. `notify test` prints delivery counts. `notify log [--json]` prints dated outcomes or entries. A test that reaches no device exits 1. Changes and test ignore `--json`.
+- [x] `login URL [--token T]` prints saved path and connection, scopes and limits. Check failures warn on stderr after saving.
+- [ ] `signin [--label NAME] [--scope S]… [--admin] [--no-qr] [--json]` prints pairing URL, code, ANSI half-block QR, expiry, scopes and limits plus replacement warning on stderr, or pairing JSON.
+- [ ] `devices [--json]` lists sessions and passkeys as rows or JSON. `devices revoke ID` and `devices remove-passkey ID` report ended access and plugins disabled.
+- [ ] `token new NAME --scope S… [--project PATTERN] [--lane PATTERN] [--json]` prints the secret on stdout and notice on stderr or token and secret JSON. Warns for broader scopes. `token list [--json]` prints rows or tokens. `token revoke ID` reports revocation, descendants and disabled plugins.
+- [ ] `plugin add DIR [--enable] [--json]`, `plugin list [--json]`, `plugin enable|disable|remove ID` print installation, list, state or removal, or plugin JSON for add and plugins for list. All verbs parse both flags.
+- [ ] `theme tokens [--json]`, `theme new ID --scheme dark|light [--name NAME] [FILE|-] [--out FILE|-]`, `theme check|add FILE [--scheme S]`, `theme use ID`, `theme list`, `theme show ID`, `theme preview ID|FILE [--scheme S] [--out FILE|-]`, `theme remove ID`. All parse scheme, name, out and json. Tokens, add, list and show support JSON. Human output includes values, warnings and confirmations. New writes JSON and preview writes HTML, with - for stdout.
+- [ ] `backdrop set [FILE] [--scheme dark|light|both] [--fit cover|contain] [--anchor A] [--pixels crisp|smooth|auto] [--scrim 0..1] [--json]`, `backdrop show [--json]`, `backdrop clear [--scheme S] [--json]` print picture details, words or confirmations, or EmptyPage JSON. All parse the set flags. Low scrim warns on stderr.
+- [ ] `open` launches the browser and prints the URL.
+- [ ] `serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]` prints listening URL, remote binding warning and waker logs. Embedded host, page, SQLite, push and automatic server start are out of scope.
+
+## Environment, storage and exit codes
+
+- [x] `SHOWBY_HOME` overrides the data directory. Otherwise use `HOME`, `USERPROFILE` or system home. Linux uses `$XDG_DATA_HOME/showby` or ~/.local/share/showby, macOS ~/Library/Application Support/showby, Windows %LOCALAPPDATA%/showby or ~/AppData/Local/showby.
+- [x] `SHOWBY_URL` overrides login.json then http://127.0.0.1:4747. `SHOWBY_TOKEN` overrides the matching saved token. login.json stores url and optional token with Unix mode 0600. Ignore unreadable logins. Tokenless HTTP localhost and 127.0.0.1 use a me probe. `SHOWBY_VERSION` is a Bun compile-time define. The prototype reads the version from Cargo.toml.
+- [x] `SHOWBY_PROJECT` and `SHOWBY_LANE` follow flags and precede Git detection. Read .git, HEAD and commondir, including worktrees, detached heads and the reftable git fallback via PATH. Fall back to folder and main.
+- [x] icon-hints.json maps server and project to UTC timestamps. try/{picture,clip,sound}.svg holds samples. files/ID/ holds downloads.
+- [x] `wakes/<first 12 hex of SHA-256 of server>-ID.json` stores command, cwd, identity, timestamp and optional agent token, mode 0600. wakes/waker.lock, running/PID~KEY.json, done/, failed/, dropped/ and waker.log track claims, outcomes and background runs. Read pre-project lanes. Strip tokens from finished files.
+- [x] Wake children inherit the environment plus `SHOWBY_ASK`, `SHOWBY_PROJECT`, `SHOWBY_LANE`, `SHOWBY_URL`, compact JSON `SHOWBY_LETTER` and the wake's `SHOWBY_TOKEN` if present. Unix sh from PATH, Windows `ComSpec` or cmd.exe. Detached waker starts in state directory without agent token.
+- [ ] Host only uses `SHOWBY_PERSON_TOKEN`, `SHOWBY_ORIGIN`, `SHOWBY_PUSH_CONTACT`, `SHOWBY_PUSH_TEST_TARGET`, `SHOWBY_TEST_BEAT_SECONDS` and `SHOWBY_TEST_IDLE_SECONDS`. serve.log records automatic startup. data/ or --data holds showby.lock, showby.db, -wal, -shm and `blobs/<prefix>/<hash>`.
+- [ ] Plugin input is DIR/showby.json plus non-hidden files. Theme inputs are JSON or CSS :root properties. Default outputs are ID.json and ID-preview.html. Queue settings live on the server.
+- [x] 0 means success, including a saved login with a failed check and a wake scheduled to retry. 1 means usage, no arguments, IO, transport, invalid, not_found, internal, unreachable, a failed inbox check or exhausted retries in `waker --once`. 2 means refusal (lane_full, conflict, superseded, forbidden, unauthorized, missing_blob, closed), impossible waits and local refusals. 3 means wait timeout.
+
+## Reproduce the comparison
+
+Use the checkout's installed Bun workspace dependencies. From this directory run
+
+```sh
+cargo build --release --locked
+bun parity.ts
+bun bench.ts /path/to/compiled/showby-linux-x64
+bun bench.ts /path/to/compiled/showby-linux-x64 --cold
+```
+
+The Rust executable is `target/release/showby-rs`. For a manual trial, use a separate temporary `SHOWBY_HOME`, an explicit loopback `SHOWBY_URL` and a running test server. The prototype uses the existing login and wake formats and would otherwise see real state. The test scripts set their own temporary homes and loopback URLs. `bun snapshots.ts` refreshes the package version, static help, sample SVGs and common extension mappings from the local CLI. After a version change, run `cargo build --release` once to update Cargo.lock. Building or running the Rust executable needs no Bun runtime.
+
+On Linux x86-64, 152 comparisons passed against the TypeScript CLI at both `0127846` (0.4.9) and `0f4075e` (0.4.10), plus two Rust-only checks below. `parity.ts` starts one ephemeral server on 127.0.0.1. Each subprocess gets the same working directory, fresh state, a fixed-clock core with in-memory SQLite, temporary blob storage and fake credentials. Fixtures supply specific answer, refusal, multipart, retry, timeout and replacement sequences. It compares stdout, stderr, exit code, method, path including query, Authorization, Content-Type, JSON body bytes and SHA-256 of uploaded bytes. Generated transport headers are excluded. For continuous wakers only, compare distinct requests because open, sequence and scan events can coalesce. It also checks saved files, wake records, shell output, credential rotation, token removal, cross-runtime lock contention and graceful shutdown.
+
+### Behavior from 0127846
+
+- [x] `ask --wait` and `try --wait` follow replacements and exit 2 for a withdrawal or an already-read letter. Both preserve the submission in JSON. This matches fixed TS.
+- [x] FYI rollback checks the withdrawn id and state. Both the success and recovery messages include the created id. This matches fixed TS.
+- [x] Downloads reserve NFC-normalized, lower-case names, skip identical bytes and create new files exclusively, including in the default directory. Both collision messages and files help match the reference. This matches fixed TS.
+- [x] Status walks every page with `before`, counts unseen fyis and lists unanswered asks oldest first. This matches fixed TS.
+- [x] Waker ownership includes waiting, running, completed and failed commands, including intermediate replacements. Retries retain their letter. A changed saved login refreshes connections and watch checks. This matches fixed TS.
+- [x] A failed inbox check or an exhausted retry budget makes `waker --once` exit 1. The count and updated help are included. This matches fixed TS.
+
+### Protocol and remaining gaps
+
+- [x] Bearer-authenticated POST /api/OPERATION, empty requests for no-argument operations, JSON otherwise. Error bodies use code, message, replacedBy and hint. A rejected token identifies the source without printing its value.
+- [x] Stream a SHA-256 pass, HEAD each blob, PUT missing bytes as application/octet-stream. Over 32 MiB, HEAD and PUT individual 32 MiB parts with `?part`, then POST ordered hashes to `/join`. Retry once on missing_blob. Report progress from 64 MiB. GET /api/files/ID/INDEX streams the original bytes.
+- [x] Inbox waits hold up to 55 seconds, with a shared deadline. Letters include choice, none, text, custom or reviewer return summaries and optional notes. Flush before ack. Wakes never ack.
+- [x] Waker checks new files every second, listens on /api/live, checks on sequence messages and every five minutes, falls back to 25-second inbox polls and backs off on connection failure. Failed commands retry after 5, 10, 20 and 40 seconds. A lock holder recovers abandoned claims before starting work.
+- [ ] The local host and auto-start are omitted. A tokenless loopback connection failure reports the connection error. There is no embedded database or page.
+- [ ] Only Linux x86-64 was exercised. Verify Windows and macOS shell quoting, locks, permissions, paths and detached startup. The Unix lock intentionally overlaps SQLite's byte-range lock. No SQLite dependency is needed.
+- [ ] HTTPS and WSS are built in, but the harness exercises plain loopback HTTP and WS only. The prototype disables redirects and environment proxies. DNS, TLS and unusual filesystem errors may have different wording. JSON replies have a 64 MiB cap.
+- [ ] Check uncommon MIME extensions beyond assets/mime.txt, unusual JavaScript numeric encodings, non-UTF-8 arguments and malformed responses. The prototype uses ordered JSON values instead of a generated schema.
+- [ ] Long-running waker scheduling still needs stress testing. Cleanup and initial reads are synchronous. Slow servers can delay other lanes or shutdown. The harness runs the foreground waker and holds the shared lock for submission tests. A separate Linux smoke test verified that an ask started a detached waker, the command ran in the original directory with the correct token, and neither the worker environment nor the completed record retained the token.
+
+Two apparent reference defects are deliberately excluded from matching. The CLI checks for help even after the end-of-options marker, so `ask --choice Yes -- --help` prints help. Rust treats the final word as the question. Also, when a manually launched waker has SHOWBY_TOKEN without SHOWBY_URL, the reference token resolver will return that token even for another server in a stored wake. Rust restricts the environment token to the resolved server and avoids handing it to a wake for another server. Both cases have separate prototype checks. The existing CLI is unchanged.
+
+## Dependency choices
+
+All direct dependencies except unicode-normalization were available in the local Cargo registry. No global tools or system packages were installed.
+
+- `serde_json` preserves server field order for pretty output and compact request and letter JSON. Float round-tripping avoids changing media durations.
+- `ureq` provides synchronous HTTP, streaming response bodies and connection reuse without an async runtime.
+- `tungstenite` handles WebSocket handshakes, frames and control messages for the live waker.
+- `rustls` selects a single TLS provider for both clients with bundled WebPKI roots. Using ring saved about 0.7 MiB over the default provider in a trial build. Its provider entry point is deprecated for lack of post-quantum support, a tradeoff to revisit before release.
+- `ring` reuses the TLS implementation's SHA-256 for files, parts and wake keys.
+- `chrono` with only std parses and writes UTC timestamps at millisecond precision, without time-zone data.
+- `ctrlc` handles termination and interrupt signals so active wake commands can finish.
+- `rustix` on Unix supplies fcntl locks and setsid for detached workers.
+- `unicode-normalization` supplies NFC matching for names such as composed and decomposed accented file names.
+
+## Measurements
+
+Linux x86-64, Bun 1.4.1 and Rust 1.100.0. The Bun build ran in a temporary copy of apps/cli at `0f4075e` using its own build script with 24 built page files. Rust used the locked release profile. Bun includes the server and web app. Rust implements the client subset above.
+
+| Binary |      Bytes |   MiB |
+| ------ | ---------: | ----: |
+| Bun    | 82,925,024 | 79.08 |
+| Rust   |  2,257,488 |  2.15 |
+
+| Command          | Executable cache | Bun median / p95 (ms) | Rust median / p95 (ms) |
+| ---------------- | ---------------- | --------------------: | ---------------------: |
+| `--version`      | Cold             |     117.355 / 133.100 |          2.138 / 2.668 |
+| `answers --peek` | Cold             |     123.417 / 139.325 |          2.758 / 3.536 |
+| `--version`      | Warm             |       79.817 / 92.715 |          0.851 / 1.229 |
+| `answers --peek` | Warm             |       77.438 / 93.834 |          1.259 / 1.674 |
+
+The timer covers spawn through exit and pipe collection. Each sample uses a fresh process and identical arguments and output. The inbox fixture answers immediately on loopback. After three warm-up pairs the script alternates order for 25 cold or 101 warm runs per binary per command. Cold runs use Linux sync, dd with iflag=nocache and fincore on private executable copies only. Each executable must have zero resident bytes before timing. Shared libraries, the server and device caches stay warm. Timings are machine-specific.
+
+## Estimate
+
+Allow about 4–7 engineering days for the eight remaining client commands, including pairing QR output, theme checks and preview generation, plus 2–4 days for cross-platform verification and hardening. A native embedded server and web packaging are a separate multi-week project. The prototype can continue to use an already-running Showby server.

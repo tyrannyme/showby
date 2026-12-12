@@ -1,0 +1,172 @@
+use crate::{Args, Exit, Result, Value, api::Client, args::numeric, json, list, output, text};
+
+const KEYS: [&str; 8] = [
+    "windowSeconds",
+    "laneLimit",
+    "notNowMinutes",
+    "price.clipExtra",
+    "price.soundExtra",
+    "price.picture",
+    "price.page",
+    "price.unknown",
+];
+
+fn admin(cmd: &str, err: Exit) -> Exit {
+    if err.kind != "forbidden" {
+        return err;
+    }
+    Exit::refused(format!(
+        "showby {cmd} changes the settings, so it needs a token with the \"admin\" scope, such as the person's token."
+    ))
+}
+
+fn hold(cmd: &str, args: &Args) -> Result {
+    let pattern = args.first().trim();
+    if pattern.is_empty() {
+        return Err(Exit::error(format!(
+            "showby {cmd} needs a pattern of <project>/<lane>, such as: showby {cmd} \"intern/*\" for every lane of the project intern"
+        )));
+    }
+    if cmd == "hold" && !pattern.contains('/') && !pattern.chars().all(|c| c == '*') {
+        return Err(Exit::error(format!(
+            "\"{pattern}\" has no \"/\", so it would match no lane: patterns are matched against <project>/<lane>. To hold every lane of a project, run: showby hold \"{pattern}/*\""
+        )));
+    }
+    let client = Client::connect()?;
+    let settings = client.empty("getSettings").map_err(|e| admin(cmd, e))?;
+    let mut held = list(&settings["heldLanes"])
+        .iter()
+        .map(text)
+        .collect::<Vec<_>>();
+    if cmd == "hold" {
+        if held.contains(&pattern) {
+            println!("lanes matching \"{pattern}\" are already held for a second look");
+            return Ok(());
+        }
+        held.push(pattern);
+    } else {
+        if !held.contains(&pattern) {
+            let names = if held.is_empty() {
+                "none".into()
+            } else {
+                held.iter()
+                    .map(|p| format!("\"{p}\""))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            return Err(Exit::error(format!(
+                "\"{pattern}\" is not a held lane pattern. Held now: {names}."
+            )));
+        }
+        held.retain(|&p| p != pattern);
+    }
+    client
+        .post("putSettings", json!({"heldLanes":held}))
+        .map_err(|e| admin(cmd, e))?;
+    if cmd == "hold" {
+        println!(
+            "holding lanes matching \"{pattern}\": their new asks wait for a second look in \"showby held\""
+        );
+    } else {
+        println!(
+            "no longer holding lanes matching \"{pattern}\"; asks already held stay held until released or returned"
+        );
+    }
+    Ok(())
+}
+
+fn value(s: &Value, key: &str) -> String {
+    let v = key.split('.').fold(s, |v, k| &v[k]);
+    if let Some(a) = v.as_array() {
+        if a.is_empty() {
+            "(none)".into()
+        } else {
+            a.iter().map(text).collect::<Vec<_>>().join(", ")
+        }
+    } else if let Some(s) = v.as_str() {
+        s.into()
+    } else {
+        v.to_string()
+    }
+}
+
+pub fn run(cmd: &str, args: &Args) -> Result {
+    if cmd != "settings" {
+        return hold(cmd, args);
+    }
+    if args.words.is_empty() {
+        let s = Client::connect()?.empty("getSettings")?;
+        if args.has("json") {
+            return output(&s);
+        }
+        for key in KEYS.into_iter().chain([
+            "heldLanes",
+            "theme.follow",
+            "theme.light",
+            "theme.dark",
+            "notify.enabled",
+            "notify.minGapMinutes",
+        ]) {
+            println!("{key:20}  {}", value(&s, key));
+        }
+        return Ok(());
+    }
+    if args.first() != "set" || args.words.len() != 3 || args.words[1].is_empty() {
+        return Err(Exit::error(
+            "showby settings takes nothing, or \"set <key> <value>\", such as: showby settings set windowSeconds 900",
+        ));
+    }
+    let key = args.words[1].as_str();
+    let raw = &args.words[2];
+    if !KEYS.contains(&key) {
+        return Err(Exit::error(format!(
+            "\"{key}\" is not a setting this command changes. Use one of: {}. Hold lanes with showby hold, and choose a theme with showby theme use.",
+            KEYS.join(", ")
+        )));
+    }
+    let price = key.strip_prefix("price.");
+    let n = numeric(raw)
+        .filter(|&n| {
+            !raw.trim().is_empty()
+                && n >= 0.
+                && (price.is_some() || n > 0.)
+                && (key != "laneLimit" || (n.fract() == 0. && n <= 9_007_199_254_740_991.))
+                && (key != "notNowMinutes" || n <= 525600.)
+        })
+        .ok_or_else(|| {
+            let kind = if key == "laneLimit" {
+                "a whole number"
+            } else {
+                "a number"
+            };
+            let range = if price.is_some() {
+                "of 0 or more"
+            } else {
+                "above 0"
+            };
+            Exit::error(format!("{key} takes {kind} {range}; got \"{raw}\"."))
+        })?;
+    let number = if n.fract() == 0. && n < i64::MAX as f64 {
+        json!(n as i64)
+    } else {
+        json!(n)
+    };
+    let patch = if let Some(sub) = price {
+        json!({"price":{(sub):number}})
+    } else {
+        json!({(key):number})
+    };
+    let client = Client::connect()?;
+    let current = client
+        .empty("getSettings")
+        .map_err(|e| admin("settings set", e))?;
+    let saved = client
+        .post("putSettings", patch)
+        .map_err(|e| admin("settings set", e))?;
+    println!(
+        "{key} is now {} (it was {})",
+        value(&saved, key),
+        value(&current, key)
+    );
+    Ok(())
+}

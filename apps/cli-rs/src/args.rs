@@ -1,0 +1,172 @@
+use crate::{Exit, Result};
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub struct Args {
+    pub words: Vec<String>,
+    flags: HashMap<String, Vec<String>>,
+}
+
+impl Args {
+    pub fn has(&self, key: &str) -> bool {
+        self.flags.contains_key(key)
+    }
+    pub fn all(&self, key: &str) -> &[String] {
+        self.flags.get(key).map(Vec::as_slice).unwrap_or_default()
+    }
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.all(key).last().map(String::as_str)
+    }
+    pub fn first(&self) -> &str {
+        self.words.first().map_or("", String::as_str)
+    }
+
+    pub fn id(&self, cmd: &str) -> Result<i64> {
+        integer(self.first())
+            .filter(|&n| n >= 0 && !self.first().is_empty())
+            .ok_or_else(|| {
+                Exit::error(format!(
+                    r#""showby {cmd}" needs an ask id, such as "showby {cmd} 12"."#
+                ))
+            })
+    }
+
+    pub fn optional_id(&self, key: &str, what: &str) -> Result<Option<i64>> {
+        self.get(key)
+            .map(|s| {
+                integer(s).ok_or_else(|| {
+                    Exit::error(format!(r#"--{key} takes {what}, such as 12; got "{s}"."#))
+                })
+            })
+            .transpose()
+    }
+
+    pub fn parse(cmd: &str, argv: &[String]) -> Result<Self> {
+        let (strings, switches) = match cmd {
+            "ask" => (
+                "project lane thing after choice label note wake",
+                "options wait json",
+            ),
+            "fyi" => ("project lane thing after label", "json"),
+            "try" => ("project lane", "wait json"),
+            "answers" => ("project lane", "peek json"),
+            "wait" => ("project lane ask timeout", "json"),
+            "status" | "show" => ("project lane", "json"),
+            "withdraw" => ("project lane", ""),
+            "release" => ("project lane question", ""),
+            "return" => ("project lane reason", ""),
+            "files" => ("project lane out", "force json"),
+            "login" => ("token", ""),
+            "waker" => ("", "once"),
+            "held" | "projects" | "settings" => ("", "json"),
+            "project" => ("project", "person clear json"),
+            "pause" | "resume" | "hold" | "unhold" => ("", ""),
+            "focus" => ("", "off"),
+            _ => {
+                return Err(Exit::error(format!(
+                    "showby {cmd} is not implemented in the Rust prototype."
+                )));
+            }
+        };
+        let mut args = Self::default();
+        let mut iter = argv.iter();
+        let problem = |message: String| {
+            Exit::error(format!(
+                "{message}\nRun \"showby {cmd} --help\" to see its options."
+            ))
+        };
+        while let Some(arg) = iter.next() {
+            if arg == "--" {
+                args.words.extend(iter.cloned());
+                break;
+            }
+            if !arg.starts_with('-') || arg == "-" {
+                args.words.push(arg.clone());
+                continue;
+            }
+            let Some(option) = arg.strip_prefix("--") else {
+                return Err(unknown(cmd, arg));
+            };
+            let (key, inline) = option
+                .split_once('=')
+                .map_or((option, None), |(k, v)| (k, Some(v)));
+            let value = if switches.split_whitespace().any(|k| k == key) {
+                if inline.is_some() {
+                    return Err(problem(format!(
+                        "Option '--{key}' does not take an argument"
+                    )));
+                }
+                ""
+            } else if strings.split_whitespace().any(|k| k == key) {
+                if let Some(value) = inline {
+                    value
+                } else {
+                    let value = iter.next().ok_or_else(|| {
+                        problem(format!("Option '--{key} <value>' argument missing"))
+                    })?;
+                    if value.starts_with('-') && value != "-" {
+                        return Err(problem(format!(
+                            "Option '--{key}' argument is ambiguous.\nDid you forget to specify the option argument for '--{key}'?\nTo specify an option argument starting with a dash use '--{key}=-XYZ'."
+                        )));
+                    }
+                    value
+                }
+            } else {
+                return Err(unknown(cmd, arg));
+            };
+            args.flags.entry(key.into()).or_default().push(value.into());
+        }
+        Ok(args)
+    }
+}
+
+pub fn numeric(s: &str) -> Option<f64> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Some(0.0);
+    }
+    for (prefix, base) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        if let Some(digits) = s.to_ascii_lowercase().strip_prefix(prefix) {
+            return u64::from_str_radix(digits, base).ok().map(|n| n as f64);
+        }
+    }
+    s.parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+fn integer(s: &str) -> Option<i64> {
+    numeric(s)
+        .filter(|n| n.fract() == 0.0 && n.abs() < i64::MAX as f64)
+        .map(|n| n as i64)
+}
+
+fn unknown(cmd: &str, arg: &str) -> Exit {
+    let q = serde_json::Value::from(arg);
+    let files = if matches!(cmd, "ask" | "fyi") {
+        " <files…>"
+    } else {
+        ""
+    };
+    let option = arg
+        .strip_prefix("--")
+        .unwrap_or(&arg[1..])
+        .split('=')
+        .next()
+        .unwrap();
+    if option.starts_with(|c: char| c.is_ascii_alphabetic())
+        && option
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    {
+        return Exit::error(format!(
+            "{q} is not an option of showby {cmd}. Run \"showby {cmd} --help\" to see its options.\nIf it is meant as text, put it after --, as in: showby {cmd} -- {q}{files}"
+        ));
+    }
+    let what = match cmd {
+        "ask" => "A question",
+        "fyi" => "A line",
+        _ => "Text",
+    };
+    Exit::error(format!(
+        "{what} that starts with \"-\" reads as an option. Put it after --, with any options before the --, as in: showby {cmd} -- {q}{files}"
+    ))
+}

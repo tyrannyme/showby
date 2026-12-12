@@ -1,0 +1,393 @@
+use crate::{
+    Args, Exit, Result, Value, api::Client, ask, config, count, json, letters, list, output, pair,
+    text,
+};
+use std::{
+    collections::HashSet,
+    fs::{self, File},
+    io,
+};
+use unicode_normalization::UnicodeNormalization;
+
+pub fn state(a: &Value) -> String {
+    let id = &a["id"];
+    let state = text(&a["state"]);
+    if a["kind"] == "fyi" {
+        return match state {
+            "unseen" => format!("fyi {id} is posted; the person has not seen it yet"),
+            "seen" => format!("fyi {id} was seen by the person"),
+            _ => format!("fyi {id} is {state}"),
+        };
+    }
+    if state == "held" {
+        return format!("ask {id} is held for a second look before the person sees it");
+    }
+    let mut line = format!("ask {id} is {state}");
+    let place = match text(&a["place"]) {
+        "" => return line,
+        "window" => "in front of the person now".into(),
+        "queued" => "waiting for room in the window".into(),
+        "snoozed" => format!(
+            "put back until {}",
+            a["snoozedUntil"].as_str().unwrap_or("later")
+        ),
+        "paused" => format!(
+            "waiting while project {} is paused or another project has the focus",
+            text(&a["project"])
+        ),
+        other => other.to_owned(),
+    };
+    line.push_str(&format!(", {place}"));
+    line
+}
+
+pub fn labels(a: &Value) -> String {
+    list(&a["choices"])
+        .iter()
+        .map(|c| c["label"].to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn status(args: &Args) -> Result {
+    let at = config::location(args)?;
+    let name = pair(&at);
+    let client = Client::connect()?;
+    let mut query = at.clone();
+    query["limit"] = json!(200);
+    let mut waiting = vec![];
+    let mut unseen = 0;
+    loop {
+        let page = match client.post("listAsks", query.clone()) {
+            Err(err)
+                if err.kind == "forbidden"
+                    && err.message.contains("watch")
+                    && query["before"].is_null() =>
+            {
+                let n = list(&client.post("inbox", at)?["letters"]).len();
+                let unread = if n == 0 {
+                    String::new()
+                } else {
+                    format!(
+                        "\n{} for lane {name} not read yet; showby answers prints {}.",
+                        count(n, "answer"),
+                        if n == 1 { "it" } else { "them" }
+                    )
+                };
+                return Err(Exit::refused(format!(
+                    "This token may ask and read answers, but showby status also needs the \"watch\" scope to list asks.{unread}\nTo use showby status, ask for a token made with --scope ask --scope watch."
+                )));
+            }
+            other => other?,
+        };
+        for a in list(&page["asks"]) {
+            match text(&a["state"]) {
+                "held" | "open" => waiting.push(a.clone()),
+                "unseen" => unseen += 1,
+                _ => (),
+            }
+        }
+        let Some(next) = page["next"].as_i64().filter(|&id| id > 0) else {
+            break;
+        };
+        if query["before"].as_i64().is_some_and(|old| old <= next) {
+            return Err(Exit::error("Showby repeated a page of asks."));
+        }
+        query["before"] = json!(next);
+    }
+    waiting.reverse();
+    if args.has("json") {
+        let mut summary = at;
+        summary["asks"] = Value::Array(waiting);
+        summary["unseenFyis"] = json!(unseen);
+        return output(&summary);
+    }
+    if waiting.is_empty() {
+        println!("no unanswered asks in lane {name}");
+    } else {
+        println!(
+            "lane {name} has {}:",
+            count(waiting.len(), "unanswered ask")
+        );
+        for a in waiting {
+            println!("  {}: {}", state(&a), text(&a["question"]));
+        }
+    }
+    if unseen > 0 {
+        println!("{} not seen by the person yet", count(unseen, "fyi"));
+    }
+    Ok(())
+}
+
+fn prefix(file: &Value) -> String {
+    let label = text(&file["label"]);
+    if label.is_empty() {
+        String::new()
+    } else {
+        format!("{label}: ")
+    }
+}
+
+fn show(detail: &Value) {
+    let a = &detail["ask"];
+    let title = if a["kind"] == "fyi" {
+        "line"
+    } else {
+        "question"
+    };
+    println!(
+        "{}\n  lane: {}\n  {title}: {}",
+        state(a),
+        pair(a),
+        text(&a["question"])
+    );
+    for key in ["thing", "note"] {
+        if !text(&a[key]).is_empty() {
+            println!("  {key}: {}", text(&a[key]));
+        }
+    }
+    if !list(&a["choices"]).is_empty() {
+        println!("  choices: {}", labels(a));
+    }
+    for f in list(&a["files"]) {
+        println!(
+            "  file {}: {}{} ({}, {}s)",
+            f["index"],
+            prefix(f),
+            text(&f["name"]),
+            text(&f["kind"]),
+            f["price"]
+        );
+    }
+    for (key, label) in [("replaces", "replaces"), ("replacedBy", "replaced by")] {
+        if !a[key].is_null() {
+            println!("  {label}: ask {}", a[key]);
+        }
+    }
+    if let Some(reason) = a["returnReason"].as_str() {
+        println!("  returned: {reason}");
+    }
+    if let Some(answer) = a["verdict"].get("answer") {
+        let label = &a["choices"][answer["choice"].as_u64().unwrap_or(0) as usize]["label"];
+        println!("  verdict: {}", letters::verdict(answer, label));
+    }
+    let takes = list(&detail["takes"]);
+    if takes.len() > 1 {
+        println!(
+            "  takes: {}",
+            takes
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join(" → ")
+        );
+    }
+    println!("  history:");
+    for entry in list(&detail["history"]) {
+        println!("    {}  {}", text(&entry["at"]), text(&entry["type"]));
+    }
+    if !list(&a["files"]).is_empty() {
+        println!("  to open the exact files sent: showby files {}", a["id"]);
+    }
+}
+
+fn names(files: &[Value]) -> Vec<String> {
+    let mut safe: Vec<String> = files
+        .iter()
+        .map(|file| {
+            let s = text(&file["name"]).replace(['/', '\\'], "_");
+            if s.is_empty() {
+                "file".into()
+            } else if s.starts_with('.') {
+                format!("_{}", s.trim_start_matches('.'))
+            } else {
+                s
+            }
+        })
+        .collect();
+    let key = |s: &str| s.nfc().collect::<String>().to_lowercase();
+    let mut used = HashSet::new();
+    let mut duplicates = HashSet::new();
+    for name in &safe {
+        if !used.insert(key(name)) {
+            duplicates.insert(key(name));
+        }
+    }
+    for (index, name) in safe.iter_mut().enumerate() {
+        if duplicates.contains(&key(name)) {
+            while used.contains(&key(name)) {
+                *name = format!("{index}-{name}");
+            }
+            used.insert(key(name));
+        }
+    }
+    safe
+}
+
+fn files(client: &Client, args: &Args, a: &Value) -> Result {
+    let id = a["id"]
+        .as_i64()
+        .ok_or_else(|| Exit::error("Showby returned an invalid ask."))?;
+    let files = list(&a["files"]);
+    if files.is_empty() {
+        return Err(Exit::refused(format!(
+            "Ask {id} has no files; its words are all there is."
+        )));
+    }
+    let dir = args
+        .get("out")
+        .filter(|s| !s.is_empty())
+        .map(config::absolute)
+        .unwrap_or_else(|| config::home().join("files").join(id.to_string()));
+    let names = names(files);
+    let mut saved = vec![];
+    let mut jobs = vec![];
+    for f in files {
+        let i = f["index"].as_u64().unwrap_or(u64::MAX) as usize;
+        let name = names
+            .get(i)
+            .ok_or_else(|| Exit::error("Showby returned an invalid file index."))?;
+        let path = dir.join(name);
+        if path.parent() != Some(dir.as_path()) {
+            return Err(Exit::error("Showby returned an invalid file name."));
+        }
+        if !args.has("force") && path.exists() {
+            if !File::open(&path)
+                .ok()
+                .and_then(|mut file| ask::sha256(&mut file).ok())
+                .is_some_and(|sha| sha == f["blob"])
+            {
+                return Err(Exit::refused(format!(
+                    "{} already exists and differs from the file ask {id} sent, so nothing was saved. Choose an empty folder with --out, or add --force to replace it.",
+                    path.display()
+                )));
+            }
+        } else {
+            jobs.push((i, path.clone(), &f["blob"]));
+        }
+        saved.push(json!({"index":i,"path":path,"blob":f["blob"],"kind":f["kind"]}));
+    }
+    fs::create_dir_all(&dir)?;
+    for (index, path, blob) in jobs {
+        let mut body = client.download(id, index)?;
+        let mut out = if args.has("force") {
+            File::create(&path)?
+        } else {
+            match File::create_new(&path) {
+                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                    if File::open(&path)
+                        .ok()
+                        .and_then(|mut file| ask::sha256(&mut file).ok())
+                        .is_some_and(|sha| sha == *blob)
+                    {
+                        continue;
+                    }
+                    return Err(Exit::refused(format!(
+                        "{} appeared during the download and was left untouched. Choose an empty folder with --out, or add --force to replace it.",
+                        path.display()
+                    )));
+                }
+                other => other?,
+            }
+        };
+        io::copy(&mut body.as_reader(), &mut out)?;
+    }
+    if args.has("json") {
+        return output(&json!({"ask":id,"dir":dir,"files":saved}));
+    }
+    println!("saved {} of ask {id} as sent:", count(saved.len(), "file"));
+    for (f, s) in files.iter().zip(saved) {
+        println!("  {}{}", prefix(f), text(&s["path"]));
+    }
+    Ok(())
+}
+
+fn held(args: &Args) -> Result {
+    let client = Client::connect()?;
+    let asks = client.empty("held")?;
+    let settings = client.empty("getSettings").unwrap_or_default();
+    let patterns = &settings["heldLanes"];
+    if args.has("json") {
+        let mut v = json!({});
+        if patterns.is_array() {
+            v["heldLanes"] = patterns.clone();
+        }
+        v["asks"] = asks["asks"].clone();
+        return output(&v);
+    }
+    if let Some(lanes) = patterns.as_array() {
+        if lanes.is_empty() {
+            println!("no lanes are held; hold a project's lanes with: showby hold \"intern/*\"");
+        } else {
+            println!(
+                "held lanes: {}",
+                lanes.iter().map(text).collect::<Vec<_>>().join(", ")
+            );
+        }
+    }
+    if list(&asks["asks"]).is_empty() {
+        println!("nothing is waiting for a second look");
+    }
+    for ask in list(&asks["asks"]) {
+        let place = ask["place"]
+            .as_str()
+            .map_or(String::new(), |p| format!(" {p}"));
+        println!(
+            "{:>5}  {}{place}  {}  {}",
+            ask["id"].to_string(),
+            text(&ask["state"]),
+            pair(ask),
+            text(&ask["question"])
+        );
+    }
+    Ok(())
+}
+
+pub fn run(cmd: &str, args: &Args) -> Result {
+    match cmd {
+        "status" => return status(args),
+        "held" => return held(args),
+        _ => (),
+    }
+    let id = args.id(cmd)?;
+    let mut input = json!({"id":id});
+    if let Some(q) = args.get("question") {
+        input["question"] = json!(q);
+    }
+    if cmd == "return" {
+        let Some(reason) = args.get("reason").filter(|v| !v.trim().is_empty()) else {
+            return Err(Exit::error(
+                r#"showby return needs --reason, such as: showby return 12 --reason "Too dark""#,
+            ));
+        };
+        input["reason"] = json!(reason);
+    }
+    let client = Client::connect()?;
+    let result = client.post(
+        if matches!(cmd, "show" | "files") {
+            "getAsk"
+        } else {
+            cmd
+        },
+        input,
+    )?;
+    match cmd {
+        "show" if args.has("json") => return output(&result),
+        "show" => show(&result),
+        "files" => return files(&client, args, &result["ask"]),
+        "release" => println!("released: {}", state(&result)),
+        "return" => println!("returned ask {} to lane {}", result["id"], pair(&result)),
+        "withdraw" => println!(
+            "withdrew {} {} from lane {}",
+            if result["kind"] == "fyi" {
+                "fyi"
+            } else {
+                "ask"
+            },
+            result["id"],
+            pair(&result)
+        ),
+        _ => unreachable!(),
+    }
+    Ok(())
+}

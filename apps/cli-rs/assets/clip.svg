@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+<rect width="800" height="500" fill="#18181b"/>
+<rect x="40" y="40" width="720" height="320" rx="14" fill="#232326"/>
+<line x1="80" y1="314" x2="720" y2="314" stroke="#52525b" stroke-width="4" stroke-linecap="round"/>
+<circle cx="130.0" cy="290.0" r="22" fill="#38bdf8" opacity="0.25"/>
+<circle cx="220.0" cy="195.6" r="22" fill="#38bdf8" opacity="0.38"/>
+<circle cx="310.0" cy="138.9" r="22" fill="#38bdf8" opacity="0.50"/>
+<circle cx="400.0" cy="120.0" r="22" fill="#38bdf8" opacity="0.63"/>
+<circle cx="490.0" cy="138.9" r="22" fill="#38bdf8" opacity="0.75"/>
+<circle cx="580.0" cy="195.6" r="22" fill="#38bdf8" opacity="0.88"/>
+<circle cx="670.0" cy="290.0" r="22" fill="#38bdf8" opacity="1.00"/>
+<rect x="80" y="336" width="640" height="6" rx="3" fill="#3f3f46"/>
+<rect x="80" y="336" width="250" height="6" rx="3" fill="#38bdf8"/>
+<rect x="40" y="398" width="10" height="56" rx="3" fill="#38bdf8"/>
+<text x="68" y="424" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="30" font-weight="600" fill="#f4f4f5">A clip</text>
+<text x="68" y="452" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="19" fill="#a1a1aa">an animation, a cut, a jump arc: judged in motion</text>
+</svg>

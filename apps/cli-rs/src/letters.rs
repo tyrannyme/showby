@@ -1,0 +1,249 @@
+use crate::{
+    Args, Exit, Result, Value, api::Client, args::numeric, config, json, output, pair, text,
+};
+use std::{
+    io::{self, Write},
+    thread,
+    time::{Duration, Instant},
+};
+
+pub fn verdict(answer: &Value, label: &Value) -> String {
+    match text(&answer["kind"]) {
+        "choice" => {
+            let fallback = json!(format!(
+                "choice {}",
+                answer["choice"].as_u64().unwrap_or(0) + 1
+            ));
+            format!("chose {}", if label.is_null() { &fallback } else { label })
+        }
+        "none" => "none of these".into(),
+        "text" => format!("answered in words: {}", answer["text"]),
+        "custom" => format!(
+            "answered with {}: {}",
+            text(&answer["control"]),
+            answer["value"]
+        ),
+        "not_now" => "not now".into(),
+        _ => "answered".into(),
+    }
+}
+
+fn summary(letter: &Value) -> String {
+    if letter["kind"] == "return" {
+        format!(
+            "returned by the reviewer: {}",
+            letter["reason"].as_str().unwrap_or("no reason given")
+        )
+    } else {
+        verdict(&letter["verdict"]["answer"], &letter["choiceLabel"])
+    }
+}
+
+fn show(letter: &Value) -> String {
+    let mut lines = vec![format!("ask {}: {}", letter["askId"], summary(letter))];
+    let answer = &letter["verdict"]["answer"];
+    if !matches!(text(&answer["kind"]), "text" | "not_now") && !text(&answer["text"]).is_empty() {
+        lines.push(format!("  note: {}", text(&answer["text"])));
+    }
+    lines.push(format!("  question: {}", text(&letter["question"])));
+    if !text(&letter["thing"]).is_empty() {
+        lines.push(format!("  thing: {}", text(&letter["thing"])));
+    }
+    lines.push(format!(
+        "  lane: {}\n  at: {}",
+        pair(letter),
+        text(&letter["at"])
+    ));
+    lines.join("\n")
+}
+
+fn deliver(
+    client: &Client,
+    args: &Args,
+    at: &Value,
+    mut letters: Vec<Value>,
+    mut extra: Value,
+    waiting: bool,
+) -> Result {
+    let ids: Vec<_> = letters.iter().map(|l| l["id"].clone()).collect();
+    if args.has("json") {
+        for letter in &mut letters {
+            letter["summary"] = json!(summary(letter));
+        }
+        extra["letters"] = Value::Array(letters);
+        output(&extra)?;
+    } else if !letters.is_empty() {
+        writeln!(
+            io::stdout().lock(),
+            "{}",
+            letters.iter().map(show).collect::<Vec<_>>().join("\n\n")
+        )?;
+    } else if !waiting {
+        println!("no answers yet in {}", pair(at));
+    }
+    // A failed write must leave letters in the inbox.
+    io::stdout().flush()?;
+    if !args.has("peek") && !ids.is_empty() {
+        client.post("ack", json!({"ids":ids}))?;
+    }
+    Ok(())
+}
+
+fn find(client: &Client, id: i64) -> Result<Option<Value>> {
+    let ask = match client.follow(id, |_| false) {
+        Err(e) if e.kind == "forbidden" => return Ok(None),
+        Err(e) if e.kind == "not_found" => {
+            return Err(Exit::refused(format!(
+                "There is no ask {id} on this Showby. Check the id with showby status, or wait for the lane's next answer with showby wait."
+            )));
+        }
+        other => other?,
+    };
+    let n = &ask["id"];
+    if n != id {
+        eprintln!("Ask {id} was replaced by ask {n}, so this waits for ask {n}.");
+    }
+    if ask["kind"] == "fyi" {
+        return Err(Exit::refused(format!(
+            "Fyi {n} has nothing to answer, so nothing comes back from it. To get an answer, ask with showby ask."
+        )));
+    }
+    if ask["state"] == "withdrawn" {
+        return Err(Exit::refused(format!(
+            "Ask {n} was withdrawn, so it will never be answered. Ask again with showby ask if it still matters."
+        )));
+    }
+    Ok(Some(ask))
+}
+
+pub fn read(cmd: &str, args: &Args) -> Result {
+    if cmd == "answers" {
+        let at = config::location(args)?;
+        let client = Client::connect()?;
+        let inbox = client.post("inbox", at.clone())?;
+        return deliver(&client, args, &at, letters(inbox)?, json!({}), false);
+    }
+    let id = args.optional_id("ask", "an ask id")?;
+    let timeout = args
+        .get("timeout")
+        .map(|s| {
+            numeric(s).filter(|&n| n >= 0.0).ok_or_else(|| {
+                Exit::error(format!(
+                    "--timeout takes a number of seconds, such as 600; got \"{s}\"."
+                ))
+            })
+        })
+        .transpose()?;
+    let client = Client::connect()?;
+    let current = if let Some(id) = id {
+        find(&client, id)?
+    } else {
+        None
+    };
+    let mut at = match &current {
+        Some(ask) => where_ask(ask),
+        None => config::location(args)?,
+    };
+    if current.is_none()
+        && let Some(id) = id
+    {
+        at["ask"] = json!(id);
+    }
+    wait(&client, args, at, current, timeout, json!({}))
+}
+
+pub fn letters(mut response: Value) -> Result<Vec<Value>> {
+    match response.get_mut("letters").map(Value::take) {
+        Some(Value::Array(letters))
+            if letters
+                .iter()
+                .all(|l| l["id"].is_i64() && l["askId"].is_i64()) =>
+        {
+            Ok(letters)
+        }
+        _ => Err(Exit::error("Showby returned an invalid inbox.")),
+    }
+}
+
+fn where_ask(ask: &Value) -> Value {
+    json!({"project":ask["project"],"lane":ask["lane"],"ask":ask["id"]})
+}
+
+pub fn after_submit(client: &Client, args: &Args, extra: Value) -> Result {
+    let ask = extra["ask"].clone();
+    wait(client, args, where_ask(&ask), Some(ask), None, extra)
+}
+
+fn settled(ask: &Value) -> bool {
+    matches!(text(&ask["state"]), "answered" | "returned")
+}
+
+fn wait(
+    client: &Client,
+    args: &Args,
+    mut at: Value,
+    mut current: Option<Value>,
+    timeout: Option<f64>,
+    extra: Value,
+) -> Result {
+    let start = Instant::now();
+    let remaining =
+        || timeout.unwrap_or(f64::INFINITY) - start.elapsed().as_millis() as f64 / 1000.;
+    loop {
+        let poll = Instant::now();
+        let finished = current.as_ref().is_some_and(settled);
+        let seconds = if finished {
+            0.
+        } else {
+            remaining().clamp(0., 55.)
+        };
+        let mut query = at.clone();
+        query["wait"] = if seconds.fract() == 0. {
+            json!(seconds as u64)
+        } else {
+            json!(seconds)
+        };
+        let found = letters(client.post("inbox", query)?)?;
+        if !found.is_empty() {
+            return deliver(client, args, &at, found, extra, true);
+        }
+        if let Some(ask) = current {
+            let id = ask["id"]
+                .as_i64()
+                .ok_or_else(|| Exit::error("Showby returned an invalid ask."))?;
+            if finished {
+                return Err(Exit::refused(format!(
+                    "Ask {id} was {} and its answer was already read, so there is nothing to wait for. showby show {id} prints it.",
+                    text(&ask["state"])
+                )));
+            }
+            current = find(client, id)?;
+            if let Some(next) = &current
+                && (next["id"] != id || settled(next))
+            {
+                at = where_ask(next);
+                continue;
+            }
+        }
+        if remaining() <= 0. {
+            break;
+        }
+        if poll.elapsed() < Duration::from_millis(100) {
+            thread::sleep(Duration::from_secs_f64(remaining().clamp(0., 0.5)));
+        }
+    }
+    deliver(client, args, &at, vec![], extra, true)?;
+    let what = if at["ask"].is_number() {
+        format!("ask {}", at["ask"])
+    } else {
+        format!("lane {}", pair(&at))
+    };
+    let n = timeout.unwrap_or(0.);
+    let plural = if n == 1. { "" } else { "s" };
+    Err(Exit::new(
+        3,
+        format!(
+            "No answer for {what} within {n} second{plural}. Run the same command to keep waiting."
+        ),
+    ))
+}

@@ -1,0 +1,422 @@
+showby 0.4.10: one queue where agents show a person what they made and ask about it.
+
+Usage: showby <command> [options]
+
+Commands:
+  serve     run Showby on this machine, with a waker in the same process
+  ask       show the person files and ask one question about them
+  fyi       tell the person what happened, in one line, with nothing to answer
+  try       make a first ask with three sample pictures, to see Showby work end to end
+  answers   print the answers not yet read, then mark them read
+  wait      wait for an answer, then print it and mark it read
+  withdraw  take an unanswered ask or unseen fyi back
+  status    list the lane's unanswered asks and where they stand
+  show      show one ask and its history
+  files     save an ask's files exactly as they were sent, to open them
+  projects  list the projects with their asks, and which is paused or has the focus
+  project   give a project the icon the person sees wherever it is named, or remove it
+  pause     keep a project's asks out of the window until it is resumed
+  resume    let a paused project's asks back into the window
+  focus     let only one project's asks into the window, or lift the focus
+  held      list the held lane patterns and the asks waiting for a second look
+  release   release a held ask into the queue, optionally rewording its question
+  return    send a held ask back to its lane with a reason
+  hold      hold new asks from matching lanes for a second look
+  unhold    stop holding a lane pattern; asks already held stay held
+  settings  print the settings, or change one of the pace numbers
+  notify    print or change push notifications, and send a test to every device
+  waker     run stored wake commands when their answers arrive
+  login     remember a remote Showby and its token
+  signin    sign in another device, such as a phone, with a link, a picture or a short code
+  devices   list signed-in devices and passkeys, and sign a device out
+  token     make, list and revoke tokens
+  plugin    install and manage plugins
+  theme     give the page a new look: make, check, add and choose themes
+  backdrop  give the empty queue a picture of the person's choosing; it only appears when nothing waits
+  open      open the page in a browser
+
+Run "showby <command> --help" for a command's options.
+
+The server comes from SHOWBY_URL, then the saved login, then http://127.0.0.1:4747.
+The token comes from SHOWBY_TOKEN, then the saved login.
+The project comes from --project, then SHOWBY_PROJECT, then the repository's folder inside a git
+checkout (for a linked worktree, the repository it belongs to), then the current folder's name.
+The lane comes from --lane, then SHOWBY_LANE, then the branch inside a git checkout, then main.
+State lives in SHOWBY_HOME, or the platform's data directory.
+Exit codes: 0 done, 1 error, 2 refused, 3 timed out.
+
+### serve
+Run Showby on this machine, with a waker in the same process.
+
+Usage:
+  showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]
+
+--remote requires a token on every request; the person's token comes from SHOWBY_PERSON_TOKEN.
+SHOWBY_PUSH_CONTACT, if set, is the mailto: or https: contact push services see for notifications.
+--host is the address to listen on, 127.0.0.1 unless given. Without --remote it must be loopback.
+With --remote, other machines reach it only if --host is this machine's Tailscale or LAN
+address, or if tailscale serve forwards to it.
+--data defaults to the data folder in the state directory.
+
+### ask
+Show the person files and ask one question about them.
+
+Usage:
+  showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]
+             [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]
+             [--wake COMMAND] [--wait] [--json]
+
+--project P      the project; see the end of showby --help for where it comes from otherwise
+--lane L         the lane within the project
+--thing T        names what this is about; asking again with the same thing replaces the earlier ask
+--after ID       replace that exact earlier ask
+--options        make each file a choice, labelled A, B, C… or by --label in order
+--label LABEL    a label per file, in order
+--choice LABEL   add a named choice not tied to a file (repeatable)
+--note TEXT      what the take is for
+--wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server
+--wait           then wait for the answer, like: showby wait --ask <id>
+Files are needed unless the ask names its choices: a decision in words, such as
+  showby ask "Ship it today?" --choice Yes --choice No
+To report something with nothing to answer, use showby fyi instead.
+Exits 2 when refused, such as when the lane already has its limit of asks.
+
+### fyi
+Tell the person what happened, in one line, with nothing to answer.
+
+Usage:
+  showby fyi "<line>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]
+             [--label LABEL]... [--json]
+
+An fyi is a heads-up: the person sees it in the FYI list and glances at it. It never enters
+the window, nothing comes back, and it does not count against the lane's limit of asks.
+The line is at most 280 characters. Files are optional, such as a screenshot of the result.
+--thing T        names what this is about; a new fyi with the same thing replaces the unseen one
+--after ID       replace that exact unseen fyi
+--label LABEL    a label per file, in order
+Use it for progress the person may want to follow: merged, deployed, blocked, done.
+Lead with what happened in a few words, then a colon and the one fact that matters, such as
+  showby fyi "Title screen merged: loads in 0.4 s"
+The FYI list shows the words before the colon in bold, so the person can scan.
+Anything that needs a decision is an ask, not an fyi.
+
+### try
+Make a first ask with three sample pictures, to see Showby work end to end.
+
+Usage:
+  showby try [--project P] [--lane L] [--wait] [--json]
+
+It draws three small pictures, offers them as options A, B and C, and asks about them through
+the same path as showby ask. It prints where to answer and how the answer comes back.
+--wait     then wait for the answer and print it
+Running it again replaces the earlier sample ask (its thing is "showby-try").
+
+### answers
+Print the answers not yet read, then mark them read.
+
+Usage:
+  showby answers [--project P] [--lane L] [--peek] [--json]
+
+--peek prints them without marking them read, so they come back next time.
+
+### wait
+Wait for an answer, then print it and mark it read.
+
+Usage:
+  showby wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]
+
+Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.
+--ask waits in that ask's own project and lane, and follows it if it was replaced. It exits 2
+at once if the ask does not exist, was withdrawn, or its answer was already read.
+
+### withdraw
+Take an unanswered ask or unseen fyi back.
+
+Usage:
+  showby withdraw <id>
+
+### status
+List the lane's unanswered asks and where they stand.
+
+Usage:
+  showby status [--project P] [--lane L] [--json]
+
+With a token, this needs the "watch" scope as well as "ask".
+
+### show
+Show one ask and its history.
+
+Usage:
+  showby show <id> [--json]
+
+### files
+Save an ask's files exactly as they were sent, to open them.
+
+Usage:
+  showby files <id> [--out DIR] [--force] [--json]
+
+Each file keeps its name, with its index in front when names match ignoring case.
+--out DIR    where to save them; by default files/<id> in the state directory
+--force      replace existing files. Without it, different bytes at a destination cause
+             a refusal (exit 2). Files with the same bytes are left in place.
+Use it to look at what the person was shown, not whatever now has the same name on disk.
+
+### projects
+List the projects with their asks, and which is paused or has the focus.
+
+Usage:
+  showby projects [--json]
+
+A project starts with its first ask; there is nothing to set up.
+
+### project
+Give a project the icon the person sees wherever it is named, or remove it.
+
+Usage:
+  showby project icon <file> [--project P] [--person] [--json]
+  showby project icon --clear [--project P] [--json]
+
+A good icon is square, simple and readable at 20 pixels: a PNG, JPEG, WebP or SVG of at most 256 KB.
+Prefer the project's own icon, logo or favicon from the repository over drawing a new one.
+--project P   the project, found as showby ask finds it otherwise
+--person      set it as the person's choice, which agents may not replace; needs "answer"
+--clear       remove the icon; the person does this, so it needs the "answer" scope
+
+### pause
+Keep a project's asks out of the window until it is resumed.
+
+Usage:
+  showby pause <project>
+
+Its agents can still ask, and answers already given still reach them.
+Pausing the project that has the focus lifts the focus. Needs the "answer" scope.
+
+### resume
+Let a paused project's asks back into the window.
+
+Usage:
+  showby resume <project>
+
+They rejoin the line where their age puts them.
+
+### focus
+Let only one project's asks into the window, or lift the focus.
+
+Usage:
+  showby focus <project>
+  showby focus --off
+
+Focusing a paused project resumes it. Asks from the other projects wait, and answers
+already given still reach them. Needs the "answer" scope.
+
+### held
+List the held lane patterns and the asks waiting for a second look.
+
+Usage:
+  showby held [--json]
+
+### release
+Release a held ask into the queue, optionally rewording its question.
+
+Usage:
+  showby release <id> [--question TEXT]
+
+### return
+Send a held ask back to its lane with a reason.
+
+Usage:
+  showby return <id> --reason TEXT
+
+### hold
+Hold new asks from matching lanes for a second look.
+
+Usage:
+  showby hold <project>/<lane pattern>
+
+A pattern is matched against <project>/<lane>, and * matches anything: "intern/*" holds every lane
+of the project intern, and "game/art*" some lanes of game. Quote it so the shell leaves the * alone.
+
+### unhold
+Stop holding a lane pattern; asks already held stay held.
+
+Usage:
+  showby unhold <project>/<lane pattern>
+
+### settings
+Print the settings, or change one of the pace numbers.
+
+Usage:
+  showby settings [--json]
+  showby settings set <key> <value>
+
+Keys: windowSeconds, laneLimit, notNowMinutes, and the prices
+price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown, in seconds.
+Held lanes change with "showby hold" and "showby unhold"; themes with "showby theme use".
+
+### notify
+Print or change push notifications, and send a test to every device.
+
+Usage:
+  showby notify [--json]
+  showby notify on|off
+  showby notify held on|off
+  showby notify gap <minutes>
+  showby notify test
+  showby notify log [--json]
+
+Devices turn notifications on from the page. One notification says asks are waiting, and
+another kind tells reviewers about held asks; neither comes while the page is open.
+gap is the least time between two of one kind. "on", "off" and "gap" need the "admin" scope.
+log shows the last 200 notifications sent or tried, and why any was not sent; it needs "admin".
+
+### waker
+Run stored wake commands when their answers arrive.
+
+Usage:
+  showby waker [--once]
+
+--once checks every stored wake once. It exits 1 if an inbox check fails or a wake runs out of tries.
+
+### login
+Remember a remote Showby and its token.
+
+Usage:
+  showby login <url> [--token T]
+
+### signin
+Sign in another device, such as a phone, with a link, a picture or a short code.
+
+Usage:
+  showby signin [--label NAME] [--scope S]... [--admin] [--no-qr] [--json]
+
+Prints a link, its QR code and a short code. Each works once, for 10 minutes.
+The device gets your scopes without ask and without admin, unless --scope names others you hold.
+--admin adds admin, which lets it make tokens, install plugins and sign other devices out;
+a phone rarely needs it, and a stolen phone is worse with it.
+--label names the device; it can also name itself when it signs in.
+
+### devices
+List signed-in devices and passkeys, and sign a device out.
+
+Usage:
+  showby devices [--json]
+  showby devices revoke <id>
+  showby devices remove-passkey <id>
+
+Listing needs the "admin" scope. Removing a passkey signs out every device that used it.
+
+### token
+Make, list and revoke tokens.
+
+Usage:
+  showby token new <name> --scope S... [--project PATTERN] [--lane PATTERN] [--json]
+  showby token list [--json]
+  showby token revoke <id>
+
+Scopes: ask (ask, read and wait for answers, withdraw), review (held asks), answer (the queue),
+watch (read every project's asks and the settings; needed by status and to clear stale wakes),
+admin (settings, tokens, plugins, themes). An agent usually gets --scope ask --project NAME.
+--project limits asking, answers and withdrawing to projects matching PATTERN (* matches anything).
+--lane limits them to lanes, within the project, matching PATTERN.
+The limits do nothing for review, answer, watch and admin: those reach every project.
+
+### plugin
+Install and manage plugins.
+
+Usage:
+  showby plugin add <dir> [--enable]
+  showby plugin list [--json]
+  showby plugin enable <id>
+  showby plugin disable <id>
+  showby plugin remove <id>
+
+add reads <dir>/showby.json and uploads every other file in the folder. A plugin is installed
+turned off, because its module runs in the page with your access; --enable turns it on as well.
+
+### theme
+Give the page a new look: make, check, add and choose themes.
+
+A theme sets the page's colours, its two font families, the corner radius and the spacing unit.
+It never changes the layout. To make one:
+
+  1. showby theme new calm-light --scheme light     writes calm-light.json at the built-in values
+  2. edit the values in calm-light.json             showby theme tokens says what each one colours
+  3. showby theme add calm-light.json && showby theme use calm-light
+
+A theme is for one scheme. For a light and a dark look, make two themes with two ids and use both.
+Keep one accent: the accent token is the only place for a brand colour, and accent-foreground is
+the text on it. Keep the greys close to neutral, and leave space as it is unless asked.
+End a font list with the fonts the page ships, so it looks right on every device: "Inter Variable",
+sans-serif for type-ui and "JetBrains Mono Variable", monospace for type-mono. A platform font
+such as -apple-system shows only on that platform.
+add refuses names that are not tokens, and warns when text would be hard to read: fix the warnings.
+
+Then show the person, since neither of you may be looking at the page:
+  showby theme preview calm-light      writes calm-light-preview.html
+  showby ask "Keep the Calm light theme?" calm-light-preview.html --thing theme \
+    --choice Keep --choice Adjust --choice "Go back"
+Go back with: showby theme use room (dark) or showby theme use paper (light).
+
+A backdrop for the empty queue is a separate thing from a theme: showby backdrop set <file>,
+run by the person or with the person's token. Asked for "a nice background", ask the person
+which picture to use rather than choosing art for them, unless they named or gave the file.
+The full guide: https://showby.tyranny.me/themes.md
+
+Usage:
+  showby theme new <id> --scheme light|dark [--name NAME] [<file> | -]
+  showby theme tokens [--json]
+  showby theme check <file> [--scheme light|dark]
+  showby theme add <file> [--scheme light|dark] [--json]
+  showby theme use <id>
+  showby theme preview <id | file> [--out FILE | --out -]
+  showby theme list [--json]
+  showby theme show <id> [--json]
+  showby theme remove <id>
+
+tokens   every token, what it colours, its kind, and its value in room (dark) and paper (light)
+new      writes <id>.json with every token at the built-in value for the scheme, ready to edit
+check    validates a file without adding it, and warns about text that would be hard to read
+add      refuses a token that does not exist or a value of the wrong kind (exit 2); else adds it
+use      switches the page to the theme for its scheme, at once
+preview  writes a page showing the theme, to ask the person about
+remove   deletes a theme; if it was in use, its scheme goes back to the built-in theme
+A file is JSON as new writes it, or CSS custom properties under :root (the file name gives the id,
+and --scheme is required).
+
+### backdrop
+Give the empty queue a picture of the person's choosing; it only appears when nothing waits.
+
+A backdrop is a picture for the empty queue: it fills the page only when nothing waits for the
+person, behind the words "Nothing waits for you." and their last answers. The moment an ask
+arrives it is gone, so a take is always judged against the neutral room. It is the person's
+choice, so it needs a token with the "answer" scope, such as the person's own.
+Choosing a file is enough: it covers the area from the centre, small pixel art is drawn with
+crisp pixels, and the page darkens (or, in a light theme, lightens) the picture under the words
+just enough for them to read at 4.5:1.
+
+Usage:
+  showby backdrop set <file> [--scheme dark|light|both] [--fit cover|contain] [--anchor A]
+                      [--pixels crisp|smooth|auto] [--scrim 0..1] [--json]
+  showby backdrop show [--json]
+  showby backdrop clear [--scheme dark|light|both] [--json]
+
+set      a PNG, JPEG, WebP, AVIF or GIF of at most 8 MB, its type read from its bytes. Without
+         a file, changes the options of the current picture.
+--scheme both (the default) uses one picture in the dark and the light scheme; light or dark
+         sets that scheme's own. With only the dark one set, the light scheme uses it too.
+--fit    cover (the default) fills the area and crops; contain shows the whole picture.
+--anchor where it is held when cropped: center (the default), top, bottom, left, right,
+         top-left, top-right, bottom-left or bottom-right.
+--pixels crisp for pixel art, smooth for photographs; auto (the default) decides from the
+         picture's size and the area it fills.
+--scrim  how strongly the room's colour is laid under the words, from 0 to 1. Leave it out and
+         the page works it out from the picture, so the words read at 4.5:1.
+show     what is set, for each scheme, and the words.
+clear    removes the picture. Nothing is deleted: old pictures stay in the record.
+The words themselves are changed on the page: Settings, Empty queue.
+
+### open
+Open the page in a browser.
+
+Usage:
+  showby open
