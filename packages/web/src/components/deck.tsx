@@ -24,14 +24,14 @@ import {
   X,
 } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { client } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient } from "@/lib/data";
 import { clock, playhead, relative, rough } from "@/lib/format";
 import { actionFor } from "@/lib/keys";
-import { stageHeight } from "@/lib/layout";
+import { menuRows, stageHeight } from "@/lib/layout";
 import { useDeck } from "@/lib/use-layout";
 import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
@@ -39,7 +39,7 @@ import { useChangedBy } from "@/lib/use-motion";
 import { focusLabel, lanePath } from "@/lib/projects";
 import { hasClock } from "@/lib/queue-view";
 import { hasFullView } from "@/lib/zoom";
-import { ProjectIcon } from "./project-icon";
+import { ProjectIcon, ProjectMark, useProjectIcons } from "./project-icon";
 import { FocusWords, ProjectList } from "./projects";
 import { shared, useKeys, type StageState } from "./stage";
 import { FirstRun, PasskeyOffer, useOfferWaiting } from "./this-device";
@@ -873,38 +873,15 @@ export function MenuSheet({
                 {view.window.length} · {clock(view.windowPrice)}
               </span>
             </h2>
-            <ul className="flex flex-col">
-              {view.window.map((ask) => {
-                const on = location === "/" && ask.id === onScreen;
-                return (
-                  <li key={ask.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (location !== "/") navigate("/");
-                        setDeck({ focus: ask.id });
-                        close();
-                      }}
-                      aria-current={on ? "true" : undefined}
-                      title={ask.question}
-                      className={cn(
-                        "flex min-h-10 w-full items-center gap-2.5 px-5 text-left text-sm",
-                        on ? "bg-raised text-foreground" : "hover:bg-raised/60",
-                      )}
-                    >
-                      <span className="w-9 shrink-0 font-mono text-xs text-dim tabular">
-                        #{ask.id}
-                      </span>
-                      <ProjectIcon project={ask.project} size={16} />
-                      <span className="min-w-0 flex-1 truncate">{ask.question}</span>
-                      <span className="shrink-0 font-mono text-xs text-dim tabular">
-                        {clock(ask.price)}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <FrontList
+              asks={view.window}
+              current={location === "/" ? onScreen : null}
+              choose={(id) => {
+                if (location !== "/") navigate("/");
+                setDeck({ focus: id });
+                close();
+              }}
+            />
           </section>
         )}
         {watch && (
@@ -975,6 +952,100 @@ export function MenuSheet({
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** Mounted by the sheet portal only while the menu is open. Measure an actual
+ * row so the list follows the theme's spacing and the browser's text size. */
+function FrontList({
+  asks,
+  current,
+  choose,
+}: {
+  asks: Ask[];
+  current: number | null;
+  choose: (id: number) => void;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const icons = useProjectIcons();
+  const [focused, setFocused] = useState<number | null>(null);
+  const [box, setBox] = useState({ top: 0, height: 900, row: 40 });
+  const large = asks.length > 40;
+  useLayoutEffect(() => {
+    const element = list.current;
+    const sheet = element?.closest<HTMLElement>('[data-slot="sheet-content"]');
+    if (!large || !element || !sheet) return;
+    const measure = () => {
+      const row = element.firstElementChild?.getBoundingClientRect().height;
+      if (!row) return;
+      const offset = sheet.getBoundingClientRect().top - element.getBoundingClientRect().top;
+      const top = Math.floor(offset / row) * row;
+      const height = sheet.clientHeight;
+      setBox((old) =>
+        old.top === top && old.height === height && old.row === row ? old : { top, height, row },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(sheet);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    // Offers and the expandable list above this one can move it without scrolling.
+    for (const child of sheet.children) observer.observe(child);
+    sheet.addEventListener("scroll", measure);
+    return () => {
+      observer.disconnect();
+      sheet.removeEventListener("scroll", measure);
+    };
+  }, [large, asks.length]);
+
+  const rows = large
+    ? menuRows(
+        asks.length,
+        box.top,
+        box.height,
+        box.row,
+        asks.findIndex((ask) => ask.id === focused),
+      )
+    : asks.map((_, index) => index);
+  return (
+    <ul
+      ref={list}
+      className="relative"
+      style={large ? { height: asks.length * box.row } : undefined}
+    >
+      {rows.map((index) => {
+        const ask = asks[index]!;
+        const on = current === ask.id;
+        return (
+          <li
+            key={ask.id}
+            aria-posinset={index + 1}
+            aria-setsize={asks.length}
+            className={large ? "absolute inset-x-0" : undefined}
+            style={large ? { top: index * box.row } : undefined}
+          >
+            <button
+              type="button"
+              onClick={() => choose(ask.id)}
+              onFocus={() => setFocused(ask.id)}
+              aria-current={on ? "true" : undefined}
+              title={ask.question}
+              className={cn(
+                "flex min-h-10 w-full items-center gap-2.5 px-5 text-left text-sm",
+                on ? "bg-raised text-foreground" : "hover:bg-raised/60",
+              )}
+            >
+              <span className="w-9 shrink-0 font-mono text-xs text-dim tabular">#{ask.id}</span>
+              <ProjectMark project={ask.project} url={icons.get(ask.project)} />
+              <span className="min-w-0 flex-1 truncate">{ask.question}</span>
+              <span className="shrink-0 font-mono text-xs text-dim tabular">
+                {clock(ask.price)}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

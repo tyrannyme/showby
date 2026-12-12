@@ -1,25 +1,33 @@
 // Shown only through <img>, never fetched and inlined, so an SVG icon cannot run.
 import { cn } from "cn";
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { can, useMe, useProjects } from "@/lib/data";
 import { iconLookup, projectInitial, type IconLookup } from "@/lib/projects";
 
 export function useProjectIcons(): IconLookup {
   const me = useMe();
   const projects = useProjects(can(me.data?.scopes, "watch"));
-  return iconLookup(projects.data);
+  return useMemo(() => iconLookup(projects.data), [projects.data]);
 }
 
-export function ProjectIcon({
-  project,
-  size = 16,
-  className,
-}: {
+type IconProps = {
   project: string;
   size?: number;
   className?: string;
-}) {
-  const url = useProjectIcons().get(project);
+};
+
+export function ProjectIcon(props: IconProps) {
+  const icons = useProjectIcons();
+  return <ProjectMark {...props} url={icons.get(props.project)} />;
+}
+
+/** A list can subscribe to the project icons once for all its rows. */
+export const ProjectMark = memo(function ProjectMark({
+  project,
+  size = 16,
+  className,
+  url,
+}: IconProps & { url?: string }) {
   const [broken, setBroken] = useState<string | null>(null);
   const box = cn(
     "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[min(var(--radius),25%)] align-middle select-none",
@@ -54,4 +62,4 @@ export function ProjectIcon({
       {projectInitial(project)}
     </span>
   );
-}
+});

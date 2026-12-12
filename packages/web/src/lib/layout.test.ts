@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { deskColumn, paneGrid, layoutMode, sidewaysWidth, stageHeight } from "./layout.ts";
+import {
+  deskColumn,
+  menuRows,
+  paneGrid,
+  layoutMode,
+  sidewaysWidth,
+  stageHeight,
+} from "./layout.ts";
 
 describe("layoutMode", () => {
   test("the deck for phones and narrow windows, sideways on a phone on its side; the desk for desks and tablets", () => {
@@ -58,4 +65,12 @@ describe("several files on the desk's stage", () => {
     });
     expect(paneGrid({ width: 1004, height: 794 }, [1])).toEqual({ cols: 1, rows: 1 });
   });
+});
+
+test("the menu keeps visible rows, keyboard entry points and focus while scrolling", () => {
+  const rows = menuRows(200, 4000, 800, 40, 7);
+  expect(rows).toEqual([0, 6, 7, 8, ...Array.from({ length: 30 }, (_, i) => 95 + i), 199]);
+  expect(menuRows(200, 8000, 360, 42, -1)).toContain(190);
+  expect(menuRows(2, -80, 500, 40, -1)).toEqual([0, 1]);
+  expect(menuRows(0, 0, 400, 40, -1)).toEqual([]);
 });

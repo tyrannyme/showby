@@ -86,3 +86,20 @@ export function sidewaysWidth(width: number, height: number, aspect: number, res
   const fit = aspect > 0 && Number.isFinite(aspect) ? height * aspect : (height * 16) / 9;
   return Math.max(0, Math.round(Math.min(fit, width - rest)));
 }
+
+/** The desk menu's rows are a single line. Keep a few beyond either edge,
+ * both ways into the list with Tab, and the focused button and its neighbours. */
+export function menuRows(count: number, top: number, height: number, row: number, focus: number) {
+  const first = Math.max(0, Math.floor(top / row) - 5);
+  const end = Math.min(count, Math.ceil((top + height) / row) + 5);
+  const rows = new Set<number>();
+  if (count) {
+    rows.add(0);
+    rows.add(count - 1);
+  }
+  for (let i = first; i < end; i++) rows.add(i);
+  if (focus >= 0) {
+    for (let i = Math.max(0, focus - 1); i <= Math.min(count - 1, focus + 1); i++) rows.add(i);
+  }
+  return [...rows].toSorted((a, b) => a - b);
+}
