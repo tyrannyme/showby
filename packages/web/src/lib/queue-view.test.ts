@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Ask, QueueView } from "@showby/protocol";
+import { clearDrafts, draftOf, keepDraft } from "./drafts.ts";
+import { replacementLookup } from "./replacements.ts";
 import { clock, playhead, rough } from "./format.ts";
 import {
   askShape,
@@ -91,6 +93,22 @@ describe("shaping the queue", () => {
     expect(shapeQueue(view([3]), 9, 0, paused).current?.id).toBe(3);
   });
 
+  test("a stale or ineligible outside copy never masks the current window", () => {
+    const latest = view([3]);
+    latest.window[0]!.replaces = 2;
+    for (const change of [
+      { state: "superseded", replacedBy: 3 },
+      { state: "held" },
+      { state: "answered" },
+      { state: "withdrawn" },
+      { place: "snoozed" },
+      { snoozedUntil: "2030-01-01T00:00:00Z" },
+    ] as const) {
+      expect(shapeQueue(view([3]), 2, 0, { ...ask(2), ...change }).current?.id).toBe(3);
+    }
+    expect(shapeQueue(latest, 2, 0, ask(2)).current?.id).toBe(3);
+  });
+
   test("wrapping to the only ask leaves no move to record before a withdrawal", () => {
     const window = view([3]).window;
     expect(moveFocus(window, 0, 1)).toBeNull();
@@ -133,7 +151,99 @@ describe("the line saying what just happened", () => {
   });
 });
 
+const detail = (row: Ask, ...takes: number[]) => ({ ask: row, takes, history: [], verdicts: [] });
+
 describe("a new version of the ask on screen", () => {
+  test("a delayed replacement follows the whole chain and carries the draft to the eligible end", async () => {
+    for (const stale of [false, true]) {
+      clearDrafts();
+      keepDraft(1, "make it calmer");
+      let queue = view([1]);
+      const middle = Promise.withResolvers<ReturnType<typeof detail>>();
+      const final = { ...ask(3), replaces: 2 };
+      const read = async (id: number) => (id === 2 ? middle.promise : detail(final, 1, 2, 3));
+      const lookup = replacementLookup(read, () => queue);
+      const pending = lookup.follow(1, 2);
+      queue = { ...view([]), window: [final] };
+      middle.resolve(
+        detail(stale ? ask(2) : { ...ask(2), state: "superseded", replacedBy: 3 }, 1, 2),
+      );
+      expect((await pending)?.detail.ask.id).toBe(3);
+      expect(draftOf(3)).toBe("make it calmer");
+      expect(draftOf(2)).toBe("");
+      expect(draftOf(1)).toBe("");
+    }
+  });
+
+  test("a superseded ask can lead to a replacement outside the window without overwriting its edits", async () => {
+    const queue = view([9]);
+    const middle = detail({ ...ask(2), state: "superseded", replacedBy: 3 }, 1, 2, 3);
+    const last = detail({ ...ask(3), place: "queued" }, 1, 2, 3);
+    const read = async (id: number) => (id === 2 ? middle : last);
+    const lookup = replacementLookup(read, () => queue);
+    clearDrafts();
+    keepDraft(1, "a draft");
+    const pending = lookup.follow(1, 2);
+    keepDraft(3, "");
+    expect((await pending)?.detail.ask.id).toBe(3);
+    expect(draftOf(3)).toBe("");
+  });
+
+  test("an ineligible end never gets the draft, and a newer lookup wins over a late one", async () => {
+    const queue = view([9]);
+    for (const change of [
+      { state: "held" },
+      { state: "answered" },
+      { place: "snoozed" },
+      { place: "paused" },
+    ] as const) {
+      clearDrafts();
+      keepDraft(1, "unfinished");
+      const lookup = replacementLookup(
+        async () => detail({ ...ask(2), ...change }, 1, 2),
+        () => queue,
+      );
+      expect(await lookup.follow(1, 2)).toBeNull();
+      expect(draftOf(1)).toBe("unfinished");
+      expect(draftOf(2)).toBe("");
+    }
+    const pending = Promise.withResolvers<ReturnType<typeof detail>>();
+    const lookup = replacementLookup(
+      async (id) => (id === 2 ? pending.promise : detail(ask(4), 3, 4)),
+      () => queue,
+    );
+    const old = lookup.follow(1, 2);
+    expect((await lookup.follow(3, 4))?.detail.ask.id).toBe(4);
+    pending.resolve(detail(ask(2), 1, 2));
+    expect(await old).toBeNull();
+    expect(draftOf(1)).toBe("unfinished");
+  });
+
+  test("navigation or a late change to the target invalidates a pending lookup", async () => {
+    for (const cancel of [true, false]) {
+      const queue = view([9]);
+      const late = Promise.withResolvers<ReturnType<typeof detail>>();
+      let first = true;
+      const lookup = replacementLookup(
+        async () => {
+          if (!first) return detail({ ...ask(2), state: "answered" }, 1, 2);
+          first = false;
+          return late.promise;
+        },
+        () => queue,
+      );
+      clearDrafts();
+      keepDraft(1, "draft");
+      const pending = lookup.follow(1, 2);
+      if (cancel) lookup.cancel();
+      else lookup.changed(2);
+      late.resolve(detail(ask(2), 1, 2));
+      expect(await pending).toBeNull();
+      expect(draftOf(1)).toBe("draft");
+      expect(draftOf(2)).toBe("");
+    }
+  });
+
   test("a new version of the ask on screen is news in plain words, and an answer refused for it says it was not sent", () => {
     const words = replacedWords(68, 72, false);
     expect(words).toBe("The agent sent a new version of #68. This is it, #72.");

@@ -20,6 +20,19 @@ export interface QueueScreen {
   };
 }
 
+/** A copy from getAsk may have left the queue or been replaced in the meantime. */
+export function eligible(ask: Ask, view: QueueView): boolean {
+  return (
+    ask.kind === "ask" &&
+    ask.state === "open" &&
+    ask.replacedBy === undefined &&
+    ask.snoozedUntil === undefined &&
+    (ask.place === "queued" || ask.place === "window") &&
+    (view.focus === null || ask.project === view.focus) &&
+    !view.window.some((item) => item.replaces === ask.id)
+  );
+}
+
 /**
  * The ask on screen stays while it is in the window; when it leaves, the next
  * in its place takes over. One shown from outside it stays until the person moves on.
@@ -33,12 +46,7 @@ export function shapeQueue(
   const window = view.window;
   let index = focusId === null ? -1 : window.findIndex((ask) => ask.id === focusId);
   let current: Ask | null = index >= 0 ? window[index]! : null;
-  // An ask from outside the window never shows one that pause or focus keeps back.
-  const allowed =
-    !!outside &&
-    outside.place !== "paused" &&
-    (view.focus === null || outside.project === view.focus);
-  if (!current && outside && allowed && outside.id === focusId) {
+  if (!current && outside && outside.id === focusId && eligible(outside, view)) {
     current = outside;
     index = -1;
   } else if (!current && window.length > 0) {

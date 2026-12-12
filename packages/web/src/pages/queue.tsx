@@ -44,7 +44,7 @@ import { followingAsk, warmAhead } from "@/lib/ahead";
 import { client, onEvent } from "@/lib/client";
 import { can, changeProjects, describe, keys, queryClient, useMe, useProjects } from "@/lib/data";
 import { relative } from "@/lib/format";
-import { carryDraft, draftOf, dropDraft, keepDraft } from "@/lib/drafts";
+import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
 import { afterChange, answers, goneWords, notSentWords, QUIET_MS, type Cause } from "@/lib/front";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import {
@@ -55,6 +55,7 @@ import {
   shouldReportDuration,
   type QueueScreen,
 } from "@/lib/queue-view";
+import { replacementLookup } from "@/lib/replacements";
 import { lastInput, motionMs, type InputKind } from "@/lib/motion";
 import { useChangedBy, useDelayed, useLine } from "@/lib/use-motion";
 import { Failed, Waiting } from "@/components/waiting";
@@ -77,7 +78,14 @@ import {
 const AHEAD_MS = 300;
 
 /** The events that take an ask out of the queue. */
-const GONE = new Set(["ask.withdrawn", "ask.answered", "ask.snoozed"]);
+const GONE = new Set([
+  "ask.withdrawn",
+  "ask.answered",
+  "ask.snoozed",
+  "ask.superseded",
+  "ask.held",
+  "ask.returned",
+]);
 
 // `after` is the ask the line is about: the line waits for the ask that follows it.
 type Notice = { id: number; tone: NoticeTone; text: string; back?: number; after?: number };
@@ -102,7 +110,22 @@ export function QueuePage() {
   const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue() });
   const [focusId, setFocusId] = useState<number | null>(null);
   const [lastIndex, setLastIndex] = useState(0);
-  const [outside, setOutside] = useState<Ask | null>(null);
+  const watch = can(useMe().data?.scopes, "watch");
+  const [lookup] = useState(() =>
+    replacementLookup(
+      (id) => client.getAsk({ id }),
+      () => queryClient.getQueryData(keys.queue),
+    ),
+  );
+  // A replacement can be behind a full window. Keep it as a live detail query
+  // so a reconnect or a missed event also refreshes it.
+  const [outsideId, setOutsideId] = useState<number | null>(null);
+  const outsideQuery = useQuery({
+    queryKey: keys.ask(outsideId ?? 0),
+    queryFn: () => client.getAsk({ id: outsideId! }),
+    enabled: watch && outsideId !== null,
+  });
+  const outside = watch && !outsideQuery.isError ? (outsideQuery.data?.ask ?? null) : null;
   const [notice, setNotice] = useState<Notice | null>(null);
   const lines = useRef(0);
   const say = (line: Omit<Notice, "id">) => setNotice({ ...line, id: ++lines.current });
@@ -122,6 +145,12 @@ export function QueuePage() {
   const screen = queue.data ? shapeQueue(queue.data, focusId, lastIndex, outside) : null;
   const current = screen?.current ?? null;
 
+  // Forget the copy as soon as it enters the window or becomes ineligible.
+  useLayoutEffect(() => {
+    if (outsideId !== null && (current?.id !== outsideId || screen?.index !== -1))
+      setOutsideId(null);
+  }, [current?.id, screen?.index, outsideId]);
+
   const wanted = useDeckState().focus;
   useEffect(() => {
     if (wanted === null || !queue.data) return;
@@ -129,38 +158,46 @@ export function QueuePage() {
     // Bringing an ask back can put it behind a full window. Nothing moved.
     const index = queue.data.window.findIndex((ask) => ask.id === wanted);
     if (index < 0 || wanted === shown.current) return;
+    lookup.cancel();
     if (shown.current !== undefined)
       cause.current = { from: shown.current, by: "person", to: wanted };
-    setOutside(null);
+    setOutsideId(null);
     setFocusId(wanted);
     setLastIndex(index);
-  }, [wanted, queue.data]);
+  }, [wanted, queue.data, lookup]);
   useEffect(() => {
     setDeck({ onScreen: current?.id ?? null });
   }, [current?.id]);
-  useEffect(() => () => setDeck({ onScreen: null }), []);
+  useEffect(
+    () => () => {
+      lookup.cancel();
+      setDeck({ onScreen: null });
+    },
+    [lookup],
+  );
 
-  const handled = useRef(new Set<number>());
   const replaced = async (oldId: number, replacedBy?: number, answering = false) => {
-    if (handled.current.has(oldId)) return;
-    handled.current.add(oldId);
+    if (!watch) return;
+    const result = await lookup.follow(oldId, replacedBy, answering);
+    if (!result) return;
+    const { answering: refused, detail } = result;
+    const { ask } = detail;
+    if (ask.id === oldId) {
+      if (ask.state === "answered") dropDraft(ask.id);
+      const text = goneWords(ask);
+      if (text) say({ tone: "news", text });
+      return;
+    }
     arrival.current = null;
-    let next = replacedBy;
-    if (next === undefined) next = (await client.getAsk({ id: oldId })).ask.replacedBy;
-    if (next === undefined) return;
-    const detail = await client.getAsk({ id: next });
-    // The line may already be mounted from the queue. Keep any edits made in the meantime.
-    carryDraft(oldId, next);
-    if (shown.current !== undefined && shown.current !== next)
+    if (shown.current !== undefined && shown.current !== ask.id)
       cause.current = { from: shown.current, by: "page" };
-    setFocusId(next);
-    setOutside(detail.ask);
-    say({ tone: "news", text: replacedWords(oldId, next, answering) });
+    queryClient.setQueryData(keys.ask(ask.id), detail);
+    setFocusId(ask.id);
+    setOutsideId(ask.id);
+    say({ tone: "news", text: replacedWords(oldId, ask.id, refused) });
     void queryClient.invalidateQueries({ queryKey: keys.queue });
   };
 
-  // The feed says it twice (the new ask names what it replaced; the old one is
-  // marked superseded): whichever is read first wins.
   const shown = useRef<number | undefined>(undefined);
   shown.current = current?.id;
   const replacedRef = useRef(replaced);
@@ -168,29 +205,33 @@ export function QueuePage() {
   useEffect(
     () =>
       onEvent((event) => {
-        // A pause or a focus decides what may be on screen: a stale copy never shows.
         if (event.type.startsWith("project.") || event.type === "focus.changed") {
-          setOutside(null);
+          lookup.changed();
+          setOutsideId(null);
           return;
         }
+        if (event.askId === undefined) return;
+        lookup.changed(event.askId);
+        if (GONE.has(event.type)) {
+          setOutsideId((id) => (id === event.askId ? null : id));
+        }
         const id = shown.current;
-        if (id === undefined || event.askId === undefined) return;
         const data = event.data as { replacedBy?: unknown; replaced?: unknown } | undefined;
         if (event.type === "ask.superseded" && event.askId === id) {
           const by = typeof data?.replacedBy === "number" ? data.replacedBy : undefined;
           void replacedRef.current(id, by).catch(() => {});
-        } else if (
-          event.type === "ask.created" &&
-          Array.isArray(data?.replaced) &&
-          data.replaced.includes(id)
-        ) {
-          void replacedRef.current(id, event.askId).catch(() => {});
-        } else if (event.askId === id && GONE.has(event.type)) {
-          // One shown from outside the window is a copy: it goes when the ask does.
-          setOutside((ask) => (ask?.id === id ? null : ask));
+        } else if (event.type === "ask.created" && Array.isArray(data?.replaced)) {
+          for (const old of data.replaced) {
+            if (typeof old !== "number") continue;
+            lookup.changed(old);
+            if (old === id) {
+              setOutsideId(null);
+              void replacedRef.current(id, event.askId).catch(() => {});
+            }
+          }
         }
       }),
-    [],
+    [lookup],
   );
 
   // When the ask in front changes without the person, typing must stay typing:
@@ -215,22 +256,12 @@ export function QueuePage() {
       open.focus();
       open.setSelectionRange(open.value.length, open.value.length);
     }
-    if (!change.explain) return;
-    void client.getAsk({ id: from }).then(
-      ({ ask }) => {
-        if (ask.state === "answered") dropDraft(ask.id);
-        if (ask.state === "superseded" && ask.replacedBy !== undefined) {
-          void replacedRef.current(ask.id, ask.replacedBy).catch(() => {});
-        }
-        const text = goneWords(ask);
-        if (text) say({ tone: "news", text });
-      },
-      () => {},
-    );
+    if (change.explain) void replacedRef.current(from).catch(() => {});
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- only a change of ask counts
   }, [current?.id]);
 
   const answer = async (ask: Ask, verdict: VerdictInput) => {
+    lookup.cancel();
     arrival.current = { from: ask.id, by: lastInput() };
     cause.current = { from: ask.id, by: "answer" };
     try {
@@ -238,7 +269,7 @@ export function QueuePage() {
       dropDraft(ask.id);
       setLastIndex(Math.max(0, screen?.index ?? 0));
       if (outside?.id === ask.id) {
-        setOutside(null);
+        setOutsideId(null);
         setFocusId(null);
       }
       if (verdict.kind === "not_now") {
@@ -252,14 +283,14 @@ export function QueuePage() {
         });
       }
     } catch (error) {
-      if (error instanceof ShowbyError && error.code === "superseded") {
+      if (cause.current?.from === ask.id) cause.current = null;
+      if (watch && error instanceof ShowbyError && error.code === "superseded") {
         await replaced(ask.id, error.replacedBy, true).catch(() => {});
         return;
       }
-      if (cause.current?.from === ask.id) cause.current = null;
       // A conflict on a second press may mean the first one landed: look before saying.
       const now =
-        error instanceof ShowbyError && error.code === "conflict"
+        watch && error instanceof ShowbyError && error.code === "conflict"
           ? await client.getAsk({ id: ask.id }).then(
               (detail) => detail.ask,
               () => undefined,
@@ -276,9 +307,10 @@ export function QueuePage() {
     if (!screen) return;
     const next = moveFocus(screen.strip, screen.index, by);
     if (next === null) return;
+    lookup.cancel();
     arrival.current = null;
     if (current) cause.current = { from: current.id, by: "person", to: next };
-    setOutside(null);
+    setOutsideId(null);
     setFocusId(next);
     setLastIndex(screen.strip.findIndex((ask) => ask.id === next));
   };
