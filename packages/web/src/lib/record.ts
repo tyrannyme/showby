@@ -39,12 +39,13 @@ export function noMatch(filters: RecordFilters): string {
 }
 
 // The list an ask was opened from, Record's or FYI's, so its way back returns to it as it was.
-let lastList = { href: "/record", name: "Record" };
+let lastList: { href: string; name: string } | null = null;
 
 export function rememberList(href: string, name: string) {
   lastList = { href, name };
 }
 
-export function listBack(): { href: string; name: string } {
-  return lastList;
+/** Opened from a link with no list before it, an fyi goes back to FYI and an ask to Record. */
+export function listBack(fyi = false): { href: string; name: string } {
+  return lastList ?? (fyi ? { href: "/fyi", name: "FYI" } : { href: "/record", name: "Record" });
 }

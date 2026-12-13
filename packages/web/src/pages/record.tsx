@@ -1,14 +1,27 @@
 import { AskState, type Ask, type AskDetail, type Verdict } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ChevronDown, ChevronLeft, Search, X } from "lucide-react";
+import { Collapsible } from "@base-ui/react/collapsible";
+import {
+  AudioLines,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  Play,
+  Search,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
 import { DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
 import { ColumnQuestion, ColumnTop, DeskFrame, DeskTake, KeysFoot } from "@/components/desk";
 import { ProjectIcon } from "@/components/project-icon";
 import { FullView } from "@/components/full-view";
-import { useKeys, useStage } from "@/components/stage";
+import { type StageState, useKeys, useStage } from "@/components/stage";
+import { Key } from "@/components/key";
+import { headline } from "@/lib/fyi";
+import { hasFullView } from "@/lib/zoom";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { describe, keys, useAskList, useProjects } from "@/lib/data";
@@ -343,7 +356,203 @@ export function RecordAskPage({ id }: { id: number }) {
   const detail = useQuery({ queryKey: keys.ask(id), queryFn: () => client.getAsk({ id }) });
   if (detail.isPending) return <Waiting className="p-6 text-dim">Loading ask #{id}…</Waiting>;
   if (detail.isError) return <Failed error={detail.error} />;
+  if (detail.data.ask.kind === "fyi") return <FyiRecord key={id} detail={detail.data} />;
   return <AskRecord key={id} detail={detail.data} />;
+}
+
+/** An fyi reads as a short post: its line once, quiet facts, then its files in order. */
+function FyiRecord({ detail }: { detail: AskDetail }) {
+  const { ask, history } = detail;
+  const stage = useStage(ask);
+  const deck = useDeck();
+  const [, navigate] = useLocation();
+  const back = listBack(true);
+  useKeys((event, inText) => {
+    if (inText || stage.full !== null) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      navigate(back.href);
+      return;
+    }
+    const action = actionFor(event, {
+      choices: 0,
+      files: ask.files.length,
+      inText,
+      mode: "review",
+    });
+    if ((action?.type === "full" || action?.type === "file") && stage.handle(action)) {
+      event.preventDefault();
+    }
+  });
+  const { head, rest } = headline(ask.question);
+  const link = "underline decoration-line underline-offset-[3px] hover:text-foreground";
+
+  return (
+    <>
+      <FullView stage={stage} />
+      {deck ? (
+        <PlainTop title={back.name} back={back.href} />
+      ) : (
+        <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-3">
+          <Link
+            href={back.href}
+            className="flex h-11 items-center gap-1 px-1 text-[13px] text-dim hover:text-foreground"
+          >
+            <ChevronLeft className="size-[18px]" />
+            {back.name}
+          </Link>
+          <span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
+            <Key>Esc</Key> back
+            {ask.files.some((file) => hasFullView(file.kind)) && (
+              <>
+                <Key className="ml-2">Enter</Key> full size
+              </>
+            )}
+          </span>
+        </div>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">
+        <article className={cn("mx-auto w-full max-w-2xl", deck ? "px-4 pt-4 pb-6" : "px-6 py-10")}>
+          <h1
+            className={cn(
+              "leading-snug font-semibold tracking-[-0.01em] break-words",
+              deck ? "text-xl" : "text-2xl",
+            )}
+          >
+            {head ? (
+              <>
+                {head}
+                <span className="text-dim">: </span>
+                <span className="font-normal">{rest}</span>
+              </>
+            ) : (
+              rest
+            )}
+          </h1>
+          <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-dim">
+            <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs">
+              <ProjectIcon project={ask.project} size={16} />
+              <span className="break-all">{lanePath(ask)}</span>
+            </span>
+            <span title={new Date(ask.createdAt).toLocaleString()}>{relative(ask.createdAt)}</span>
+            {ask.thing && (
+              <Link
+                href={recordHref({ q: ask.thing })}
+                title="Search the record for this thing"
+                className={cn("font-mono text-xs", link)}
+              >
+                {ask.thing}
+              </Link>
+            )}
+            {links(ask).map(([words, id]) => (
+              <span key={words}>
+                {words.toLowerCase()}{" "}
+                <Link href={`/record/${id}`} className={cn("font-mono text-xs", link)}>
+                  #{id}
+                </Link>
+              </span>
+            ))}
+            <span className="font-mono text-xs tabular">#{ask.id}</span>
+          </p>
+          {ask.files.length > 0 && (
+            <div className="mt-6 flex flex-col gap-5">
+              {ask.files.map((_, index) => (
+                <FyiFile key={index} stage={stage} index={index} />
+              ))}
+            </div>
+          )}
+          <Collapsible.Root className="mt-8 border-t border-line pt-2 text-xs text-dim">
+            <Collapsible.Trigger className="flex min-h-9 items-center gap-1 hover:text-foreground">
+              <ChevronRight className="fold-chevron size-3.5" />
+              History
+            </Collapsible.Trigger>
+            <Collapsible.Panel className="fold">
+              <ol className="flex flex-col gap-1 pt-1 pb-2 pl-[18px] font-mono">
+                {history.map((entry) => (
+                  <li key={entry.seq} className="flex gap-3">
+                    <span className="w-20 shrink-0">{relative(entry.at)}</span>
+                    <span className="text-foreground">
+                      {historyWords(ask, entry.type, "told", "asked")}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </Collapsible.Panel>
+          </Collapsible.Root>
+        </article>
+      </div>
+    </>
+  );
+}
+
+/** A picture or a clip at reading width, opening full size; any other file as a link. */
+function FyiFile({ stage, index }: { stage: StageState; index: number }) {
+  const { ask } = stage;
+  const file = ask.files[index]!;
+  const url = client.fileUrl(ask.id, index);
+  const caption = (
+    <span className="flex min-w-0 items-baseline gap-2 text-[13px]">
+      {file.label && <span className="text-foreground">{file.label}</span>}
+      <span className="min-w-0 truncate font-mono text-xs text-dim">{file.name}</span>
+    </span>
+  );
+  if (file.kind === "picture" || file.kind === "clip") {
+    const clip = file.kind === "clip";
+    return (
+      <figure className="flex flex-col gap-1.5">
+        <button
+          type="button"
+          onClick={() => stage.openFull(index)}
+          aria-label={`Open ${file.name} full size`}
+          className="group relative self-start overflow-hidden rounded-md bg-stage outline-offset-2"
+        >
+          {clip && !file.poster ? (
+            <video
+              src={`${url}#t=0.1`}
+              preload="metadata"
+              muted
+              playsInline
+              className="pointer-events-none block max-h-[70vh] max-w-full"
+            />
+          ) : (
+            <img
+              src={clip ? client.posterUrl(ask.id, index) : url}
+              alt={file.label ?? file.name}
+              decoding="async"
+              draggable={false}
+              className="block max-h-[70vh] max-w-full cursor-zoom-in"
+            />
+          )}
+          {clip && (
+            <span className="absolute inset-0 flex items-center justify-center">
+              <span className="flex size-14 items-center justify-center rounded-full bg-background/70 group-hover:bg-background/85">
+                <Play className="ml-0.5 size-6 fill-current" />
+              </span>
+            </span>
+          )}
+        </button>
+        <figcaption>{caption}</figcaption>
+      </figure>
+    );
+  }
+  const Icon = file.kind === "sound" ? AudioLines : FileText;
+  const row =
+    "flex min-h-11 items-center gap-3 rounded-md border border-line bg-surface px-3 text-left hover:border-dim";
+  const body = (
+    <>
+      <Icon className="size-[18px] shrink-0 text-dim" />
+      {caption}
+    </>
+  );
+  return hasFullView(file.kind) ? (
+    <button type="button" onClick={() => stage.openFull(index)} className={row}>
+      {body}
+    </button>
+  ) : (
+    <a href={url} target="_blank" rel="noreferrer" className={row}>
+      {body}
+    </a>
+  );
 }
 
 function AskRecord({ detail }: { detail: AskDetail }) {
@@ -414,10 +623,8 @@ function AskRecord({ detail }: { detail: AskDetail }) {
         )}
       {part(
         "Verdicts",
-        ask.kind === "fyi" || verdicts.length === 0 ? (
-          <p className={cn("text-dim", deck && "py-2 text-sm")}>
-            {ask.kind === "fyi" ? "An fyi: nothing to answer." : "None yet."}
-          </p>
+        verdicts.length === 0 ? (
+          <p className={cn("text-dim", deck && "py-2 text-sm")}>None yet.</p>
         ) : (
           <ol className={cn(!deck && "flex flex-col gap-1.5")}>
             {verdicts.map((verdict) => (
