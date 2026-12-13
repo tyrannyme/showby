@@ -27,16 +27,31 @@ export function lazyView<Props extends object>(
   };
 }
 
+interface BoundaryProps {
+  file?: string;
+  /** A new value clears the error, as moving to another address does. */
+  reset?: unknown;
+  children: ReactNode;
+}
+
+interface BoundaryState {
+  error: unknown;
+  reset: unknown;
+}
+
 /** Retry just this file or route. A missing file from an older build may
  * need a full reload to pick up its new address. */
-export class LoadBoundary extends Component<
-  { file?: string; children: ReactNode },
-  { error: unknown }
-> {
-  override state: { error: unknown } = { error: null };
+export class LoadBoundary extends Component<BoundaryProps, BoundaryState> {
+  override state: BoundaryState = { error: null, reset: this.props.reset };
 
   static getDerivedStateFromError(error: unknown) {
     return { error };
+  }
+
+  // In render, not componentDidUpdate: a page kept hidden renders without its
+  // lifecycle methods, and must still come back working.
+  static getDerivedStateFromProps(props: BoundaryProps, state: BoundaryState) {
+    return props.reset === state.reset ? null : { error: null, reset: props.reset };
   }
 
   override render() {

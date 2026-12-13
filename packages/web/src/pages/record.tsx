@@ -59,7 +59,8 @@ function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): str
 
 export function RecordPage() {
   const deck = useDeck();
-  const search = new URLSearchParams(useSearch());
+  const query = useSearch();
+  const search = new URLSearchParams(query);
   const [, navigate] = useLocation();
   const filters = {
     project: search.get("project") || undefined,
@@ -71,6 +72,13 @@ export function RecordPage() {
   };
   const [lane, setLane] = useState(filters.lane ?? "");
   const [thing, setThing] = useState(filters.thing ?? "");
+  // The page stays mounted between visits; a new address sets the boxes to what it says.
+  const [boxesFor, setBoxesFor] = useState(query);
+  if (boxesFor !== query) {
+    setBoxesFor(query);
+    setLane(filters.lane ?? "");
+    setThing(filters.thing ?? "");
+  }
 
   const list = useInfiniteQuery({
     queryKey: [...keys.asks, filters],

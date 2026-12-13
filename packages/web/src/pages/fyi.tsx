@@ -2,7 +2,7 @@ import type { Ask } from "@showby/protocol";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronDown, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
 import { PlainTop, Thumb } from "@/components/deck";
 import { ProjectIcon } from "@/components/project-icon";
@@ -44,8 +44,12 @@ export function FyiPage() {
   const fyis = shownFyis(list.data?.pages.flatMap((page) => page.asks) ?? []);
 
   // New on this visit: they keep their dot after the server has them as seen.
-  const fresh = useRef(new Set<number>());
-  for (const ask of fyis) if (ask.state === "unseen") fresh.current.add(ask.id);
+  // The page stays mounted between visits, so leaving it starts the next one.
+  const [visit, nextVisit] = useState(0);
+  const fresh = useRef({ visit, ids: new Set<number>() });
+  if (fresh.current.visit !== visit) fresh.current = { visit, ids: new Set() };
+  for (const ask of fyis) if (ask.state === "unseen") fresh.current.ids.add(ask.id);
+  useLayoutEffect(() => () => nextVisit((at) => at + 1), []);
 
   // Shown, so seen: only those the filter shows. A hidden page marks nothing; it refetches when shown again.
   const newest = newestUnseen(fyis);
@@ -54,7 +58,7 @@ export function FyiPage() {
     void client.seeFyis({ through: newest, project, lane }).catch(() => {});
   }, [answer, newest, project, lane]);
 
-  const count = fresh.current.size;
+  const count = fresh.current.ids.size;
   return (
     <>
       <PlainTop title="FYI" right={count > 0 ? `${count} new` : undefined} />
@@ -139,7 +143,7 @@ export function FyiPage() {
                   </h3>
                   <ul>
                     {run.asks.map((ask) => (
-                      <FyiRow key={ask.id} ask={ask} fresh={fresh.current.has(ask.id)} />
+                      <FyiRow key={ask.id} ask={ask} fresh={fresh.current.ids.has(ask.id)} />
                     ))}
                   </ul>
                 </div>

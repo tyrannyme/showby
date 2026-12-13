@@ -3,7 +3,7 @@
 import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCw, WifiOff } from "lucide-react";
-import { useEffect, useSyncExternalStore } from "react";
+import { Activity, memo, useEffect, useState, useSyncExternalStore } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
 import { lazyView, LoadBoundary } from "@/components/load-boundary";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { PluginPanels, usePluginPages } from "@/plugins";
 import { client } from "@/lib/client";
 import { can, describe, keep, kept, keys, useLive, useMe, useSignedOut } from "@/lib/data";
+import { keptSlot, settingsPart, type Kept } from "@/lib/kept";
 import { PAIR_PATH } from "@/lib/pair-route";
 import { PairPage, SignIn } from "@/pages/signin";
 import { setBadge } from "@/lib/pwa";
@@ -234,38 +235,63 @@ function Signed({ me }: { me: Me }) {
   const deck = useDeck();
   useVisualViewport(deck);
 
+  // The main pages stay mounted once visited, hidden while another shows, so
+  // each comes back as it was left: its scroll, open parts and loaded data.
+  // A hidden page runs no effects, so it holds no keys and no subscriptions.
+  const allowed: Record<Kept, boolean> = {
+    "/": answer,
+    "/quick": answer,
+    "/review": review,
+    "/fyi": watch,
+    "/record": watch,
+    "/settings": watch || answer || review,
+  };
+  const slot = keptSlot(path);
+  const current = slot && allowed[slot] ? slot : null;
+  // Where each visited page was last, so a hidden one keeps showing that.
+  const [visited, setVisited] = useState<Partial<Record<Kept, string>>>({});
+  if (current && visited[current] !== path) setVisited({ ...visited, [current]: path });
+
   const routes = (
-    <LoadBoundary key={path}>
-      <Switch>
-        {answer && <Route path="/" component={QueuePage} />}
-        {answer && <Route path="/quick" component={QuickPage} />}
-        {review && <Route path="/review" component={ReviewPage} />}
-        {watch && <Route path="/fyi" component={FyiPage} />}
-        {watch && <Route path="/record" component={RecordPage} />}
-        {watch && (
-          <Route path="/record/:id">{(params) => <RecordAskPage id={Number(params.id)} />}</Route>
-        )}
-        {(watch || answer || review) && (
-          <Route path="/settings/:part?">{(params) => <SettingsPage part={params.part} />}</Route>
-        )}
-        <Route path="/p/:id">
-          {(params) => (
-            <DeckPage title={pages.find((page) => page.id === params.id)?.name ?? "Plugin"}>
-              <PluginPanels slot="page" panelId={params.id} />
-            </DeckPage>
-          )}
-        </Route>
-        <Route>
-          {home ? (
-            <Redirect to={home} replace />
-          ) : (
-            <Plain title="Nothing to show">
-              <p className="text-dim">This token may not answer, review or read the record.</p>
-            </Plain>
-          )}
-        </Route>
-      </Switch>
-    </LoadBoundary>
+    <>
+      {Object.entries(visited).map(
+        ([kept, at]) =>
+          allowed[kept as Kept] && (
+            <Activity key={kept} mode={kept === current ? "visible" : "hidden"}>
+              <LoadBoundary reset={path}>
+                <KeptPage slot={kept as Kept} at={at} />
+              </LoadBoundary>
+            </Activity>
+          ),
+      )}
+      {current === null && (
+        <LoadBoundary reset={path}>
+          <Switch>
+            {watch && (
+              <Route path="/record/:id">
+                {(params) => <RecordAskPage id={Number(params.id)} />}
+              </Route>
+            )}
+            <Route path="/p/:id">
+              {(params) => (
+                <DeckPage title={pages.find((page) => page.id === params.id)?.name ?? "Plugin"}>
+                  <PluginPanels slot="page" panelId={params.id} />
+                </DeckPage>
+              )}
+            </Route>
+            <Route>
+              {home ? (
+                <Redirect to={home} replace />
+              ) : (
+                <Plain title="Nothing to show">
+                  <p className="text-dim">This token may not answer, review or read the record.</p>
+                </Plain>
+              )}
+            </Route>
+          </Switch>
+        </LoadBoundary>
+      )}
+    </>
   );
 
   if (deck) {
@@ -289,6 +315,16 @@ function Signed({ me }: { me: Me }) {
     </div>
   );
 }
+
+/** Memoized, so a hidden page does not render again on every move. */
+const KeptPage = memo(function KeptPage({ slot, at }: { slot: Kept; at: string }) {
+  if (slot === "/") return <QueuePage />;
+  if (slot === "/quick") return <QuickPage />;
+  if (slot === "/review") return <ReviewPage />;
+  if (slot === "/fyi") return <FyiPage />;
+  if (slot === "/record") return <RecordPage />;
+  return <SettingsPage part={settingsPart(at)} />;
+});
 
 /** A page with a plain top bar (the menu and a title) and a body that scrolls. */
 function DeckPage({ title, children }: { title: string; children: React.ReactNode }) {

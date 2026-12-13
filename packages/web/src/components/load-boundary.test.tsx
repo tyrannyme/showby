@@ -29,11 +29,32 @@ test("a failed import can be mounted again and a successful import is shared", a
 test("a viewer failure offers recovery inside the file, and a route offers the same actions", () => {
   for (const file of ["take.html", undefined]) {
     const boundary = new LoadBoundary({ file, children: <p>Loaded</p> });
-    boundary.state = LoadBoundary.getDerivedStateFromError(new Error("Chunk unavailable"));
+    boundary.state = {
+      ...boundary.state,
+      ...LoadBoundary.getDerivedStateFromError(new Error("Chunk unavailable")),
+    };
     const fallback = renderToStaticMarkup(boundary.render());
     expect(fallback).toContain(file ? "Could not show take.html." : "This screen stopped working");
     expect(fallback).toContain("Try again");
     expect(fallback).toContain("Reload Showby");
     expect(fallback).not.toContain("Loaded");
   }
+});
+
+test("a route's failure clears when the address changes, and stays while it does not", () => {
+  const failed = { error: new Error("Broke"), reset: "/settings" };
+  expect(
+    LoadBoundary.getDerivedStateFromProps({ reset: "/settings", children: null }, failed),
+  ).toBe(null);
+  expect(LoadBoundary.getDerivedStateFromProps({ reset: "/", children: null }, failed)).toEqual({
+    error: null,
+    reset: "/",
+  });
+  const boundary = new LoadBoundary({ reset: "/", children: <p>Loaded</p> });
+  boundary.state = { ...boundary.state, ...LoadBoundary.getDerivedStateFromError(failed.error) };
+  boundary.state = {
+    ...boundary.state,
+    ...LoadBoundary.getDerivedStateFromProps({ reset: "/quick", children: null }, boundary.state),
+  };
+  expect(renderToStaticMarkup(boundary.render())).toBe("<p>Loaded</p>");
 });

@@ -487,6 +487,8 @@ function Media({ ask, still }: { ask: Ask; still?: boolean }) {
       element.muted = true;
       void element.play().catch(() => {});
     });
+    // Hidden while another page shows, it goes quiet until it is back.
+    return () => element.pause();
   }, [still, url]);
   if (file.kind === "clip") {
     return (
