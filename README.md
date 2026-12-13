@@ -279,7 +279,7 @@ A paused project's agents can still ask, and answers already given still reach t
 
 A project can have an icon, shown wherever the page names it and on its notifications. Agents add one with `showby project icon <file>`, preferring the project's own icon, logo or favicon, and `showby ask` reminds them once a day when a project has none. An icon you choose on the page is yours: agents cannot replace it. Removing one (`showby project icon --clear`) tells agents you want none, and they stop being reminded. Icons are PNG, JPEG, WebP or SVG files of at most 256 KB.
 
-On the page, the menu (`-`) shows the same: what waits, the asks in front, and each project with its icon, Pause and Focus.
+On the page, the menu (`-`) shows the same: what waits, the asks in front, and each project with its counts; a tap on one opens Pause, Focus and its icon.
 
 <p align="center"><img alt="The menu open over the desk: 4 waiting, 0 put back, 1 paused, 2 held; five asks in front, each with its number, project icon, question and price; and the projects game and site with their icons and tools, paused, with no icon yet, each with Pause or Resume and Focus." src="docs/images/menu.webp" width="880"></p>
 

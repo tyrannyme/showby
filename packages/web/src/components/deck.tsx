@@ -30,7 +30,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { client } from "@/lib/client";
-import { can, changeProjects, describe, keys, queryClient } from "@/lib/data";
+import { can, changeProjects, describe, keys, queryClient, useProjects } from "@/lib/data";
 import { clearDrafts } from "@/lib/drafts";
 import { clock, playhead, relative, rough } from "@/lib/format";
 import { actionFor } from "@/lib/keys";
@@ -756,7 +756,9 @@ export function MenuSheet({
   const [location, navigate] = useLocation();
   const updated = useUpdateReady();
   const [putBack, setPutBack] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
   const { places, view, answer, review, watch } = usePlaces(me, pages);
+  const projects = useProjects();
   const close = () => {
     setDeck({ menu: false });
     setPutBack(false);
@@ -875,6 +877,30 @@ export function MenuSheet({
             </div>
           </Collapsible.Panel>
         </Collapsible.Root>
+        {!desk && (
+          <nav className="grid grid-cols-3 gap-2 border-b border-line px-4 py-3">
+            {places.map((place) => (
+              <Link
+                key={place.href}
+                href={place.href}
+                onClick={close}
+                aria-current={place.on ? "page" : undefined}
+                className={cn(
+                  "relative flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-[10px] border bg-raised px-1 text-[13px] [&>svg]:size-5",
+                  place.on ? "border-foreground/60" : "border-transparent [&>svg]:text-dim",
+                )}
+              >
+                {place.icon}
+                <span className="max-w-full truncate">{place.name}</span>
+                {!!place.count && place.href !== "/" && (
+                  <span className="absolute top-1.5 right-1.5 rounded-[3px] bg-foreground px-[5px] font-mono text-[11px] text-background tabular">
+                    {place.count}
+                  </span>
+                )}
+              </Link>
+            ))}
+          </nav>
+        )}
         {desk && view && view.window.length > 0 && (
           <section aria-label="In front" className="border-b border-line pb-1.5">
             <h2 className="flex items-baseline gap-2 px-5 pt-3 pb-1.5 text-xs font-semibold tracking-[0.08em] text-dim uppercase">
@@ -895,9 +921,26 @@ export function MenuSheet({
           </section>
         )}
         {watch && (
-          <section aria-label="Projects" className="border-b border-line pb-1">
-            <h2 className="flex items-baseline gap-2 px-5 pt-3 pb-2 text-xs font-semibold tracking-[0.08em] text-dim uppercase">
+          <Collapsible.Root
+            open={desk || projectsOpen}
+            onOpenChange={setProjectsOpen}
+            render={<section aria-label="Projects" />}
+            className="border-b border-line pb-1"
+          >
+            {/* On a phone the projects fold into this one row, under the places. */}
+            <Collapsible.Trigger
+              disabled={desk}
+              className={cn(
+                "flex w-full items-baseline gap-2 px-5 pt-3 pb-2 text-left text-xs font-semibold tracking-[0.08em] text-dim uppercase",
+                !desk && "min-h-12 items-center pt-2",
+              )}
+            >
               Projects
+              {!desk && projects.data && (
+                <span className="font-mono font-normal tracking-normal">
+                  {projects.data.length}
+                </span>
+              )}
               <span
                 className={cn(
                   "ml-auto text-[13px] font-normal tracking-normal normal-case",
@@ -906,38 +949,12 @@ export function MenuSheet({
               >
                 {focusLabel(view?.focus ?? null)}
               </span>
-            </h2>
-            <ProjectList answer={answer} deck={!desk} />
-          </section>
-        )}
-        {!desk && (
-          <nav className="flex flex-col pt-1.5">
-            {places.map((place) => (
-              <Link
-                key={place.href}
-                href={place.href}
-                onClick={close}
-                aria-current={place.on ? "page" : undefined}
-                className={cn(
-                  "flex min-h-14 items-center gap-3.5 px-5 [&>svg]:size-5",
-                  place.on ? "bg-raised [&>svg]:text-foreground" : "[&>svg]:text-dim",
-                )}
-              >
-                {place.icon}
-                <span className="flex-1 text-base">{place.name}</span>
-                {(place.href === "/"
-                  ? onScreen !== null &&
-                    place.on && (
-                      <span className="font-mono text-[13px] text-dim">#{onScreen} on screen</span>
-                    )
-                  : !!place.count && (
-                      <span className="rounded-[3px] bg-foreground px-[7px] py-px font-mono text-sm text-background tabular">
-                        {place.count}
-                      </span>
-                    )) || <ChevronRight className="size-[18px] text-dim" />}
-              </Link>
-            ))}
-          </nav>
+              {!desk && <ChevronRight className="fold-chevron size-4 shrink-0 self-center" />}
+            </Collapsible.Trigger>
+            <Collapsible.Panel className="fold">
+              <ProjectList answer={answer} deck={!desk} />
+            </Collapsible.Panel>
+          </Collapsible.Root>
         )}
         {updated && !desk && (
           <button
