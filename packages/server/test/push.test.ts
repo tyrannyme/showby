@@ -727,13 +727,13 @@ describe("when to send", () => {
     }
     {
       // a push service that never answers is given up on in time, and holds back nothing after it
-      const r = rig({ timeoutMs: 20 });
+      const r = rig({ timeoutMs: 250 });
       const { endpoint } = await r.device();
       r.service.answer(endpoint, 0);
       const first = await r.ask("Hung?");
       await r.settle();
       const [failed] = (await r.person.pushLog()).entries;
-      expect(failed).toMatchObject({ outcome: "failed", attempt: 1, error: "no answer in 0.02 s" });
+      expect(failed).toMatchObject({ outcome: "failed", attempt: 1, error: "no answer in 0.25 s" });
       expect(failed!.next).toBe("2026-11-28T09:01:00.000Z");
 
       // The person answers it and a new ask comes after the gap: that one goes out at once.
