@@ -95,6 +95,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 - A verdict on a `superseded` ask is refused with `superseded` and `replacedBy`. A verdict on any ask that is not `open` is refused with `conflict`.
 - Answering and returning each write a letter for the lane within its project. `inbox` returns unacked letters, and returns them again until `ack`. A program prints the letter first and acks second.
 - "Not now" is not an answer and writes no letter.
+- A line can be spoken. The page uses the browser's own speech recognition (`lib/dictation.ts`), offers the mic only where the browser has it, asks for the microphone on the first tap, and only fills the field: sending stays a separate act. Chrome sends the audio to Google to recognise it; Showby never receives audio.
 
 ### Wakes
 
