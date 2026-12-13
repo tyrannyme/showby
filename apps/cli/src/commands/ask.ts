@@ -3,6 +3,7 @@ import { basename, join, resolve } from "node:path";
 import {
   type AskInput,
   type Choice,
+  DESCRIPTION_MAX_CHARS,
   type FileInput,
   FYI_MAX_CHARS,
   type ShowbyClient,
@@ -277,14 +278,63 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   return { created, client, server, summary };
 }
 
+type Token = ReturnType<typeof parse>["tokens"][number];
+
+/**
+ * Pairs each --about with what was named just before it: a file, a --label (which names the
+ * file of its turn) or a --choice. Returns the descriptions of the files and of the choices.
+ */
+export function abouts(tokens: Token[]) {
+  const files: (string | undefined)[] = [];
+  const choices: (string | undefined)[] = [];
+  let positionals = 0;
+  let labels = 0;
+  let target: { list: (string | undefined)[]; index: number; name: string } | undefined;
+  for (const token of tokens) {
+    if (token.kind === "positional") {
+      // The first is the question.
+      if (positionals++ > 0) target = { list: files, index: positionals - 2, name: token.value };
+    } else if (token.kind === "option" && token.name === "label") {
+      target = { list: files, index: labels++, name: `--label ${token.value}` };
+    } else if (token.kind === "option" && token.name === "choice") {
+      target = { list: choices, index: choices.length, name: `--choice ${token.value}` };
+      choices.push(undefined);
+    } else if (token.kind === "option" && token.name === "about") {
+      const text = (token.value ?? "").trim();
+      if (!target) {
+        throw new Exit(
+          EXIT.error,
+          "--about describes the option just before it, but nothing comes before this one. Put it right after a file, a --label or a --choice.",
+        );
+      }
+      if (target.list[target.index] !== undefined) {
+        throw new Exit(
+          EXIT.error,
+          `${target.name} has two --about; give each option one short description.`,
+        );
+      }
+      if (!text) throw new Exit(EXIT.error, `The --about after ${target.name} is empty.`);
+      if (text.length > DESCRIPTION_MAX_CHARS) {
+        throw new Exit(
+          EXIT.refused,
+          `The --about after ${target.name} is ${text.length} characters; an option's description is at most ${DESCRIPTION_MAX_CHARS}. Say what picking it means in one short line, and put what the options share in --note.`,
+        );
+      }
+      target.list[target.index] = text;
+    }
+  }
+  return { files, choices };
+}
+
 export async function ask(argv: string[], ctx: Context): Promise<number> {
-  const { values, positionals } = parse("ask", argv, {
+  const { values, positionals, tokens } = parse("ask", argv, {
     ...WHERE_FLAGS,
     thing: { type: "string" },
     after: { type: "string" },
     choice: { type: "string", multiple: true },
     options: { type: "boolean" },
     label: { type: "string", multiple: true },
+    about: { type: "string", multiple: true },
     note: { type: "string" },
     quick: { type: "boolean" },
     wake: { type: "string" },
@@ -314,13 +364,25 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     throw new Exit(EXIT.error, "--options makes each file a choice, but there are no files.");
   }
   const { after, paths, labels } = filesAndAfter(ctx, "an ask id", names, values);
+  const about = abouts(tokens);
+  if (!values.options && about.files.some(Boolean)) {
+    throw new Exit(
+      EXIT.error,
+      "--about after a file describes it as an option, so add --options. To describe a named choice, put --about right after its --choice.",
+    );
+  }
+  const described = (choice: Choice, description?: string) =>
+    description ? { ...choice, description } : choice;
   const fileLabels = values.options ? optionLabels(paths.length, labels) : labels;
   const choices: Choice[] = values.options
-    ? fileLabels.map((label, file) => ({ label: label as string, file }))
+    ? fileLabels.map((label, file) =>
+        described({ label: label as string, file }, about.files[file]),
+      )
     : [];
-  for (const label of values.choice ?? []) choices.push({ label });
+  for (const [i, label] of (values.choice ?? []).entries())
+    choices.push(described({ label }, about.choices[i]));
   if (!quick) {
-    for (const warning of askAdvice(question, choices.length))
+    for (const warning of askAdvice(question, choices, values.note))
       line(ctx.stderr, `warning: ${warning}`);
   }
 
@@ -361,15 +423,30 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
 /** A question longer than this takes study, not a glance. */
 const LONG_QUESTION = 140;
 
+/** Whether the note seems to go through the options one by one, as in "A: … B: …". */
+function noteListsOptions(note: string, choices: Choice[]): boolean {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const listed = choices.filter((choice, i) => {
+    const names = [String.fromCharCode(65 + i), choice.label].map(escape).join("|");
+    return new RegExp(`(^|[\\s(])(${names})(:|\\))\\s`, "i").test(note);
+  });
+  return listed.length >= 2;
+}
+
 /** What would make the ask quicker to answer, said before it is sent. */
-export function askAdvice(question: string, choices: number): string[] {
+export function askAdvice(question: string, choices: Choice[], note?: string): string[] {
   const advice: string[] = [];
   if (question.trim().length > LONG_QUESTION) {
     advice.push(
       `The question is ${question.trim().length} characters. The person answers at a glance: ask one thing in one short sentence, and put context in --note.`,
     );
   }
-  if (choices === 0) {
+  if (note && choices.length >= 2 && noteListsOptions(note, choices)) {
+    advice.push(
+      'The note seems to describe the options one by one ("A: …, B: …"). Put what each one means in an --about right after it, and keep the note to what they share and what the answer decides.',
+    );
+  }
+  if (choices.length === 0) {
     advice.push(
       "This ask offers no choices, so the person must type an answer. For a yes-or-no question add --choice Yes --choice No; to pick among the files add --options.",
     );

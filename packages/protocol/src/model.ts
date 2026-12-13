@@ -40,9 +40,22 @@ export const TakeFile = z.object({
 });
 export type TakeFile = z.infer<typeof TakeFile>;
 
+/** An option's description is one short line under its label. */
+export const DESCRIPTION_MAX_CHARS = 120;
+
 export const Choice = z.object({
   label: Line,
   file: z.number().int().nonnegative().optional(),
+  /** What picking this option means. The note gives what the options share. */
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(
+      DESCRIPTION_MAX_CHARS,
+      `An option's description is at most ${DESCRIPTION_MAX_CHARS} characters. Say what picking it means in one short line, and put what the options share in the note`,
+    )
+    .optional(),
 });
 export type Choice = z.infer<typeof Choice>;
 
@@ -189,6 +202,8 @@ export const Letter = z.object({
   kind: z.enum(["verdict", "return"]),
   verdict: Verdict.optional(),
   choiceLabel: z.string().optional(),
+  /** The chosen option's description, when it has one. */
+  choiceDescription: z.string().optional(),
   reason: z.string().optional(),
   at: z.string(),
 });

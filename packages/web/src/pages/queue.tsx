@@ -1006,6 +1006,8 @@ function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compa
   const { ask, stage } = a;
   return ask.choices.map((choice, index) => {
     const file = ask.files.length > 1 ? choice.file : undefined;
+    const shown = file !== undefined && (!desk || stage.layout === "flip") && file === stage.focus;
+    const onScreen = <span className="shrink-0 text-xs text-dim">on screen</span>;
     return (
       <button
         key={index}
@@ -1044,11 +1046,20 @@ function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compa
             compact || desk ? "text-[15px]" : "text-base",
           )}
         >
-          {choiceName(ask, index)}
+          {choice.description ? (
+            <>
+              {/* Beside the name, so the description keeps the row's width. */}
+              <span className="flex items-baseline justify-between gap-2">
+                {choiceName(ask, index)}
+                {shown && onScreen}
+              </span>
+              <span className="mt-0.5 block text-[13px] text-dim">{choice.description}</span>
+            </>
+          ) : (
+            choiceName(ask, index)
+          )}
         </span>
-        {file !== undefined && (!desk || stage.layout === "flip") && file === stage.focus && (
-          <span className="shrink-0 text-xs text-dim">on screen</span>
-        )}
+        {shown && !choice.description && onScreen}
         {file !== undefined && !compact && (
           <Thumb ask={ask} index={file} className={cn("h-[27px] w-12", !desk && "ml-1")} />
         )}

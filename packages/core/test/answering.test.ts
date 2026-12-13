@@ -9,7 +9,7 @@ function withChoices(r: Rig) {
     files: [r.file("a.png", { blobMime: "image/png" }), r.file("b.png", { blobMime: "image/png" })],
     choices: [
       { label: "Round", file: 0 },
-      { label: "Square", file: 1 },
+      { label: "Square", file: 1, description: "Fits the favicon" },
     ],
   }).ask;
 }
@@ -25,7 +25,7 @@ const REVIEW: PluginManifest = {
 };
 
 describe("answering", () => {
-  test("a choice, none and text are answers that write letters, a choice with its label", () => {
+  test("a choice, none and text are answers that write letters, a choice with its label and description", () => {
     {
       const r = rig();
       const ask = withChoices(r);
@@ -40,6 +40,7 @@ describe("answering", () => {
         askId: ask.id,
         kind: "verdict",
         choiceLabel: "Square",
+        choiceDescription: "Fits the favicon",
         question: ask.question,
         thing: "logo",
       });

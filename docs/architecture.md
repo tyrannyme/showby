@@ -65,6 +65,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 - An ask with no `thing` succeeds with a warning.
 - A lane whose `<project>/<lane>` matches `heldLanes` has its asks created `held`: `game/*` holds a whole project and `game/art*` some of its lanes. A held ask is not in the queue. Release puts it at the back of the line, counted from the release. Return sends a letter to the lane.
 
+- A choice may have a `description`: one line of at most 120 characters (`DESCRIPTION_MAX_CHARS`) saying what picking it means, which the page shows under its label wherever the choices are listed (the queue, the Second look, Record). It is searched like the label, and a letter for that choice carries it as `choiceDescription`, so `SHOWBY_LETTER` has it too. The note gives what the options share; their meanings go in their descriptions.
 - An ask with no files is accepted when it offers choices: a decision in words. It costs `price.picture`, the time to read it. One with neither files nor choices is refused, with the ways out.
 
 ### Fyis
@@ -73,13 +74,13 @@ Change one only on purpose, together with this page and the tests that hold it.
 - It is created `unseen` and becomes `seen` when the person looks (`seeFyis { through?, project?, lane? }`, `answer` scope, one `ask.seen` event each). It is never held, never in the window, never answered and never notified, writes no letter, costs nothing and does not count against the lane's limit. Its lane may withdraw it while unseen.
 - A new fyi with the same `thing`, or naming one with `after`, replaces the lane's unseen fyi about it, which becomes `superseded`. Fyis and asks never replace each other.
 - `queue` counts the unseen fyis (`fyi`), and `listAsks { kind }` lists only fyis or only asks. The page's FYI list shows unseen and seen fyis newest first and marks them seen up to the newest it shows, while it is visible. It can show only one project (`/fyi?project=P`) or one lane (`&lane=L`, picked by a run's name), and then marks only those seen.
-- `listAsks { search }` finds asks by words, case ignored: each word must appear in the question, note, thing, `project/lane`, a choice, a file's name or label, the return reason or an answer's words, and a number (`1104` or `#1104`) also finds that ask. The Record page has one search box (`/record?q=…`, beside `project` and `state`) that lists as you type; there are no exact-match boxes for a thing or a lane, because nobody remembers slugs. An ask's Back returns to the list it was opened from, Record's or FYI's, with its filters.
+- `listAsks { search }` finds asks by words, case ignored: each word must appear in the question, note, thing, `project/lane`, a choice or its description, a file's name or label, the return reason or an answer's words, and a number (`1104` or `#1104`) also finds that ask. The Record page has one search box (`/record?q=…`, beside `project` and `state`) that lists as you type; there are no exact-match boxes for a thing or a lane, because nobody remembers slugs. An ask's Back returns to the list it was opened from, Record's or FYI's, with its filters.
 - The command line refuses a line over 280 characters before sending. A Showby from before fyis would take one as an ask, so the command line withdraws it at once and says the server needs updating.
 
 ### Quick asks
 
 - A quick ask is an ask of kind `quick`: a gut check the person decides at a glance. `ask { kind: "quick" }` makes one; `showby ask --quick` is the command line's way. An old server refuses the kind, so it never becomes an ordinary ask by mistake.
-- It has a question of at most 100 characters, no note, no file or one picture, or one clip or sound of at most 15 s whose length is known, and exactly two choices of at most 24 characters with no file, or none, which the core makes Yes and No (`QUICK` in `packages/protocol`). Anything else is refused with `invalid` and the way out: ask without `--quick`.
+- It has a question of at most 100 characters, no note, no file or one picture, or one clip or sound of at most 15 s whose length is known, and exactly two choices of at most 24 characters with no file and no description, or none, which the core makes Yes and No (`QUICK` in `packages/protocol`). Anything else is refused with `invalid` and the way out: ask without `--quick`.
 - A lane may have `quickLimit` unanswered quick asks (100). They and ordinary asks never count against each other's limit and never replace each other.
 - It is held, snoozed, paused, released, returned, withdrawn and answered like any ask, and its answer writes a letter like any other. It has a price but no window: `quick` (`answer` scope) lists the quick asks that are candidates, oldest first, with no price limit, and `queue` counts them (`quick`). They are never in the queue's window.
 - The page's quick page shows them one card at a time. Right, `→`, is the first choice; left, `←`, the second; up, `↓` or `Backspace`, not now, for `notNowMinutes`. Each answer waits 4 s on the page, where `Z` or Undo takes the newest back, before it is sent; leaving the page sends what is waiting. So an answer taken back never reaches the record or the agent, and one sent stands, as in the queue.
@@ -175,7 +176,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 ```
 showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]
 showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]
-           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT] [--quick]
+           [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT] [--quick]
            [--wake COMMAND | --no-wake] [--wait] [--json]
 showby fyi "<line>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID] [--label LABEL]... [--json]
                                                 tell the person something in one line, with nothing to answer
@@ -230,6 +231,8 @@ showby open                                     open the page in a browser
 ```
 
 - `--options` makes each file a choice, labelled A, B, C or by `--label`.
+- `--about TEXT` is the description of the file, `--label` or `--choice` just before it on the command line (a `--label` stands for the file of its turn); on a file it needs `--options`. One that comes first, a second one for the same option, an empty one or one over `DESCRIPTION_MAX_CHARS` is refused before anything is uploaded.
+- `ask` warns when a note with two or more options seems to go through them one by one: two of them, by letter or label, followed by `:` or `)`.
 - `ask` warns on stderr when the question is over 140 characters, and when it offers no choices, since the person must then type.
 - Commands that name an ask by id (`show`, `files`, `withdraw`, `release`, `return`, `wait --ask`) accept `--project` and `--lane` and ignore them, as they do `SHOWBY_PROJECT` and `SHOWBY_LANE`: the id already says where the ask is. (`wait --ask` with a token that lacks `watch` cannot look the ask up, so it waits where the flags and the checkout say.)
 - `wait --ask` follows a replaced ask to the ask that replaced it, and says so on stderr. It exits 2 at once for an ask that does not exist, was withdrawn, is an fyi, or was answered or returned and its answer already read (`show` prints it).

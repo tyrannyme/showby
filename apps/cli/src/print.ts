@@ -5,8 +5,10 @@ export function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`;
 }
 
-export function choiceList(choices: readonly { label: string }[]): string {
-  return choices.map((choice) => JSON.stringify(choice.label)).join(", ");
+export function choiceList(choices: readonly { label: string; description?: string }[]): string {
+  return choices
+    .map((c) => JSON.stringify(c.label) + (c.description ? ` (${c.description})` : ""))
+    .join(", ");
 }
 
 /** One line saying where an ask stands, e.g. "ask 12 is open, in the window". */

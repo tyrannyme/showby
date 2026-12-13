@@ -134,6 +134,27 @@ export function ReviewPage() {
 }
 
 function ChoiceWords({ ask, className, deck }: { ask: Ask; className: string; deck?: boolean }) {
+  const key = cn("font-mono", deck ? "text-key" : "text-foreground");
+  const name = deck ? undefined : "text-foreground";
+  // Descriptions read one under each label, so the choices become a list.
+  if (ask.choices.some((c) => c.description)) {
+    return (
+      <div className={cn("text-[13px] text-dim", className)}>
+        Choices:
+        <ul className="mt-1 flex flex-col gap-1">
+          {ask.choices.map((choice, i) => (
+            <li key={i} className="flex gap-2">
+              <span className={key}>{choiceKey(i)}</span>
+              <span>
+                <span className={name}>{choiceName(ask, i)}</span>
+                {choice.description && <span className="block">{choice.description}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
   return (
     <p className={cn("text-[13px] text-dim", className)}>
       Choices:{" "}

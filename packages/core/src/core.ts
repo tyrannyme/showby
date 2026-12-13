@@ -181,7 +181,7 @@ const SEARCH_MATCH = `(instr(lower(question), ?) > 0
   OR instr(lower(coalesce(thing, '')), ?) > 0
   OR instr(lower(project || '/' || lane), ?) > 0
   OR instr(lower(coalesce(return_reason, '')), ?) > 0
-  OR EXISTS (SELECT 1 FROM json_each(asks.choices) AS c WHERE instr(lower(coalesce(json_extract(c.value, '$.label'), '')), ?) > 0)
+  OR EXISTS (SELECT 1 FROM json_each(asks.choices) AS c WHERE instr(lower(coalesce(json_extract(c.value, '$.label'), '') || ' ' || coalesce(json_extract(c.value, '$.description'), '')), ?) > 0)
   OR EXISTS (SELECT 1 FROM ask_files AS f WHERE f.ask_id = asks.id AND instr(lower(f.name || ' ' || coalesce(f.label, '')), ?) > 0)
   OR EXISTS (SELECT 1 FROM verdicts AS v WHERE v.ask_id = asks.id AND instr(lower(coalesce(json_extract(v.answer, '$.text'), '')), ?) > 0)
   OR id = ?)`;
@@ -611,9 +611,13 @@ export function createCore(deps: CoreDeps) {
 
   function toLetter(row: LetterRow): Letter {
     const { id, project, lane, ask_id: askId, kind, at, reason } = row;
-    const { question, thing } = askRow(askId);
+    const { question, thing, choices } = askRow(askId);
     const verdict = verdictById(row.verdict_id);
     const choiceLabel = row.choice_label;
+    const choiceDescription =
+      verdict?.answer.kind === "choice"
+        ? (JSON.parse(choices) as Choice[])[verdict.answer.choice]?.description
+        : undefined;
     return present({
       id,
       project,
@@ -625,6 +629,7 @@ export function createCore(deps: CoreDeps) {
       thing,
       verdict,
       choiceLabel,
+      choiceDescription,
       reason,
     });
   }
@@ -907,6 +912,9 @@ export function createCore(deps: CoreDeps) {
           hint: "Give two, such as --choice Keep --choice Redo. The first is the right swipe.",
         },
       );
+    }
+    if (choices.some((c) => c.description !== undefined)) {
+      throw refuse("A quick choice has no description: two short words decide it.");
     }
     const long = choices.find((c) => c.label.length > QUICK.maxChoiceChars);
     if (long) {

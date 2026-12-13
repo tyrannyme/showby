@@ -213,6 +213,46 @@ describe("ask", () => {
     expect(labelled.files.map((f) => f.label)).toEqual(["warm", "cool"]);
   });
 
+  test("--about describes the file, --label or --choice just before it", async () => {
+    const cwd = files({ "1.png": "1", "2.png": "2" });
+    const client = askClient();
+    const h = harness(client, { cwd });
+    const last = () => client.calls.findLast((c) => c.method === "ask")?.args[0] as AskInput;
+    const run = (...args: string[]) => h.run(["ask", "Pick", ...args]);
+    expect(
+      await run("1.png", "--about", "Warm light", "2.png", "--options", "--choice", "Neither"),
+    ).toBe(0);
+    expect(last().choices).toEqual([
+      { label: "A", file: 0, description: "Warm light" },
+      { label: "B", file: 1 },
+      { label: "Neither" },
+    ]);
+    await run(
+      "1.png",
+      "2.png",
+      "--options",
+      "--label",
+      "warm",
+      "--label",
+      "cool",
+      "--about",
+      "Blue",
+    );
+    expect(last().choices?.[1]).toEqual({ label: "cool", file: 1, description: "Blue" });
+    await run("--choice", "Yes", "--about", "Ship today", "--choice", "No");
+    expect(last().choices).toEqual([{ label: "Yes", description: "Ship today" }, { label: "No" }]);
+
+    const asks = client.calls.filter((c) => c.method === "ask").length;
+    expect(await run("--about", "x", "--choice", "Yes")).toBe(1);
+    expect(h.err()).toContain("nothing comes before");
+    expect(await run("--choice", "Yes", "--about", "a", "--about", "b")).toBe(1);
+    expect(await run("1.png", "--about", "x")).toBe(1);
+    expect(h.err()).toContain("add --options");
+    expect(await run("--choice", "Yes", "--about", "x".repeat(121))).toBe(2);
+    expect(h.err()).toContain("121 characters");
+    expect(client.calls.filter((c) => c.method === "ask").length).toBe(asks);
+  });
+
   test("a full lane prints the server's message and hint and exits 2; --json prints JSON", async () => {
     const cwd = files({ "a.png": "a" });
     const client = fakeClient({

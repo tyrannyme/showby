@@ -381,12 +381,17 @@ function AskRecord({ detail }: { detail: AskDetail }) {
         part(
           "Choices",
           <ol className={cn(!deck && "flex flex-col gap-1")}>
-            {ask.choices.map((_, i) => (
+            {ask.choices.map((choice, i) => (
               <li key={i} className={deck ? row : "flex gap-2"}>
                 <span className={deck ? "w-11 font-mono text-key" : "font-mono text-dim"}>
                   {choiceKey(i)}
                 </span>
-                {choiceName(ask, i)}
+                <span>
+                  {choiceName(ask, i)}
+                  {choice.description && (
+                    <span className="block text-[13px] text-dim">{choice.description}</span>
+                  )}
+                </span>
               </li>
             ))}
           </ol>,

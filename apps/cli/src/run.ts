@@ -1,4 +1,4 @@
-import { FYI_MAX_CHARS, ShowbyError } from "@showby/protocol";
+import { DESCRIPTION_MAX_CHARS, FYI_MAX_CHARS, ShowbyError } from "@showby/protocol";
 import { EXIT, Exit, line, type Context } from "./context.ts";
 import { describeError, exitCodeFor } from "./session.ts";
 import { ask, fyi } from "./commands/ask.ts";
@@ -39,7 +39,7 @@ address, or if tailscale serve forwards to it.
   },
   ask: {
     usage:
-      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT] [--quick]\n           [--wake COMMAND | --no-wake] [--wait] [--json]',
+      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]\n           [--quick] [--wake COMMAND | --no-wake] [--wait] [--json]',
     about: "show the person files and ask one question about them",
     details: `--project P      the project; see the end of showby --help for where it comes from otherwise
 --lane L         the lane within the project
@@ -48,7 +48,11 @@ address, or if tailscale serve forwards to it.
 --options        make each file a choice, labelled A, B, C… or by --label in order
 --label LABEL    a label per file, in order
 --choice LABEL   add a named choice not tied to a file (repeatable)
---note TEXT      what the take is for
+--about TEXT     what picking the option just before it means, shown under its label: put it
+                 right after a --choice, or after a file or its --label with --options.
+                 One short line, at most ${DESCRIPTION_MAX_CHARS} characters. Each option's meaning goes here.
+--note TEXT      the context the options share and what the answer decides. Do not describe
+                 the options one by one in the note ("A: …, B: …"); give each its --about.
 --quick          a gut check, decided at a glance on the person's quick page: a question of
                  at most 100 characters, no note, no file or one picture, or a clip or sound
                  of at most 15 s (no pages), and two --choice in your own words, the first
@@ -62,6 +66,11 @@ address, or if tailscale serve forwards to it.
 --wait           then wait for the answer, like: showby wait --ask <id>
 Files are needed unless the ask names its choices: a decision in words, such as
   showby ask "Ship it today?" --choice Yes --choice No
+Options described, each under its own label:
+  showby ask "Which empty home on the phone?" band.png lists.png --options \\
+    --label "Picture band" --about "The picture shrinks to a band; the lists sit below it" \\
+    --label "Lists first" --about "One slim strip of words; the lists take the rest" \\
+    --note "The home page when nothing is waiting. The pick becomes the default."
 To report something with nothing to answer, use showby fyi instead.
 Exits 2 when refused, such as when the lane already has its limit of asks.`,
     run: ask,

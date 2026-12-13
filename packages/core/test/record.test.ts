@@ -63,7 +63,7 @@ describe("the record", () => {
       question: "Would you settle here?",
       note: "The north shore",
       thing: "terrain-islands",
-      choices: [{ label: "Yes" }, { label: "Further inland" }],
+      choices: [{ label: "Yes" }, { label: "Further inland", description: "Past the ridge" }],
       files: [r.file("coast.png", { blobMime: "image/png", label: "Dawn light" })],
     }).ask;
     const other = r.ask({ question: "Is the logo too big?", thing: "logo" }).ask;
@@ -81,6 +81,7 @@ describe("the record", () => {
       "islands",
       "landing-party/terrain",
       "inland",
+      "ridge",
       "coast.png",
       "dawn",
       "north",

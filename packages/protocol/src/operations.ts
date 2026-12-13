@@ -136,7 +136,7 @@ export const OPERATIONS = {
         thing: z.string().optional(),
         /**
          * Words to find, case ignored: each must appear in the question, note, thing, project,
-         * lane, a choice, a file's name or label, the return reason or an answer's words; "1104"
+         * lane, a choice or its description, a file's name or label, the return reason or an answer's words; "1104"
          * or "#1104" also finds that ask.
          */
         search: z.string().max(200).optional(),

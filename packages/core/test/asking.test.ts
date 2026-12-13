@@ -34,6 +34,8 @@ describe("asking", () => {
         "invalid",
       );
       expect(refusal(() => r.ask({ choices: [{ label: "A", file: 3 }] })).code).toBe("invalid");
+      const long = { label: "A", description: "x".repeat(121) };
+      expect(refusal(() => r.ask({ choices: [long] })).message).toContain("at most 120");
     }
     {
       const r = rig();

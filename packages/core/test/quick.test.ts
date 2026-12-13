@@ -48,6 +48,9 @@ describe("quick asks", () => {
     expect(refused({ files: [r.file("c.mp4", { blobMime: "video/mp4" })] })).toContain("length");
     expect(refused({ choices: [{ label: "Only" }] })).toContain("two");
     expect(refused({ choices: [{ label: "x".repeat(25) }, { label: "No" }] })).toContain("24");
+    expect(
+      refused({ choices: [{ label: "Yes", description: "Ship" }, { label: "No" }] }),
+    ).toContain("description");
     const ok = r.ask({
       kind: "quick",
       files: [clip(r, 15)],

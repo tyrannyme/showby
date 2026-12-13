@@ -28,7 +28,8 @@ export const MEDIA = {
 
 type Rest = Partial<Pick<AskInput, "note" | "thing">> & {
   fyi?: "seen" | "unseen";
-  choices?: string[];
+  /** A label, or a label and its description. */
+  choices?: (string | readonly [label: string, description: string])[];
   /** Each choice is shown by the file of the same index. */
   choiceFiles?: true;
   files?: (readonly [media: keyof typeof MEDIA, name: string, label?: string])[];
@@ -121,7 +122,10 @@ export async function startSample(mode: Sample = "open", port = 0) {
       question,
       kind: fyi ? "fyi" : "ask",
       ...more,
-      choices: choices?.map((label, file) => ({ label, file: choiceFiles && file })),
+      choices: choices?.map((choice, file) => {
+        const [label, description] = typeof choice === "string" ? [choice] : choice;
+        return { label, description, file: choiceFiles && file };
+      }),
       files: files.map(([media, name, label]) => {
         const [file, mime, kind, duration] = MEDIA[media];
         return { name, label, mime, kind, duration, blob: blob[file]! };
@@ -156,7 +160,10 @@ export async function startSample(mode: Sample = "open", port = 0) {
     answer: { kind: "text", text: "A little. Take 2 dB off the top end and try again." },
   });
   await ask("site/landing", "Which pricing table layout?", {
-    choices: ["A", "B"],
+    choices: [
+      ["A", "Three columns, the free plan first"],
+      ["B", "One table with a toggle for yearly"],
+    ],
     choiceFiles: true,
     files: [
       ["page", "pricing-a.html"],
@@ -213,7 +220,11 @@ export async function startSample(mode: Sample = "open", port = 0) {
   await ask("game/ui-polish", "Which intro reads best on the title screen?", {
     ...intro,
     note: "Plays once when the game starts. It should feel calm, not busy.",
-    choices: ["Bars", "Fractal", "Sweep"],
+    choices: [
+      ["Bars", "Colour bars wipe across, then the logo; 3 s"],
+      ["Fractal", "The logo grows out of a slow zoom; 5 s"],
+      ["Sweep", "One light sweeps over the logo; 2 s"],
+    ],
     files: [
       ["clip-a", "intro-bars.webm", "Bars"],
       ["clip-b", "intro-fractal.webm", "Fractal"],
@@ -251,7 +262,10 @@ export async function startSample(mode: Sample = "open", port = 0) {
   await ask("game/levels", "Pick the lighting for level 3", {
     note: "Both renders use the same camera path.",
     thing: "level-3-lighting",
-    choices: ["Warm", "Cold"],
+    choices: [
+      ["Warm", "Torchlight, long shadows; the exit glows"],
+      ["Cold", "Moonlight through the roof; the exit is darker"],
+    ],
     choiceFiles: true,
     files: [
       ["clip-b", "level3-warm.webm", "Warm"],

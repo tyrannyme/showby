@@ -88,10 +88,18 @@ describe("asking advice", () => {
     expect(input.files).toEqual([]);
 
     // Advice comes before sending: a long question, or one with no choices.
-    expect(askAdvice("Which?", 2)).toEqual([]);
-    const advice = askAdvice("x".repeat(141), 0);
+    const two = [{ label: "Picture band" }, { label: "Lists first" }];
+    expect(askAdvice("Which?", two)).toEqual([]);
+    const advice = askAdvice("x".repeat(141), []);
     expect(advice[0]).toContain("141 characters");
     expect(advice[1]).toContain("--choice Yes --choice No");
+    // A note that goes through the options one by one is pointed at --about.
+    for (const note of [
+      "Today it is full. A: a band. B: a strip.",
+      "Picture band: small. Lists first: big",
+    ])
+      expect(askAdvice("Which?", two, note)[0]).toContain("--about");
+    expect(askAdvice("Which?", two, "Both keep the lists. I'd pick A.")).toEqual([]);
     // Quoted, so a label with a comma reads as one.
     expect(choiceList([{ label: "Yes, relay it" }, { label: "No" }])).toBe('"Yes, relay it", "No"');
   });

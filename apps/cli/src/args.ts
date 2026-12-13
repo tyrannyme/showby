@@ -13,6 +13,7 @@ export function parse<const O extends Options>(command: string, argv: string[], 
       },
       allowPositionals: true,
       strict: true,
+      tokens: true,
     });
   } catch (error) {
     const unknown =
