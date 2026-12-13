@@ -8,6 +8,7 @@ import {
   type ShowbyClient,
   ShowbyError,
 } from "@showby/protocol";
+import { probe, videoCodec } from "@showby/core";
 import { parse } from "../args.ts";
 import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
@@ -125,6 +126,32 @@ export function checkFiles(cwd: string, names: string[]): string[] {
   });
 }
 
+/** Refuses a clip whose video browsers cannot play, read from its container's header, before
+ * anything is uploaded. One it cannot read, or whose codec is not known here, goes through. */
+export async function checkClips(paths: string[]): Promise<void> {
+  for (const path of paths) {
+    const file = Bun.file(path);
+    const { video } = await probe({
+      name: basename(path),
+      size: file.size,
+      read: async (offset, length) => file.slice(offset, offset + length).bytes(),
+    });
+    const codec = video === undefined ? undefined : videoCodec(video);
+    if (!codec || codec.plays) continue;
+    const name = basename(path);
+    const stem = name.replace(/\.[^.]+$/, "");
+    throw new Exit(
+      EXIT.refused,
+      [
+        `${name} is ${codec.name} video (${video}), which browsers cannot play, so the person would see "This browser cannot play ${name}".`,
+        "Encode it as H.264, VP9 or AV1 and send that instead, such as:",
+        `  ffmpeg -i ${name} -c:v libopenh264 -pix_fmt yuv420p ${stem}-h264.mp4   (or -c:v libx264)`,
+        `  ffmpeg -i ${name} -c:v libvpx-vp9 ${stem}.webm`,
+      ].join("\n"),
+    );
+  }
+}
+
 export interface AskRequest {
   where: Where;
   kind?: "ask" | "fyi" | "quick";
@@ -151,6 +178,7 @@ export function ensureWaker(ctx: Context, stateDir: string): void {
 
 export async function submitAsk(ctx: Context, request: AskRequest) {
   const { project, lane } = request.where;
+  await checkClips(request.paths);
   const { client, server, stateDir } = await connect(ctx);
   const files = await uploadFiles(client, request.paths, request.fileLabels, ctx.stderr, true);
   const input: AskInput = {

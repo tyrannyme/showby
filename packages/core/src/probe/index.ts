@@ -7,7 +7,7 @@ import { isEbml, matroska } from "./ebml.ts";
 import { flacDuration } from "./flac.ts";
 import { gifDuration } from "./gif.ts";
 import { adtsDuration, adtsFrame, mp3Duration, mpegFrameChecked } from "./mpeg.ts";
-import { isBareMov, mp4Duration, mp4Mime } from "./mp4.ts";
+import { isBareMov, mp4Duration, mp4Mime, mp4VideoCodec } from "./mp4.ts";
 import { oggDuration, oggMime } from "./ogg.ts";
 import { wavDuration } from "./riff.ts";
 
@@ -150,11 +150,20 @@ async function duration(r: Reader, head: View, s: Sniffed): Promise<number | und
   return DURATIONS[s.kind as keyof typeof DURATIONS]?.(r, head, s.start);
 }
 
+/** What a probe found. `video` is the first video track's codec as its container names it:
+ * an MP4 sample entry (`avc1`, `mp4v`) or a Matroska CodecID (`V_VP9`). */
+export interface Probed {
+  mime?: string;
+  duration?: number;
+  video?: string;
+}
+
 /** Sniff the type from the bytes (falling back to the name) and read the length when the format has one. Never throws on a malformed file: return what is known. */
-export async function probe(source: ProbeSource): Promise<{ mime?: string; duration?: number }> {
+export async function probe(source: ProbeSource): Promise<Probed> {
   const byName = source.name ? mimeFromName(source.name) : undefined;
   let mime: string | undefined;
   let seconds: number | undefined;
+  let video: string | undefined;
   try {
     const r = new Reader(source);
     const head = await r.read(0, HEAD);
@@ -164,17 +173,20 @@ export async function probe(source: ProbeSource): Promise<{ mime?: string; durat
       const m = await matroska(r, head);
       mime = m.mime;
       seconds = m.duration;
+      video = m.video;
     } else {
       // An mp4 with a generic brand may still be a sound: trust an .m4a name.
       if (mime === "video/mp4" && byName === "audio/mp4") mime = byName;
       seconds = await duration(r, head, s).catch(() => undefined);
+      if (s.kind === "mp4") video = await mp4VideoCodec(r).catch(() => undefined);
     }
   } catch {
     // Unreadable or malformed: keep what is known.
   }
   mime ??= byName;
-  const out: { mime?: string; duration?: number } = {};
+  const out: Probed = {};
   if (mime) out.mime = mime;
+  if (video) out.video = video;
   if (seconds !== undefined && seconds > 0 && seconds <= MAX_SECONDS) out.duration = seconds;
   return out;
 }

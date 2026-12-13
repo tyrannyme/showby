@@ -16,6 +16,7 @@ const DURATION = 0x4489;
 const TRACKS = 0x1654ae6b;
 const TRACK_ENTRY = 0xae;
 const TRACK_TYPE = 0x83;
+const CODEC_ID = 0x86;
 const CLUSTER = 0x1f43b675;
 
 /** Elements whose bodies are read whole are capped at this many bytes. */
@@ -78,6 +79,8 @@ function safely(f: () => void): void {
 interface Matroska {
   docType?: string;
   hasVideo?: boolean;
+  /** The first video track's CodecID, such as V_VP9. */
+  video?: string;
   duration?: number;
 }
 
@@ -143,9 +146,14 @@ async function readMatroska(r: Reader, head: View, out: Matroska): Promise<void>
     safely(() =>
       children(tracks, (entry, body) => {
         if (entry.id !== TRACK_ENTRY) return;
+        let isVideo = false;
+        let codec: string | undefined;
         children(body, (f, b) => {
-          if (f.id === TRACK_TYPE && uint(b, 0, b.length) === 1) video = true;
+          if (f.id === TRACK_TYPE && uint(b, 0, b.length) === 1) isVideo = true;
+          if (f.id === CODEC_ID) codec = b.ascii(0, b.length).replace(/\0+$/, "");
         });
+        if (isVideo) video = true;
+        if (isVideo && codec !== undefined) out.video ??= codec;
       }),
     );
     out.hasVideo = video;
@@ -171,7 +179,7 @@ export function isEbml(head: View): boolean {
 export async function matroska(
   r: Reader,
   head: View,
-): Promise<{ mime: string; duration?: number }> {
+): Promise<{ mime: string; duration?: number; video?: string }> {
   const m: Matroska = {};
   try {
     await readMatroska(r, head, m);
@@ -183,5 +191,6 @@ export async function matroska(
   return {
     mime: webm ? `${kind}/webm` : `${kind}/x-matroska`,
     ...(m.duration === undefined ? {} : { duration: m.duration }),
+    ...(m.video === undefined ? {} : { video: m.video }),
   };
 }

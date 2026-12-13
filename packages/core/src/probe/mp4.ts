@@ -57,6 +57,32 @@ async function findBox(
   return null;
 }
 
+/** The first video track's sample entry type (avc1, hvc1, vp09, av01, mp4v…): moov/trak/mdia/minf/stbl/stsd. */
+export async function mp4VideoCodec(r: Reader): Promise<string | undefined> {
+  const budget = { left: MAX_BOXES };
+  const moov = await findBox(r, budget, 0, r.size, "moov");
+  if (!moov) return undefined;
+  const inside = (box: Box) => [box.offset + box.header, box.offset + box.size] as const;
+  const end = moov.offset + moov.size;
+  for (let at = moov.offset + moov.header; at < end;) {
+    const trak = await findBox(r, budget, at, end, "trak");
+    if (!trak) return undefined;
+    at = trak.offset + trak.size;
+    const mdia = await findBox(r, budget, ...inside(trak), "mdia");
+    const hdlr = mdia && (await findBox(r, budget, ...inside(mdia), "hdlr"));
+    // version and flags, pre_defined, then the handler type.
+    if (!hdlr || !(await r.read(hdlr.offset + hdlr.header + 8, 4)).is(0, "vide")) continue;
+    const minf = await findBox(r, budget, ...inside(mdia), "minf");
+    const stbl = minf && (await findBox(r, budget, ...inside(minf), "stbl"));
+    const stsd = stbl && (await findBox(r, budget, ...inside(stbl), "stsd"));
+    if (!stsd) return undefined;
+    // version and flags, the entry count, then the first entry's size and type.
+    const entry = await r.read(stsd.offset + stsd.header + 8, 8);
+    return entry.length === 8 ? entry.ascii(4, 4) : undefined;
+  }
+  return undefined;
+}
+
 export async function mp4Duration(r: Reader): Promise<number | undefined> {
   // Past the budget the length is unknown, as for a file with no moov.
   const budget = { left: MAX_BOXES };

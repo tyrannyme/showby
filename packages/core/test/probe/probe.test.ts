@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { videoCodec } from "../../src/probe/codecs.ts";
 import { mimeFromName, probe } from "../../src/probe/index.ts";
 import {
   box,
@@ -191,6 +192,55 @@ describe("webm and mkv", () => {
       const file = bytes(header("webm"), el(0x18538067, info(5208))).subarray(0, 30);
       expect(await probe(source(file))).toEqual({ mime: "video/webm" });
     }
+  });
+});
+
+describe("the video codec", () => {
+  // moov/trak/mdia/{hdlr, minf/stbl/stsd}, with one sample entry.
+  const trak = (handler: string, entry: string) =>
+    box(
+      "trak",
+      box(
+        "mdia",
+        box("hdlr", zeros(8), handler, zeros(12)),
+        box("minf", box("stbl", box("stsd", zeros(4), u32be(1), box(entry, zeros(16))))),
+      ),
+    );
+
+  test("an MP4's is its video track's sample entry, past a sound track; none without one", async () => {
+    const file = bytes(
+      ftyp("isom"),
+      box("moov", mvhd(1000, 5500), trak("soun", "mp4a"), trak("vide", "mp4v")),
+    );
+    expect(await probe(source(file))).toEqual({ mime: "video/mp4", duration: 5.5, video: "mp4v" });
+    const sound = bytes(ftyp("M4A "), box("moov", mvhd(1000, 5500), trak("soun", "mp4a")));
+    expect((await probe(source(sound))).video).toBeUndefined();
+  });
+
+  test("a WebM's is its video track's CodecID", async () => {
+    const entry = (type: number, codec: string) =>
+      el(0xae, el(0xd7, [1]), el(0x83, [type]), el(0x86, codec));
+    const tracks = el(0x1654ae6b, entry(2, "A_OPUS"), entry(1, "V_VP9"));
+    const file = bytes(el(0x1a45dfa3, el(0x4282, "webm")), el(0x18538067, tracks));
+    expect(await probe(source(file))).toEqual({ mime: "video/webm", video: "V_VP9" });
+  });
+
+  test("browsers play H.264, VP8, VP9 and AV1, not MPEG-4 Part 2 or HEVC; an unknown one is not judged", () => {
+    for (const plays of [
+      "avc1",
+      "avc3",
+      "vp09",
+      "av01",
+      "V_MPEG4/ISO/AVC",
+      "V_VP8",
+      "V_VP9",
+      "V_AV1",
+    ])
+      expect(videoCodec(plays)?.plays, plays).toBe(true);
+    for (const not of ["mp4v", "hvc1", "hev1", "apcn", "V_MPEG4/ISO/ASP", "V_MPEGH/ISO/HEVC"])
+      expect(videoCodec(not)?.plays, not).toBe(false);
+    expect(videoCodec("mp4v")?.name).toBe("MPEG-4 Part 2");
+    expect(videoCodec("xyz1")).toBeUndefined();
   });
 });
 

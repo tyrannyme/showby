@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AskInput, ShowbyError } from "@showby/protocol";
-import { sha256File } from "../src/commands/ask.ts";
+import { checkClips, sha256File } from "../src/commands/ask.ts";
 import { makePoster } from "../src/poster.ts";
 import { listWaiting, lockWaker } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
@@ -70,6 +70,55 @@ describe("a clip's poster", () => {
       expect(puts).toContain(poster);
     },
   );
+});
+
+describe("a clip browsers cannot play", () => {
+  /** An MP4 whose one video track's sample entry is `entry`: just the boxes the probe reads. */
+  function mp4(entry: string): Uint8Array {
+    const box = (type: string, ...body: Uint8Array[]) => {
+      const size = 8 + body.reduce((n, b) => n + b.length, 0);
+      const out = new Uint8Array(size);
+      new DataView(out.buffer).setUint32(0, size);
+      out.set(new TextEncoder().encode(type), 4);
+      let at = 8;
+      for (const b of body) out.set(b, (at += b.length) - b.length);
+      return out;
+    };
+    const raw = (text: string) => new TextEncoder().encode(text);
+    const zeros = (n: number) => new Uint8Array(n);
+    const one = new Uint8Array([0, 0, 0, 1]);
+    const stsd = box("stsd", zeros(4), one, box(entry, zeros(16)));
+    const mdia = box(
+      "mdia",
+      box("hdlr", zeros(8), raw("vide"), zeros(12)),
+      box("minf", box("stbl", stsd)),
+    );
+    return new Uint8Array(
+      Buffer.concat([
+        box("ftyp", raw("isom"), zeros(4), raw("isom")),
+        box("moov", box("trak", mdia)),
+      ]),
+    );
+  }
+
+  test("is refused before anything goes up, with the way to encode it; a playable one goes through", async () => {
+    const cwd = tempDir();
+    writeFileSync(join(cwd, "f1.mp4"), mp4("mp4v"));
+    writeFileSync(join(cwd, "good.mp4"), mp4("avc1"));
+    writeFileSync(join(cwd, "odd.mp4"), mp4("xyz1"));
+    await checkClips([join(cwd, "good.mp4"), join(cwd, "odd.mp4")]);
+
+    const client = askClient();
+    const h = harness(client, { cwd });
+    expect(await h.run(["ask", "Which?", "good.mp4", "f1.mp4", "--options", "--thing", "f"])).toBe(
+      2,
+    );
+    expect(client.calls.filter((c) => ["putBlob", "ask"].includes(c.method))).toEqual([]);
+    const said = h.err();
+    expect(said).toContain("f1.mp4 is MPEG-4 Part 2 video (mp4v), which browsers cannot play");
+    expect(said).toContain("ffmpeg -i f1.mp4 -c:v libopenh264 -pix_fmt yuv420p f1-h264.mp4");
+    expect(said).toContain("ffmpeg -i f1.mp4 -c:v libvpx-vp9 f1.webm");
+  });
 });
 
 describe("ask", () => {
