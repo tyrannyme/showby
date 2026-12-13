@@ -1297,9 +1297,7 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
               }
             : undefined
         }
-      >
-        <span className="ml-auto pr-3.5 font-mono text-xs text-foreground">0 in front</span>
-      </DeckTop>
+      />
     </div>
   );
 }

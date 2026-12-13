@@ -336,11 +336,12 @@ export function QuickPage() {
             </div>
           )}
         </div>
-        <div className="border-t border-line bg-surface pb-[var(--deck-bottom)]">
+        {/* With nothing to answer the answers go, rather than leave an empty bar. */}
+        <div className={cn("pb-[var(--deck-bottom)]", top && "border-t border-line bg-surface")}>
           <div
             className={cn(
               "mx-auto grid w-full max-w-3xl grid-cols-[1fr_auto_1fr] gap-2 px-3 py-3",
-              !top && "invisible",
+              !top && "hidden",
             )}
           >
             <Answer onClick={() => answer("left")} label={top?.choices[1]?.label} keyCap="←" />
