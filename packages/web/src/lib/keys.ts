@@ -20,7 +20,8 @@ export type KeyAction =
   | { type: "reword" }
   | { type: "return" }
   | { type: "menu" }
-  | { type: "keys" };
+  | { type: "keys" }
+  | { type: "dictate" };
 
 export interface KeyPress {
   key: string;
@@ -67,7 +68,20 @@ export const KEYS = {
   release: "R",
   reword: "E",
   return: "X",
+  dictate: "Ctrl+Shift+D",
 } as const;
+
+/** Ctrl+Shift+D starts and stops dictation, in a field or not. Chrome lets a page take it from
+ * "bookmark all tabs"; the mic button takes it while it is on screen (components/mic.tsx). */
+export function isDictate(press: KeyPress): boolean {
+  return (
+    !!press.ctrlKey &&
+    !!press.shiftKey &&
+    !press.altKey &&
+    !press.metaKey &&
+    (press.code === "KeyD" || press.key.toLowerCase() === "d")
+  );
+}
 
 export const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -96,6 +110,7 @@ function letterIndex(press: KeyPress): number {
 }
 
 export function actionFor(press: KeyPress, context: KeyContext): KeyAction | null {
+  if (context.mode === "queue" && isDictate(press)) return { type: "dictate" };
   // Leave the browser's and the system's own shortcuts alone.
   if (press.ctrlKey || press.metaKey) return null;
 
@@ -282,6 +297,7 @@ const press = (key: string, action: Press["action"], extra: Partial<Press> = {})
   action,
   ...extra,
 });
+const dictatePress: KeyPress = { key: "D", ctrlKey: true, shiftKey: true, code: "KeyD" };
 /** The same, typed while the line has focus. */
 const typed = (key: string, action: Press["action"]): Press => press(key, action, { inText: true });
 
@@ -321,6 +337,11 @@ export function keySheet(context: SheetContext): SheetGroup[] {
           ? [row(["Alt", letters[0]!], "send with a choice", [press("a", "choice", altA)])]
           : []),
         row([KEYS.blur], "leave the line", [typed("Escape", "blur")]),
+        row(
+          ["Ctrl", "Shift", "D"],
+          "dictate the line, and stop",
+          [false, true].map((inText) => press("D", "dictate", { press: dictatePress, inText })),
+        ),
         row([KEYS.notNow], "not now: pick when it comes back", [press("Backspace", "notNow")]),
       ],
     });

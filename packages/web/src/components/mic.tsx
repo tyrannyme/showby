@@ -2,7 +2,9 @@
 // speech into text; what is heard lands in the field and never sends.
 import { cn } from "cn";
 import { Mic } from "lucide-react";
+import { useEffect, useRef } from "react";
 import type { useDictation } from "@/lib/dictation";
+import { isDictate, KEYS } from "@/lib/keys";
 
 type Dictation = ReturnType<typeof useDictation>;
 
@@ -21,9 +23,26 @@ export function MicButton({
   className: string;
 }) {
   const { supported, listening } = dictation;
+  const button = useRef<HTMLButtonElement>(null);
+  const press = useRef(onClick);
+  press.current = onClick;
+  // Its key works wherever the button is on screen, in the line or not, as a click would.
+  useEffect(() => {
+    if (!supported) return;
+    const listen = (event: KeyboardEvent) => {
+      const mic = button.current;
+      if (!isDictate(event) || !mic?.checkVisibility() || mic.closest("[inert]")) return;
+      // Chrome lets a page take Ctrl+Shift+D from "bookmark all tabs".
+      event.preventDefault();
+      if (!event.repeat && !mic.disabled) press.current();
+    };
+    addEventListener("keydown", listen);
+    return () => removeEventListener("keydown", listen);
+  }, [supported]);
   if (!supported) return null;
   return (
     <button
+      ref={button}
       type="button"
       onPointerDown={keepFocus}
       onMouseDown={keepFocus}
@@ -31,7 +50,8 @@ export function MicButton({
       disabled={disabled}
       aria-pressed={listening}
       aria-label="Dictate"
-      title={listening ? "Stop dictation" : "Dictate"}
+      aria-keyshortcuts="Control+Shift+D"
+      title={`${listening ? "Stop dictation" : "Dictate"} (${KEYS.dictate})`}
       className={cn(
         "flex shrink-0 items-center justify-center disabled:cursor-progress [&_svg]:size-[18px]",
         listening ? "bg-key text-key-foreground" : "text-dim hover:text-foreground",

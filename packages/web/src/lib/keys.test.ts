@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   actionFor,
+  isDictate,
   choiceKey,
   choiceName,
   keySheet,
@@ -118,6 +119,21 @@ describe("the keys of the full-size view", () => {
   });
 });
 
+describe("dictation", () => {
+  test("Ctrl+Shift+D dictates, in the line or not and on any layout; with Alt or Meta it does not", () => {
+    const dictate = { key: "D", ctrlKey: true, shiftKey: true, code: "KeyD" };
+    expect(isDictate(dictate)).toBe(true);
+    expect(isDictate({ key: "Δ", ctrlKey: true, shiftKey: true, code: "KeyD" })).toBe(true);
+    expect(isDictate({ ...dictate, altKey: true })).toBe(false);
+    expect(isDictate({ ...dictate, metaKey: true })).toBe(false);
+    expect(isDictate({ key: "d", ctrlKey: true, code: "KeyD" })).toBe(false);
+    for (const inText of [false, true]) {
+      const context = { choices: 2, files: 1, inText, mode: "queue" as const };
+      expect(actionFor(dictate, context)?.type).toBe("dictate");
+    }
+  });
+});
+
 describe("the keys sheet", () => {
   const contexts = [
     { mode: "queue", choices: 3, files: 3 },
@@ -167,6 +183,7 @@ describe("the keys sheet", () => {
       "move",
       "menu",
       "keys",
+      "dictate",
     ];
     for (const type of every) expect(listed.has(type), type).toBe(true);
     // And none the second look alone has.
