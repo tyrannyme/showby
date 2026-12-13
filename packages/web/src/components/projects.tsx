@@ -1,5 +1,7 @@
 import type { ProjectSummary } from "@showby/protocol";
+import { Collapsible } from "@base-ui/react/collapsible";
 import { useMutation } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
 import { useRef, useState } from "react";
 import { ProjectIcon } from "@/components/project-icon";
@@ -25,6 +27,7 @@ export function FocusWords({ focus, paused }: { focus: string; paused: number })
 
 function standing(row: ProjectRow): string {
   if (row.paused) return `paused · ${row.counts}`;
+  if (row.focused) return `in focus · ${row.counts}`;
   if (row.outOfFocus) return `out of focus · ${row.counts}`;
   return row.counts;
 }
@@ -64,57 +67,78 @@ export function ProjectList({
         <p className={note}>No projects yet. One appears with its first ask.</p>
       )}
       <ul className="flex flex-col">
-        {rows.map((row) => (
-          <li
-            key={row.name}
-            className={cn(
-              "flex flex-col border-t border-line",
-              deck ? "gap-1 py-1.5 pr-3 pl-5" : "gap-1 py-2 pr-4 pl-5",
-            )}
-          >
-            <div className={cn("flex items-center", deck ? "min-h-12 gap-3" : "min-h-8 gap-2.5")}>
-              <ProjectIcon project={row.name} size={deck ? 28 : 24} />
-              <span className="min-w-0 flex-1">
-                <span
+        {rows.map((row) => {
+          const actions = answer && (
+            <>
+              <button
+                type="button"
+                disabled={change.isPending}
+                aria-label={`${row.paused ? "Resume" : "Pause"} ${row.name}`}
+                onClick={() => act(row.paused ? { resume: row.name } : { pause: row.name })}
+                className={button}
+              >
+                {row.paused ? "Resume" : "Pause"}
+              </button>
+              <button
+                type="button"
+                disabled={change.isPending}
+                aria-pressed={row.focused}
+                aria-label={row.focused ? "Show all projects" : `Focus on ${row.name}`}
+                onClick={() => act({ focus: row.focused ? null : row.name })}
+                className={button}
+              >
+                {row.focused ? "Show all" : "Focus"}
+              </button>
+            </>
+          );
+          return (
+            <Collapsible.Root key={row.name} render={<li />} className="border-t border-line">
+              <div className={cn("flex items-center", deck ? "pr-1" : "gap-2 pr-4")}>
+                {/* The icon and, on a phone, pause and focus wait behind a tap on the row. */}
+                <Collapsible.Trigger
                   className={cn(
-                    "block truncate font-mono",
-                    deck ? "text-[15px]" : "text-sm",
-                    row.paused || row.outOfFocus ? "text-dim" : "text-foreground",
+                    "flex min-w-0 flex-1 items-center text-left hover:bg-raised/40",
+                    deck ? "min-h-14 gap-3 py-1.5 pr-3 pl-5" : "min-h-11 gap-2.5 py-1.5 pl-5",
                   )}
                 >
-                  {row.name}
-                </span>
-                <span className={cn("block truncate text-dim", deck ? "text-[13px]" : "text-xs")}>
-                  {standing(row)}
-                </span>
-              </span>
-              {answer && (
-                <>
-                  <button
-                    type="button"
-                    disabled={change.isPending}
-                    aria-label={`${row.paused ? "Resume" : "Pause"} ${row.name}`}
-                    onClick={() => act(row.paused ? { resume: row.name } : { pause: row.name })}
-                    className={button}
-                  >
-                    {row.paused ? "Resume" : "Pause"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={change.isPending}
-                    aria-pressed={row.focused}
-                    aria-label={row.focused ? "Show all projects" : `Focus on ${row.name}`}
-                    onClick={() => act({ focus: row.focused ? null : row.name })}
-                    className={button}
-                  >
-                    {row.focused ? "Show all" : "Focus"}
-                  </button>
-                </>
-              )}
-            </div>
-            <IconLine project={row} answer={answer} deck={deck} />
-          </li>
-        ))}
+                  <ProjectIcon project={row.name} size={deck ? 28 : 24} />
+                  <span className="min-w-0 flex-1">
+                    <span
+                      title={deck ? undefined : row.name}
+                      className={cn(
+                        "block font-mono",
+                        deck
+                          ? "text-[15px] leading-snug [overflow-wrap:anywhere]"
+                          : "truncate text-sm",
+                        row.paused || row.outOfFocus ? "text-dim" : "text-foreground",
+                      )}
+                    >
+                      {row.name}
+                    </span>
+                    <span
+                      className={cn("block truncate text-dim", deck ? "text-[13px]" : "text-xs")}
+                    >
+                      {standing(row)}
+                    </span>
+                  </span>
+                  <ChevronRight className="fold-chevron size-4 shrink-0 text-dim" />
+                </Collapsible.Trigger>
+                {!deck && actions}
+              </div>
+              <Collapsible.Panel className="fold">
+                <div
+                  className={cn(
+                    "flex flex-col gap-2",
+                    deck ? "pr-4 pb-3 pl-[60px]" : "pr-4 pb-2 pl-[54px]",
+                  )}
+                >
+                  {deck && actions && <div className="flex gap-2 [&>button]:flex-1">{actions}</div>}
+                  <IconLine project={row} answer={answer} deck={deck} />
+                </div>
+              </Collapsible.Panel>
+            </Collapsible.Root>
+          );
+        })}
       </ul>
       <Problem error={change.error} className={deck ? "px-5 py-2 text-sm" : "px-3 py-2 text-xs"} />
     </div>
@@ -153,12 +177,7 @@ function IconLine({
   );
   const busy = set.isPending || clear.isPending;
   return (
-    <div
-      className={cn(
-        "flex flex-col gap-0.5 text-dim",
-        deck ? "pl-10 text-[13px]" : "pl-[34px] text-xs",
-      )}
-    >
+    <div className={cn("flex flex-col gap-0.5 text-dim", deck ? "text-[13px]" : "text-xs")}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
         {project.icon ? (
           <span>
