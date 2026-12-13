@@ -231,6 +231,8 @@ const MIGRATIONS: Step[][] = [
     `CREATE INDEX asks_project_id ON asks (project, id)`,
     `CREATE INDEX asks_project_lane_id ON asks (project, lane, id)`,
   ],
+  // A clip's still, made when it was sent, so its thumbnail never loads the clip.
+  [`ALTER TABLE ask_files ADD COLUMN poster TEXT`],
 ];
 
 /** The schema version this code expects. */

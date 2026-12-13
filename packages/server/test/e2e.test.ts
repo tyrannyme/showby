@@ -104,3 +104,51 @@ test("an agent asks with a file, whole or in parts, the person answers, and the 
     expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes.slice(4000, 4200));
   }
 });
+
+test("a clip's poster goes up beside it and is served as an inert picture; a file without one has none", async () => {
+  const core = createCore({ sql: memorySql(), now: () => new Date() });
+  core.migrate();
+  const { blobs } = memoryBlobs();
+  const app = createApp({
+    core,
+    blobs,
+    host: "cloudflare",
+    version: "test",
+    open: false,
+    personToken: PERSON_TOKEN,
+  });
+  const person = createClient({ baseUrl: ORIGIN, token: PERSON_TOKEN, fetch: appFetch(app) });
+  const clip = new TextEncoder().encode("not really a clip");
+  const still = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0]);
+  const [clipSha, stillSha] = await Promise.all([sha256Hex(clip), sha256Hex(still)]);
+  await person.putBlob(clipSha, clip);
+  expect((await person.putBlob(stillSha, still)).mime).toBe("image/jpeg");
+
+  const { ask } = await person.ask({
+    lane: "main",
+    question: "Which take?",
+    thing: "takes",
+    files: [
+      { name: "a.mp4", blob: clipSha, mime: "video/mp4", poster: stillSha },
+      { name: "b.mp4", blob: clipSha, mime: "video/mp4" },
+    ],
+  });
+  expect(ask.files.map((file) => file.poster)).toEqual([stillSha, undefined]);
+
+  const get = (url: string, headers: Record<string, string> = {}) =>
+    app.fetch(
+      new Request(ORIGIN + new URL(url).pathname, {
+        headers: { Authorization: `Bearer ${PERSON_TOKEN}`, ...headers },
+      }),
+    );
+  const poster = await get(person.posterUrl(ask.id, 0), { "Sec-Fetch-Dest": "image" });
+  expect(poster.status).toBe(200);
+  expect(poster.headers.get("content-type")).toBe("image/jpeg");
+  expect(poster.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(poster.headers.get("content-security-policy")).toBe("sandbox");
+  expect(poster.headers.get("content-disposition")).toStartWith("inline;");
+  expect(new Uint8Array(await poster.arrayBuffer())).toEqual(still);
+  const opened = await get(person.posterUrl(ask.id, 0), { "Sec-Fetch-Dest": "document" });
+  expect(opened.headers.get("content-disposition")).toStartWith("attachment;");
+  expect((await get(person.posterUrl(ask.id, 1))).status).toBe(404);
+});

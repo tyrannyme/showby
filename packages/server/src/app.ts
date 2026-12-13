@@ -544,6 +544,35 @@ export function createApp(deps: AppDeps): App {
     return new Response(body, { status, headers });
   });
 
+  app.get("/api/files/:ask/:index/poster", async (c) => {
+    requireActor(c.req.raw, ["answer", "review", "watch"]);
+    const askId = Number(c.req.param("ask"));
+    const index = Number(c.req.param("index"));
+    const poster =
+      Number.isSafeInteger(askId) && Number.isSafeInteger(index)
+        ? core.posterBlob(askId, index)
+        : null;
+    if (!poster) throw new ShowbyError("not_found", "This file has no poster.");
+    // Its type was sniffed when it came; it is never sniffed again, and never a page here.
+    const headers = new Headers({
+      "Content-Type": poster.mime,
+      "Content-Disposition": disposition(
+        isDocumentRequest(c.req.raw) ? "attachment" : "inline",
+        `poster.${poster.mime.slice("image/".length).replace("jpeg", "jpg")}`,
+      ),
+      "Content-Security-Policy": "sandbox",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, max-age=31536000, immutable",
+      "Content-Length": String(poster.size),
+      Vary: "Sec-Fetch-Dest, Accept",
+    });
+    if (c.req.method === "HEAD") return new Response(null, { headers });
+    const stored = await blobs.get(poster.blob);
+    if (!stored)
+      throw new ShowbyError("not_found", "This poster's bytes are missing from storage.");
+    return new Response(stored.body, { headers });
+  });
+
   app.get("/plugins/:id/:path{.+}", async (c) => {
     requireActor(c.req.raw, null);
     const file = core.pluginBlob(c.req.param("id"), c.req.param("path"));

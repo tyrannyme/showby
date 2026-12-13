@@ -9,6 +9,7 @@ import {
   Columns3,
   Eye,
   FileText,
+  Film,
   ListVideo,
   Maximize2,
   Megaphone,
@@ -362,8 +363,11 @@ export function Panel({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** A clip shows its poster, made when it was sent; one sent before posters shows a mark, so a
+ * list never loads a clip to draw its thumbnail. */
 export function Thumb({ ask, index, className }: { ask: Ask; index: number; className?: string }) {
-  const kind = ask.files[index]?.kind;
+  const file = ask.files[index];
+  const kind = file?.kind;
   const url = client.fileUrl(ask.id, index);
   return (
     <span
@@ -372,11 +376,11 @@ export function Thumb({ ask, index, className }: { ask: Ask; index: number; clas
         className,
       )}
     >
-      {kind === "clip" ? (
-        <ClipThumb key={url} url={url} />
-      ) : kind === "picture" ? (
+      {kind === "clip" && !file?.poster ? (
+        <Film className="size-5" />
+      ) : kind === "clip" || kind === "picture" ? (
         <img
-          src={url}
+          src={kind === "clip" ? client.posterUrl(ask.id, index) : url}
           alt=""
           loading="lazy"
           decoding="async"
@@ -389,39 +393,6 @@ export function Thumb({ ask, index, className }: { ask: Ask; index: number; clas
         <FileText className="size-5" />
       ) : null}
     </span>
-  );
-}
-
-/** A list of clips should not start a player for every row below the fold. */
-function ClipThumb({ url }: { url: string }) {
-  const clip = useRef<HTMLVideoElement>(null);
-  useLayoutEffect(() => {
-    const element = clip.current!;
-    const load = () => {
-      element.src = `${url}#t=0.5`;
-    };
-    if (typeof IntersectionObserver === "undefined") return load();
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return;
-        observer.disconnect();
-        load();
-      },
-      { rootMargin: "200px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [url]);
-  return (
-    <video
-      ref={clip}
-      muted
-      playsInline
-      preload="metadata"
-      tabIndex={-1}
-      aria-hidden
-      className="pointer-events-none size-full object-cover"
-    />
   );
 }
 

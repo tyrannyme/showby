@@ -11,6 +11,8 @@ import {
   type Actor,
   FYI_MAX_CHARS,
   FYI_MAX_FILES,
+  POSTER_MAX_BYTES,
+  POSTER_TYPES,
   QUICK,
   type Ask,
   type AskKind,
@@ -92,6 +94,7 @@ interface FileRow {
   kind: string;
   duration: number | null;
   price: number;
+  poster: string | null;
 }
 
 interface VerdictRow {
@@ -294,8 +297,8 @@ function toVerdict(row: VerdictRow): Verdict {
 }
 
 function toFile(row: FileRow): TakeFile {
-  const { idx, name, label, blob, size, mime, kind, duration, price } = row;
-  return present({ index: idx, name, blob, size, mime, kind, price, label, duration });
+  const { idx, name, label, blob, size, mime, kind, duration, price, poster } = row;
+  return present({ index: idx, name, blob, size, mime, kind, price, label, duration, poster });
 }
 
 function toEvent(row: EventRow): ShowbyEvent {
@@ -697,6 +700,33 @@ export function createCore(deps: CoreDeps) {
     return undefined;
   }
 
+  /** A poster must be an uploaded still of a clip, small and of a type the page shows as a picture. */
+  function checkPoster(input: Parsed<"ask">["files"][number], file: TakeFile): string {
+    const poster = getBlob(input.poster!);
+    if (!poster) {
+      throw new ShowbyError(
+        "missing_blob",
+        `The poster of "${input.name}" names blob ${input.poster}, which was never uploaded.`,
+        { hint: "Upload the poster's bytes first (PUT /api/blobs/<sha256>), then ask again." },
+      );
+    }
+    if (file.kind !== "clip") {
+      throw new ShowbyError(
+        "invalid",
+        `"${input.name}" is a ${file.kind}; only a clip has a poster.`,
+      );
+    }
+    const type = POSTER_TYPES.find((each) => each === poster.mime);
+    if (!type || poster.size > POSTER_MAX_BYTES) {
+      throw new ShowbyError(
+        "invalid",
+        `The poster of "${input.name}" must be a PNG, JPEG or WebP of at most ${POSTER_MAX_BYTES / 1024} KB.`,
+        { hint: "Send the clip without a poster; the page shows it without a thumbnail." },
+      );
+    }
+    return input.poster!;
+  }
+
   /** The lane's asks in `states`, and those a new one with the same thing, or named by `after`, replaces. */
   function inLane(input: Parsed<"ask">, states: string) {
     const rows = sql.all<AskRow>(
@@ -749,7 +779,7 @@ export function createCore(deps: CoreDeps) {
     )[0]!.id;
     for (const f of files) {
       sql.run(
-        "INSERT INTO ask_files (ask_id, idx, name, label, blob, size, mime, kind, duration, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO ask_files (ask_id, idx, name, label, blob, size, mime, kind, duration, price, poster) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         id,
         f.index,
         f.name,
@@ -760,6 +790,7 @@ export function createCore(deps: CoreDeps) {
         f.kind,
         f.duration ?? null,
         f.price,
+        f.poster ?? null,
       );
     }
     const ids = replaced.map((r) => r.id);
@@ -888,7 +919,9 @@ export function createCore(deps: CoreDeps) {
             { hint: "Upload the bytes first (PUT /api/blobs/<sha256>), then ask again." },
           );
         }
-        return describeFile(file, index, blob, settings, kinds);
+        const described = describeFile(file, index, blob, settings, kinds);
+        if (file.poster !== undefined) described.poster = checkPoster(file, described);
+        return described;
       });
       if (input.kind === "fyi") return postFyi(input, files, now);
       const quick = input.kind === "quick";
@@ -1581,6 +1614,18 @@ export function createCore(deps: CoreDeps) {
           lane,
         });
       });
+    },
+
+    /** A clip's still, with its sniffed type, for its thumbnail. */
+    posterBlob(askId: number, index: number) {
+      return (
+        get<{ blob: string; mime: string; size: number }>(
+          `SELECT f.poster AS blob, b.mime, b.size FROM ask_files f JOIN blobs b ON b.sha256 = f.poster
+           WHERE f.ask_id = ? AND f.idx = ?`,
+          askId,
+          index,
+        ) ?? null
+      );
     },
 
     fileBlob(askId: number, index: number) {

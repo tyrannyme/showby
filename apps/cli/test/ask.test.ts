@@ -4,6 +4,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AskInput, ShowbyError } from "@showby/protocol";
 import { sha256File } from "../src/commands/ask.ts";
+import { makePoster } from "../src/poster.ts";
 import { listWaiting, lockWaker } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
 
@@ -31,6 +32,45 @@ function askClient(held: Set<string> = new Set()) {
 }
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+const ffmpeg = Bun.which("ffmpeg");
+
+describe("a clip's poster", () => {
+  test("without ffmpeg, or from bytes it cannot read, there is none", async () => {
+    const cwd = files({ "take.mp4": "not a clip" });
+    expect(await makePoster(join(cwd, "take.mp4"), null)).toBeNull();
+    if (ffmpeg) expect(await makePoster(join(cwd, "take.mp4"), ffmpeg)).toBeNull();
+  });
+
+  test.skipIf(!ffmpeg)(
+    "ffmpeg makes a small JPEG still, sent beside the clip; a picture and a broken clip go without",
+    async () => {
+      const cwd = files({ "broken.mp4": "not a clip", "shot.png": "png" });
+      // A built-in encoder, so any ffmpeg can make it.
+      const made = Bun.spawnSync(
+        [ffmpeg!, "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:duration=1"].concat([
+          "-c:v",
+          "ffv1",
+          join(cwd, "take.mkv"),
+        ]),
+      );
+      expect(made.exitCode).toBe(0);
+      const still = (await makePoster(join(cwd, "take.mkv")))!;
+      expect(Array.from(still.subarray(0, 3))).toEqual([0xff, 0xd8, 0xff]);
+      expect(still.length).toBeLessThan(64 * 1024);
+
+      const client = askClient();
+      const h = harness(client, { cwd });
+      const args = ["ask", "Which?", "take.mkv", "broken.mp4", "shot.png", "--options"];
+      expect(await h.run(args.concat(["--thing", "takes"]))).toBe(0);
+      const input = client.calls.find((c) => c.method === "ask")?.args[0] as AskInput;
+      const poster = input.files[0]!.poster!;
+      expect(input.files.map((f) => f.poster)).toEqual([poster, undefined, undefined]);
+      const puts = client.calls.filter((c) => c.method === "putBlob").map((c) => c.args[0]);
+      expect(puts).toContain(poster);
+    },
+  );
+});
 
 describe("ask", () => {
   test("after --, help flags are question text and file names", async () => {

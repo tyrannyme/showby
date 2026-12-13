@@ -284,6 +284,8 @@ export type ShowbyClient = {
     options?: PutBlobOptions,
   ): Promise<BlobRecord>;
   fileUrl(askId: number, index: number): string;
+  /** A clip's still, when its file has a `poster`. */
+  posterUrl(askId: number, index: number): string;
   readFile(askId: number, index: number): Promise<Response>;
   pluginUrl(pluginId: string, path: string): string;
   signIn(token: string, label?: string): Promise<Me>;

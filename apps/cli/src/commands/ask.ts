@@ -14,6 +14,7 @@ import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
 import { askState, choiceList, count } from "../print.ts";
 import { connect } from "../session.ts";
 import { addWake, wakerRunning } from "../waker/store.ts";
+import { makePoster } from "../poster.ts";
 import { maybeHintIcon } from "./icon.ts";
 import { finishWait } from "./letters.ts";
 import { defaultWake } from "./wake.ts";
@@ -44,6 +45,8 @@ export async function uploadFiles(
   paths: string[],
   labels: (string | undefined)[] = [],
   progress?: Out,
+  /** Send each clip's still beside it, for its thumbnail. */
+  posters = false,
 ): Promise<UploadedFile[]> {
   const out: UploadedFile[] = [];
   for (const [i, path] of paths.entries()) {
@@ -64,6 +67,14 @@ export async function uploadFiles(
     if (mime && mime !== "application/octet-stream") input.mime = mime;
     const label = labels[i];
     if (label) input.label = label;
+    if (posters && mime?.startsWith("video/")) {
+      const still = await makePoster(path);
+      if (still) {
+        const poster = new Bun.CryptoHasher("sha256").update(still).digest("hex");
+        if (!(await client.hasBlob(poster))) await client.putBlob(poster, still);
+        input.poster = poster;
+      }
+    }
     out.push({ input, uploaded });
   }
   return out;
@@ -141,7 +152,7 @@ export function ensureWaker(ctx: Context, stateDir: string): void {
 export async function submitAsk(ctx: Context, request: AskRequest) {
   const { project, lane } = request.where;
   const { client, server, stateDir } = await connect(ctx);
-  const files = await uploadFiles(client, request.paths, request.fileLabels, ctx.stderr);
+  const files = await uploadFiles(client, request.paths, request.fileLabels, ctx.stderr, true);
   const input: AskInput = {
     project,
     lane,

@@ -35,6 +35,8 @@ export const TakeFile = z.object({
   duration: z.number().nonnegative().optional(),
   /** Seconds of attention this file costs. */
   price: z.number().nonnegative(),
+  /** A clip's still, made when it was sent: its thumbnail, so a list never loads the clip. */
+  poster: Sha256.optional(),
 });
 export type TakeFile = z.infer<typeof TakeFile>;
 
@@ -136,6 +138,8 @@ export const FileInput = z.object({
   kind: FileKind.optional(),
   label: z.string().max(200).optional(),
   duration: z.number().nonnegative().optional(),
+  /** A clip's still: an uploaded PNG, JPEG or WebP of at most POSTER_MAX_BYTES. */
+  poster: Sha256.optional(),
 });
 export type FileInput = z.infer<typeof FileInput>;
 
@@ -325,6 +329,8 @@ export const Me = z.object({
 export type Me = z.infer<typeof Me>;
 
 export const ICON_MAX_BYTES = 256 * 1024;
+export const POSTER_MAX_BYTES = 256 * 1024;
+export const POSTER_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export const ICON_TYPES = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"] as const;
 
 export const ProjectIcon = z.object({

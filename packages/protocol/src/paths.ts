@@ -31,6 +31,7 @@ export const PATHS = {
   blob: (sha256: string) => `/api/blobs/${sha256}`,
   blobJoin: (sha256: string) => `/api/blobs/${sha256}/join`,
   file: (askId: number, index: number) => `/api/files/${askId}/${index}`,
+  poster: (askId: number, index: number) => `/api/files/${askId}/${index}/poster`,
   plugin: (id: string, path: string) => `/plugins/${id}/${path}`,
   projectIcon: (project: string, version: number) =>
     `/api/projects/${encodeURIComponent(project)}/icon?v=${version}`,

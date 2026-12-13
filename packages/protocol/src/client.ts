@@ -133,6 +133,7 @@ export function createClient(options: ClientOptions): ShowbyClient {
     },
 
     fileUrl: (askId, index) => `${base}${PATHS.file(askId, index)}`,
+    posterUrl: (askId, index) => `${base}${PATHS.poster(askId, index)}`,
 
     async readFile(askId, index) {
       const response = await request(PATHS.file(askId, index));

@@ -38,6 +38,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 - An ask's id is an integer that only grows. Nothing is deleted; states change.
 - Every change appends an event to the feed. The feed is the history of an ask and what outside programs follow.
 - A take's bytes are stored by SHA-256 when uploaded, before the ask exists, so the record never depends on the original files.
+- A clip may carry a poster: a still uploaded beside it like any blob and named by the file's `poster`, a PNG, JPEG or WebP (by its sniffed type) of at most 256 KB. It is the clip's thumbnail, served at `/api/files/<ask>/<index>/poster` under the same protections as a take's file, so a list never loads a clip to draw one. `showby ask` makes it with ffmpeg when ffmpeg is installed: one frame half a second in, at most 320 pixels wide. A clip without one (sent before posters, or from a machine without ffmpeg) shows a mark in its place, and nothing is downloaded for it.
 - A file over 32 MiB goes up in parts of 32 MiB, so no request comes near Cloudflare's body limit. Each part is stored under its own SHA-256 with `PUT /api/blobs/<sha256>?part` and not registered, then `POST /api/blobs/<sha256>/join` streams them together, checks the whole against its name and registers it. The server keeps no upload state, so an upload resumes by sending only the missing parts.
 
 ### Projects

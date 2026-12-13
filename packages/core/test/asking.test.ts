@@ -55,6 +55,28 @@ describe("asking", () => {
     }
   });
 
+  test("a clip may carry a poster: an uploaded still, small and of a picture type; nothing else may", () => {
+    const r = rig();
+    const still = r.file("still.jpg", { blobMime: "image/jpeg" }).blob;
+    const clip = (poster: string) => r.file("take.mp4", { blobMime: "video/mp4", poster });
+    const { ask } = r.ask({ files: [clip(still), r.file("plain.mp4", { blobMime: "video/mp4" })] });
+    expect(ask.files.map((file) => file.poster)).toEqual([still, undefined]);
+    expect(r.core.posterBlob(ask.id, 0)).toEqual({ blob: still, mime: "image/jpeg", size: 100 });
+    expect(r.core.posterBlob(ask.id, 1)).toBeNull();
+    expect(r.core.getAsk(PERSON, { id: ask.id }).ask.files[0]!.poster).toBe(still);
+
+    expect(refusal(() => r.ask({ files: [clip("b".repeat(64))] })).code).toBe("missing_blob");
+    const picture = r.file("shot.png", { blobMime: "image/png", poster: still });
+    expect(refusal(() => r.ask({ files: [picture] })).message).toContain(
+      "only a clip has a poster",
+    );
+    const svg = r.file("still.svg", { blobMime: "image/svg+xml" }).blob;
+    expect(refusal(() => r.ask({ files: [clip(svg)] })).code).toBe("invalid");
+    const big = r.file("big.jpg", { blobMime: "image/jpeg" }).blob;
+    r.core.registerBlob({ sha256: big, size: 256 * 1024 + 1, mime: "image/jpeg" });
+    expect(refusal(() => r.ask({ files: [clip(big)] })).message).toContain("at most 256 KB");
+  });
+
   test("a lane may have laneLimit unanswered asks, held and snoozed ones too; one more is lane_full", () => {
     {
       const r = rig();
@@ -96,7 +118,7 @@ describe("asking", () => {
 
   test("a lane's old front and waiting limits become one limit, their sum", () => {
     const sql = memorySql();
-    migrate(sql, SCHEMA_VERSION - 3);
+    migrate(sql, SCHEMA_VERSION - 4);
     sql.run(
       "INSERT INTO settings (id, value) VALUES (1, ?)",
       JSON.stringify({ laneFront: 1, laneWaiting: 12, windowSeconds: 900 }),
