@@ -16,6 +16,7 @@ The agent runs `showby ask --wake` itself, so its shell expands `$T3CODE_CLI_PAT
 - **The send.** `t3 thread send <thread> "<message>"` adds the message to that thread. Checked: a wake sent this way to a finished thread started its next turn.
 - **Expand it when you ask.** The waker runs commands with the environment of whoever started it, so `$T3CODE_THREAD_ID` left unexpanded in the stored command names the thread that started the waker, not yours. Checked: a background waker on this machine carried the thread id of the agent that started it. That is why the `$` in the sentence is filled in by the agent's shell, and why a default wake (below) is set with the id already in it.
 - **A redo.** If the agent asks again about the same `--thing`, the new ask replaces the old one and the stored wake moves to the new ask, so it still wakes once, for the newest answer.
+- **Keep the waker out of the thread.** With a remote Showby, the first `showby ask --wake` starts a waker in the background, and inside a T3 Code thread that waker is part of the agent's process tree. Checked: when T3 Code stopped the agent between turns, the waker stopped with it, and later answers woke no one. Run the waker on its own instead, such as a systemd user service running `showby waker`; agents then find it holding the lock and start none.
 
 ## 3. A thread that is still running
 
