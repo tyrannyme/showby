@@ -152,13 +152,17 @@ fn show(detail: &Value) {
         println!("  choices: {}", labels(a));
     }
     for f in list(&a["files"]) {
+        // The length, never the price: a clip's price adds a few seconds for looking at it.
+        let length = f["duration"].as_f64().map_or(String::new(), |d| {
+            let s = format!("{d:.3}");
+            format!(", {} s", s.trim_end_matches('0').trim_end_matches('.'))
+        });
         println!(
-            "  file {}: {}{} ({}, {}s)",
+            "  file {}: {}{} ({}{length})",
             f["index"],
             prefix(f),
             text(&f["name"]),
             text(&f["kind"]),
-            f["price"]
         );
     }
     for (key, label) in [("replaces", "replaces"), ("replacedBy", "replaced by")] {

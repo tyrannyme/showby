@@ -5,6 +5,18 @@ import { makeAsk } from "./helpers.ts";
 const at = "2026-01-01T00:00:00.000Z";
 
 describe("show", () => {
+  test("a file shows its length, never its price", () => {
+    const file = { index: 0, name: "bl-a.mp4", blob: "b", size: 1, mime: "video/mp4" };
+    const ask = makeAsk({
+      files: [
+        { ...file, kind: "clip", price: 17.017, duration: 12.017 },
+        { ...file, index: 1, name: "a.png", kind: "picture", price: 2 },
+      ],
+    });
+    expect(formatAsk(ask)).toContain("  file 0: bl-a.mp4 (clip, 12.017 s)");
+    expect(formatAsk(ask)).toContain("  file 1: a.png (picture)");
+  });
+
   test("a line written beside a choice is on the verdict line, so it is never missed", () => {
     const ask = makeAsk({
       state: "answered",

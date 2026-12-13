@@ -82,7 +82,9 @@ export function formatAsk(ask: Ask): string {
   if (ask.choices.length > 0) lines.push(`  choices: ${choiceList(ask.choices)}`);
   for (const file of ask.files) {
     const label = file.label ? `${file.label}: ` : "";
-    lines.push(`  file ${file.index}: ${label}${file.name} (${file.kind}, ${file.price}s)`);
+    // The length, never the price: a clip's price adds a few seconds for looking at it.
+    const length = file.duration === undefined ? "" : `, ${+file.duration.toFixed(3)} s`;
+    lines.push(`  file ${file.index}: ${label}${file.name} (${file.kind}${length})`);
   }
   if (ask.replaces !== undefined) lines.push(`  replaces: ask ${ask.replaces}`);
   if (ask.replacedBy !== undefined) lines.push(`  replaced by: ask ${ask.replacedBy}`);
