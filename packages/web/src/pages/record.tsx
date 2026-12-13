@@ -126,9 +126,10 @@ export function RecordPage() {
     >
       <label
         className={cn(
-          "flex min-w-0 flex-1 basis-56 items-center gap-2 focus-within:border-dim",
+          "flex min-w-0 flex-1 items-center gap-2 focus-within:border-dim",
           box,
-          !deck && "max-w-xl",
+          // A phone gives the words their own row, and the pickers share the next.
+          deck ? "basis-full" : "basis-56 max-w-xl",
         )}
       >
         <Search className="size-[17px] shrink-0 text-dim" />
@@ -137,7 +138,9 @@ export function RecordPage() {
           enterKeyHint="search"
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="Search questions, notes, things, lanes, files, #id"
+          placeholder={
+            deck ? "Search words or #id" : "Search questions, notes, things, lanes, files, #id"
+          }
           aria-label="Search the record"
           className={cn(
             "min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim",
@@ -145,9 +148,15 @@ export function RecordPage() {
           )}
         />
       </label>
-      <label className={cn("relative flex max-w-48 shrink-0 items-center gap-1.5 text-sm", box)}>
+      <label
+        className={cn(
+          "relative flex min-w-0 items-center gap-1.5 text-sm",
+          deck ? "flex-1" : "max-w-48 shrink-0",
+          box,
+        )}
+      >
         {shown.project && <ProjectIcon project={shown.project} size={16} />}
-        <span className="truncate font-mono">{shown.project ?? "All projects"}</span>
+        <span className="flex-1 truncate font-mono">{shown.project ?? "All projects"}</span>
         <ChevronDown className="size-[15px] shrink-0" />
         <select
           aria-label="Project"
@@ -159,8 +168,14 @@ export function RecordPage() {
           {options(names)}
         </select>
       </label>
-      <label className={cn("relative flex shrink-0 items-center gap-1.5 text-sm", box)}>
-        {shown.state ?? "Any state"}
+      <label
+        className={cn(
+          "relative flex items-center gap-1.5 text-sm",
+          deck ? "flex-1" : "shrink-0",
+          box,
+        )}
+      >
+        <span className="flex-1">{shown.state ?? "Any state"}</span>
         <ChevronDown className="size-[15px] shrink-0" />
         <select
           aria-label="State"
@@ -236,7 +251,8 @@ export function RecordPage() {
                   href={`/record/${ask.id}`}
                   className="flex items-center gap-3 border-b border-line px-4 py-2.5 active:bg-surface"
                 >
-                  <Thumb ask={ask} index={0} className="h-[45px] w-20" />
+                  {/* An ask with no file, as most fyis, shows no empty box. */}
+                  {ask.files.length > 0 && <Thumb ask={ask} index={0} className="h-[45px] w-20" />}
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
                       <span className="font-mono text-xs tabular">#{ask.id}</span>
