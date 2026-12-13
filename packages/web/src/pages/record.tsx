@@ -504,7 +504,11 @@ function FyiFile({ stage, index }: { stage: StageState; index: number }) {
           type="button"
           onClick={() => stage.openFull(index)}
           aria-label={`Open ${file.name} full size`}
-          className="group relative self-start overflow-hidden rounded-md bg-stage outline-offset-2"
+          className={cn(
+            "group relative overflow-hidden rounded-md bg-stage outline-offset-2",
+            // A clip's still is small, so it takes the column; a picture keeps its own size.
+            clip ? "w-full" : "self-start",
+          )}
         >
           {clip && !file.poster ? (
             <video
@@ -512,7 +516,7 @@ function FyiFile({ stage, index }: { stage: StageState; index: number }) {
               preload="metadata"
               muted
               playsInline
-              className="pointer-events-none block max-h-[70vh] max-w-full"
+              className="pointer-events-none block max-h-[70vh] w-full"
             />
           ) : (
             <img
@@ -520,7 +524,10 @@ function FyiFile({ stage, index }: { stage: StageState; index: number }) {
               alt={file.label ?? file.name}
               decoding="async"
               draggable={false}
-              className="block max-h-[70vh] max-w-full cursor-zoom-in"
+              className={cn(
+                "block max-h-[70vh] cursor-zoom-in",
+                clip ? "w-full object-contain" : "max-w-full",
+              )}
             />
           )}
           {clip && (
