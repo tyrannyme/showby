@@ -1,22 +1,26 @@
 // The quick page: gut checks one card at a time. Right picks the first answer, left the second,
 // up is not now. N opens a one-line note that goes with the answer. Each answer waits HOLD_MS on
-// the page, so Z takes it back before anyone sees it.
+// the page, so Z takes it back before anyone sees it. A tap on the card's picture or clip, or F,
+// opens it full size, where the answer keys rest until it closes.
 import { type Ask, createClient, type VerdictInput } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { PenLine, X } from "lucide-react";
+import { PenLine, X, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Meta, PlainTop } from "@/components/deck";
 import { Key } from "@/components/key";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
-import { useKeys } from "@/components/stage";
+import { FullView } from "@/components/full-view";
+import { useKeys, useStage, type StageState } from "@/components/stage";
 import { Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
 import { describe, keys, queryClient } from "@/lib/data";
 import { useDictation } from "@/lib/dictation";
 import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
+import { actionFor } from "@/lib/keys";
 import { motionMs, reducedMotion } from "@/lib/motion";
 import { answerFor, HOLD_MS, NOTE_MAX, type Way, wayOf } from "@/lib/quick";
+import { hasFullView } from "@/lib/zoom";
 
 interface Held {
   ask: Ask;
@@ -70,6 +74,9 @@ export function QuickPage() {
   };
   const dictation = useDictation(writeNote);
   const noteOpen = !!top && (noting || noteText !== "");
+  // The card on top, for its full-size view.
+  const viewing = useRef<StageState | null>(null);
+  const zoomable = !!top?.files[0] && hasFullView(top.files[0].kind);
 
   /** Opens the note and focuses it, inside the press, so a phone shows its keyboard. */
   function openNote() {
@@ -156,6 +163,17 @@ export function QuickPage() {
   }
 
   useKeys((event, inText) => {
+    const stage = viewing.current;
+    if (stage && stage.full !== null) {
+      // The full-size view has the keys: play, seek and close, never an answer.
+      if (event.key === "f" || event.key === "F") {
+        event.preventDefault();
+        return stage.closeFull();
+      }
+      const action = actionFor(event, { choices: 0, files: 1, inText, mode: "review" });
+      if (action && stage.handle(action)) event.preventDefault();
+      return;
+    }
     if (inText || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
     const way = (
       { ArrowRight: "right", ArrowLeft: "left", ArrowDown: "up", Backspace: "up" } as const
@@ -169,6 +187,9 @@ export function QuickPage() {
     } else if ((event.key === "n" || event.key === "N") && top) {
       event.preventDefault();
       openNote();
+    } else if ((event.key === "f" || event.key === "F" || event.key === "Enter") && zoomable) {
+      event.preventDefault();
+      if (stage) openFull(stage);
     }
   });
 
@@ -178,7 +199,7 @@ export function QuickPage() {
     <>
       <PlainTop title="Quick" right={stack.length > 0 ? `${stack.length} left` : undefined} />
       <div className="flex min-h-0 flex-1 flex-col bg-background">
-        <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-3 pt-3">
+        <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-3 pt-3">
           <div className="relative min-h-0 flex-1">
             {list.isPending ? (
               <Waiting className="p-4 text-dim">Loading the quick asks…</Waiting>
@@ -187,7 +208,7 @@ export function QuickPage() {
             ) : top ? (
               <>
                 {next && <Card key={next.id} ask={next} behind />}
-                <Card key={top.id} ask={top} onWay={answer} />
+                <Card key={top.id} ask={top} onWay={answer} viewing={viewing} />
               </>
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
@@ -229,6 +250,16 @@ export function QuickPage() {
                   className="flex h-9 items-center gap-2 rounded-md bg-raised px-3"
                 >
                   Undo <Key next>Z</Key>
+                </button>
+              )}
+              {zoomable && !noteOpen && (
+                <button
+                  type="button"
+                  onClick={() => viewing.current && openFull(viewing.current)}
+                  className="flex h-9 items-center gap-2 rounded-md bg-raised px-3 text-dim hover:text-foreground"
+                >
+                  <ZoomIn className="size-4" />
+                  Zoom <Key>F</Key>
                 </button>
               )}
               {top && !noteOpen && (
@@ -307,7 +338,7 @@ export function QuickPage() {
         <div className="border-t border-line bg-surface pb-[var(--deck-bottom)]">
           <div
             className={cn(
-              "mx-auto grid w-full max-w-xl grid-cols-[1fr_auto_1fr] gap-2 px-3 py-3",
+              "mx-auto grid w-full max-w-3xl grid-cols-[1fr_auto_1fr] gap-2 px-3 py-3",
               !top && "invisible",
             )}
           >
@@ -358,11 +389,38 @@ function Answer({
   );
 }
 
-/** One card. A finger drags it; let go past a quarter of the way and it goes. Keys never move it. */
-function Card({ ask, behind, onWay }: { ask: Ask; behind?: boolean; onWay?: (way: Way) => void }) {
+/** Opens the card's file full size; a clip plays there from the start. */
+function openFull(stage: StageState) {
+  stage.openFull(0);
+  if (stage.ask.files[0]?.kind === "clip") stage.transport.play();
+}
+
+/** One card. A finger drags it; let go past a quarter of the way and it goes. Keys never move it.
+ * A tap on its picture or clip, without a drag, opens it full size. */
+function Card({
+  ask,
+  behind,
+  onWay,
+  viewing,
+}: {
+  ask: Ask;
+  behind?: boolean;
+  onWay?: (way: Way) => void;
+  viewing?: React.RefObject<StageState | null>;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; t: number; vx: number; vy: number } | null>(null);
   const start = useRef({ x: 0, y: 0 });
+  const onMedia = useRef(false);
+  const stage = useStage(ask);
+  const viewed = stage.full !== null;
+  useEffect(() => {
+    if (!viewing) return;
+    viewing.current = stage;
+    return () => {
+      if (viewing.current === stage) viewing.current = null;
+    };
+  });
 
   function place(dx: number, dy: number, moving: boolean) {
     const card = ref.current;
@@ -383,6 +441,10 @@ function Card({ ask, behind, onWay }: { ask: Ask; behind?: boolean; onWay?: (way
     if (!card || !moved) return;
     const dx = event.clientX - start.current.x;
     const dy = event.clientY - start.current.y;
+    if (onMedia.current && Math.hypot(dx, dy) < 8 && hasFullView(ask.files[0]?.kind ?? "")) {
+      place(0, 0, false);
+      return openFull(stage);
+    }
     const way = wayOf({ dx, dy, vx: moved.vx, vy: moved.vy }, card.getBoundingClientRect());
     if (!way || !onWay) return place(0, 0, false);
     if (reducedMotion()) return onWay(way);
@@ -406,8 +468,11 @@ function Card({ ask, behind, onWay }: { ask: Ask; behind?: boolean; onWay?: (way
       )}
       onPointerDown={(event) => {
         if (behind || event.button !== 0) return;
+        // The full-size view is a portal: its presses reach here through React, not the card.
+        if (!event.currentTarget.contains(event.target as Node)) return;
         // A click on the clip's or sound's own controls is not a drag.
         if ((event.target as HTMLElement).closest("audio")) return;
+        onMedia.current = !!(event.target as HTMLElement).closest("[data-quick-media]");
         start.current = { x: event.clientX, y: event.clientY };
         drag.current = { x: event.clientX, y: event.clientY, t: event.timeStamp, vx: 0, vy: 0 };
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -431,9 +496,9 @@ function Card({ ask, behind, onWay }: { ask: Ask; behind?: boolean; onWay?: (way
         place(0, 0, false);
       }}
     >
-      <div className="relative min-h-0 flex-1 bg-stage">
+      <div className="relative min-h-0 flex-1 bg-stage" data-quick-media={file ? "" : undefined}>
         {file ? (
-          <Media ask={ask} still={behind} />
+          <Media ask={ask} still={behind || viewed} origin={!behind} />
         ) : (
           <h1 className="flex size-full items-center justify-center p-6 text-center text-2xl font-medium">
             {ask.question}
@@ -446,6 +511,7 @@ function Card({ ask, behind, onWay }: { ask: Ask; behind?: boolean; onWay?: (way
         )}
         <Meta ask={ask} />
       </div>
+      {!behind && <FullView stage={stage} />}
       {!behind && (
         <>
           <Stamp way="right" label={ask.choices[0]?.label} />
@@ -474,8 +540,9 @@ function Stamp({ way, label }: { way: Way; label?: string }) {
   );
 }
 
-/** The one file, as large as fits. A clip or sound loops; the card behind stays still. */
-function Media({ ask, still }: { ask: Ask; still?: boolean }) {
+/** The one file, as large as fits. A clip or sound loops; the card behind stays still.
+ * The top card's picture is where its full-size view grows from and goes back to. */
+function Media({ ask, still, origin }: { ask: Ask; still?: boolean; origin?: boolean }) {
   const file = ask.files[0]!;
   const url = client.fileUrl(ask.id, 0);
   const media = useRef<HTMLMediaElement>(null);
@@ -513,6 +580,7 @@ function Media({ ask, still }: { ask: Ask; still?: boolean }) {
   return (
     <img
       src={url}
+      data-stage-picture={origin ? url : undefined}
       alt={file.label ?? file.name}
       draggable={false}
       className="size-full object-contain"
