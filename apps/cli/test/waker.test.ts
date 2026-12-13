@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Letter, ShowbyError } from "@showby/protocol";
@@ -383,15 +383,27 @@ describe("waker", () => {
       backoffMs: 20,
       log: { write: (text: string) => void (said += text) },
     };
-    await runWaker(options);
-    expect(runs).toBe(1);
-    // Not due yet: a run right away does nothing.
-    await runWaker(options);
-    expect(runs).toBe(1);
-    await Bun.sleep(30);
-    await runWaker(options);
-    await Bun.sleep(50);
-    await runWaker(options);
+    // The clock stands still between runs, so a slow machine cannot make a retry due early.
+    const start = Date.now();
+    setSystemTime(start);
+    try {
+      await runWaker(options);
+      expect(runs).toBe(1);
+      // Not due yet: a run right away does nothing.
+      await runWaker(options);
+      expect(runs).toBe(1);
+      setSystemTime(start + 20);
+      await runWaker(options);
+      expect(runs).toBe(2);
+      // The next wait is twice as long.
+      setSystemTime(start + 59);
+      await runWaker(options);
+      expect(runs).toBe(2);
+      setSystemTime(start + 60);
+      await runWaker(options);
+    } finally {
+      setSystemTime();
+    }
     expect(runs).toBe(3);
     expect(listFinished(stateDir, "failed")).toHaveLength(1);
     expect(listWaiting(stateDir)).toHaveLength(0);
