@@ -83,8 +83,15 @@ export function createNotifier(deps: NotifierDeps) {
   }
 
   function save(kind: Kind, { seen, lastAt, dueAt, owed, held }: KindState) {
-    const clean = { seen, lastAt, dueAt, owed, held: held?.length ? held : undefined };
-    core.setPrivate(`notify.${kind}`, JSON.stringify(clean));
+    const clean = JSON.stringify({
+      seen,
+      lastAt,
+      dueAt,
+      owed,
+      held: held?.length ? held : undefined,
+    });
+    // Every change and every tick decides; most change nothing, and need no write.
+    if (core.getPrivate(`notify.${kind}`) !== clean) core.setPrivate(`notify.${kind}`, clean);
   }
 
   function log(entry: LogEntry) {
