@@ -174,6 +174,24 @@ interface PluginRow {
 }
 
 const UNANSWERED = "state IN ('held', 'open')";
+
+/** One searched word, found anywhere a person reads on an ask, or as its number. */
+const SEARCH_MATCH = `(instr(lower(question), ?) > 0
+  OR instr(lower(coalesce(note, '')), ?) > 0
+  OR instr(lower(coalesce(thing, '')), ?) > 0
+  OR instr(lower(project || '/' || lane), ?) > 0
+  OR instr(lower(coalesce(return_reason, '')), ?) > 0
+  OR EXISTS (SELECT 1 FROM json_each(asks.choices) AS c WHERE instr(lower(coalesce(json_extract(c.value, '$.label'), '')), ?) > 0)
+  OR EXISTS (SELECT 1 FROM ask_files AS f WHERE f.ask_id = asks.id AND instr(lower(f.name || ' ' || coalesce(f.label, '')), ?) > 0)
+  OR EXISTS (SELECT 1 FROM verdicts AS v WHERE v.ask_id = asks.id AND instr(lower(coalesce(json_extract(v.answer, '$.text'), '')), ?) > 0)
+  OR id = ?)`;
+const SEARCH_SLOTS = 8;
+
+/** The words of a search, lower case, each one required. */
+function searchWords(search: string | undefined): string[] {
+  const words = (search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  return [...new Set(words)].slice(0, 12);
+}
 /** Where the server keeps its VAPID key pair, as JSON with a `publicKey`. */
 export const VAPID_KEY = "push.vapid";
 /** The page draws these itself; they cannot be stored or replaced. */
@@ -1241,6 +1259,13 @@ export function createCore(deps: CoreDeps) {
         if (value === undefined) continue;
         where.push(test);
         params.push(value);
+      }
+      for (const word of searchWords(input?.search)) {
+        where.push(SEARCH_MATCH);
+        params.push(
+          ...Array<string>(SEARCH_SLOTS).fill(word),
+          Number(/^#?(\d+)$/.exec(word)?.[1] ?? 0),
+        );
       }
       const limit = input?.limit ?? 50;
       const rows = sql.all<AskRow>(

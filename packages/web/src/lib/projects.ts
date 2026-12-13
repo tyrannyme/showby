@@ -96,19 +96,6 @@ export function focusLine(view: Pick<QueueView, "focus" | "paused">): string | n
     : `Only ${view.focus}.`;
 }
 
-/** "game/ui-polish" is a project and a lane, "game/" a project, anything else a thing. */
-export function searchFilter(value: string): { project?: string; lane?: string; thing?: string } {
-  const text = value.trim();
-  if (!text) return { project: undefined, lane: undefined, thing: undefined };
-  const slash = text.indexOf("/");
-  if (slash < 0) return { project: undefined, lane: undefined, thing: text };
-  return {
-    project: text.slice(0, slash) || undefined,
-    lane: text.slice(slash + 1) || undefined,
-    thing: undefined,
-  };
-}
-
 /** Each project's icon address, by name. */
 export type IconLookup = ReadonlyMap<string, string>;
 

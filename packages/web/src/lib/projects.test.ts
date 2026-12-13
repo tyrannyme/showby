@@ -9,7 +9,6 @@ import {
   iconLookup,
   lanePath,
   projectInitial,
-  searchFilter,
   shapeProjects,
 } from "./projects.ts";
 
@@ -77,21 +76,6 @@ describe("projects on the page", () => {
     expect(emptyWords({ ...empty, focus: "game" })?.way?.kind).toBe("unfocus");
     expect(emptyWords(empty)).toBeNull();
     expect(emptyWords({ ...empty, window: [{} as never], paused: 4 })).toBeNull();
-  });
-
-  test("a record search splits a project from its lane", () => {
-    expect(searchFilter("game/ui-polish")).toEqual({
-      project: "game",
-      lane: "ui-polish",
-      thing: undefined,
-    });
-    expect(searchFilter("game/")).toEqual({ project: "game", lane: undefined, thing: undefined });
-    expect(searchFilter("title-intro")).toEqual({
-      project: undefined,
-      lane: undefined,
-      thing: "title-intro",
-    });
-    expect(searchFilter(" ")).toEqual({ project: undefined, lane: undefined, thing: undefined });
   });
 
   test("pause, resume and focus make the queue and the projects stale", () => {

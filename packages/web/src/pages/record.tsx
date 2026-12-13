@@ -1,9 +1,9 @@
 import { AskState, type Ask, type AskDetail, type Verdict } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ChevronDown, ChevronLeft, Search } from "lucide-react";
-import { useRef, useState } from "react";
-import { Link, useLocation, useSearch } from "wouter";
+import { ChevronDown, ChevronLeft, Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useRouter } from "wouter";
 import { DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
 import { ColumnQuestion, ColumnTop, DeskFrame, DeskTake, KeysFoot } from "@/components/desk";
 import { ProjectIcon } from "@/components/project-icon";
@@ -14,7 +14,15 @@ import { client } from "@/lib/client";
 import { describe, keys, useAskList, useProjects } from "@/lib/data";
 import { clock, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName } from "@/lib/keys";
-import { lanePath, searchFilter } from "@/lib/projects";
+import { lanePath } from "@/lib/projects";
+import {
+  noMatch,
+  readRecordFilters,
+  recordHref,
+  listBack,
+  rememberList,
+  type RecordFilters,
+} from "@/lib/record";
 import { Failed, Waiting } from "@/components/waiting";
 
 const STATES = AskState.options;
@@ -59,44 +67,146 @@ function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): str
 
 export function RecordPage() {
   const deck = useDeck();
-  const query = useSearch();
-  const search = new URLSearchParams(query);
-  const [, navigate] = useLocation();
-  const filters = {
-    project: search.get("project") || undefined,
-    lane: search.get("lane") || undefined,
-    state: (STATES as readonly string[]).includes(search.get("state") ?? "")
-      ? (search.get("state") as Ask["state"])
-      : undefined,
-    thing: search.get("thing") || undefined,
-  };
-  const [lane, setLane] = useState(filters.lane ?? "");
-  const [thing, setThing] = useState(filters.thing ?? "");
-  // The page stays mounted between visits; a new address sets the boxes to what it says.
-  const [boxesFor, setBoxesFor] = useState(query);
-  if (boxesFor !== query) {
-    setBoxesFor(query);
-    setLane(filters.lane ?? "");
-    setThing(filters.thing ?? "");
+  // URLSearchParams needs the raw query. Wouter's useSearch already decodes it.
+  const router = useRouter();
+  const [path, navigate] = useLocation();
+  const filters = readRecordFilters(router.searchHook(router));
+  // The page stays mounted, hidden, while an ask shows; it keeps the filters it last showed.
+  const [shown, setShown] = useState(filters);
+  const href = recordHref(filters);
+  if (path === "/record" && href !== recordHref(shown)) setShown(filters);
+  if (path === "/record") rememberList(href, "Record");
+
+  // The box follows the address, but never takes back a space typed before the next word.
+  const [text, setText] = useState(shown.q ?? "");
+  const [textFor, setTextFor] = useState(shown.q);
+  if (textFor !== shown.q) {
+    setTextFor(shown.q);
+    if ((shown.q ?? "") !== text.trim()) setText(shown.q ?? "");
   }
+  const go = (next: Partial<RecordFilters>, replace = false) =>
+    navigate(recordHref({ ...shown, ...next }), { replace });
+  useEffect(() => {
+    if (text.trim() === (shown.q ?? "")) return;
+    const timer = setTimeout(
+      () => navigate(recordHref({ ...shown, q: text }), { replace: true }),
+      250,
+    );
+    return () => clearTimeout(timer);
+  }, [text, shown, navigate]);
 
-  const list = useAskList([...keys.asks, filters], filters);
+  const list = useAskList([...keys.asks, "record", shown], {
+    search: shown.q,
+    project: shown.project,
+    state: shown.state,
+  });
+  // A new search keeps the rows it replaces, dimmed, until its own arrive.
+  const last = useRef<Ask[]>([]);
+  if (list.isSuccess) last.current = list.asks;
+  const asks = list.isSuccess ? list.asks : last.current;
+  const stale = !list.isSuccess && asks.length > 0;
+  const filtered = !!(shown.q || shown.project || shown.state);
 
-  const apply = (next: Partial<typeof filters>) => {
-    const merged = { ...filters, ...next };
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(merged)) if (value) params.set(key, value);
-    const query = params.toString();
-    navigate(`/record${query ? `?${query}` : ""}`);
-  };
-
-  const asks = list.asks;
   const projects = useProjects();
   const names = (projects.data ?? []).map((project) => project.name).toSorted();
   // A project named in the address but not (yet) listed still shows as chosen.
-  if (filters.project && !names.includes(filters.project)) names.push(filters.project);
-  const pickState = (event: React.ChangeEvent<HTMLSelectElement>) =>
-    apply({ state: (event.target.value || undefined) as Ask["state"] | undefined });
+  if (shown.project && !names.includes(shown.project)) names.push(shown.project);
+
+  const box = deck
+    ? "min-h-11 rounded-lg border border-line bg-raised px-3"
+    : "h-9 rounded-md border border-line bg-raised px-2.5 hover:border-dim";
+  const controls = (
+    <form
+      role="search"
+      className={cn("flex flex-wrap gap-2", deck && "shrink-0 border-b border-line px-4 py-2.5")}
+      onSubmit={(event) => {
+        event.preventDefault();
+        go({ q: text }, true);
+      }}
+    >
+      <label
+        className={cn(
+          "flex min-w-0 flex-1 basis-56 items-center gap-2 focus-within:border-dim",
+          box,
+          !deck && "max-w-xl",
+        )}
+      >
+        <Search className="size-[17px] shrink-0 text-dim" />
+        <input
+          type="search"
+          enterKeyHint="search"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="Search questions, notes, things, lanes, files, #id"
+          aria-label="Search the record"
+          className={cn(
+            "min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim",
+            deck ? "h-10 text-[15px]" : "h-8 text-sm",
+          )}
+        />
+      </label>
+      <label className={cn("relative flex max-w-48 shrink-0 items-center gap-1.5 text-sm", box)}>
+        {shown.project && <ProjectIcon project={shown.project} size={16} />}
+        <span className="truncate font-mono">{shown.project ?? "All projects"}</span>
+        <ChevronDown className="size-[15px] shrink-0" />
+        <select
+          aria-label="Project"
+          value={shown.project ?? ""}
+          onChange={(event) => go({ project: event.target.value || undefined })}
+          className="absolute inset-0 opacity-0"
+        >
+          <option value="">All projects</option>
+          {options(names)}
+        </select>
+      </label>
+      <label className={cn("relative flex shrink-0 items-center gap-1.5 text-sm", box)}>
+        {shown.state ?? "Any state"}
+        <ChevronDown className="size-[15px] shrink-0" />
+        <select
+          aria-label="State"
+          value={shown.state ?? ""}
+          onChange={(event) =>
+            go({ state: (event.target.value || undefined) as Ask["state"] | undefined })
+          }
+          className="absolute inset-0 opacity-0"
+        >
+          <option value="">Any state</option>
+          {options(STATES)}
+        </select>
+      </label>
+      {filtered && (
+        <Link
+          href="/record"
+          className={cn(
+            "flex shrink-0 items-center gap-1 text-sm text-dim hover:text-foreground",
+            deck ? "min-h-11 px-1" : "h-9 px-1",
+          )}
+        >
+          <X className="size-[15px]" />
+          Clear
+        </Link>
+      )}
+    </form>
+  );
+
+  const status = (
+    <>
+      {list.isError && <p className={cn(deck && "p-4")}>{describe(list.error).message}</p>}
+      {list.isPending && asks.length === 0 && (
+        <Waiting className={cn("text-dim", deck && "p-4")}>Loading…</Waiting>
+      )}
+      {list.isSuccess && asks.length === 0 && (
+        <p className={cn("text-dim", deck && "p-4")}>
+          {noMatch(shown)}{" "}
+          {filtered && (
+            <Link href="/record" className="text-foreground underline underline-offset-2">
+              Show every ask
+            </Link>
+          )}
+        </p>
+      )}
+    </>
+  );
   const older = list.more && (
     <button
       type="button"
@@ -113,70 +223,13 @@ export function RecordPage() {
   );
 
   if (deck) {
-    const searched =
-      filters.lane !== undefined
-        ? `${filters.project ?? ""}/${filters.lane}`
-        : (filters.thing ?? "");
     return (
       <>
         <PlainTop title="Record" />
-        <form
-          className="flex shrink-0 gap-2 border-b border-line px-4 py-2.5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const value = new FormData(event.currentTarget).get("q")?.toString().trim() ?? "";
-            const found = searchFilter(value);
-            // A search without a project keeps the project chosen beside it.
-            apply(found.project ? found : { ...found, project: filters.project });
-          }}
-        >
-          <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-raised px-3">
-            <Search className="size-[17px] shrink-0 text-dim" />
-            <input
-              key={searched}
-              name="q"
-              type="search"
-              enterKeyHint="search"
-              defaultValue={searched}
-              placeholder="Lane or thing"
-              aria-label="Project and lane, or thing"
-              className="h-10 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-dim"
-            />
-          </label>
-          <label className="relative flex min-h-11 max-w-32 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-3 text-sm">
-            {filters.project && <ProjectIcon project={filters.project} size={16} />}
-            <span className="truncate font-mono">{filters.project ?? "Project"}</span>
-            <ChevronDown className="size-[15px] shrink-0" />
-            <select
-              aria-label="Project"
-              value={filters.project ?? ""}
-              onChange={(event) =>
-                apply({ project: event.target.value || undefined, lane: undefined })
-              }
-              className="absolute inset-0 opacity-0"
-            >
-              <option value="">any project</option>
-              {options(names)}
-            </select>
-          </label>
-          <label className="relative flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-3.5 text-sm">
-            State: {filters.state ?? "any"}
-            <ChevronDown className="size-[15px]" />
-            <select
-              aria-label="State"
-              value={filters.state ?? ""}
-              onChange={pickState}
-              className="absolute inset-0 opacity-0"
-            >
-              <option value="">any</option>
-              {options(STATES)}
-            </select>
-          </label>
-        </form>
+        {controls}
         <div className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">
-          {list.isError && <p className="p-4">{describe(list.error).message}</p>}
-          {list.isSuccess && asks.length === 0 && <p className="p-4 text-dim">No asks match.</p>}
-          <ul>
+          {status}
+          <ul className={cn(stale && "opacity-50")}>
             {asks.map((ask) => (
               <li key={ask.id}>
                 <Link
@@ -213,121 +266,56 @@ export function RecordPage() {
       <PlainTop title="Record" />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 md:px-6">
-          <form
-            className="flex flex-wrap items-end gap-3 text-xs"
-            onSubmit={(event) => {
-              event.preventDefault();
-              apply({ lane: lane.trim() || undefined, thing: thing.trim() || undefined });
-            }}
-          >
-            <label className="flex flex-col gap-1 text-dim">
-              Project
-              <span className="flex items-center gap-2">
-                {filters.project && <ProjectIcon project={filters.project} size={20} />}
-                <select
-                  value={filters.project ?? ""}
-                  onChange={(event) => apply({ project: event.target.value || undefined })}
-                  className="h-9 w-40 rounded-md border border-line bg-raised px-2 font-mono text-sm text-foreground"
-                >
-                  <option value="">any</option>
-                  {options(names)}
-                </select>
-              </span>
-            </label>
-            <label className="flex flex-col gap-1 text-dim">
-              Lane
-              <input
-                value={lane}
-                onChange={(event) => setLane(event.target.value)}
-                className="h-9 w-48 rounded-md border border-line bg-raised px-2 font-mono text-sm text-foreground"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-dim">
-              Thing
-              <input
-                value={thing}
-                onChange={(event) => setThing(event.target.value)}
-                className="h-9 w-48 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-dim">
-              State
-              <select
-                value={filters.state ?? ""}
-                onChange={pickState}
-                className="h-9 rounded-md border border-line bg-raised px-2 text-sm text-foreground"
-              >
-                <option value="">any</option>
-                {options(STATES)}
-              </select>
-            </label>
-            <button
-              type="submit"
-              className="h-9 rounded-md border border-line bg-raised px-3 text-sm hover:border-dim"
+          {controls}
+          {asks.length > 0 && (
+            <table
+              className={cn("w-full table-fixed border-collapse text-left", stale && "opacity-50")}
             >
-              Filter
-            </button>
-            {(filters.project || filters.lane || filters.state || filters.thing) && (
-              <button
-                type="button"
-                className="h-9 px-2 text-sm text-dim hover:text-foreground"
-                onClick={() => {
-                  setLane("");
-                  setThing("");
-                  navigate("/record");
-                }}
-              >
-                Clear
-              </button>
-            )}
-          </form>
-
-          {list.isError && <p>{describe(list.error).message}</p>}
-          <table className="w-full table-fixed border-collapse text-left">
-            <thead className="text-xs text-dim">
-              <tr className="border-b border-line">
-                <th className="w-16 py-2 font-normal">Id</th>
-                <th className="w-24 py-2 font-normal">State</th>
-                <th className="hidden w-52 py-2 font-normal md:table-cell">Project/lane</th>
-                <th className="py-2 font-normal">Question</th>
-                <th className="hidden w-16 py-2 text-right font-normal sm:table-cell">Price</th>
-                <th className="hidden w-28 py-2 text-right font-normal lg:table-cell">Asked</th>
-              </tr>
-            </thead>
-            <tbody>
-              {asks.map((ask) => (
-                <tr key={ask.id} className="border-b border-line/60 hover:bg-surface">
-                  <td className="py-2 font-mono text-sm tabular">
-                    <Link href={`/record/${ask.id}`} className="hover:underline">
-                      #{ask.id}
-                    </Link>
-                  </td>
-                  <td className="py-2">
-                    <StateMark state={ask.state} />
-                  </td>
-                  <td className="hidden py-2 font-mono text-xs text-dim md:table-cell">
-                    <span className="flex min-w-0 items-center gap-1.5 pr-2">
-                      <ProjectIcon project={ask.project} size={16} />
-                      <span className="truncate">{lanePath(ask)}</span>
-                    </span>
-                  </td>
-                  <td className="truncate py-2">
-                    <Link href={`/record/${ask.id}`} className="hover:underline">
-                      {ask.question}
-                    </Link>
-                    {ask.thing && <span className="ml-2 text-xs text-dim">{ask.thing}</span>}
-                  </td>
-                  <td className="hidden py-2 text-right font-mono text-xs text-dim tabular sm:table-cell">
-                    {clock(ask.price)}
-                  </td>
-                  <td className="hidden py-2 text-right text-xs text-dim lg:table-cell">
-                    {relative(ask.createdAt)}
-                  </td>
+              <thead className="text-xs text-dim">
+                <tr className="border-b border-line">
+                  <th className="w-16 py-2 font-normal">Id</th>
+                  <th className="w-24 py-2 font-normal">State</th>
+                  <th className="hidden w-52 py-2 font-normal md:table-cell">Project/lane</th>
+                  <th className="py-2 font-normal">Question</th>
+                  <th className="hidden w-16 py-2 text-right font-normal sm:table-cell">Price</th>
+                  <th className="hidden w-28 py-2 text-right font-normal lg:table-cell">Asked</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {list.isSuccess && asks.length === 0 && <p className="text-dim">No asks match.</p>}
+              </thead>
+              <tbody>
+                {asks.map((ask) => (
+                  <tr key={ask.id} className="border-b border-line/60 hover:bg-surface">
+                    <td className="py-2 font-mono text-sm tabular">
+                      <Link href={`/record/${ask.id}`} className="hover:underline">
+                        #{ask.id}
+                      </Link>
+                    </td>
+                    <td className="py-2">
+                      <StateMark state={ask.state} />
+                    </td>
+                    <td className="hidden py-2 font-mono text-xs text-dim md:table-cell">
+                      <span className="flex min-w-0 items-center gap-1.5 pr-2">
+                        <ProjectIcon project={ask.project} size={16} />
+                        <span className="truncate">{lanePath(ask)}</span>
+                      </span>
+                    </td>
+                    <td className="truncate py-2">
+                      <Link href={`/record/${ask.id}`} className="hover:underline">
+                        {ask.question}
+                      </Link>
+                      {ask.thing && <span className="ml-2 text-xs text-dim">{ask.thing}</span>}
+                    </td>
+                    <td className="hidden py-2 text-right font-mono text-xs text-dim tabular sm:table-cell">
+                      {ask.kind === "fyi" ? "fyi" : clock(ask.price)}
+                    </td>
+                    <td className="hidden py-2 text-right text-xs text-dim lg:table-cell">
+                      {relative(ask.createdAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {status}
           {older}
         </div>
       </div>
@@ -486,7 +474,11 @@ function AskRecord({ detail }: { detail: AskDetail }) {
     return (
       <>
         <FullView stage={stage} />
-        <PlainTop title={`#${ask.id}`} back="/record" right={<StateMark state={ask.state} />} />
+        <PlainTop
+          title={`#${ask.id}`}
+          back={listBack().href}
+          right={<StateMark state={ask.state} />}
+        />
         <div ref={root} className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">
           <DeckStage
             stage={stage}
@@ -511,7 +503,13 @@ function AskRecord({ detail }: { detail: AskDetail }) {
               {ask.thing && (
                 <span className="flex min-h-11 items-center gap-4">
                   <span className="text-dim">Thing</span>
-                  <span className="font-mono">{ask.thing}</span>
+                  <Link
+                    href={recordHref({ q: ask.thing })}
+                    title="Search the record for this thing"
+                    className="font-mono underline underline-offset-[3px]"
+                  >
+                    {ask.thing}
+                  </Link>
                 </span>
               )}
             </div>
@@ -531,11 +529,11 @@ function AskRecord({ detail }: { detail: AskDetail }) {
           <>
             <ColumnTop right={<StateMark state={ask.state} />}>
               <Link
-                href="/record"
+                href={listBack().href}
                 className="flex h-11 items-center gap-1 px-1 text-[13px] text-dim hover:text-foreground"
               >
                 <ChevronLeft className="size-[18px]" />
-                Record
+                {listBack().name}
               </Link>
             </ColumnTop>
             <div className="min-h-0 flex-1 overflow-y-auto pb-4">
@@ -545,7 +543,14 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                   <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-dim">
                     {ask.thing && (
                       <span>
-                        thing <span className="font-mono text-foreground">{ask.thing}</span>
+                        thing{" "}
+                        <Link
+                          href={recordHref({ q: ask.thing })}
+                          title="Search the record for this thing"
+                          className="font-mono text-foreground hover:underline"
+                        >
+                          {ask.thing}
+                        </Link>
                       </span>
                     )}
                     {ask.kind === "ask" && (

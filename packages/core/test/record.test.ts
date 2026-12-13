@@ -55,6 +55,46 @@ describe("the record", () => {
     expect(r.core.listAsks(PERSON, { state: "answered" }).asks).toEqual([]);
   });
 
+  test("listAsks searches every word a person reads, case ignored, and the ask's number", () => {
+    const r = rig();
+    const settle = r.ask({
+      project: "landing-party",
+      lane: "terrainislands",
+      question: "Would you settle here?",
+      note: "The north shore",
+      thing: "terrain-islands",
+      choices: [{ label: "Yes" }, { label: "Further inland" }],
+      files: [r.file("coast.png", { blobMime: "image/png", label: "Dawn light" })],
+    }).ask;
+    const other = r.ask({ question: "Is the logo too big?", thing: "logo" }).ask;
+    r.core.answer(PERSON, {
+      id: other.id,
+      verdict: { kind: "text", text: "Shrink the shore a bit" },
+    });
+    const found = (search: string, more = {}) =>
+      r.core.listAsks(PERSON, { search, ...more }).asks.map((a) => a.id);
+    for (const words of [
+      "Would",
+      "settle",
+      "SETTLE here",
+      "terrain-islands",
+      "islands",
+      "landing-party/terrain",
+      "inland",
+      "coast.png",
+      "dawn",
+      "north",
+      `${settle.id}`,
+      `#${settle.id}`,
+    ])
+      expect(found(words)).toEqual([settle.id]);
+    expect(found("shore")).toEqual([other.id, settle.id]);
+    expect(found("shore", { project: "landing-party" })).toEqual([settle.id]);
+    expect(found("settle logo")).toEqual([]);
+    expect(found("100%")).toEqual([]);
+    expect(found("  ")).toEqual([other.id, settle.id]);
+  });
+
   test("reading the record walks an index, whatever its size, and an old copy gains the indexes", () => {
     const sql = memorySql();
     migrate(sql, SCHEMA_VERSION - 1);

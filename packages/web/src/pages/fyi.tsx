@@ -10,6 +10,7 @@ import { client } from "@/lib/client";
 import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
 import { groupFyis, headline, newestUnseen, shownFyis, timeOfDay } from "@/lib/fyi";
 import { lanePath } from "@/lib/projects";
+import { rememberList } from "@/lib/record";
 
 /** The list's address, showing only a project, or one of its lanes. */
 function fyiHref(project?: string, lane?: string): string {
@@ -26,9 +27,11 @@ export function FyiPage() {
   // URLSearchParams needs the raw query. Wouter's useSearch already decodes it.
   const router = useRouter();
   const search = new URLSearchParams(router.searchHook(router));
-  const [, navigate] = useLocation();
+  const [path, navigate] = useLocation();
   const project = search.get("project") || undefined;
   const lane = (project && search.get("lane")) || undefined;
+  // Hidden while an fyi shows, the page reads that address; only its own counts.
+  if (path === "/fyi") rememberList(fyiHref(project, lane), "FYI");
   const projects = useProjects();
   const names = (projects.data ?? []).map((each) => each.name).toSorted();
   // A project named in the address but not (yet) listed still shows as chosen.
