@@ -307,6 +307,10 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     if let Some(id) = after {
         input["after"] = json!(id);
     }
+    // The sample is the same three pictures every time, and meant to be tried more than once.
+    if sample || args.has("again") {
+        input["again"] = json!(true);
+    }
     if !choices.is_empty() {
         input["choices"] = Value::Array(choices);
     }

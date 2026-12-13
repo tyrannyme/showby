@@ -145,6 +145,12 @@ quick ask 7 is open, on the person's quick page
 
 A quick ask has a question of at most 100 characters, no note, no file or one picture, or one clip or sound of at most 15 s, and two `--choice` in your own words, the first meaning yes (Yes and No when you give none). Each lane may have 100 unanswered quick asks, apart from its ordinary ones (`showby settings set quickLimit N`).
 
+Quick is for one standalone yes-or-no gut check. Comparing alternatives is always one ordinary ask with each alternative as an option (`--options`, each with its `--about`): quick asks are judged one at a time, so a run of them cannot say which is better. Showby refuses a quick ask when another quick ask in the same lane from the last 10 minutes names the same `--thing` or asks a question of the same shape (the same words on one side of a colon, or the same words but one).
+
+### Never the same file twice
+
+Showby refuses an ask that shows a file (the same bytes) already in an ask of the project that is still waiting, or that was answered or made in the last hour. To change a waiting ask, replace it with `--after <id>` or the same `--thing`. A returned or withdrawn ask does not count, so asking again after a return works. When the person should truly see the same file again, add `--again`; it also lets through a quick ask refused as part of a run.
+
 ### Name the thing
 
 `--thing` names what the ask is about. Ask again about the same thing and the new ask replaces the unanswered one, so a redo never stacks up in front of you. The old ask stays in the record as superseded.

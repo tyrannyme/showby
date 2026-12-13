@@ -131,6 +131,7 @@ describe("local host", () => {
           question: `Is take ${i} right?`,
           thing: `thing-${i}`,
           files: [{ name: "take.png", blob: sha, mime: "image/png" }],
+          again: true,
         }),
       ),
     );

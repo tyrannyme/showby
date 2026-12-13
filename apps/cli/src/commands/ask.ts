@@ -6,6 +6,7 @@ import {
   DESCRIPTION_MAX_CHARS,
   type FileInput,
   FYI_MAX_CHARS,
+  QUICK,
   type ShowbyClient,
   ShowbyError,
 } from "@showby/protocol";
@@ -131,10 +132,10 @@ export function checkFiles(cwd: string, names: string[]): string[] {
 /** Refuses, before anything is uploaded, what would show the person nothing: a clip whose video
  * browsers cannot play (read from its container's header), or a PNG with no visible pixel. One
  * it cannot read, or whose codec is not known here, goes through. */
-export async function checkTakes(paths: string[]): Promise<void> {
+export async function checkTakes(paths: string[], quick = false): Promise<void> {
   for (const path of paths) {
     const file = Bun.file(path);
-    const { mime, video } = await probe({
+    const { mime, video, duration } = await probe({
       name: basename(path),
       size: file.size,
       read: async (offset, length) => file.slice(offset, offset + length).bytes(),
@@ -149,6 +150,13 @@ export async function checkTakes(paths: string[]): Promise<void> {
           `  ffmpeg -i ${name} -pix_fmt rgb24 ${name.replace(/\.[^.]+$/, "")}-opaque.png`,
           "  magick in.png -alpha off out.png",
         ].join("\n"),
+      );
+    }
+    // The server refuses it too; saying so here saves the upload.
+    if (quick && duration !== undefined && duration > QUICK.maxSeconds) {
+      throw new Exit(
+        EXIT.refused,
+        `A quick clip or sound is at most ${QUICK.maxSeconds} s; ${name} is ${duration.toFixed(1)} s. Cut it shorter, or ask without --quick.`,
       );
     }
     const codec = video === undefined ? undefined : videoCodec(video);
@@ -176,6 +184,8 @@ export interface AskRequest {
   note?: string;
   thing?: string;
   after?: number;
+  /** Ask even though it repeats a recent ask. */
+  again?: boolean;
   wake?: string;
   /** Where the wake came from when the ask did not name one. */
   wakeFrom?: string;
@@ -192,7 +202,7 @@ export function ensureWaker(ctx: Context, stateDir: string): void {
 
 export async function submitAsk(ctx: Context, request: AskRequest) {
   const { project, lane } = request.where;
-  await checkTakes(request.paths);
+  await checkTakes(request.paths, request.kind === "quick");
   const { client, server, stateDir } = await connect(ctx);
   const files = await uploadFiles(client, request.paths, request.fileLabels, ctx.stderr, true);
   const input: AskInput = {
@@ -205,6 +215,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   if (request.note) input.note = request.note;
   if (request.thing) input.thing = request.thing;
   if (request.after !== undefined) input.after = request.after;
+  if (request.again) input.again = true;
   if (request.choices.length > 0) input.choices = request.choices;
 
   // The wake command is kept out of `input` on purpose: it never leaves this machine.
@@ -337,6 +348,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     about: { type: "string", multiple: true },
     note: { type: "string" },
     quick: { type: "boolean" },
+    again: { type: "boolean" },
     wake: { type: "string" },
     "no-wake": { type: "boolean" },
     wait: { type: "boolean" },
@@ -402,6 +414,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     note: values.note,
     thing: values.thing,
     after,
+    again: values.again ?? false,
     wake: values.wake ?? fallback?.command,
     wakeFrom: fallback?.from,
     json: values.json ?? false,

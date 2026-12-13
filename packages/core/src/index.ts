@@ -18,4 +18,4 @@ export { backdropType, type BackdropType } from "./backdrops.ts";
 export { mimeFromName, probe, type Probed, type ProbeSource } from "./probe/index.ts";
 export { videoCodec } from "./probe/codecs.ts";
 export { createSha256, sha256Hex, type Hasher } from "./sha256.ts";
-export { matchesPattern } from "./util.ts";
+export { matchesPattern, sameShape } from "./util.ts";

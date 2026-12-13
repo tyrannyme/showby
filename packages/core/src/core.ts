@@ -14,6 +14,7 @@ import {
   POSTER_MAX_BYTES,
   POSTER_TYPES,
   QUICK,
+  REPEAT,
   type Ask,
   type AskKind,
   type AskState,
@@ -49,7 +50,7 @@ import { createBackdrops, lastAnsweredIds } from "./backdrops.ts";
 import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
-import { base64url, matchesPattern, parse, present } from "./util.ts";
+import { base64url, matchesPattern, parse, present, sameShape } from "./util.ts";
 import { computeWindow, type OpenAsk, type Visibility, type WindowView } from "./window.ts";
 import { mimeFromName } from "./probe/index.ts";
 
@@ -174,6 +175,16 @@ interface PluginRow {
 }
 
 const UNANSWERED = "state IN ('held', 'open')";
+
+function minutesAgo(now: string, at: string): string {
+  const minutes = Math.max(1, Math.round((Date.parse(now) - Date.parse(at)) / 60_000));
+  return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+}
+
+/** The time `minutes` before `now`. */
+function before(now: string, minutes: number): string {
+  return new Date(Date.parse(now) - minutes * 60_000).toISOString();
+}
 
 /** One searched word, found anywhere a person reads on an ask, or as its number. */
 const SEARCH_MATCH = `(instr(lower(question), ?) > 0
@@ -925,6 +936,88 @@ export function createCore(deps: CoreDeps) {
     return choices;
   }
 
+  /**
+   * Refuses an ask that shows a file the person has in front of them already, or saw within the
+   * hour: in an ask of the project still waiting, or answered or made in the last hour. What this
+   * ask replaces, a withdrawn ask and a returned one do not count, so a re-ask still works.
+   */
+  function refuseSameFiles(
+    input: Parsed<"ask">,
+    files: TakeFile[],
+    replaced: AskRow[],
+    now: string,
+  ) {
+    if (files.length === 0) return;
+    const blobs = [...new Set(files.map((f) => f.blob))];
+    const since = before(now, REPEAT.filesMinutes);
+    const skip = replaced.map((r) => r.id);
+    const earlier = get<AskRow & { name: string; answered_at: string | null }>(
+      `SELECT a.*, f.name, v.at AS answered_at FROM ask_files f
+       JOIN asks a ON a.id = f.ask_id LEFT JOIN verdicts v ON v.id = a.verdict_id
+       WHERE f.blob IN (${blobs.map(() => "?").join(", ")}) AND a.project = ? AND a.kind != 'fyi'
+         AND (${UNANSWERED} OR (a.state = 'answered' AND (a.created_at > ? OR v.at > ?)))
+         AND a.id NOT IN (${skip.map(() => "?").join(", ")})
+       ORDER BY a.id DESC LIMIT 1`,
+      ...blobs,
+      input.project,
+      since,
+      since,
+      ...skip,
+    );
+    if (!earlier) return;
+    const again = "If the person should truly see it again, add --again.";
+    const waiting = earlier.state !== "answered";
+    const replaceable =
+      waiting && earlier.lane === input.lane && earlier.kind === (input.kind ?? "ask");
+    throw new ShowbyError(
+      "conflict",
+      waiting
+        ? `"${earlier.name}" is already in ask ${earlier.id}, which is still waiting for the person. Sending the same file twice makes them judge it twice.`
+        : `"${earlier.name}" was in ask ${earlier.id}, which the person answered ${minutesAgo(now, earlier.answered_at ?? earlier.created_at)}. Sending the same file twice makes them judge it twice.`,
+      {
+        hint: replaceable
+          ? `To change that ask, replace it: ask again with --after ${earlier.id}. ${again}`
+          : waiting
+            ? `To ask it differently, withdraw that ask first (showby withdraw ${earlier.id}), then ask again. ${again}`
+            : `Read that answer with showby show ${earlier.id} instead of asking again. ${again}`,
+      },
+    );
+  }
+
+  /**
+   * Refuses a quick ask that looks like part of a comparison: another quick ask in the lane from
+   * the last few minutes names the same thing or asks a question of the same shape. Quick asks
+   * are judged one at a time, so their answers cannot say which alternative is better.
+   */
+  function refuseQuickRun(input: Parsed<"ask">, replaced: AskRow[], now: string) {
+    const rows = sql.all<AskRow>(
+      `SELECT * FROM asks WHERE project = ? AND lane = ? AND kind = 'quick'
+         AND state IN ('open', 'held', 'answered') AND created_at > ? ORDER BY id DESC`,
+      input.project,
+      input.lane,
+      before(now, REPEAT.quickMinutes),
+    );
+    const twin = rows.find(
+      (r) =>
+        !replaced.some((x) => x.id === r.id) &&
+        ((input.thing !== undefined && r.thing === input.thing) ||
+          sameShape(r.question, input.question)),
+    );
+    if (!twin) return;
+    const how =
+      input.thing !== undefined && twin.thing === input.thing
+        ? `about the same thing, "${twin.thing}"`
+        : `a question of the same shape, "${twin.question}"`;
+    const withdraw = twin.state === "answered" ? "" : `withdraw ask ${twin.id} and `;
+    throw new ShowbyError(
+      "conflict",
+      `Quick ask ${twin.id} asked ${how}, ${minutesAgo(now, twin.created_at)}. Quick asks are judged one at a time, so a run of them cannot compare alternatives.`,
+      {
+        hint: `To compare, ${withdraw}send one full ask with each alternative as an option: showby ask "Which ...?" a.mp4 b.mp4 --options --about "what A is" --about "what B is". If this really is a separate gut check, add --again.`,
+      },
+    );
+  }
+
   const handlers: Handlers = {
     me(actor) {
       const { project, lane } = actor;
@@ -996,6 +1089,11 @@ export function createCore(deps: CoreDeps) {
         warnings.push(
           "This ask names no thing. Name one with --thing NAME, so that asking again about it replaces this ask instead of adding another.",
         );
+      }
+
+      if (!input.again) {
+        refuseSameFiles(input, files, replaced, now);
+        if (quick) refuseQuickRun(input, replaced, now);
       }
 
       const limit = quick ? settings.quickLimit : settings.laneLimit;

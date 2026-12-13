@@ -28,11 +28,11 @@ describe("quick asks", () => {
     for (let i = 0; i < 4; i++) r.ask({ thing: `ask-${i}` });
     r.core.putSettings(PERSON, { quickLimit: 2 });
     r.ask({ kind: "quick", thing: "ask-0" });
-    r.ask({ kind: "quick", thing: "b" });
-    const full = refusal(() => r.ask({ kind: "quick", thing: "c" }));
+    r.ask({ kind: "quick", thing: "b", again: true });
+    const full = refusal(() => r.ask({ kind: "quick", thing: "c", again: true }));
     expect(full.code).toBe("lane_full");
     expect(full.hint).toContain("quickLimit");
-    expect(r.ask({ kind: "quick", thing: "b" }).replaced).toHaveLength(1);
+    expect(r.ask({ kind: "quick", thing: "b", again: true }).replaced).toHaveLength(1);
     expect(r.core.queue(PERSON, undefined).window).toHaveLength(4);
   });
 

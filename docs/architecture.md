@@ -62,6 +62,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 - An ask names its project and lane. A lane may have `laneLimit` unanswered asks (4). One more is refused with `lane_full` and a hint.
 - Unanswered means `held` or `open`, snoozed or not.
 - An ask replaces an unanswered ask in the same lane when it names the same `thing`, or names that ask with `after`. The replaced ask becomes `superseded` and both point at each other. A replacement is free against the limit, joins the back of the line, and inherits `snoozedUntil`.
+- An ask (not an fyi) that shows a file already in another ask of the project is refused (`conflict`) when that ask is still waiting (`open` or `held`), or was answered or made in the last hour (`REPEAT.filesMinutes`). Files match by blob. The asks it replaces, and withdrawn, returned and superseded asks, do not count, so `after`, the same `thing` and a re-ask after a return still work. The message names the earlier ask and the way out: `--after` when it is waiting in the same lane and kind, withdrawing it otherwise, reading its answer when it was answered. `again: true` (`--again`) asks anyway.
 - An ask with no `thing` succeeds with a warning.
 - A lane whose `<project>/<lane>` matches `heldLanes` has its asks created `held`: `game/*` holds a whole project and `game/art*` some of its lanes. A held ask is not in the queue. Release puts it at the back of the line, counted from the release. Return sends a letter to the lane.
 
@@ -82,6 +83,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 
 - A quick ask is an ask of kind `quick`: a gut check the person decides at a glance. `ask { kind: "quick" }` makes one; `showby ask --quick` is the command line's way. An old server refuses the kind, so it never becomes an ordinary ask by mistake.
 - It has a question of at most 100 characters, no note, no file or one picture, or one clip or sound of at most 15 s whose length is known, and exactly two choices of at most 24 characters with no file and no description, or none, which the core makes Yes and No (`QUICK` in `packages/protocol`). Anything else is refused with `invalid` and the way out: ask without `--quick`.
+- Quick asks are judged one at a time, so they cannot compare alternatives. A quick ask is refused (`conflict`) when another quick ask in the lane, open, held or answered and made in the last 10 minutes (`REPEAT.quickMinutes`), names the same `thing` or asks a question of the same shape (`sameShape` in `packages/core`: the same words on one side of a colon, or the same words but one, in a question of at least four words); what it replaces does not count. The way out is one ordinary ask with `--options` and `--about`; `again: true` asks anyway.
 - A lane may have `quickLimit` unanswered quick asks (100). They and ordinary asks never count against each other's limit and never replace each other.
 - It is held, snoozed, paused, released, returned, withdrawn and answered like any ask, and its answer writes a letter like any other. It has a price but no window: `quick` (`answer` scope) lists the quick asks that are candidates, oldest first, with no price limit, and `queue` counts them (`quick`). They are never in the queue's window.
 - The page's quick page shows them one card at a time. Right, `→`, is the first choice; left, `←`, the second; up, `↓` or `Backspace`, not now, for `notNowMinutes`. Each answer waits 4 s on the page, where `Z` or Undo takes the newest back, before it is sent; leaving the page sends what is waiting. So an answer taken back never reaches the record or the agent, and one sent stands, as in the queue.
@@ -178,7 +180,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]
 showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]
            [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT] [--quick]
-           [--wake COMMAND | --no-wake] [--wait] [--json]
+           [--again] [--wake COMMAND | --no-wake] [--wait] [--json]
 showby fyi "<line>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID] [--label LABEL]... [--json]
                                                 tell the person something in one line, with nothing to answer
 showby try [--project P] [--lane L] [--wait] [--json]

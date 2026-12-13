@@ -39,7 +39,7 @@ address, or if tailscale serve forwards to it.
   },
   ask: {
     usage:
-      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]\n           [--quick] [--wake COMMAND | --no-wake] [--wait] [--json]',
+      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]\n           [--quick] [--again] [--wake COMMAND | --no-wake] [--wait] [--json]',
     about: "show the person files and ask one question about them",
     details: `--project P      the project; see the end of showby --help for where it comes from otherwise
 --lane L         the lane within the project
@@ -58,6 +58,13 @@ address, or if tailscale serve forwards to it.
                  of at most 15 s (no pages), and two --choice in your own words, the first
                  meaning yes (Yes and No when none). --thing, --after and --wake work as usual.
                  A lane may have 100 unanswered quick asks, apart from its ordinary ones.
+                 Quick is for one standalone yes-or-no gut check. To compare alternatives, send
+                 one ask with each as an option (--options and --about), never a run of quick
+                 asks: a quick ask in a lane where one from the last 10 minutes names the same
+                 --thing or asks a question of the same shape is refused.
+--again          ask even though it repeats a recent ask. Without it, an ask that shows a file
+                 already in an ask of the project still waiting, or answered or made in the last
+                 hour, is refused: never send the same files twice; replace with --after ID.
 --wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server.
                  Without it, the ask takes SHOWBY_WAKE or the default from showby wake, if any.
                  The command sees SHOWBY_ASK, SHOWBY_PROJECT, SHOWBY_LANE, SHOWBY_URL, SHOWBY_CHOICE

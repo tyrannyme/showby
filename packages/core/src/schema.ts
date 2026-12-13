@@ -233,6 +233,8 @@ const MIGRATIONS: Step[][] = [
   ],
   // A clip's still, made when it was sent, so its thumbnail never loads the clip.
   [`ALTER TABLE ask_files ADD COLUMN poster TEXT`],
+  // A file sent again is found by its bytes.
+  [`CREATE INDEX ask_files_blob ON ask_files (blob)`],
 ];
 
 /** The schema version this code expects. */

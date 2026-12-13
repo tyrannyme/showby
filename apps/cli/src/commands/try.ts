@@ -115,6 +115,8 @@ export async function tryCommand(argv: string[], ctx: Context): Promise<number> 
     choices: fileLabels.map((label, file) => ({ label, file })),
     note: TRY_NOTE,
     thing: TRY_THING,
+    // The sample is the same three pictures every time, and meant to be tried more than once.
+    again: true,
     json: asJson,
   });
   const page = server.url;

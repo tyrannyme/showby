@@ -347,3 +347,32 @@ describe("ask", () => {
     expect((await woken([])).command).toBeUndefined();
   });
 });
+
+describe("repeats", () => {
+  test.skipIf(!ffmpeg)("a quick clip over 15 s is refused before it goes up", async () => {
+    const cwd = tempDir();
+    const made = Bun.spawnSync(
+      [ffmpeg!, "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x36:rate=5:duration=16"].concat(
+        ["-c:v", "ffv1", join(cwd, "long.mkv")],
+      ),
+    );
+    expect(made.exitCode).toBe(0);
+    const client = askClient();
+    const h = harness(client, { cwd });
+    expect(await h.run(["ask", "Keep?", "long.mkv", "--quick", "--thing", "t"])).toBe(2);
+    expect(client.calls.filter((c) => ["putBlob", "ask"].includes(c.method))).toEqual([]);
+    expect(h.err()).toContain("A quick clip or sound is at most 15 s; long.mkv is 16.0 s");
+    // An ordinary ask takes it.
+    expect(await h.run(["ask", "Keep?", "long.mkv", "--thing", "t"])).toBe(0);
+  });
+
+  test("--again is sent only when given", async () => {
+    const cwd = files({ "a.png": "png" });
+    const client = askClient();
+    const h = harness(client, { cwd });
+    expect(await h.run(["ask", "Q", "a.png", "--thing", "t", "--no-wake"])).toBe(0);
+    expect(await h.run(["ask", "Q", "a.png", "--thing", "t", "--no-wake", "--again"])).toBe(0);
+    const sent = client.calls.filter((c) => c.method === "ask").map((c) => c.args[0] as AskInput);
+    expect(sent.map((input) => input.again)).toEqual([undefined, true]);
+  });
+});

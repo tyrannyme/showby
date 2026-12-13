@@ -587,7 +587,13 @@ async function otherProject(r: ReturnType<typeof rig>) {
   const files = [{ name: "dot.png", blob: sha }];
   const answered = await r.person.ask({ project: "other", lane: "main", question: "A?", files });
   await r.person.answer({ id: answered.ask.id, verdict: { kind: "text", text: "Yes" } });
-  const open = await r.person.ask({ project: "other", lane: "side", question: "B?", files });
+  const open = await r.person.ask({
+    project: "other",
+    lane: "side",
+    question: "B?",
+    files,
+    again: true,
+  });
   const { letters } = await r.person.inbox({ project: "other", lane: "main" });
   return { sha, open: open.ask.id, answered: answered.ask.id, letter: letters[0]!.id };
 }

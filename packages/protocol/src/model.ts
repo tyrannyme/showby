@@ -88,6 +88,12 @@ export const QUICK = {
   choices: ["Yes", "No"],
 } as const;
 
+/** How far back an ask's files count as shown, and how far back quick asks count as a run. */
+export const REPEAT = {
+  filesMinutes: 60,
+  quickMinutes: 10,
+} as const;
+
 export const NOT_NOW_MAX_MINUTES = 365 * 24 * 60;
 
 export const VerdictInput = z.discriminatedUnion("kind", [
@@ -166,6 +172,8 @@ export const AskInput = z.object({
   after: z.number().int().optional(),
   choices: z.array(Choice).max(26).optional(),
   files: z.array(FileInput).max(26),
+  /** Ask even though it repeats a recent ask: the same file, or a quick ask of the same shape. */
+  again: z.boolean().optional(),
 });
 export type AskInput = z.infer<typeof AskInput>;
 
