@@ -580,10 +580,15 @@ function AskScreen({
   // Before the screen leaves the page, while its line can still say it had the focus.
   const leave = useRef(onLeave);
   leave.current = onLeave;
-  useLayoutEffect(() => {
-    const field = line.current;
-    return () => leave.current(!!field && document.activeElement === field);
-  }, [line]);
+  // Read as it goes, not at mount: the deck and the desk draw the line in different
+  // places, and a resize between them keeps this screen. Its line is still attached here.
+  useLayoutEffect(
+    () => () => {
+      const field = line.current;
+      leave.current(!!field && document.activeElement === field);
+    },
+    [line],
+  );
   const { stage, input, text, choose, none, notNow, typing } = a;
   const [entry] = useState(() =>
     fromEmpty ? "room" : arrivedBy && arrivedBy !== "keyboard" ? "pointer" : null,

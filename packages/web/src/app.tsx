@@ -8,7 +8,7 @@ import { Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
 import { lazyView, LoadBoundary } from "@/components/load-boundary";
 import { Rail } from "@/components/rail";
-import { DeckScreen, Plain } from "@/components/screens";
+import { DeckScreen, Plain, SignedFrame } from "@/components/screens";
 import { Button } from "@/components/ui/button";
 import { PluginPanels, usePluginPages } from "@/plugins";
 import { client } from "@/lib/client";
@@ -294,25 +294,14 @@ function Signed({ me }: { me: Me }) {
     </>
   );
 
-  if (deck) {
-    // The visual viewport, above any keyboard; each screen pads its own bottom
-    // for the home indicator, so its surface runs to the edge.
-    return (
-      <div className="fixed inset-x-0 top-[var(--vv-top,0px)] flex h-[var(--vv-height,100dvh)] flex-col overflow-hidden overscroll-none bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
-        <main className="flex min-h-0 flex-1 flex-col">{routes}</main>
-        <MenuSheet me={me} pages={pages} />
-      </div>
-    );
-  }
-
   return (
-    // The installed app draws under the notch and the home indicator
-    // (viewport-fit=cover), so the frame keeps clear of them.
-    <div className="flex h-full overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
-      <Rail me={me} pages={pages} />
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">{routes}</main>
-      <MenuSheet me={me} pages={pages} desk />
-    </div>
+    <SignedFrame
+      deck={deck}
+      rail={<Rail me={me} pages={pages} />}
+      menu={<MenuSheet me={me} pages={pages} desk={!deck} />}
+    >
+      {routes}
+    </SignedFrame>
   );
 }
 

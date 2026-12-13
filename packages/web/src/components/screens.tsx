@@ -1,4 +1,40 @@
+import { cn } from "cn";
 import { useVisualViewport } from "@/lib/use-layout";
+
+/**
+ * The signed-in frame. The deck and the desk differ only in classes and the
+ * rail, so the pages keep their place in the tree: a window resized across
+ * the deck's width moves them, never remounts them.
+ */
+export function SignedFrame({
+  deck,
+  rail,
+  menu,
+  children,
+}: {
+  deck: boolean;
+  rail: React.ReactNode;
+  menu: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={
+        deck
+          ? // The visual viewport, above any keyboard; each screen pads its own bottom
+            // for the home indicator, so its surface runs to the edge.
+            "fixed inset-x-0 top-[var(--vv-top,0px)] flex h-[var(--vv-height,100dvh)] flex-col overflow-hidden overscroll-none bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]"
+          : // The installed app draws under the notch and the home indicator
+            // (viewport-fit=cover), so the frame keeps clear of them.
+            "flex h-full overflow-hidden pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
+      }
+    >
+      {deck ? null : rail}
+      <main className={cn("flex min-h-0 flex-1 flex-col", !deck && "min-w-0")}>{children}</main>
+      {menu}
+    </div>
+  );
+}
 
 /** A deck screen outside the signed-in frame: sign-in and offline. */
 export function DeckScreen({ children }: { children: React.ReactNode }) {

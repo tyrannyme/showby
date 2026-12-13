@@ -1,6 +1,6 @@
 // The page's side of layout.ts: which layout applies now, the room an element
 // has, and the visual viewport, which shrinks when the on-screen keyboard rises.
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { layoutMode, type LayoutMode } from "./layout.ts";
 
 function coarse(): boolean {
@@ -34,32 +34,48 @@ export function useDeck(): boolean {
   return useLayout() !== "desk";
 }
 
-/** The size of an element, kept current. */
+/**
+ * The size of an element, kept current. It follows the element the ref holds
+ * after each render, so a component that draws another element in its place
+ * (the deck's frame instead of the desk's, after a resize) measures the new one.
+ */
 export function useSize(ref: React.RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 });
-  // Measured once before the first paint too, so what is sized from it (a take)
-  // is never drawn for a frame at nothing and then jumps to its size.
+  const watched = useRef<{ element: HTMLElement; observer: ResizeObserver } | null>(null);
   useLayoutEffect(() => {
     const element = ref.current;
+    if (watched.current?.element === element) return;
+    watched.current?.observer.disconnect();
+    watched.current = null;
     if (!element) return;
+    // Measured before the first paint too, so what is sized from it (a take)
+    // is never drawn for a frame at nothing and then jumps to its size.
     const style = getComputedStyle(element);
     const width =
       element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const height =
       element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
     if (width > 0 || height > 0) setSize({ width, height });
-  }, [ref]);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
-      const { width, height } = entry.contentRect;
-      setSize((old) => (old.width === width && old.height === height ? old : { width, height }));
+      const box = entry.contentRect;
+      setSize((old) =>
+        old.width === box.width && old.height === box.height
+          ? old
+          : { width: box.width, height: box.height },
+      );
     });
     observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
+    watched.current = { element, observer };
+  });
+  // Unmounted, or hidden behind Activity: let go, and look again when shown.
+  useLayoutEffect(
+    () => () => {
+      watched.current?.observer.disconnect();
+      watched.current = null;
+    },
+    [],
+  );
   return size;
 }
 
