@@ -177,7 +177,7 @@ class Waker {
   }
 
   /** Retries whose letter is already kept, and held asks' wakes, need no server once due. */
-  runDue(): void {
+  private runDue(): void {
     for (const stored of listWaiting(this.o.stateDir)) {
       const { letter, held } = stored.wake;
       if ((letter || held !== undefined) && dueIn(stored.wake) <= 0) this.start(stored, letter);
@@ -527,7 +527,6 @@ class Link {
         this.w.say(`ask ${ask.id} in lane ${where} is held; waking its holder`);
       }
     }
-    if (holds.length > 0) this.w.runDue();
     return ok;
   }
 

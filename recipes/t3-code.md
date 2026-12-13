@@ -1,6 +1,6 @@
 # T3 Code
 
-Checked with T3 Code (`t3` v0.1.16-nightly.20261211.6068) and Showby 0.4.19 on Linux, 2026-12-13.
+Checked with T3 Code (`t3` v0.1.16-nightly.20261211.6068) and Showby 0.4.20 on Linux, 2026-12-13.
 
 ## 1. Paste this into the agent's instructions
 
