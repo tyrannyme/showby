@@ -45,4 +45,12 @@ jobs:
       - if: runner.os == 'Linux'
         run: bun run check
 
+      # ffmpeg makes a clip's poster; with it here the test of that runs, not skips. macOS spawns
+      # it as Linux does, and its install takes minutes, so it runs there only where present.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+
       - run: bun run test
