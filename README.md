@@ -69,6 +69,7 @@ ask 2 is open, in front of the person now
 | ----------------------------------------- | ----------- |
 | [Claude Code](recipes/claude-code.md)     | `CLAUDE.md` |
 | [Codex](recipes/codex.md)                 | `AGENTS.md` |
+| [T3 Code](recipes/t3-code.md)             | `AGENTS.md` |
 | [A person or a script](recipes/script.md) | nothing     |
 
 From then on, when the agent has something you must judge by eye or ear, it runs `showby ask` like the one above. The project comes from the repository it runs in and the lane from the branch, so an agent on `main` of `my-game` asks in `my-game/main`. A project needs no setting up: it exists from its first ask.
@@ -213,7 +214,17 @@ ask 8 is open, in front of the person now
   wake: runs when the answer arrives (~/.local/share/showby/wakes/<server>-8.json)
 ```
 
-The command gets `SHOWBY_ASK`, `SHOWBY_PROJECT`, `SHOWBY_LANE`, `SHOWBY_URL` and `SHOWBY_LETTER` (the answer as JSON). Wakes are files on disk, so they survive a restart. If the ask is replaced by a new ask about the same thing, its wake moves to the new one; if it is withdrawn, or its answer was already read, the wake is dropped. `showby serve` runs the waker; with a remote Showby, `showby ask --wake` starts one in the background. Each [recipe](recipes/) gives the exact wake command that resumes that tool's session, and says how it avoids waking a session that is still open.
+The command gets `SHOWBY_ASK`, `SHOWBY_PROJECT`, `SHOWBY_LANE`, `SHOWBY_URL`, `SHOWBY_CHOICE` (the chosen label, or empty for words alone), `SHOWBY_NOTE` (the words given, or a return's reason) and `SHOWBY_LETTER` (the answer as JSON), so a one-tap action is one line: `--wake '[ "$SHOWBY_CHOICE" = Merge ] && gh pr merge 12'`. Wakes are files on disk, so they survive a restart. If the ask is replaced by a new ask about the same thing, its wake moves to the new one; if it is withdrawn, or its answer was already read, the wake is dropped. `showby serve` runs the waker; with a remote Showby, `showby ask` with a wake starts one in the background. Each [recipe](recipes/) gives the exact wake command that resumes that tool's session, and says how it avoids waking a session that is still open.
+
+So that no ask goes out without its wake, give a project, or one of its lanes, a default. Every ask from there carries it unless it says `--wake` itself or `--no-wake`:
+
+```console
+$ showby wake set './after-review.sh' --project my-game
+every ask from project my-game now wakes: ./after-review.sh
+  --wake on an ask still wins, and --no-wake asks without one.
+```
+
+`--lane L` sets one lane's default, which comes before the project's; `SHOWBY_WAKE` in the environment comes before both. `showby wake` lists them and `showby wake clear` removes one. They stay on this machine, like every wake.
 
 ### A second look
 
@@ -238,6 +249,14 @@ returned ask 10 to lane intern/sprites
 ```
 
 The page has the same view, with `R` to release, `E` to reword and `X` to return.
+
+A held ask waits until someone looks, so the holder can be woken the way an agent is woken by its answer. `--wake` on a hold runs a command on this machine once for each ask the pattern holds, including any held already, with the same variables as an answer's wake, `SHOWBY_HELD` set to the pattern, and no letter:
+
+```console
+$ showby hold 'intern/*' --wake './review-held.sh'
+lanes matching "intern/*" are already held for a second look
+  wake: runs for each ask held here, including any held now (~/.local/share/showby/wakes/holds/<key>.json)
+```
 
 <p align="center"><img alt="The Second look on the page, 1 of 2 held: two clips side by side, Warm and Cold, and beside them the held ask Pick the lighting for level 3 from game/levels, its choices, and R Release to the queue, E Reword then release, X Return with a reason." src="docs/images/second-look.webp" width="880"></p>
 

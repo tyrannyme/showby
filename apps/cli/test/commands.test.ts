@@ -7,6 +7,7 @@ import {
   type Settings,
   type SettingsChange,
 } from "@showby/protocol";
+import { listHoldWakes } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, makeLetter, tempDir } from "./helpers.ts";
 
 /** A client holding settings in memory, merged the way the core merges them. */
@@ -61,6 +62,23 @@ describe("hold, unhold and held", () => {
     const refused = harness(fakeClient({ getSettings: forbidden("watch") }));
     expect(await refused.run(["hold", "intern/*"])).toBe(2);
     expect(refused.err()).toContain('"admin" scope');
+  });
+
+  test("hold --wake keeps a wake for the pattern on this machine, even one already held; unhold removes it", async () => {
+    const s = settingsClient({ heldLanes: ["intern/*"] });
+    const h = harness(s.client);
+    const home = h.ctx.env.SHOWBY_HOME as string;
+    expect(await h.run(["hold", "intern/*", "--wake", "wake-holder --marker-4410"])).toBe(0);
+    expect(h.out()).toContain("already held");
+    expect(listHoldWakes(home)).toMatchObject([
+      { pattern: "intern/*", command: "wake-holder --marker-4410", cwd: h.ctx.cwd },
+    ]);
+    expect(JSON.stringify(s.client.calls)).not.toContain("marker-4410");
+    expect(await h.run(["held"])).toBe(0);
+    expect(h.out()).toContain('"intern/*" wakes: wake-holder --marker-4410');
+    expect(await h.run(["unhold", "intern/*"])).toBe(0);
+    expect(h.out()).toContain("its wake is removed");
+    expect(listHoldWakes(home)).toEqual([]);
   });
 
   test("held lists the held lane patterns, then the asks, and only the asks for a review-only token", async () => {

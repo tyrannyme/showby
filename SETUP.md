@@ -38,7 +38,7 @@ Add the paragraph below to the instructions file your agent tool reads for this 
 
 > When you have made something a person must judge by eye or ear (a picture, a clip, a sound, a page), or need a decision only they can make, ask through Showby instead of in chat: `showby ask "<one question>" <files…> --thing <name>`, adding `--options` when each file is one choice. Ask one question per ask, in one short sentence, and give each option as its own file at full size; for a yes-or-no question add `--choice Yes --choice No`, which needs no file. When the person can answer at a glance, in a second or two (is this icon readable? keep this take?), add `--quick`: the ask goes to a page they swipe through, and takes a question of at most 100 characters, at most one picture or a clip or sound of at most 15 s, and two `--choice`, the first meaning yes (Yes and No when you give none); anything that needs a close look or a comparison stays an ordinary ask. Use the same `--thing` when you redo it, so the new ask replaces the old one. Then carry on with other work and check with `showby answers`, which prints your answers and marks them read, or wait for one with `showby wait --ask <id>`. To tell the person what you did without asking anything (merged, deployed, blocked, done), send `showby fyi "<what happened>: <the one fact that matters>"` instead of a long message, leading with a few words before the colon, such as `showby fyi "Title screen merged: loads in 0.4 s"`; they glance at it in their FYI list, and nothing comes back. Showby takes the project from the repository and the lane from the branch; when you work for another project, add `--project <name>` to every `showby` command or set `SHOWBY_PROJECT`. If a project has no icon in the person's queue yet, you may give it one with `showby project icon <file>`, using the project's own icon or logo when it has one. If the person asks for a new look for Showby, `showby theme --help` says how to make a theme and switch to it.
 
-Paste it without the leading `>`. If you are Claude Code or Codex, also add your tool's sentence below to the end of the same paragraph, so that when you stop with an ask open, its answer wakes you (other tools: leave it out). The `$…` in it stays as written; it is filled in when you ask.
+Paste it without the leading `>`. If you are Claude Code, Codex or T3 Code, also add your tool's sentence below to the end of the same paragraph, so that when you stop with an ask open, its answer wakes you (other tools: leave it out). The `$…` in it stays as written; it is filled in when you ask.
 
 Claude Code:
 
@@ -47,6 +47,10 @@ Claude Code:
 Codex:
 
 > If you have nothing left to do, stop instead, and add this to the last ask before you stop, so you are woken when it is answered: `--wake "codex exec resume -c sandbox_mode=workspace-write $CODEX_THREAD_ID \"Showby has an answer for you. Run showby answers and carry on.\""`. When you are woken, run `showby answers` and act on what it says.
+
+T3 Code:
+
+> If you have nothing left to do, stop instead, and add this to every ask, so you are woken when it is answered: `--wake "$T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID \"Showby has an answer for you. Run showby answers and carry on.\""`. When you are woken, run `showby answers` and act on what it says.
 
 ## Step 3: the first ask
 

@@ -9,6 +9,7 @@ import {
   listFinished,
   listWaiting,
   lockWaker,
+  setHoldWake,
   splitLane,
   wakeKey,
   wakerRunning,
@@ -402,19 +403,25 @@ describe("waker", () => {
     const cwd = tempDir();
     await Bun.write(
       join(cwd, "env.ts"),
-      `console.log(JSON.stringify({ ask: process.env.SHOWBY_ASK, project: process.env.SHOWBY_PROJECT, lane: process.env.SHOWBY_LANE, url: process.env.SHOWBY_URL, token: process.env.SHOWBY_TOKEN, letter: JSON.parse(process.env.SHOWBY_LETTER ?? "null") }));`,
+      `console.log(JSON.stringify({ ask: process.env.SHOWBY_ASK, project: process.env.SHOWBY_PROJECT, lane: process.env.SHOWBY_LANE, url: process.env.SHOWBY_URL, token: process.env.SHOWBY_TOKEN, choice: process.env.SHOWBY_CHOICE, note: process.env.SHOWBY_NOTE, held: process.env.SHOWBY_HELD, wake: process.env.SHOWBY_WAKE ?? null, letter: JSON.parse(process.env.SHOWBY_LETTER ?? "null") }));`,
     );
     // The redirect needs the shell.
     addWake(
       stateDir,
       wake({ cwd, command: `"${process.execPath}" env.ts > env.json`, token: "agent-token" }),
     );
+    const verdict = {
+      id: 1,
+      askId: 7,
+      at: "",
+      answer: { kind: "choice", choice: 1, text: "Ship it" },
+    };
     const result = await runWaker({
       stateDir,
-      clientFor: () => inboxWith([makeLetter()]),
+      clientFor: () => inboxWith([makeLetter({ verdict } as Partial<Letter>)]),
       once: true,
-      // The waker's own token, from whoever started it, is replaced by the wake's.
-      env: { ...process.env, SHOWBY_TOKEN: "waker-token" },
+      // The waker's own token and default wake, from whoever started it, never reach the command.
+      env: { ...process.env, SHOWBY_TOKEN: "waker-token", SHOWBY_WAKE: "wake-someone-else" },
     });
     expect(result.ran).toBe(1);
     const seen = JSON.parse(readFileSync(join(cwd, "env.json"), "utf8"));
@@ -424,8 +431,65 @@ describe("waker", () => {
       lane: "lane",
       url: SERVER,
       token: "agent-token",
+      choice: "B",
+      note: "Ship it",
+      held: "",
+      wake: null,
     });
     expect(seen.letter.choiceLabel).toBe("B");
+  });
+
+  test("a hold's wake runs once for each ask its pattern holds, with retries and a failed record", async () => {
+    const stateDir = tempDir();
+    const cwd = tempDir();
+    setHoldWake(stateDir, {
+      server: SERVER,
+      pattern: "crew/*",
+      command: "wake-the-holder",
+      cwd,
+      createdAt: new Date().toISOString(),
+    });
+    const held = [
+      makeAsk({ id: 20, state: "held", project: "crew", lane: "a" }),
+      makeAsk({ id: 21, state: "held", project: "other", lane: "a" }),
+    ];
+    // The asker's own wake for ask 20 waits for its answer, apart from the holder's.
+    addWake(stateDir, wake({ askId: 20, project: "crew", lane: "a" }));
+    const client = fakeClient({ held: () => ({ asks: held }), inbox: () => ({ letters: [] }) });
+    const runs: Array<[Wake, Letter | undefined]> = [];
+    let code = 1;
+    const exec = async (w: Wake, l: Letter | undefined) => (runs.push([w, l]), code);
+    const run = () =>
+      runWaker({
+        stateDir,
+        clientFor: () => client,
+        once: true,
+        exec,
+        backoffMs: 1,
+        maxAttempts: 2,
+      });
+
+    await run();
+    expect(runs.map(([w, l]) => [w.askId, w.held, w.command, w.cwd, l])).toEqual([
+      [20, "crew/*", "wake-the-holder", cwd, undefined],
+    ]);
+    // It failed, so it waits to be tried again; the asker's wake still waits for the answer.
+    expect(
+      listWaiting(stateDir)
+        .map((s) => s.key)
+        .toSorted(),
+    ).toEqual([wakeKey(SERVER, 20), `${wakeKey(SERVER, 20)}-held`]);
+    await Bun.sleep(5);
+    await run();
+    expect(runs).toHaveLength(2);
+    expect(listFinished(stateDir, "failed").map((s) => s.wake.askId)).toEqual([20]);
+    // Once settled, the same held ask never wakes its holder again; a newly held one does.
+    code = 0;
+    held.push(makeAsk({ id: 22, state: "held", project: "crew", lane: "b" }));
+    await run();
+    expect(runs.map(([w]) => w.askId)).toEqual([20, 20, 22]);
+    expect(listFinished(stateDir, "done").map((s) => s.wake.held)).toEqual(["crew/*"]);
+    expect(JSON.stringify(client.calls)).not.toContain("wake-the-holder");
   });
 
   test("the waker reads each lane within its project, a wake written before projects too", async () => {

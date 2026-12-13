@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import {
   DEFAULT_SETTINGS,
   Settings,
@@ -7,6 +8,8 @@ import {
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect, ifForbidden } from "../session.ts";
+import { removeHoldWake, setHoldWake } from "../waker/store.ts";
+import { ensureWaker } from "./ask.ts";
 import { logLine } from "./notify-log.ts";
 
 const asAdmin = (command: string, does = "changes the settings") =>
@@ -36,32 +39,49 @@ function pattern(command: string, positionals: string[]): string {
 }
 
 export async function hold(argv: string[], ctx: Context): Promise<number> {
-  const { positionals } = parse("hold", argv, {});
+  const { values, positionals } = parse("hold", argv, { wake: { type: "string" } });
   const lanes = pattern("hold", positionals);
+  const command = values.wake?.trim() ? values.wake : undefined;
+  if (values.wake !== undefined && !command) {
+    throw new Exit(EXIT.error, "--wake needs the command to run when one of these asks is held.");
+  }
   if (!lanes.includes("/") && !/^\*+$/.test(lanes)) {
     throw new Exit(
       EXIT.error,
       `"${lanes}" has no "/", so it would match no lane: patterns are matched against <project>/<lane>. To hold every lane of a project, run: showby hold "${lanes}/*"`,
     );
   }
-  const { client } = await connect(ctx);
+  const { client, server, stateDir } = await connect(ctx);
   const current = await client.getSettings().catch(asAdmin("hold"));
   if (current.heldLanes.includes(lanes)) {
     line(ctx.stdout, `lanes matching "${lanes}" are already held for a second look`);
-    return EXIT.done;
+  } else {
+    await client.putSettings({ heldLanes: [...current.heldLanes, lanes] }).catch(asAdmin("hold"));
+    line(
+      ctx.stdout,
+      `holding lanes matching "${lanes}": their new asks wait for a second look in "showby held"`,
+    );
   }
-  await client.putSettings({ heldLanes: [...current.heldLanes, lanes] }).catch(asAdmin("hold"));
-  line(
-    ctx.stdout,
-    `holding lanes matching "${lanes}": their new asks wait for a second look in "showby held"`,
-  );
+  if (command) {
+    // Like an ask's wake, it stays on this machine, and keeps the token of the agent that set it.
+    const path = setHoldWake(stateDir, {
+      server: server.url,
+      pattern: lanes,
+      command,
+      cwd: resolve(ctx.cwd),
+      createdAt: new Date().toISOString(),
+      ...(server.token && server.token === ctx.env.SHOWBY_TOKEN ? { token: server.token } : {}),
+    });
+    line(ctx.stdout, `  wake: runs for each ask held here, including any held now (${path})`);
+    ensureWaker(ctx, stateDir);
+  }
   return EXIT.done;
 }
 
 export async function unhold(argv: string[], ctx: Context): Promise<number> {
   const { positionals } = parse("unhold", argv, {});
   const lanes = pattern("unhold", positionals);
-  const { client } = await connect(ctx);
+  const { client, server, stateDir } = await connect(ctx);
   await change(client, "unhold", (current) => {
     if (!current.heldLanes.includes(lanes)) {
       const held = current.heldLanes.map((each) => `"${each}"`).join(", ") || "none";
@@ -73,6 +93,7 @@ export async function unhold(argv: string[], ctx: Context): Promise<number> {
     ctx.stdout,
     `no longer holding lanes matching "${lanes}"; asks already held stay held until released or returned`,
   );
+  if (removeHoldWake(stateDir, server.url, lanes)) line(ctx.stdout, "  its wake is removed");
   return EXIT.done;
 }
 

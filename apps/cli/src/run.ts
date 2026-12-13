@@ -13,6 +13,7 @@ import { devices, signin } from "./commands/devices.ts";
 import { tryCommand } from "./commands/try.ts";
 import { ICON_ADVICE, projectCommand } from "./commands/icon.ts";
 import { backdrop, BACKDROP_HELP } from "./commands/backdrop.ts";
+import { wake } from "./commands/wake.ts";
 
 interface Command {
   usage: string;
@@ -38,7 +39,7 @@ address, or if tailscale serve forwards to it.
   },
   ask: {
     usage:
-      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT] [--quick]\n           [--wake COMMAND] [--wait] [--json]',
+      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT] [--quick]\n           [--wake COMMAND | --no-wake] [--wait] [--json]',
     about: "show the person files and ask one question about them",
     details: `--project P      the project; see the end of showby --help for where it comes from otherwise
 --lane L         the lane within the project
@@ -53,7 +54,11 @@ address, or if tailscale serve forwards to it.
                  of at most 15 s (no pages), and two --choice in your own words, the first
                  meaning yes (Yes and No when none). --thing, --after and --wake work as usual.
                  A lane may have 100 unanswered quick asks, apart from its ordinary ones.
---wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server
+--wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server.
+                 Without it, the ask takes SHOWBY_WAKE or the default from showby wake, if any.
+                 The command sees SHOWBY_ASK, SHOWBY_PROJECT, SHOWBY_LANE, SHOWBY_URL, SHOWBY_CHOICE
+                 (the chosen label, or empty), SHOWBY_NOTE (the words) and SHOWBY_LETTER (JSON).
+--no-wake        ask without the default wake
 --wait           then wait for the answer, like: showby wait --ask <id>
 Files are needed unless the ask names its choices: a decision in words, such as
   showby ask "Ship it today?" --choice Yes --choice No
@@ -176,10 +181,13 @@ already given still reach them. Needs the "answer" scope.`,
     run: returnAsk,
   },
   hold: {
-    usage: "showby hold <project>/<lane pattern>",
+    usage: "showby hold <project>/<lane pattern> [--wake COMMAND]",
     about: "hold new asks from matching lanes for a second look",
     details: `A pattern is matched against <project>/<lane>, and * matches anything: "intern/*" holds every lane
-of the project intern, and "game/art*" some lanes of game. Quote it so the shell leaves the * alone.`,
+of the project intern, and "game/art*" some lanes of game. Quote it so the shell leaves the * alone.
+--wake runs COMMAND on this machine once for each ask the pattern holds, so the holder knows to
+release or return it. It sees the variables of an ask's wake, with SHOWBY_HELD set to the pattern
+and no SHOWBY_LETTER. Run it on a pattern already held to add or change its wake.`,
     run: hold,
   },
   unhold: {
@@ -204,6 +212,16 @@ another kind tells reviewers about held asks; neither comes while the page is op
 gap is the least time between two of one kind. "on", "off" and "gap" need the "admin" scope.
 log shows the last 200 notifications sent or tried, and why any was not sent; it needs "admin".`,
     run: notify,
+  },
+  wake: {
+    usage:
+      'showby wake [--json]\nshowby wake set "<command>" [--project P] [--lane L]\nshowby wake clear [--project P] [--lane L]',
+    about: "the wake an ask carries when it names none, per project or lane",
+    details: `set makes every ask from the project, or with --lane from that one lane, carry the command
+as if it said --wake. The project comes from --project, SHOWBY_PROJECT or the checkout; the lane
+only from --lane. An ask takes --wake first, then SHOWBY_WAKE, then its lane's default, then its
+project's; --no-wake skips them all. Defaults stay on this machine, in default-wakes.json.`,
+    run: wake,
   },
   waker: {
     usage: "showby waker [--once]",

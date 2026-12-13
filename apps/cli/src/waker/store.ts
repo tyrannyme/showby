@@ -5,8 +5,9 @@
 //   wakes/done/<key>.json            its command ran and exited 0
 //   wakes/failed/<key>.json          its command kept failing
 //   wakes/dropped/<key>.json         its ask was withdrawn, or another wake follows it
+//   wakes/holds/<key>.json           a hold's wake, which makes a wake for each ask it holds
 //
-// Nothing is deleted. A claim left by a waker that died goes back to waiting.
+// Nothing is deleted but a hold's wake, which is a setting. A claim left by a waker that died goes back to waiting.
 // Files are owner-only, since a wake may keep the token its agent asked with.
 import { createHash } from "node:crypto";
 import {
@@ -15,6 +16,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -42,15 +44,28 @@ export interface Wake {
   followed?: number[];
   /** Why it was moved to dropped. */
   droppedReason?: string;
+  /** Made by a hold's wake for an ask it held: the pattern. It runs at once, with no letter. */
+  held?: string;
+}
+
+/** Wakes whoever holds `pattern` when one of its asks is held. */
+export interface HoldWake {
+  server: string;
+  pattern: string;
+  command: string;
+  cwd: string;
+  createdAt: string;
+  token?: string;
 }
 
 export function wakesDir(stateDir: string): string {
   return join(stateDir, "wakes");
 }
 
+const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
+
 export function wakeKey(server: string, askId: number): string {
-  const digest = createHash("sha256").update(server).digest("hex").slice(0, 12);
-  return `${digest}-${askId}`;
+  return `${digest(server)}-${askId}`;
 }
 
 function writeAtomic(path: string, value: unknown): void {
@@ -89,12 +104,40 @@ export function splitLane(lane: string): { project: string; lane: string } {
   return { project: DEFAULT_PROJECT, lane };
 }
 
+/** A held ask's wake is keyed apart from the wake of the agent that asked. */
+export function keyOf(wake: Pick<Wake, "server" | "askId" | "held">): string {
+  return `${wakeKey(wake.server, wake.askId)}${wake.held === undefined ? "" : "-held"}`;
+}
+
 export function addWake(stateDir: string, wake: Wake): string {
   const dir = wakesDir(stateDir);
   mkdirSync(dir, { recursive: true });
-  const path = join(dir, `${wakeKey(wake.server, wake.askId)}.json`);
+  const path = join(dir, `${keyOf(wake)}.json`);
   writeAtomic(path, wake);
   return path;
+}
+
+const holdPath = (stateDir: string, server: string, pattern: string) =>
+  join(wakesDir(stateDir), "holds", `${digest(server)}-${digest(pattern)}.json`);
+
+export function setHoldWake(stateDir: string, hold: HoldWake): string {
+  mkdirSync(join(wakesDir(stateDir), "holds"), { recursive: true });
+  const path = holdPath(stateDir, hold.server, hold.pattern);
+  writeAtomic(path, hold);
+  return path;
+}
+
+export function removeHoldWake(stateDir: string, server: string, pattern: string): boolean {
+  return attempt(() => (rmSync(holdPath(stateDir, server, pattern)), true), false);
+}
+
+export function listHoldWakes(stateDir: string): HoldWake[] {
+  const dir = join(wakesDir(stateDir), "holds");
+  return attempt(() => readdirSync(dir), [])
+    .filter((name) => name.endsWith(".json"))
+    .flatMap((name) =>
+      attempt(() => [JSON.parse(readFileSync(join(dir, name), "utf8")) as HoldWake], []),
+    );
 }
 
 export interface Stored {

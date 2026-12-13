@@ -1,0 +1,46 @@
+# T3 Code
+
+Checked with T3 Code (`t3` v0.1.16-nightly.20261211.6068) and Showby 0.4.19 on Linux, 2026-12-13.
+
+## 1. Paste this into the agent's instructions
+
+> When you have made something a person must judge by eye or ear (a picture, a clip, a sound, a page), or need a decision only they can make, ask through Showby instead of in chat: `showby ask "<one question>" <files…> --thing <name>`, adding `--options` when each file is one choice. Ask one question per ask, in one short sentence, and give each option as its own file at full size; for a yes-or-no question add `--choice Yes --choice No`, which needs no file. When the person can answer at a glance, in a second or two (is this icon readable? keep this take?), add `--quick`: the ask goes to a page they swipe through, and takes a question of at most 100 characters, at most one picture or a clip or sound of at most 15 s, and two `--choice`, the first meaning yes (Yes and No when you give none); anything that needs a close look or a comparison stays an ordinary ask. Use the same `--thing` when you redo it, so the new ask replaces the old one. Then carry on with other work and check with `showby answers`, which prints your answers and marks them read, or wait for one with `showby wait --ask <id>`. To tell the person what you did without asking anything (merged, deployed, blocked, done), send `showby fyi "<what happened>: <the one fact that matters>"` instead of a long message, leading with a few words before the colon, such as `showby fyi "Title screen merged: loads in 0.4 s"`; they glance at it in their FYI list, and nothing comes back. Showby takes the project from the repository and the lane from the branch; when you work for another project, add `--project <name>` to every `showby` command or set `SHOWBY_PROJECT`. If a project has no icon in the person's queue yet, you may give it one with `showby project icon <file>`, using the project's own icon or logo when it has one. If the person asks for a new look for Showby, `showby theme --help` says how to make a theme and switch to it. If you have nothing left to do, stop instead, and add this to every ask, so you are woken when it is answered: `--wake "$T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID \"Showby has an answer for you. Run showby answers and carry on.\""`. When you are woken, run `showby answers` and act on what it says.
+
+T3 Code runs the woken turn in the thread's own runtime mode, so the wake carries no permission flags.
+
+## 2. How it is woken
+
+The agent runs `showby ask --wake` itself, so its shell expands `$T3CODE_CLI_PATH` and `$T3CODE_THREAD_ID`, and the stored command names the `t3` binary and the thread. When the answer arrives, the waker runs that command in the folder where the agent asked.
+
+- **The thread id.** T3 Code sets `T3CODE_THREAD_ID` in every command an agent runs, and `T3CODE_CLI_PATH` to its `t3` binary. Checked: in a thread started from the page, it was the id `t3 thread show` takes; in a delegated thread, it was the id with its `mcp:` prefix, which is how `t3 thread show` names that thread too. A plain `8ad2…` id without the prefix is refused with "Did you mean `mcp:8ad2…`?".
+- **The send.** `t3 thread send <thread> "<message>"` adds the message to that thread. Checked: a wake sent this way to a finished thread started its next turn.
+- **Expand it when you ask.** The waker runs commands with the environment of whoever started it, so `$T3CODE_THREAD_ID` left unexpanded in the stored command names the thread that started the waker, not yours. Checked: a background waker on this machine carried the thread id of the agent that started it. That is why the `$` in the sentence is filled in by the agent's shell, and why a default wake (below) is set with the id already in it.
+- **A redo.** If the agent asks again about the same `--thing`, the new ask replaces the old one and the stored wake moves to the new ask, so it still wakes once, for the newest answer.
+
+## 3. A thread that is still running
+
+`t3 thread send` never interrupts: a busy thread gets the message as its next turn. So there is no guard, and the wake goes on every ask, not only the last one before stopping.
+
+One case to know: a thread waiting on a question it asked the person takes the message as the answer (`t3 thread send --help`). A wake that should wait instead looks first, exiting 1 so the waker tries again, for about a minute in all:
+
+```
+--wake "$T3CODE_CLI_PATH thread show $T3CODE_THREAD_ID --json | grep -q '\"pendingRequestCount\":0' || exit 1; $T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID \"Showby has an answer for you. Run showby answers and carry on.\""
+```
+
+## A default wake
+
+A thread that owns a project, or a lane of one, can set its wake once instead of on every ask. Run this from the thread, so the id is filled in now:
+
+```sh
+showby wake set "$T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID"' "Showby answered ask $SHOWBY_ASK: ${SHOWBY_CHOICE:-$SHOWBY_NOTE}. Run showby answers and carry on."' --project <project>
+```
+
+The first part is in double quotes, expanded now; the second in single quotes, expanded when the answer comes, so the message names the ask and the choice or the words. Add `--lane <lane>` when threads share the project. A thread that reviews held asks can be woken for them the same way:
+
+```sh
+showby hold '<project>/*' --wake "$T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID"' "Showby is holding ask $SHOWBY_ASK in $SHOWBY_PROJECT/$SHOWBY_LANE for your second look. Run showby show $SHOWBY_ASK, then showby release or showby return."'
+```
+
+## On another machine
+
+With a remote Showby, give the agent its own token, made by the person with `showby token new <name> --scope ask --scope watch --project <project>`, and set `SHOWBY_URL` and `SHOWBY_TOKEN` in its environment or run `showby login <url> --token <token>`. A hold's wake lists held asks, so the token it uses needs `review` as well.

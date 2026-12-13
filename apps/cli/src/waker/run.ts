@@ -1,12 +1,16 @@
 // The waker: runs each stored wake's command when its ask's letter arrives.
 // It never acks; the woken agent does.
 import { spawn } from "node:child_process";
+import { matchesPattern } from "@showby/core";
 import { PATHS, type Letter, type ShowbyClient } from "@showby/protocol";
 import { selectedUrl } from "../config.ts";
 import type { Out } from "../context.ts";
 import {
+  addWake,
   claim,
   hasWake,
+  keyOf,
+  listHoldWakes,
   listWaiting,
   lockWaker,
   recover,
@@ -33,7 +37,8 @@ export interface WakerOptions {
   once?: boolean;
   signal?: AbortSignal;
   log?: Out;
-  exec?: (wake: Wake, letter: Letter) => Promise<number>;
+  /** `letter` is missing for a held ask's wake. */
+  exec?: (wake: Wake, letter: Letter | undefined) => Promise<number>;
   env?: Record<string, string | undefined>;
   maxAttempts?: number;
   backoffMs?: number;
@@ -90,6 +95,12 @@ class Waker {
     return listWaiting(this.o.stateDir).filter((stored) => stored.wake.server === server);
   }
 
+  /** Every server with a waiting wake or a hold's wake. */
+  servers(waiting = listWaiting(this.o.stateDir)): Set<string> {
+    const holds = listHoldWakes(this.o.stateDir).map((hold) => hold.server);
+    return new Set([...waiting.map((stored) => stored.wake.server), ...holds]);
+  }
+
   /** Holding the lock, no other waker is alive, so every claim in running/ was left by a dead one. */
   private lock(): (() => void) | undefined {
     const release = lockWaker(this.o.stateDir);
@@ -106,8 +117,7 @@ class Waker {
     const release = this.lock();
     if (!release) return this.elsewhere();
     try {
-      const servers = new Set(listWaiting(this.o.stateDir).map((stored) => stored.wake.server));
-      for (const server of servers) {
+      for (const server of this.servers()) {
         const link = new Link(this, server, this.o.tokenFor?.(server));
         await link.tidy();
         if (!(await link.check())) this.result.checkFailed = true;
@@ -126,7 +136,7 @@ class Waker {
     try {
       while (!this.stopped) {
         const waiting = listWaiting(this.o.stateDir);
-        const servers = new Set(waiting.map((stored) => stored.wake.server));
+        const servers = this.servers(waiting);
         for (const server of servers) {
           const token = this.o.tokenFor?.(server);
           let link = this.links.get(server);
@@ -137,7 +147,12 @@ class Waker {
             this.links.set(server, link);
             link.start();
           }
-          link.notice(waiting.filter((stored) => stored.wake.server === server));
+          link.notice([
+            ...waiting.filter((s) => s.wake.server === server).map((s) => s.key),
+            ...listHoldWakes(this.o.stateDir)
+              .filter((hold) => hold.server === server)
+              .map((hold) => `hold:${hold.pattern}`),
+          ]);
         }
         for (const [server, link] of this.links) {
           if (servers.has(server)) continue;
@@ -161,22 +176,23 @@ class Waker {
     while (this.inflight.size > 0) await Promise.all(this.inflight);
   }
 
-  /** Retries whose letter is already kept and whose time has come need no server. */
-  private runDue(): void {
+  /** Retries whose letter is already kept, and held asks' wakes, need no server once due. */
+  runDue(): void {
     for (const stored of listWaiting(this.o.stateDir)) {
-      if (stored.wake.letter && dueIn(stored.wake) <= 0) this.start(stored, stored.wake.letter);
+      const { letter, held } = stored.wake;
+      if ((letter || held !== undefined) && dueIn(stored.wake) <= 0) this.start(stored, letter);
     }
   }
 
   /** Runs the wake without waiting for it. */
-  start(stored: Stored, letter: Letter): void {
+  start(stored: Stored, letter: Letter | undefined): void {
     const run: Promise<void> = this.handle(stored, letter)
       .catch((error) => this.say(`the wake for ask ${stored.wake.askId} failed: ${message(error)}`))
       .finally(() => this.inflight.delete(run));
     this.inflight.add(run);
   }
 
-  private async handle(stored: Stored, letter: Letter): Promise<void> {
+  private async handle(stored: Stored, letter: Letter | undefined): Promise<void> {
     if (this.running.has(stored.key) || dueIn(stored.wake) > 0) return;
     this.running.add(stored.key);
     try {
@@ -193,9 +209,9 @@ class Waker {
     }
   }
 
-  private async runClaimed(held: Claim, letter: Letter): Promise<void> {
+  private async runClaimed(held: Claim, letter: Letter | undefined): Promise<void> {
     const wake = held.wake;
-    const exec = this.o.exec ?? ((w: Wake, l: Letter) => shellExec(w, l, this.o.env));
+    const exec = this.o.exec ?? ((w: Wake, l?: Letter) => shellExec(w, l, this.o.env));
     let code: number;
     try {
       code = await exec(wake, letter);
@@ -209,11 +225,13 @@ class Waker {
       delete wake.nextAt;
       settle(this.o.stateDir, held, "done");
       this.result.ran++;
-      this.say(`woke ask ${wake.askId} in lane ${wake.project}/${wake.lane}`);
+      this.say(
+        `woke ${wake.held === undefined ? "" : "the holder of "}ask ${wake.askId} in lane ${wake.project}/${wake.lane}`,
+      );
       return;
     }
     wake.attempts = (wake.attempts ?? 0) + 1;
-    wake.letter = letter;
+    if (letter) wake.letter = letter;
     const max = this.o.maxAttempts ?? 5;
     if (wake.attempts >= max) {
       wake.finishedAt = new Date().toISOString();
@@ -253,6 +271,8 @@ class Link {
   private again = false;
   /** Tokens that turned out not to have the watch scope. */
   private readonly blind = new Set<string | undefined>();
+  /** Tokens refused the held asks, said once each. */
+  private readonly unheld = new Set<string | undefined>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private polling = false;
   private listened = false;
@@ -295,9 +315,9 @@ class Link {
     this.closeSocket();
   }
 
-  /** The scan saw these waiting wakes; a new one gets a check of its own. */
-  notice(waiting: Stored[]): void {
-    const keys = new Set(waiting.map((stored) => stored.key));
+  /** The scan saw these waiting wakes and holds; a new one gets a check of its own. */
+  notice(seen: string[]): void {
+    const keys = new Set(seen);
     const fresh = [...keys].some((key) => !this.known.has(key));
     this.known = keys;
     if (fresh) this.poke();
@@ -332,7 +352,9 @@ class Link {
     if (this.done) return;
     // Every valid token hears every change, so one socket serves the wakes of all tokens.
     const token =
-      this.token ?? this.w.waitingFor(this.server).find((stored) => stored.wake.token)?.wake.token;
+      this.token ??
+      [...this.w.waitingFor(this.server).map((s) => s.wake), ...this.holds()].find((w) => w.token)
+        ?.token;
     let socket: LiveSocket;
     try {
       socket = (this.w.o.openLive ?? openWebSocket)(this.server, token);
@@ -390,22 +412,31 @@ class Link {
     try {
       while (!this.done && Date.now() < until) {
         const lanes = this.lanes();
-        if (lanes.length === 0) return;
+        if (lanes.length === 0 && this.holds().length === 0) return;
         const started = Date.now();
-        const answered = await Promise.all(lanes.map((at) => this.read(at, POLL_SECONDS)));
+        const answered = await Promise.all([
+          ...lanes.map((at) => this.read(at, POLL_SECONDS)),
+          this.readHeld(),
+        ]);
         if (answered.includes(false)) await sleep(this.backoff(), this.w.o.signal);
-        // A server that answers at once instead of holding must not make this spin.
-        else if (Date.now() - started < 100) await sleep(500, this.w.o.signal);
+        // A server that answers at once instead of holding must not make this spin; nor must
+        // held asks, which have no request that holds.
+        else if (Date.now() - started < 100)
+          await sleep(lanes.length > 0 ? 500 : POLL_SECONDS * 1000, this.w.o.signal);
       }
     } finally {
       this.polling = false;
     }
   }
 
+  private holds() {
+    return listHoldWakes(this.w.o.stateDir).filter((hold) => hold.server === this.server);
+  }
+
   private lanes(): At[] {
     const lanes = new Map<string, At>();
     for (const stored of this.w.waitingFor(this.server)) {
-      if (stored.wake.letter) continue;
+      if (stored.wake.letter || stored.wake.held !== undefined) continue;
       const { project, lane, token = this.token } = stored.wake;
       lanes.set(JSON.stringify([token, project, lane]), { project, lane, token });
     }
@@ -426,6 +457,7 @@ class Link {
       do {
         this.again = false;
         for (const at of this.lanes()) if (!(await this.read(at))) ok = false;
+        if (!(await this.readHeld())) ok = false;
       } while (this.again && !this.done);
       return ok;
     })().finally(() => (this.checking = undefined));
@@ -451,10 +483,59 @@ class Link {
     }
   }
 
+  /** Each held ask a hold's wake matches gets a wake of its own, once, run by the scan. */
+  private async readHeld(): Promise<boolean> {
+    const holds = this.holds();
+    let ok = true;
+    for (const token of new Set(holds.map((hold) => hold.token ?? this.token))) {
+      if (this.unheld.has(token)) continue;
+      let asks;
+      try {
+        ({ asks } = await this.client(token).held());
+      } catch (error) {
+        if (!REFUSED.has((error as { code?: string }).code ?? "")) {
+          this.w.say(`could not read the held asks of ${this.server}: ${message(error)}`);
+          ok = false;
+          continue;
+        }
+        this.unheld.add(token);
+        this.w.say(
+          `${this.server} refused to list held asks with the token a hold's wake uses: ${message(error)} Hold with --wake again using a token with the "review" scope, or log in with one.`,
+        );
+        continue;
+      }
+      if (this.done) return ok;
+      for (const ask of asks) {
+        const where = `${ask.project}/${ask.lane}`;
+        const hold = holds.find(
+          (each) => (each.token ?? this.token) === token && matchesPattern(each.pattern, where),
+        );
+        if (!hold) continue;
+        const wake: Wake = {
+          server: this.server,
+          project: ask.project,
+          lane: ask.lane,
+          askId: ask.id,
+          command: hold.command,
+          cwd: hold.cwd,
+          createdAt: new Date().toISOString(),
+          held: hold.pattern,
+          ...(hold.token ? { token: hold.token } : {}),
+        };
+        if (hasWake(this.w.o.stateDir, keyOf(wake))) continue;
+        addWake(this.w.o.stateDir, wake);
+        this.w.say(`ask ${ask.id} in lane ${where} is held; waking its holder`);
+      }
+    }
+    if (holds.length > 0) this.w.runDue();
+    return ok;
+  }
+
   private deliver(letters: Letter[], token?: string): void {
     if (letters.length === 0) return;
     for (const stored of this.w.waitingFor(this.server)) {
-      if (stored.wake.letter) continue; // a retry, run by the scan when due
+      // A retry, or a held ask's wake, is run by the scan when due.
+      if (stored.wake.letter || stored.wake.held !== undefined) continue;
       if ((stored.wake.token ?? this.token) !== token) continue;
       const letter = letters.find((each) => each.askId === stored.wake.askId);
       if (letter) this.w.start(stored, letter);
@@ -474,7 +555,8 @@ class Link {
   private async tidyEach(): Promise<void> {
     for (const stored of this.w.waitingFor(this.server)) {
       const token = stored.wake.token ?? this.token;
-      if (stored.wake.letter || this.done || this.blind.has(token)) continue;
+      if (stored.wake.letter || stored.wake.held !== undefined) continue;
+      if (this.done || this.blind.has(token)) continue;
       const client = this.client(token);
       let ask;
       try {
@@ -602,9 +684,15 @@ export function shellArgv(
   return ["sh", "-c", command];
 }
 
+/** The answer's words: the text given with or instead of a choice, or a return's reason. */
+function noteOf(letter: Letter | undefined): string {
+  const answer = letter?.verdict?.answer;
+  return (answer && "text" in answer ? answer.text : undefined) ?? letter?.reason ?? "";
+}
+
 export function shellExec(
   wake: Wake,
-  letter: Letter,
+  letter: Letter | undefined,
   baseEnv: Record<string, string | undefined> = process.env,
 ): Promise<number> {
   const [file, ...args] = shellArgv(wake.command, process.platform, baseEnv);
@@ -617,7 +705,12 @@ export function shellExec(
         SHOWBY_PROJECT: wake.project,
         SHOWBY_LANE: wake.lane,
         SHOWBY_URL: wake.server,
-        SHOWBY_LETTER: JSON.stringify(letter),
+        SHOWBY_LETTER: letter ? JSON.stringify(letter) : "",
+        SHOWBY_CHOICE: letter?.choiceLabel ?? "",
+        SHOWBY_NOTE: noteOf(letter),
+        SHOWBY_HELD: wake.held ?? "",
+        // A command that asks again must not take on the default wake of whoever started the waker.
+        SHOWBY_WAKE: undefined,
         SHOWBY_TOKEN:
           wake.token ??
           (baseEnv.SHOWBY_TOKEN && selectedUrl({ env: baseEnv }) === wake.server

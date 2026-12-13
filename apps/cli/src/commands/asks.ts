@@ -6,6 +6,7 @@ import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { type Ask, ShowbyError } from "@showby/protocol";
 import { askRow, askState, count, formatAsk } from "../print.ts";
 import { connect } from "../session.ts";
+import { listHoldWakes } from "../waker/store.ts";
 
 // Commands that name an ask by id take --project and --lane too, and ignore them: the id
 // already says where the ask is, and agents pass them by habit.
@@ -188,14 +189,19 @@ export async function withdraw(argv: string[], ctx: Context): Promise<number> {
 
 export async function held(argv: string[], ctx: Context): Promise<number> {
   const { values } = parse("held", argv, { json: { type: "boolean" } });
-  const { client } = await connect(ctx);
+  const session = await connect(ctx);
+  const { client, server } = session;
   const { asks } = await client.held();
+  const wakes = listHoldWakes(session.stateDir).filter((hold) => hold.server === server.url);
   // The patterns need the watch scope; a review-only token still lists the asks.
   const heldLanes = await client.getSettings().then(
     (settings) => settings.heldLanes,
     () => undefined,
   );
-  if (values.json) return json(ctx.stdout, { heldLanes, asks });
+  if (values.json) {
+    const holdWakes = wakes.map(({ pattern, command }) => ({ pattern, command }));
+    return json(ctx.stdout, { heldLanes, holdWakes, asks });
+  }
   if (heldLanes) {
     line(
       ctx.stdout,
@@ -204,6 +210,7 @@ export async function held(argv: string[], ctx: Context): Promise<number> {
         : 'no lanes are held; hold a project\'s lanes with: showby hold "intern/*"',
     );
   }
+  for (const hold of wakes) line(ctx.stdout, `  "${hold.pattern}" wakes: ${hold.command}`);
   if (asks.length === 0) line(ctx.stdout, "nothing is waiting for a second look");
   else for (const ask of asks) line(ctx.stdout, askRow(ask));
   return EXIT.done;

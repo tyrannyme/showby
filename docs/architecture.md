@@ -102,11 +102,13 @@ Change one only on purpose, together with this page and the tests that hold it.
 - A wake command never leaves the agent's machine. `showby ask --wake` stores it as a file in `wakes/` in the local state directory, keyed by server and ask id. A waker claims a wake by renaming it into `wakes/running/`, so two wakers never run the same one, and afterwards moves it to `wakes/done/`, `wakes/failed/` or `wakes/dropped/`. Nothing is deleted.
 - A wake belongs to the agent that asked, not to the waker. When the agent asked with `SHOWBY_TOKEN`, the wake file keeps that token, owner-only like the saved login, and the waker reads that wake's inbox, checks its ask and runs its command with it, as `SHOWBY_TOKEN` in place of the waker's own. A wake without one uses the waker's token for its server. An environment token belongs only to the server selected when the waker starts, for requests and for commands, even if the saved login changes. The token is removed when the wake moves to `done`, `failed` or `dropped`, since those are never deleted. A server and waker started in the background run in the state directory, without the starting agent's `SHOWBY_TOKEN`, so they hold no agent's folder open and act for no one agent.
 - For each server with waiting wakes, the waker holds one WebSocket to `/api/live`. Every valid token hears every change on that socket, so it is opened with the waker's token, or any wake's when the waker has none. It reads the inbox of every lane, within its project, with a waiting wake, once for each token those wakes use, when the socket opens, when a message with a sequence number arrives, when a new wake file appears, and every five minutes. Between those it sends no requests, so a hosted Showby can sleep. Only if the socket cannot be opened at all, but the server answers, does it long-poll the inbox for five minutes and then try the socket again. A server that does not answer is tried again after a backoff of up to a minute.
-- When a letter arrives for an ask with a waiting wake, the waker starts the command and does not wait for it, so a command that runs a whole agent turn, or hangs, holds up no other wake. It runs in the folder where the agent asked, with `SHOWBY_ASK`, `SHOWBY_PROJECT`, `SHOWBY_LANE`, `SHOWBY_URL` and `SHOWBY_LETTER` set: `sh -c` on Linux and macOS, and on Windows `cmd /d /s /c` with the whole command wrapped in one pair of quotes, which `cmd` removes. Exit 0 moves the wake to `done`. Any other exit is retried with backoff (5 s, 10 s, 20 s, 40 s), using the letter it kept, and after 5 runs in all the wake moves to `failed`. The waker never acks the letter; the woken agent does that when it reads its answers.
+- When a letter arrives for an ask with a waiting wake, the waker starts the command and does not wait for it, so a command that runs a whole agent turn, or hangs, holds up no other wake. It runs in the folder where the agent asked, with `SHOWBY_ASK`, `SHOWBY_PROJECT`, `SHOWBY_LANE`, `SHOWBY_URL`, `SHOWBY_LETTER`, `SHOWBY_CHOICE` (the letter's `choiceLabel`, or empty) and `SHOWBY_NOTE` (the verdict's text, or a return's reason, or empty) set, and never the waker's own `SHOWBY_WAKE`: `sh -c` on Linux and macOS, and on Windows `cmd /d /s /c` with the whole command wrapped in one pair of quotes, which `cmd` removes. Exit 0 moves the wake to `done`. Any other exit is retried with backoff (5 s, 10 s, 20 s, 40 s), using the letter it kept, and after 5 runs in all the wake moves to `failed`. The waker never acks the letter; the woken agent does that when it reads its answers.
 - A wake file names its project and lane. One written before projects names only a lane, and is read by splitting it at its first slash, as the data was.
 - Wakes are files, so they survive restarts. A waker that starts, and every five minutes after, looks up the ask of each waiting wake. A withdrawn ask's wake moves to `dropped`. A superseded ask's wake follows `replacedBy` to the newest ask and waits for that one, since the agent asked again about the same thing; if that ask has a wake of its own, the old one is dropped instead. An answered or returned ask whose letter was already read, as by `showby wait`, has its wake dropped. This check needs the `watch` scope; with a token that lacks it, the waker skips it, and only wakes whose letter arrives ever leave `wakes/`.
 - One waker runs per state directory. It holds `wakes/waker.lock`, a lock the operating system drops when the process dies, so it is never stale; a waker that cannot take it says another waker is running and exits, `showby waker --once` included, and the one holding it is the only one that may move a claim left in `wakes/running/` back to waiting. A waker that is stopped waits for the commands it started, so each is settled once.
-- `showby serve` runs a waker in the same process. With a remote Showby, `showby ask --wake` starts one in the background if none holds the lock; `showby waker` runs one by hand, and `showby waker --once` checks every wake once and exits.
+- An ask that names no wake takes a default: `SHOWBY_WAKE`, then its lane's, then its project's, from `default-wakes.json` in the state directory, which `showby wake set|clear` writes; `--no-wake` takes none. The default is resolved when the agent asks and stored in the wake file like any `--wake`, so the waker never reads it, and a background waker is started without `SHOWBY_WAKE`.
+- `showby hold <pattern> --wake` stores a hold's wake in `wakes/holds/`, keyed by server and pattern, with the token rule of an ask's wake; `unhold` deletes it, since it is a setting and not a record. While any exist, the waker follows their servers too, and on each check lists the held asks (`held`, the `review` scope) with each token they use. Each held ask a pattern matches gets an ordinary wake file once, keyed `<key>-held` so it never meets the asker's own wake, with `held` set to the pattern. It needs no letter, so it runs as soon as it is due, with the same claim, retries and `done` or `failed` record, with `SHOWBY_HELD` set to the pattern and `SHOWBY_LETTER`, `SHOWBY_CHOICE` and `SHOWBY_NOTE` empty. Cleanup leaves it alone. Every other wake runs with `SHOWBY_HELD` empty.
+- `showby serve` runs a waker in the same process. With a remote Showby, `showby ask` with a wake, or `showby hold --wake`, starts one in the background if none holds the lock; `showby waker` runs one by hand, and `showby waker --once` checks every wake once and exits.
 
 ### Who may do what
 
@@ -170,7 +172,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]
 showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]
            [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT] [--quick]
-           [--wake COMMAND] [--wait] [--json]
+           [--wake COMMAND | --no-wake] [--wait] [--json]
 showby fyi "<line>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID] [--label LABEL]... [--json]
                                                 tell the person something in one line, with nothing to answer
 showby try [--project P] [--lane L] [--wait] [--json]
@@ -192,7 +194,8 @@ showby project icon <file> [--project P] [--person] | project icon --clear [--pr
                                                 give the project an icon, or (the person) remove it
 showby pause <project> | resume <project>
 showby focus <project> | focus --off
-showby hold <project>/<lane pattern>            hold new asks from matching lanes
+showby hold <project>/<lane pattern> [--wake COMMAND]
+                                                hold new asks from matching lanes, and wake the holder
 showby unhold <project>/<lane pattern>
 showby settings [--json]                        print every setting
 showby settings set <key> <value>               windowSeconds, laneLimit, quickLimit, notNowMinutes,
@@ -202,6 +205,8 @@ showby notify [--json]                          notification settings and device
 showby notify on|off | gap <minutes> | test     test sends to every device
 showby notify held on|off                       whether held asks notify
 showby notify log [--json]                      the last 200 notifications, and why any was not sent
+showby wake [--json] | wake set "<command>" [--project P] [--lane L] | wake clear [--project P] [--lane L]
+                                                the wake an ask carries when it names none
 showby waker [--once]
 showby login <url> [--token T]                  remember a remote Showby
 showby signin [--label NAME] [--scope S]... [--admin] [--no-qr]

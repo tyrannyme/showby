@@ -13,14 +13,14 @@ export function selfCommand(main = Bun.main, execPath = process.execPath): strin
 
 /**
  * A background process outlives the agent that started it. It runs in the log's folder, the
- * state directory, so it never holds the agent's folder open, and without the agent's token,
- * since each wake keeps its own.
+ * state directory, so it never holds the agent's folder open, and without the agent's token
+ * or default wake, since each wake keeps its own.
  */
 export function backgroundOptions(
   logFile: string,
   env: Record<string, string | undefined> = process.env,
 ): { cwd: string; env: Record<string, string | undefined> } {
-  const { SHOWBY_TOKEN: _, ...rest } = env;
+  const { SHOWBY_TOKEN: _, SHOWBY_WAKE: __, ...rest } = env;
   if (rest.SHOWBY_HOME) rest.SHOWBY_HOME = absolute(rest.SHOWBY_HOME);
   return { cwd: dirname(absolute(logFile)), env: rest };
 }

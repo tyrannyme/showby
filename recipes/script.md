@@ -36,12 +36,17 @@ Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out. Add 
 | `SHOWBY_PROJECT` | The project it was asked in.                        |
 | `SHOWBY_LANE`    | The lane, within the project, it was asked from.    |
 | `SHOWBY_URL`     | The Showby it was asked of.                         |
+| `SHOWBY_CHOICE`  | The chosen label, or empty for words alone.         |
+| `SHOWBY_NOTE`    | The words given, or a return's reason.              |
 | `SHOWBY_LETTER`  | The answer, as JSON.                                |
 | `SHOWBY_TOKEN`   | The token you asked with, if it was `SHOWBY_TOKEN`. |
 
 ```sh
 showby ask "Approve the mix?" mix.wav --thing mix --wake "./after-review.sh"
+showby ask "Merge #12?" --choice Merge --choice Wait --wake '[ "$SHOWBY_CHOICE" = Merge ] && gh pr merge 12'
 ```
+
+To wake the same command for every ask from a project, without `--wake` each time, set a default: `showby wake set "./after-review.sh"`, or with `--lane L` for one lane. `SHOWBY_WAKE` in the environment does the same for one shell. `--wake` on an ask still wins, and `--no-wake` asks without one.
 
 On Windows the waker runs the command with `cmd /d /s /c`, wrapping it whole in one pair of quotes that `cmd` removes, so write it as you would at a `cmd` prompt, such as `--wake "after-review.cmd"`.
 

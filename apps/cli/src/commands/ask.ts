@@ -16,6 +16,7 @@ import { connect } from "../session.ts";
 import { addWake, wakerRunning } from "../waker/store.ts";
 import { maybeHintIcon } from "./icon.ts";
 import { finishWait } from "./letters.ts";
+import { defaultWake } from "./wake.ts";
 
 /** SHA-256 of a file, read as a stream so large clips never sit in memory. */
 export async function sha256File(path: string): Promise<string> {
@@ -124,7 +125,17 @@ export interface AskRequest {
   thing?: string;
   after?: number;
   wake?: string;
+  /** Where the wake came from when the ask did not name one. */
+  wakeFrom?: string;
   json: boolean;
+}
+
+/** With a remote Showby nothing else runs the wakes, so start a waker if none holds the lock. */
+export function ensureWaker(ctx: Context, stateDir: string): void {
+  if (!ctx.background || wakerRunning(stateDir)) return;
+  const log = join(stateDir, "waker.log");
+  ctx.background(["waker"], log);
+  line(ctx.stderr, `Started a waker in the background; its log is ${log}`);
 }
 
 export async function submitAsk(ctx: Context, request: AskRequest) {
@@ -190,17 +201,15 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
       // A token from the environment is this agent's own; the waker reads and wakes with it.
       ...(server.token && server.token === ctx.env.SHOWBY_TOKEN ? { token: server.token } : {}),
     });
-    if (ctx.background && !wakerRunning(stateDir)) {
-      const log = join(stateDir, "waker.log");
-      ctx.background(["waker"], log);
-      line(ctx.stderr, `Started a waker in the background; its log is ${log}`);
-    }
+    ensureWaker(ctx, stateDir);
   }
 
   const summary = {
     ...result,
     uploaded: files.filter((file) => file.uploaded).map((file) => file.input.name),
-    wake: wakePath ? { file: wakePath } : undefined,
+    wake: wakePath
+      ? { file: wakePath, ...(request.wakeFrom ? { from: request.wakeFrom } : {}) }
+      : undefined,
   };
   if (!request.json) {
     line(ctx.stdout, askState(created), `  lane: ${where(created)}`);
@@ -208,7 +217,10 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
       line(ctx.stdout, `  choices: ${choiceList(created.choices)}`);
     }
     for (const id of result.replaced) line(ctx.stdout, `  replaces ask ${id}`);
-    if (wakePath) line(ctx.stdout, `  wake: runs when the answer arrives (${wakePath})`);
+    if (wakePath) {
+      const from = request.wakeFrom ? `${request.wakeFrom}, ` : "";
+      line(ctx.stdout, `  wake: ${from}runs when the answer arrives (${wakePath})`);
+    }
   }
   return { created, client, server, summary };
 }
@@ -224,6 +236,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     note: { type: "string" },
     quick: { type: "boolean" },
     wake: { type: "string" },
+    "no-wake": { type: "boolean" },
     wait: { type: "boolean" },
     json: { type: "boolean" },
   });
@@ -259,8 +272,14 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
       line(ctx.stderr, `warning: ${warning}`);
   }
 
+  if (values.wake !== undefined && values["no-wake"]) {
+    throw new Exit(EXIT.error, "Give --wake COMMAND or --no-wake, not both.");
+  }
+  const at = resolveWhere(ctx, values);
+  const fallback =
+    values.wake === undefined && !values["no-wake"] ? defaultWake(ctx, at) : undefined;
   const { created, client, server, summary } = await submitAsk(ctx, {
-    where: resolveWhere(ctx, values),
+    where: at,
     ...(quick ? { kind: "quick" as const } : {}),
     question,
     paths,
@@ -269,7 +288,8 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     note: values.note,
     thing: values.thing,
     after,
-    wake: values.wake,
+    wake: values.wake ?? fallback?.command,
+    wakeFrom: fallback?.from,
     json: values.json ?? false,
   });
   maybeHintIcon(ctx, server.url, summary);

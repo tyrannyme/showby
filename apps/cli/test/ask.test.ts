@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AskInput, ShowbyError } from "@showby/protocol";
 import { sha256File } from "../src/commands/ask.ts";
@@ -165,5 +165,41 @@ describe("ask", () => {
     expect(await remote.run(["ask", "Q", "a.png", "--wake", "true"])).toBe(0);
     expect(started).toHaveLength(1);
     release?.();
+  });
+
+  test("an ask without --wake takes SHOWBY_WAKE, then its lane's default, then its project's; --no-wake none", async () => {
+    const cwd = files({ "a.png": "a" });
+    const home = tempDir();
+    const at = (env: Record<string, string> = {}) =>
+      harness(askClient(), { cwd, env: { SHOWBY_HOME: home, ...env } });
+    const woken = async (args: string[], env?: Record<string, string>) => {
+      rmSync(join(home, "wakes"), { recursive: true, force: true });
+      const h = at(env);
+      expect(await h.run(["ask", "Q", "a.png", ...args])).toBe(0);
+      return { command: listWaiting(home)[0]?.wake.command, out: h.out() };
+    };
+    expect((await woken([])).command).toBeUndefined();
+
+    expect(await at().run(["wake", "set", "wake-project"])).toBe(0);
+    const project = await woken([]);
+    expect(project.command).toBe("wake-project");
+    expect(project.out).toContain("wake: the default for test, runs when the answer arrives");
+    // Only --lane names a lane, so the checkout's lane (SHOWBY_LANE) set the project's default.
+    expect(await at().run(["wake", "set", "wake-lane", "--lane", "lane"])).toBe(0);
+    expect((await woken([])).command).toBe("wake-lane");
+    expect((await woken([], { SHOWBY_LANE: "other" })).command).toBe("wake-project");
+    expect((await woken([], { SHOWBY_WAKE: "wake-env" })).command).toBe("wake-env");
+    expect((await woken(["--wake", "wake-flag"], { SHOWBY_WAKE: "wake-env" })).command).toBe(
+      "wake-flag",
+    );
+    expect((await woken(["--no-wake"], { SHOWBY_WAKE: "wake-env" })).command).toBeUndefined();
+    expect(await at().run(["ask", "Q", "a.png", "--wake", "x", "--no-wake"])).toBe(1);
+
+    const list = at();
+    expect(await list.run(["wake"])).toBe(0);
+    expect(list.out()).toBe("test: wake-project\ntest/lane: wake-lane\n");
+    expect(await at().run(["wake", "clear", "--lane", "lane"])).toBe(0);
+    expect(await at().run(["wake", "clear"])).toBe(0);
+    expect((await woken([])).command).toBeUndefined();
   });
 });

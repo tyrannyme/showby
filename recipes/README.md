@@ -6,6 +6,7 @@ One short recipe per agent tool: a paragraph to paste into the agent's instructi
 | -------------------------------- | -------------------------- | ----------------------------------- |
 | [claude-code.md](claude-code.md) | Claude Code                | 2026-11-28, Claude Code 2.1.332     |
 | [codex.md](codex.md)             | Codex CLI                  | 2026-11-28, codex-cli 0.172.0       |
+| [t3-code.md](t3-code.md)         | T3 Code                    | 2026-12-13, t3 0.1.16-nightly       |
 | [script.md](script.md)           | A person or a plain script | Uses only the `showby` command line |
 
 The tool recipes were checked on Linux by running real sessions: reading the session id from inside, resuming that session by id with a new prompt, and trying to resume it while it was still open. The Windows forms of the wake commands are written out but not yet checked.
@@ -26,6 +27,5 @@ These need someone to check how a stopped session is resumed by id, and what hap
 
 - opencode
 - cursor-agent
-- T3 Code
 
 To add one, follow the shape of [claude-code.md](claude-code.md): the paragraph, how the agent learns its own session id, the resume command and the permissions it runs with, and what you checked about a session that is still open. Say the version and date you checked it with.

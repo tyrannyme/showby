@@ -28,6 +28,7 @@ describe("the paragraph", () => {
   for (const [tool, file] of [
     ["Claude Code", "recipes/claude-code.md"],
     ["Codex", "recipes/codex.md"],
+    ["T3 Code", "recipes/t3-code.md"],
   ] as const) {
     test(`the ${tool} recipe is the canonical paragraph plus the wake sentence SETUP.md gives`, () => {
       const paragraph = quotes(read(file))[0] ?? "";
