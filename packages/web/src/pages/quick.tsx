@@ -7,7 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { PenLine, X, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Meta, PlainTop } from "@/components/deck";
+import { BarMenuButton, Meta, PlainTop, useOwnMenu } from "@/components/deck";
+import { useDeck } from "@/lib/use-layout";
 import { Key } from "@/components/key";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import { FullView } from "@/components/full-view";
@@ -38,6 +39,9 @@ const leaving = createClient({
 });
 
 export function QuickPage() {
+  const deck = useDeck();
+  // On a phone the menu button sits in the row above the answers, never over them.
+  useOwnMenu(deck);
   const list = useQuery({
     queryKey: keys.quick,
     queryFn: async () => (await client.quick()).asks,
@@ -273,6 +277,7 @@ export function QuickPage() {
                   Note <Key>N</Key>
                 </button>
               )}
+              {deck && <BarMenuButton className="h-9 w-11 rounded-md border-0" />}
             </span>
           </div>
           {/* Mounted while there is a card, so a press can focus it and open a phone's keyboard. */}

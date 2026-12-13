@@ -255,7 +255,7 @@ export function RecordPage() {
       <>
         <PlainTop title="Record" />
         {controls}
-        <div className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">
+        <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--fab-room,0px)+var(--deck-bottom))]">
           {status}
           <ul className={cn(stale && "opacity-50")}>
             {asks.map((ask) => (
@@ -411,7 +411,7 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
           </span>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--fab-room,0px)+var(--deck-bottom))]">
         <article className={cn("mx-auto w-full max-w-2xl", deck ? "px-4 pt-4 pb-6" : "px-6 py-10")}>
           <h1
             className={cn(
@@ -714,7 +714,10 @@ function AskRecord({ detail }: { detail: AskDetail }) {
           back={listBack().href}
           right={<StateMark state={ask.state} />}
         />
-        <div ref={root} className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">
+        <div
+          ref={root}
+          className="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--fab-room,0px)+var(--deck-bottom))]"
+        >
           <DeckStage
             stage={stage}
             limit={{ width: room.width, height: Math.max(0, room.height * 0.6) }}

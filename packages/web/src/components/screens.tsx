@@ -19,6 +19,8 @@ export function SignedFrame({
 }) {
   return (
     <div
+      // Room at the end of a deck page's scroll, so the floating menu button covers nothing.
+      style={deck ? ({ "--fab-room": "4.5rem" } as React.CSSProperties) : undefined}
       className={
         deck
           ? // The visual viewport, above any keyboard; each screen pads its own bottom

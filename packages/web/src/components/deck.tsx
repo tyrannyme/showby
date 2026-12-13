@@ -26,7 +26,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { client } from "@/lib/client";
@@ -35,7 +35,6 @@ import { clearDrafts } from "@/lib/drafts";
 import { clock, playhead, relative, rough } from "@/lib/format";
 import { actionFor } from "@/lib/keys";
 import { menuRows, stageHeight } from "@/lib/layout";
-import { useDeck } from "@/lib/use-layout";
 import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
 import { useChangedBy } from "@/lib/use-motion";
@@ -101,6 +100,55 @@ export const signOut = () =>
       window.location.assign("/");
     });
 
+// How many pages on screen draw the menu button in their own answer bar; while any does, the
+// deck's floating button stays away so it never covers an answer.
+const ownMenus = shared(0);
+
+export function useOwnMenu(own: boolean) {
+  useEffect(() => {
+    if (!own) return;
+    ownMenus.set(ownMenus.get() + 1);
+    return () => ownMenus.set(ownMenus.get() - 1);
+  }, [own]);
+}
+
+/** The deck's menu button: in thumb reach at the bottom right, clear of the home indicator. */
+function MenuFab() {
+  const own = ownMenus.useValue();
+  const dot = useMenuNotice();
+  if (own > 0) return null;
+  return (
+    <button
+      type="button"
+      aria-label={dot ? "Menu, with something new" : "Menu"}
+      onClick={() => setDeck({ menu: true })}
+      className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem+var(--deck-bottom))] z-40 flex size-14 items-center justify-center rounded-full border border-line bg-raised text-foreground shadow-[0_4px_16px_rgb(0_0_0/0.35)] active:bg-line"
+    >
+      <Menu className="size-[22px]" />
+      {dot && <span className="absolute top-3.5 right-3.5 size-1.5 rounded-full bg-foreground" />}
+    </button>
+  );
+}
+
+/** The menu button as one more cell of an answer bar. */
+export function BarMenuButton({ className }: { className?: string }) {
+  const dot = useMenuNotice();
+  return (
+    <button
+      type="button"
+      aria-label={dot ? "Menu, with something new" : "Menu"}
+      onClick={() => setDeck({ menu: true })}
+      className={cn(
+        "relative flex w-14 shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-foreground active:border-dim active:bg-line",
+        className,
+      )}
+    >
+      <Menu className="size-5" />
+      {dot && <span className="absolute top-2 right-2 size-1.5 rounded-full bg-foreground" />}
+    </button>
+  );
+}
+
 export function MenuButton({ dot, small }: { dot?: boolean; small?: boolean }) {
   return (
     <IconButton
@@ -117,7 +165,6 @@ export function MenuButton({ dot, small }: { dot?: boolean; small?: boolean }) {
 export function DeckTop({ children, className, ...props }: React.ComponentProps<"div">) {
   return (
     <div className={cn("flex h-12 shrink-0 items-center px-1", className)} {...props}>
-      <MenuButton />
       {children}
     </div>
   );
@@ -187,12 +234,11 @@ export function PlainTop({
   onClose?: () => void;
   right?: React.ReactNode;
 }) {
-  const deck = useDeck();
   return (
     <div
       className={cn(
         "flex h-12 shrink-0 items-center border-b border-line px-1",
-        !deck && !onClose && !back && "pl-4",
+        !onClose && !back && "pl-4",
       )}
     >
       {onClose ? (
@@ -207,9 +253,7 @@ export function PlainTop({
         >
           <ChevronLeft className="size-[22px]" />
         </Link>
-      ) : (
-        deck && <MenuButton />
-      )}
+      ) : null}
       <span className="ml-0.5 truncate text-base font-medium">{title}</span>
       {right !== undefined && (
         <span className="ml-auto shrink-0 pr-3.5 pl-2 font-mono text-sm text-dim">{right}</span>
@@ -820,165 +864,168 @@ export function MenuSheet({
   );
 
   return (
-    <Sheet open={menu} onOpenChange={(open) => (open ? setDeck({ menu: true }) : close())}>
-      <SheetContent
-        side={desk ? "right" : "bottom"}
-        showCloseButton={false}
-        instant={instant}
-        onDragClose={desk ? undefined : close}
-        data-own-keys=""
-        onKeyDown={(event) => {
-          if (desk && event.key === "-" && !(event.target instanceof HTMLInputElement)) {
-            event.preventDefault();
-            close();
+    <>
+      {!desk && <MenuFab />}
+      <Sheet open={menu} onOpenChange={(open) => (open ? setDeck({ menu: true }) : close())}>
+        <SheetContent
+          side={desk ? "right" : "bottom"}
+          showCloseButton={false}
+          instant={instant}
+          onDragClose={desk ? undefined : close}
+          data-own-keys=""
+          onKeyDown={(event) => {
+            if (desk && event.key === "-" && !(event.target instanceof HTMLInputElement)) {
+              event.preventDefault();
+              close();
+            }
+          }}
+          className={
+            desk
+              ? "w-[400px] max-w-full gap-0 overflow-y-auto border-line bg-surface pb-3 text-foreground shadow-none data-[side=right]:sm:max-w-[400px]"
+              : "max-h-[calc(var(--vv-height,100dvh)-env(safe-area-inset-top)-1rem)] gap-0 overflow-y-auto rounded-t-[12px] border-line bg-surface pt-2 pr-[env(safe-area-inset-right)] pb-[calc(0.5rem+var(--deck-bottom))] pl-[env(safe-area-inset-left)] text-foreground shadow-none"
           }
-        }}
-        className={
-          desk
-            ? "w-[400px] max-w-full gap-0 overflow-y-auto border-line bg-surface pb-3 text-foreground shadow-none data-[side=right]:sm:max-w-[400px]"
-            : "max-h-[calc(var(--vv-height,100dvh)-env(safe-area-inset-top)-1rem)] gap-0 overflow-y-auto rounded-t-[12px] border-line bg-surface pt-2 pr-[env(safe-area-inset-right)] pb-[calc(0.5rem+var(--deck-bottom))] pl-[env(safe-area-inset-left)] text-foreground shadow-none"
-        }
-      >
-        <SheetTitle className="sr-only">Menu</SheetTitle>
-        <SheetDescription className="sr-only">
-          What is in front of you, and the places of Showby.
-        </SheetDescription>
-        {desk ? (
-          <div className="flex h-12 shrink-0 items-center gap-1 pr-1 pl-5">
-            <span className="text-[15px] font-medium">Menu</span>
-            <IconButton label="Close the menu" className="ml-auto text-dim" onClick={close}>
-              <X className="size-5" />
-            </IconButton>
-          </div>
-        ) : (
-          <div
-            data-sheet-handle=""
-            className="-mt-2 flex cursor-grab touch-none justify-center pt-2 pb-2.5 active:cursor-grabbing"
-          >
-            <span className="h-1 w-9 rounded-full bg-dim/60" />
-          </div>
-        )}
-        {desk && (
-          <div className="flex flex-col empty:hidden">
-            <PasskeyOffer deck />
-            <FirstRun deck />
-            {updated && (
-              <DeckNotice tone="plain" action="Reload" onAction={() => window.location.reload()}>
-                A new version of Showby is ready.
-              </DeckNotice>
-            )}
-          </div>
-        )}
-        <Collapsible.Root open={putBack}>
-          {counts}
-          <Collapsible.Panel className="fold">
-            <div className="border-b border-line">
-              <PutBackList onDone={close} />
+        >
+          <SheetTitle className="sr-only">Menu</SheetTitle>
+          <SheetDescription className="sr-only">
+            What is in front of you, and the places of Showby.
+          </SheetDescription>
+          {desk ? (
+            <div className="flex h-12 shrink-0 items-center gap-1 pr-1 pl-5">
+              <span className="text-[15px] font-medium">Menu</span>
+              <IconButton label="Close the menu" className="ml-auto text-dim" onClick={close}>
+                <X className="size-5" />
+              </IconButton>
             </div>
-          </Collapsible.Panel>
-        </Collapsible.Root>
-        {!desk && (
-          <nav className="grid grid-cols-3 gap-2 border-b border-line px-4 py-3">
-            {places.map((place) => (
-              <Link
-                key={place.href}
-                href={place.href}
-                onClick={close}
-                aria-current={place.on ? "page" : undefined}
-                className={cn(
-                  "relative flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-[10px] border bg-raised px-1 text-[13px] [&>svg]:size-5",
-                  place.on ? "border-foreground/60" : "border-transparent [&>svg]:text-dim",
-                )}
-              >
-                {place.icon}
-                <span className="max-w-full truncate">{place.name}</span>
-                {!!place.count && place.href !== "/" && (
-                  <span className="absolute top-1.5 right-1.5 rounded-[3px] bg-foreground px-[5px] font-mono text-[11px] text-background tabular">
-                    {place.count}
-                  </span>
-                )}
-              </Link>
-            ))}
-          </nav>
-        )}
-        {desk && view && view.window.length > 0 && (
-          <section aria-label="In front" className="border-b border-line pb-1.5">
-            <h2 className="flex items-baseline gap-2 px-5 pt-3 pb-1.5 text-xs font-semibold tracking-[0.08em] text-dim uppercase">
-              In front
-              <span className="ml-auto font-mono text-[13px] font-normal tracking-normal normal-case tabular">
-                {view.window.length} · {clock(view.windowPrice)}
-              </span>
-            </h2>
-            <FrontList
-              asks={view.window}
-              current={location === "/" ? onScreen : null}
-              choose={(id) => {
-                if (location !== "/") navigate("/");
-                setDeck({ focus: id });
-                close();
-              }}
-            />
-          </section>
-        )}
-        {watch && (
-          <Collapsible.Root
-            open={desk || projectsOpen}
-            onOpenChange={setProjectsOpen}
-            render={<section aria-label="Projects" />}
-            className="border-b border-line pb-1"
-          >
-            {/* On a phone the projects fold into this one row, under the places. */}
-            <Collapsible.Trigger
-              disabled={desk}
-              className={cn(
-                "flex w-full items-baseline gap-2 px-5 pt-3 pb-2 text-left text-xs font-semibold tracking-[0.08em] text-dim uppercase",
-                !desk && "min-h-12 items-center pt-2",
-              )}
+          ) : (
+            <div
+              data-sheet-handle=""
+              className="-mt-2 flex cursor-grab touch-none justify-center pt-2 pb-2.5 active:cursor-grabbing"
             >
-              Projects
-              {!desk && projects.data && (
-                <span className="font-mono font-normal tracking-normal">
-                  {projects.data.length}
-                </span>
+              <span className="h-1 w-9 rounded-full bg-dim/60" />
+            </div>
+          )}
+          {desk && (
+            <div className="flex flex-col empty:hidden">
+              <PasskeyOffer deck />
+              <FirstRun deck />
+              {updated && (
+                <DeckNotice tone="plain" action="Reload" onAction={() => window.location.reload()}>
+                  A new version of Showby is ready.
+                </DeckNotice>
               )}
-              <span
-                className={cn(
-                  "ml-auto text-[13px] font-normal tracking-normal normal-case",
-                  view?.focus && "font-mono text-foreground",
-                )}
-              >
-                {focusLabel(view?.focus ?? null)}
-              </span>
-              {!desk && <ChevronRight className="fold-chevron size-4 shrink-0 self-center" />}
-            </Collapsible.Trigger>
+            </div>
+          )}
+          <Collapsible.Root open={putBack}>
+            {counts}
             <Collapsible.Panel className="fold">
-              <ProjectList answer={answer} deck={!desk} />
+              <div className="border-b border-line">
+                <PutBackList onDone={close} />
+              </div>
             </Collapsible.Panel>
           </Collapsible.Root>
-        )}
-        {updated && !desk && (
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="mx-5 mt-2 min-h-11 rounded-lg border border-line bg-raised text-[15px]"
-          >
-            A new version is ready: reload
-          </button>
-        )}
-        <div className="mt-1.5 flex items-center justify-between gap-3 border-t border-line px-5 pt-3 text-[13px] text-dim">
-          <span>
-            {me.open
-              ? "On this machine, no sign-in needed"
-              : `Signed in as ${me.session?.label ?? "this device"}`}
-          </span>
-          {!me.open && (
-            <button type="button" className="min-h-11 text-foreground" onClick={signOut}>
-              Sign out
+          {!desk && (
+            <nav className="grid grid-cols-3 gap-2 border-b border-line px-4 py-3">
+              {places.map((place) => (
+                <Link
+                  key={place.href}
+                  href={place.href}
+                  onClick={close}
+                  aria-current={place.on ? "page" : undefined}
+                  className={cn(
+                    "relative flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-[10px] border bg-raised px-1 text-[13px] [&>svg]:size-5",
+                    place.on ? "border-foreground/60" : "border-transparent [&>svg]:text-dim",
+                  )}
+                >
+                  {place.icon}
+                  <span className="max-w-full truncate">{place.name}</span>
+                  {!!place.count && place.href !== "/" && (
+                    <span className="absolute top-1.5 right-1.5 rounded-[3px] bg-foreground px-[5px] font-mono text-[11px] text-background tabular">
+                      {place.count}
+                    </span>
+                  )}
+                </Link>
+              ))}
+            </nav>
+          )}
+          {desk && view && view.window.length > 0 && (
+            <section aria-label="In front" className="border-b border-line pb-1.5">
+              <h2 className="flex items-baseline gap-2 px-5 pt-3 pb-1.5 text-xs font-semibold tracking-[0.08em] text-dim uppercase">
+                In front
+                <span className="ml-auto font-mono text-[13px] font-normal tracking-normal normal-case tabular">
+                  {view.window.length} · {clock(view.windowPrice)}
+                </span>
+              </h2>
+              <FrontList
+                asks={view.window}
+                current={location === "/" ? onScreen : null}
+                choose={(id) => {
+                  if (location !== "/") navigate("/");
+                  setDeck({ focus: id });
+                  close();
+                }}
+              />
+            </section>
+          )}
+          {watch && (
+            <Collapsible.Root
+              open={desk || projectsOpen}
+              onOpenChange={setProjectsOpen}
+              render={<section aria-label="Projects" />}
+              className="border-b border-line pb-1"
+            >
+              {/* On a phone the projects fold into this one row, under the places. */}
+              <Collapsible.Trigger
+                disabled={desk}
+                className={cn(
+                  "flex w-full items-baseline gap-2 px-5 pt-3 pb-2 text-left text-xs font-semibold tracking-[0.08em] text-dim uppercase",
+                  !desk && "min-h-12 items-center pt-2",
+                )}
+              >
+                Projects
+                {!desk && projects.data && (
+                  <span className="font-mono font-normal tracking-normal">
+                    {projects.data.length}
+                  </span>
+                )}
+                <span
+                  className={cn(
+                    "ml-auto text-[13px] font-normal tracking-normal normal-case",
+                    view?.focus && "font-mono text-foreground",
+                  )}
+                >
+                  {focusLabel(view?.focus ?? null)}
+                </span>
+                {!desk && <ChevronRight className="fold-chevron size-4 shrink-0 self-center" />}
+              </Collapsible.Trigger>
+              <Collapsible.Panel className="fold">
+                <ProjectList answer={answer} deck={!desk} />
+              </Collapsible.Panel>
+            </Collapsible.Root>
+          )}
+          {updated && !desk && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mx-5 mt-2 min-h-11 rounded-lg border border-line bg-raised text-[15px]"
+            >
+              A new version is ready: reload
             </button>
           )}
-        </div>
-      </SheetContent>
-    </Sheet>
+          <div className="mt-1.5 flex items-center justify-between gap-3 border-t border-line px-5 pt-3 text-[13px] text-dim">
+            <span>
+              {me.open
+                ? "On this machine, no sign-in needed"
+                : `Signed in as ${me.session?.label ?? "this device"}`}
+            </span>
+            {!me.open && (
+              <button type="button" className="min-h-11 text-foreground" onClick={signOut}>
+                Sign out
+              </button>
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }
 

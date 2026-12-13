@@ -14,6 +14,8 @@ import {
   DeckTop,
   Meta,
   MenuButton,
+  BarMenuButton,
+  useOwnMenu,
   PutBackList,
   Question,
   setDeck,
@@ -635,6 +637,8 @@ function AskScreen({
   };
 
   const sideways = layout === "deck-landscape";
+  // On a phone the answers carry the menu button, so the floating one never covers them.
+  useOwnMenu(layout !== "desk");
   const { busy, tapped, pressed } = a;
   const choices = ask.choices.length > 0;
   const withText = text.trim() !== "";
@@ -859,6 +863,7 @@ function AskScreen({
                 </button>
               ),
           )}
+          {!sideways && <BarMenuButton />}
         </div>
       )}
     </div>
@@ -1290,21 +1295,10 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
         footer={clear}
         below={<EmptyPanels />}
         after={
-          <div className="min-h-[60%] rounded-t-xl border-t border-line bg-surface pb-[calc(0.5rem+var(--deck-bottom))]">
+          <div className="min-h-[60%] rounded-t-xl border-t border-line bg-surface pb-[calc(0.5rem+var(--fab-room,0px)+var(--deck-bottom))]">
             <div aria-hidden className="mx-auto mt-2 h-1 w-9 rounded-full bg-line" />
             {lists}
           </div>
-        }
-      />
-      <DeckTop
-        className="absolute inset-x-0 top-0 z-10"
-        style={
-          shown
-            ? {
-                background:
-                  "linear-gradient(to bottom, color-mix(in srgb, var(--stage) 80%, transparent), transparent)",
-              }
-            : undefined
         }
       />
     </div>

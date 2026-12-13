@@ -88,11 +88,11 @@ export function SettingsPage({ part }: { part?: string }) {
       <>
         <PlainTop title={PARTS[which]} back="/settings" />
         {which === "devices" ? (
-          <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+var(--deck-bottom))]">
+          <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+var(--fab-room,0px)+var(--deck-bottom))]">
             {me.data && !me.data.open && <Devices me={me.data} deck />}
           </div>
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(1.5rem+var(--deck-bottom))] pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_input]:min-h-11 pointer-coarse:[&_select]:min-h-11">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(1.5rem+var(--fab-room,0px)+var(--deck-bottom))] pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_input]:min-h-11 pointer-coarse:[&_select]:min-h-11">
             <div className="flex flex-col gap-8">
               {which === "device" && notified && <ThisDevice admin={admin} />}
               {which === "pace" && watch && <PaceSection admin={admin} />}
@@ -817,7 +817,7 @@ function DeckSettings() {
   return (
     <>
       <PlainTop title="Settings" />
-      <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+var(--deck-bottom))]">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+var(--fab-room,0px)+var(--deck-bottom))]">
         {notified && (
           <Group title="This device">
             {push.data === "on" || push.data === "off" ? (

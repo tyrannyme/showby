@@ -121,6 +121,8 @@ export async function startSample(mode: Sample = "open", port = 0) {
       lane,
       question,
       kind: fyi ? "fyi" : "ask",
+      // The sample shows the same few files in many asks.
+      again: true,
       ...more,
       choices: choices?.map((choice, file) => {
         const [label, description] = typeof choice === "string" ? [choice] : choice;

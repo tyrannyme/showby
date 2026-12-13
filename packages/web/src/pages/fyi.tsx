@@ -96,7 +96,7 @@ export function FyiPage() {
           </div>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--fab-room,0px)+var(--deck-bottom))]">
         <div className="mx-auto w-full max-w-2xl">
           {list.isPending && <Waiting className="p-4 text-dim">Loading…</Waiting>}
           {list.isError && <p className="p-4">{describe(list.error).message}</p>}

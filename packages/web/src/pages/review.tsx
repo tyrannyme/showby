@@ -10,6 +10,8 @@ import {
   DeckTop,
   Meta,
   Panel,
+  BarMenuButton,
+  useOwnMenu,
   PlainTop,
   Question,
   Thumb,
@@ -51,6 +53,8 @@ export function ReviewPage() {
     asks.findIndex((ask) => ask.id === focusId),
   );
   const current = asks[index];
+  // On a phone a held ask's answers carry the menu button, so the floating one covers none.
+  useOwnMenu(deck && !!current);
 
   const done = async (text: string, by: InputKind) => {
     setNotice({ id: ++lines.current, text });
@@ -407,6 +411,7 @@ function HeldAsk({
                       {next === "reword" ? "Reword" : "Return"}
                     </button>
                   ))}
+                  <BarMenuButton />
                 </div>
               </Panel>
             </div>

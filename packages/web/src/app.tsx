@@ -320,7 +320,9 @@ function DeckPage({ title, children }: { title: string; children: React.ReactNod
   return (
     <>
       <PlainTop title={title} />
-      <div className="min-h-0 flex-1 overflow-y-auto pb-[var(--deck-bottom)]">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--fab-room,0px)+var(--deck-bottom))]">
+        {children}
+      </div>
     </>
   );
 }
