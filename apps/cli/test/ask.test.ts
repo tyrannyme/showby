@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AskInput, ShowbyError } from "@showby/protocol";
-import { checkClips, sha256File } from "../src/commands/ask.ts";
+import { checkTakes, sha256File } from "../src/commands/ask.ts";
 import { makePoster } from "../src/poster.ts";
 import { listWaiting, lockWaker } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
@@ -106,7 +106,7 @@ describe("a clip browsers cannot play", () => {
     writeFileSync(join(cwd, "f1.mp4"), mp4("mp4v"));
     writeFileSync(join(cwd, "good.mp4"), mp4("avc1"));
     writeFileSync(join(cwd, "odd.mp4"), mp4("xyz1"));
-    await checkClips([join(cwd, "good.mp4"), join(cwd, "odd.mp4")]);
+    await checkTakes([join(cwd, "good.mp4"), join(cwd, "odd.mp4")]);
 
     const client = askClient();
     const h = harness(client, { cwd });
@@ -118,6 +118,21 @@ describe("a clip browsers cannot play", () => {
     expect(said).toContain("f1.mp4 is MPEG-4 Part 2 video (mp4v), which browsers cannot play");
     expect(said).toContain("ffmpeg -i f1.mp4 -c:v libopenh264 -pix_fmt yuv420p f1-h264.mp4");
     expect(said).toContain("ffmpeg -i f1.mp4 -c:v libvpx-vp9 f1.webm");
+  });
+
+  test("a PNG with no visible pixel is refused too, with the way to drop its alpha", async () => {
+    const cwd = tempDir();
+    // 1×1 RGBA, alpha 0: the PNG signature, IHDR, one filtered row, IEND.
+    const hex =
+      "89504e470d0a1a0a0000000d49484452000000010000000108060000001f" +
+      "15c4890000000d49444154789c63f8ffff3f030008fc02fea79aa0a00000000049454e44ae426082";
+    writeFileSync(join(cwd, "eyes.png"), Buffer.from(hex, "hex"));
+    const client = askClient();
+    const h = harness(client, { cwd });
+    expect(await h.run(["ask", "Eyes?", "eyes.png", "--thing", "eyes"])).toBe(2);
+    expect(client.calls.filter((c) => ["putBlob", "ask"].includes(c.method))).toEqual([]);
+    expect(h.err()).toContain("Every pixel of eyes.png is fully transparent (alpha 0)");
+    expect(h.err()).toContain("ffmpeg -i eyes.png -pix_fmt rgb24 eyes-opaque.png");
   });
 });
 

@@ -15,6 +15,7 @@ import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
 import { askState, choiceList, count } from "../print.ts";
 import { connect } from "../session.ts";
 import { addWake, wakerRunning } from "../waker/store.ts";
+import { fullyTransparent } from "../png.ts";
 import { makePoster } from "../poster.ts";
 import { maybeHintIcon } from "./icon.ts";
 import { finishWait } from "./letters.ts";
@@ -126,19 +127,31 @@ export function checkFiles(cwd: string, names: string[]): string[] {
   });
 }
 
-/** Refuses a clip whose video browsers cannot play, read from its container's header, before
- * anything is uploaded. One it cannot read, or whose codec is not known here, goes through. */
-export async function checkClips(paths: string[]): Promise<void> {
+/** Refuses, before anything is uploaded, what would show the person nothing: a clip whose video
+ * browsers cannot play (read from its container's header), or a PNG with no visible pixel. One
+ * it cannot read, or whose codec is not known here, goes through. */
+export async function checkTakes(paths: string[]): Promise<void> {
   for (const path of paths) {
     const file = Bun.file(path);
-    const { video } = await probe({
+    const { mime, video } = await probe({
       name: basename(path),
       size: file.size,
       read: async (offset, length) => file.slice(offset, offset + length).bytes(),
     });
+    const name = basename(path);
+    if (mime === "image/png" && fullyTransparent(await file.bytes())) {
+      throw new Exit(
+        EXIT.refused,
+        [
+          `Every pixel of ${name} is fully transparent (alpha 0), so the person would see an empty picture. A screenshot often keeps an unused alpha channel this way.`,
+          "Drop the alpha channel and send that instead, such as:",
+          `  ffmpeg -i ${name} -pix_fmt rgb24 ${name.replace(/\.[^.]+$/, "")}-opaque.png`,
+          "  magick in.png -alpha off out.png",
+        ].join("\n"),
+      );
+    }
     const codec = video === undefined ? undefined : videoCodec(video);
     if (!codec || codec.plays) continue;
-    const name = basename(path);
     const stem = name.replace(/\.[^.]+$/, "");
     throw new Exit(
       EXIT.refused,
@@ -178,7 +191,7 @@ export function ensureWaker(ctx: Context, stateDir: string): void {
 
 export async function submitAsk(ctx: Context, request: AskRequest) {
   const { project, lane } = request.where;
-  await checkClips(request.paths);
+  await checkTakes(request.paths);
   const { client, server, stateDir } = await connect(ctx);
   const files = await uploadFiles(client, request.paths, request.fileLabels, ctx.stderr, true);
   const input: AskInput = {
