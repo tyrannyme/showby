@@ -221,7 +221,7 @@ export function EmptyScene({
   rise?: boolean;
   below?: React.ReactNode;
   className?: string;
-  /** Space kept clear at the bottom, as for the deck's list peeking up: a CSS length. */
+  /** Space kept clear at the bottom for the deck's lists: a CSS length. */
   footer?: number | string;
   after?: React.ReactNode;
   onLook?: (look: BackdropLook) => void;

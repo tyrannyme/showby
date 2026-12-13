@@ -1131,9 +1131,6 @@ function LineField({
 
 const SIDE_COLUMN = 216;
 
-/** How much of the deck's lists shows under the empty queue's words, as a hint to scroll. */
-const PEEK = 76;
-
 function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNode }) {
   const me = useMe();
   const review = can(me.data?.scopes, "review");
@@ -1269,7 +1266,8 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
       />
     );
   }
-  const clear = `calc(${PEEK}px + var(--deck-bottom, 0px))`;
+  // The picture is a band over the top; the lists start under it, never cut at the edge.
+  const clear = "58%";
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <EmptyScene
