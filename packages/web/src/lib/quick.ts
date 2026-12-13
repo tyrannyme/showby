@@ -7,10 +7,21 @@ export const HOLD_MS = 4000;
 /** Right is the first choice, left the second, up is not now. */
 export type Way = "right" | "left" | "up";
 
-export function answerFor(ask: Ask, way: Way): { verdict: VerdictInput; label: string } {
+/** A note is one short line. */
+export const NOTE_MAX = 280;
+
+/**
+ * What a way answers. A note goes with a choice as its text. Not now is no answer and carries
+ * nothing to the agent, so the page keeps the note for when the ask comes back.
+ */
+export function answerFor(ask: Ask, way: Way, note = ""): { verdict: VerdictInput; label: string } {
   if (way === "up") return { verdict: { kind: "not_now" }, label: "Not now" };
   const choice = way === "right" ? 0 : 1;
-  return { verdict: { kind: "choice", choice }, label: ask.choices[choice]?.label ?? "" };
+  const text = note.trim();
+  return {
+    verdict: { kind: "choice", choice, ...(text && { text }) },
+    label: ask.choices[choice]?.label ?? "",
+  };
 }
 
 /**

@@ -1,17 +1,7 @@
 import { ShowbyError, type Ask, type VerdictInput } from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Ban,
-  ChevronRight,
-  Clock,
-  Eye,
-  Megaphone,
-  Mic,
-  PauseCircle,
-  PenLine,
-  Send,
-} from "lucide-react";
+import { Ban, ChevronRight, Clock, Eye, Megaphone, PauseCircle, PenLine, Send } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
@@ -41,6 +31,7 @@ import {
   KeysFoot,
 } from "@/components/desk";
 import { Key } from "@/components/key";
+import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import {
   FirstRun,
   FirstRunScreen,
@@ -683,7 +674,12 @@ function AskScreen({
               : "placeholder:text-dim placeholder:italic",
           )}
         />
-        <MicButton a={a} className={cn("size-8 rounded-sm", tall && "mb-1 self-end")} />
+        <MicButton
+          dictation={a.dictation}
+          onClick={a.dictate}
+          disabled={a.busy}
+          className={cn("size-8 rounded-sm", tall && "mb-1 self-end")}
+        />
         {a.text.trim() !== "" && (
           <button
             type="button"
@@ -700,7 +696,7 @@ function AskScreen({
           </button>
         )}
       </label>
-      <DictationProblem a={a} />
+      <DictationProblem dictation={a.dictation} />
       <DeskRow
         k={KEYS.notNow}
         onClick={a.notNow}
@@ -773,7 +769,12 @@ function AskScreen({
           placeholder={choices ? "A line, alone or with a choice" : "Your answer"}
           className="min-w-0 flex-1 bg-transparent py-2.5 text-base leading-6 outline-none placeholder:text-dim"
         />
-        <MicButton a={a} className="size-10 rounded-lg" />
+        <MicButton
+          dictation={a.dictation}
+          onClick={a.dictate}
+          disabled={a.busy}
+          className="size-10 rounded-lg"
+        />
         {typing && (
           <button
             type="button"
@@ -791,7 +792,7 @@ function AskScreen({
           </button>
         )}
       </label>
-      <DictationProblem a={a} />
+      <DictationProblem dictation={a.dictation} />
       {typing && choices && (
         <div className={cn("flex items-center gap-2", tapped && "tap-in")}>
           <span className="mr-0.5 shrink-0 text-xs text-dim">or with</span>
@@ -1121,42 +1122,6 @@ function LineField({
       className={cn("block resize-none", className)}
     />
   );
-}
-
-const keepFocus = (event: React.PointerEvent | React.MouseEvent) => event.preventDefault();
-
-/** Offered only where the browser can turn speech into text. */
-function MicButton({ a, className }: { a: Answers; className: string }) {
-  const { supported, listening } = a.dictation;
-  if (!supported) return null;
-  return (
-    <button
-      type="button"
-      onPointerDown={keepFocus}
-      onMouseDown={keepFocus}
-      onClick={a.dictate}
-      disabled={a.busy}
-      aria-pressed={listening}
-      aria-label="Dictate"
-      title={listening ? "Stop dictation" : "Dictate"}
-      className={cn(
-        "flex shrink-0 items-center justify-center disabled:cursor-progress [&_svg]:size-[18px]",
-        listening ? "bg-key text-key-foreground" : "text-dim hover:text-foreground",
-        className,
-      )}
-    >
-      <Mic />
-    </button>
-  );
-}
-
-function DictationProblem({ a }: { a: Answers }) {
-  const { problem } = a.dictation;
-  return problem ? (
-    <p role="status" className="px-1 text-[13px] text-danger">
-      {problem}
-    </p>
-  ) : null;
 }
 
 const SIDE_COLUMN = 216;

@@ -24,4 +24,15 @@ describe("the quick page", () => {
     expect(answerFor(ask, "left").label).toBe("Redo");
     expect(answerFor(ask, "up").verdict).toEqual({ kind: "not_now" });
   });
+
+  test("a note goes with a choice as its text, and never with not now", () => {
+    const ask = { choices: [{ label: "Yes" }, { label: "No" }] } as Ask;
+    expect(answerFor(ask, "left", "  a bit darker ").verdict).toEqual({
+      kind: "choice",
+      choice: 1,
+      text: "a bit darker",
+    });
+    expect(answerFor(ask, "right", "   ").verdict).toEqual({ kind: "choice", choice: 0 });
+    expect(answerFor(ask, "up", "later").verdict).toEqual({ kind: "not_now" });
+  });
 });

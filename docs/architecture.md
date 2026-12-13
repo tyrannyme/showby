@@ -81,6 +81,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 - A lane may have `quickLimit` unanswered quick asks (100). They and ordinary asks never count against each other's limit and never replace each other.
 - It is held, snoozed, paused, released, returned, withdrawn and answered like any ask, and its answer writes a letter like any other. It has a price but no window: `quick` (`answer` scope) lists the quick asks that are candidates, oldest first, with no price limit, and `queue` counts them (`quick`). They are never in the queue's window.
 - The page's quick page shows them one card at a time. Right, `→`, is the first choice; left, `←`, the second; up, `↓` or `Backspace`, not now, for `notNowMinutes`. Each answer waits 4 s on the page, where `Z` or Undo takes the newest back, before it is sent; leaving the page sends what is waiting. So an answer taken back never reaches the record or the agent, and one sent stands, as in the queue.
+- A note goes with a quick answer: Note, or `N`, opens one line of at most 280 characters (`NOTE_MAX` in `lib/quick.ts`), with the mic where the browser has it. Enter or Esc leaves the line and keeps it, and the next answer carries it as the choice's `text`, so it reaches the agent as any verdict's words do. The line is the ask's draft (`lib/drafts.ts`) until the answer is sent: Undo brings it back with the card, and not now, which writes no letter, keeps it on that device for when the ask comes back. In the line the arrows move the caret, so a note never answers by accident.
 
 ### The queue
 

@@ -1,17 +1,22 @@
 // The quick page: gut checks one card at a time. Right picks the first answer, left the second,
-// up is not now. Each answer waits HOLD_MS on the page, so Z takes it back before anyone sees it.
+// up is not now. N opens a one-line note that goes with the answer. Each answer waits HOLD_MS on
+// the page, so Z takes it back before anyone sees it.
 import { type Ask, createClient, type VerdictInput } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
+import { PenLine, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Meta, PlainTop } from "@/components/deck";
 import { Key } from "@/components/key";
+import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import { useKeys } from "@/components/stage";
 import { Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
 import { describe, keys, queryClient } from "@/lib/data";
+import { useDictation } from "@/lib/dictation";
+import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
 import { motionMs, reducedMotion } from "@/lib/motion";
-import { answerFor, HOLD_MS, type Way, wayOf } from "@/lib/quick";
+import { answerFor, HOLD_MS, NOTE_MAX, type Way, wayOf } from "@/lib/quick";
 
 interface Held {
   ask: Ask;
@@ -43,11 +48,53 @@ export function QuickPage() {
   const stack = (list.data ?? []).filter((ask) => !gone.has(ask.id));
   const [top, next] = stack;
 
+  // The note belongs to the card on top. It is kept as the ask's draft, so it survives a
+  // reload, comes back with the card after not now, and returns with an answer taken back.
+  const [note, setNote] = useState<{ id?: number; text: string }>({ text: "" });
+  const noteText = top ? (note.id === top.id ? note.text : draftOf(top.id)) : "";
+  const [noting, setNotingNow] = useState(false);
+  const noteField = useRef<HTMLInputElement>(null);
+  // Leaving the field waits a moment, so a tap on an answer lands before the row folds away.
+  const leavingNote = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(leavingNote.current), []);
+  const setNoting = (on: boolean) => {
+    clearTimeout(leavingNote.current);
+    if (on) setNotingNow(true);
+    else leavingNote.current = setTimeout(() => setNotingNow(false), 150);
+  };
+  const writeNote = (text: string) => {
+    if (!top) return;
+    const line = text.slice(0, NOTE_MAX);
+    setNote({ id: top.id, text: line });
+    keepDraft(top.id, line);
+  };
+  const dictation = useDictation(writeNote);
+  const noteOpen = !!top && (noting || noteText !== "");
+
+  /** Opens the note and focuses it, inside the press, so a phone shows its keyboard. */
+  function openNote() {
+    if (!top) return;
+    setNoting(true);
+    noteField.current?.focus();
+  }
+
+  function dropNote() {
+    dictation.abort();
+    if (top) dropDraft(top.id);
+    setNote({ text: "" });
+    noteField.current?.blur();
+    setNotingNow(false);
+  }
+
   function send(answers: Held[], via = client) {
     for (const { ask, verdict } of answers) {
       setSent((ids) => [...ids, ask.id]);
       via.answer({ id: ask.id, verdict }).then(
-        () => void queryClient.invalidateQueries({ queryKey: keys.quick }),
+        () => {
+          // Not now keeps the note for when the card comes back.
+          if (verdict.kind !== "not_now") dropDraft(ask.id);
+          void queryClient.invalidateQueries({ queryKey: keys.quick });
+        },
         (error: unknown) => {
           setSent((ids) => ids.filter((id) => id !== ask.id));
           setProblem(`#${ask.id} was not answered: ${describe(error).message}`);
@@ -89,16 +136,23 @@ export function QuickPage() {
   function answer(way: Way) {
     if (!top) return;
     setProblem(undefined);
+    dictation.abort();
+    const text = noteText;
     // A key pressed while a flung card is still flying answers it once.
     setHeld((all) =>
       all.some((h) => h.ask.id === top.id)
         ? all
-        : [...all, { ask: top, ...answerFor(top, way), at: Date.now() }],
+        : [...all, { ask: top, ...answerFor(top, way, text), at: Date.now() }],
     );
+    // The draft stays until the answer is sent, so Undo brings the note back with the card.
+    setNote({ text: "" });
+    noteField.current?.blur();
+    setNotingNow(false);
   }
 
   function undo() {
     setHeld((all) => all.slice(0, -1));
+    setNote({ text: "" });
   }
 
   useKeys((event, inText) => {
@@ -112,10 +166,14 @@ export function QuickPage() {
     } else if (event.key === "z" || event.key === "Z") {
       event.preventDefault();
       undo();
+    } else if ((event.key === "n" || event.key === "N") && top) {
+      event.preventDefault();
+      openNote();
     }
   });
 
   const last = held.at(-1);
+  const lastNote = last && "text" in last.verdict ? last.verdict.text : undefined;
   return (
     <>
       <PlainTop title="Quick" right={stack.length > 0 ? `${stack.length} left` : undefined} />
@@ -143,24 +201,108 @@ export function QuickPage() {
           <div className="flex min-h-11 items-center gap-2.5 py-1.5 text-sm" aria-live="polite">
             {last ? (
               <>
-                <span className="font-mono">
+                <span className="shrink-0 font-mono">
                   {last.label} · #{last.ask.id}
                 </span>
+                {lastNote && <span className="min-w-0 truncate text-dim">“{lastNote}”</span>}
                 {held.length > 1 && (
-                  <span className="font-mono text-xs text-dim">+{held.length - 1} waiting</span>
+                  <span className="shrink-0 font-mono text-xs text-dim">
+                    +{held.length - 1} waiting
+                  </span>
                 )}
+              </>
+            ) : problem ? (
+              <span className="text-danger">{problem}</span>
+            ) : (
+              noting && (
+                <span className="flex items-center gap-1.5 text-dim pointer-coarse:hidden">
+                  <Key>Enter</Key> then <Key next>←</Key>
+                  <Key next>→</Key> answers with the note
+                </span>
+              )
+            )}
+            <span className="ml-auto flex shrink-0 items-center gap-2">
+              {last && (
                 <button
                   type="button"
                   onClick={undo}
-                  className="ml-auto flex h-9 items-center gap-2 rounded-md bg-raised px-3"
+                  className="flex h-9 items-center gap-2 rounded-md bg-raised px-3"
                 >
                   Undo <Key next>Z</Key>
                 </button>
-              </>
-            ) : (
-              problem && <span className="text-danger">{problem}</span>
-            )}
+              )}
+              {top && !noteOpen && (
+                <button
+                  type="button"
+                  onClick={openNote}
+                  className="flex h-9 items-center gap-2 rounded-md bg-raised px-3 text-dim hover:text-foreground"
+                >
+                  <PenLine className="size-4" />
+                  Note <Key>N</Key>
+                </button>
+              )}
+            </span>
           </div>
+          {/* Mounted while there is a card, so a press can focus it and open a phone's keyboard. */}
+          {top && (
+            <div className={cn(noteOpen ? "flex flex-col gap-1 pb-2" : "sr-only")}>
+              <label
+                className={cn(
+                  "flex h-11 items-center gap-1 rounded-lg border border-line bg-raised pr-1 pl-3",
+                  noting && "field-open",
+                )}
+              >
+                <PenLine className="size-4 shrink-0 text-dim" />
+                <input
+                  ref={noteField}
+                  value={noteText}
+                  maxLength={NOTE_MAX}
+                  enterKeyHint="done"
+                  autoComplete="off"
+                  onChange={(event) => {
+                    dictation.abort();
+                    writeNote(event.target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    // Enter or Esc leaves the line and keeps it; then the answer keys send it.
+                    if (
+                      (event.key === "Enter" && !event.nativeEvent.isComposing) ||
+                      event.key === "Escape"
+                    ) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  onFocus={() => setNoting(true)}
+                  onBlur={() => setNoting(false)}
+                  aria-label="A note to go with your answer"
+                  placeholder={dictation.listening ? "Listening…" : "A note to go with your answer"}
+                  className="min-w-0 flex-1 bg-transparent px-1.5 text-[15px] outline-none placeholder:text-dim"
+                />
+                <MicButton
+                  dictation={dictation}
+                  onClick={() => {
+                    if (!dictation.listening) openNote();
+                    dictation.toggle(noteText);
+                  }}
+                  className="size-9 rounded-md"
+                />
+                <button
+                  type="button"
+                  onPointerDown={keepFocus}
+                  onMouseDown={keepFocus}
+                  onClick={dropNote}
+                  aria-label="Drop the note"
+                  title="Drop the note"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-md text-dim hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
+              </label>
+              <DictationProblem dictation={dictation} />
+            </div>
+          )}
         </div>
         <div className="border-t border-line bg-surface pb-[var(--deck-bottom)]">
           <div
