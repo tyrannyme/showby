@@ -256,6 +256,8 @@ interface At {
   project: string;
   lane: string;
   token: string | undefined;
+  /** Only this ask's letters: a long-poll for one wake, which old unread letters cannot end. */
+  ask?: number;
 }
 
 const REFUSED = new Set(["forbidden", "unauthorized"]);
@@ -411,7 +413,9 @@ class Link {
     this.polling = true;
     try {
       while (!this.done && Date.now() < until) {
-        const lanes = this.lanes();
+        // One long-poll per waiting wake: a lane's inbox answers at once while it holds any
+        // unread letter, and the waker acks none, so polling the lane would spin.
+        const lanes = this.lanes(true);
         if (lanes.length === 0 && this.holds().length === 0) return;
         const started = Date.now();
         const answered = await Promise.all([
@@ -433,12 +437,14 @@ class Link {
     return listHoldWakes(this.w.o.stateDir).filter((hold) => hold.server === this.server);
   }
 
-  private lanes(): At[] {
+  /** Each lane, within its project, with a waiting wake, once per token; or each wake's ask. */
+  private lanes(perAsk = false): At[] {
     const lanes = new Map<string, At>();
     for (const stored of this.w.waitingFor(this.server)) {
       if (stored.wake.letter || stored.wake.held !== undefined) continue;
-      const { project, lane, token = this.token } = stored.wake;
-      lanes.set(JSON.stringify([token, project, lane]), { project, lane, token });
+      const { project, lane, token = this.token, askId } = stored.wake;
+      const ask = perAsk ? askId : undefined;
+      lanes.set(JSON.stringify([token, project, lane, ask]), { project, lane, token, ask });
     }
     return [...lanes.values()];
   }
@@ -465,7 +471,11 @@ class Link {
   }
 
   private async read(at: At, wait?: number): Promise<boolean> {
-    const where = { project: at.project, lane: at.lane };
+    const where = {
+      project: at.project,
+      lane: at.lane,
+      ...(at.ask === undefined ? {} : { ask: at.ask }),
+    };
     try {
       const { letters } = await this.client(at.token).inbox(
         wait === undefined ? where : { ...where, wait },

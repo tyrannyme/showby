@@ -555,6 +555,46 @@ describe("waker", () => {
     expect(waits.length).toBeGreaterThan(0);
   });
 
+  test("without a live feed it long-polls each wake's ask, so an old unread letter in the lane cannot make it spin", async () => {
+    const stateDir = tempDir();
+    addWake(stateDir, wake());
+    const stale = makeLetter({ id: 9, askId: 99 });
+    let answered = false;
+    const client = fakeClient({
+      // As a server does: the answer comes at once when a letter matches, else the poll is held.
+      inbox: async (input: { ask?: number; wait?: number }) => {
+        const letters = [stale, ...(answered ? [makeLetter()] : [])].filter(
+          (letter) => input.ask === undefined || letter.askId === input.ask,
+        );
+        if (letters.length === 0 && input.wait) await Bun.sleep(110);
+        return { letters };
+      },
+    });
+    const controller = new AbortController();
+    const runs: number[] = [];
+    const done = runWaker({
+      stateDir,
+      clientFor: () => client,
+      openLive: noLive,
+      signal: controller.signal,
+      scanMs: 20,
+      exec: async (w) => (runs.push(w.askId), 0),
+    });
+    await Bun.sleep(400);
+    const waits = () =>
+      client.calls
+        .filter((c) => c.method === "inbox" && "wait" in (c.args[0] as object))
+        .map((c) => c.args[0]);
+    expect(waits().length).toBeGreaterThan(0);
+    expect(waits().length).toBeLessThan(6);
+    for (const each of waits()) expect(each).toMatchObject({ ask: 7, wait: 25 });
+    answered = true;
+    await until(() => runs.length > 0);
+    controller.abort();
+    await done;
+    expect(runs).toEqual([7]);
+  });
+
   test("with a live feed it reads the inbox only when told something changed", async () => {
     const stateDir = tempDir();
     const token = "live-token-31";
