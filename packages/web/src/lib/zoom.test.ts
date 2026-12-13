@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   clampTransform,
   FIT,
+  clampScale,
   fitScale,
   isFit,
   levels,
@@ -48,6 +49,22 @@ describe("the full-size view", () => {
     expect(zoomAt(t, 1000, { x: 0, y: 0 }, room, board).scale).toBe(16);
     expect(wheelScale(1, -100)).toBeGreaterThan(1);
     expect(wheelScale(1, 100)).toBeLessThan(1);
+  });
+
+  test("a clip fills the room, a small one blown up, and a click zooms it in from there", () => {
+    const clip = { width: 640, height: 360, fill: true };
+    const fit = fitScale(room, clip);
+    expect(fit).toBeCloseTo(800 / 360);
+    const t = toTransform(FIT, room, clip);
+    expect(t.scale).toBeCloseTo(fit);
+    expect(t.y).toBe(0);
+    expect(toggleScale(fit, fit)).toBe(4);
+    expect(toggleScale(4, fit)).toBe(fit);
+    expect(levels(fit)).toEqual([fit, 4, 8, 16]);
+    expect(zoomAt(t, 0.5, { x: 0, y: 0 }, room, clip).scale).toBeCloseTo(fit);
+    // Smaller than a sixteenth of the room, its fit wins over the most zoom.
+    const speck = { width: 40, height: 20, fill: true };
+    expect(clampScale(1, room, speck)).toBe(36);
   });
 
   test("zooming keeps the pixel under the pointer where it is, at whole pixels at 100%", () => {

@@ -11,6 +11,7 @@ import { Meta, PlainTop } from "@/components/deck";
 import { Key } from "@/components/key";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import { FullView } from "@/components/full-view";
+import { useClipPixels } from "@/components/viewers";
 import { useKeys, useStage, type StageState } from "@/components/stage";
 import { Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
@@ -546,6 +547,7 @@ function Media({ ask, still, origin }: { ask: Ask; still?: boolean; origin?: boo
   const file = ask.files[0]!;
   const url = client.fileUrl(ask.id, 0);
   const media = useRef<HTMLMediaElement>(null);
+  const pixels = useClipPixels(media as React.RefObject<HTMLVideoElement | null>);
   useEffect(() => {
     const element = media.current;
     if (!element || still) return;
@@ -566,7 +568,8 @@ function Media({ ask, still, origin }: { ask: Ask; still?: boolean; origin?: boo
         playsInline
         preload={still ? "metadata" : "auto"}
         onClick={(event) => (event.currentTarget.muted = false)}
-        className="size-full object-contain"
+        className="size-full"
+        style={pixels}
       />
     );
   }

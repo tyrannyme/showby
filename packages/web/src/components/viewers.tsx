@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
 import { drawsWaveform, loadWaveform, type Peak } from "@/lib/waveform";
+import { fitScale } from "@/lib/zoom";
 import { lazyView, LoadBoundary } from "./load-boundary";
 import { Waiting } from "./waiting";
 
@@ -23,7 +24,7 @@ export interface ViewerProps {
   onStall?: (waiting: boolean) => void;
 }
 
-function stallHandlers(onStall?: (waiting: boolean) => void) {
+export function stallHandlers(onStall?: (waiting: boolean) => void) {
   if (!onStall) return {};
   const on = () => onStall(true);
   const off = () => onStall(false);
@@ -68,7 +69,7 @@ function mediaMember(element: HTMLMediaElement) {
   };
 }
 
-function useJoin(
+export function useJoin(
   ref: React.RefObject<HTMLMediaElement | null>,
   playback: Playback,
   onDuration?: (seconds: number) => void,
@@ -93,7 +94,7 @@ function useJoin(
   }, [ref, playback]);
 }
 
-function Unplayable({ file, url }: { file: TakeFile; url: string }) {
+export function Unplayable({ file, url }: { file: TakeFile; url: string }) {
   return (
     <div className="flex size-full flex-col items-center justify-center gap-2 p-4 text-center text-dim">
       <p>This browser cannot play {file.name}.</p>
@@ -102,6 +103,23 @@ function Unplayable({ file, url }: { file: TakeFile; url: string }) {
       </a>
     </div>
   );
+}
+
+/** A clip fills its box; drawn larger than its own size, it keeps its pixels sharp. Most clips
+ * are small game captures, and a smoothed pixel hides what the person must judge. */
+export function useClipPixels(ref: React.RefObject<HTMLVideoElement | null>): React.CSSProperties {
+  const box = useSize(ref);
+  const [own, setOwn] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const read = () => setOwn({ width: element.videoWidth, height: element.videoHeight });
+    read();
+    element.addEventListener("loadedmetadata", read);
+    return () => element.removeEventListener("loadedmetadata", read);
+  }, [ref]);
+  const blownUp = own.width > 0 && fitScale(box, { ...own, fill: true }) > 1;
+  return { objectFit: "contain", imageRendering: blownUp ? "pixelated" : undefined };
 }
 
 export function ClipViewer({
@@ -117,6 +135,7 @@ export function ClipViewer({
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   useJoin(ref, playback, onDuration);
+  const pixels = useClipPixels(ref);
   if (failed) return <Unplayable file={file} url={url} />;
   return (
     <video
@@ -131,7 +150,8 @@ export function ClipViewer({
         reportShape(event.currentTarget.videoWidth, event.currentTarget.videoHeight, onShape)
       }
       onClick={() => (playback.playing ? playback.pause() : playback.play())}
-      className="size-full object-scale-down"
+      className="size-full"
+      style={pixels}
     />
   );
 }

@@ -4,6 +4,8 @@
 export interface Size {
   width: number;
   height: number;
+  /** A clip: fitted, it fills the room, however small it is. */
+  fill?: boolean;
 }
 
 export interface Point {
@@ -34,14 +36,16 @@ function usable(size: Size) {
   return size.width > 0 && size.height > 0;
 }
 
-/** The scale that shows the whole picture; never above 100%, so a small one is not blown up. */
+/** The scale that shows the whole picture; never above 100%, so a small one is not blown up.
+ * A clip fills the room instead: a small one is blown up. */
 export function fitScale(room: Size, image: Size): number {
   if (!usable(room) || !usable(image)) return 1;
-  return Math.min(1, room.width / image.width, room.height / image.height);
+  const fit = Math.min(room.width / image.width, room.height / image.height);
+  return image.fill ? fit : Math.min(1, fit);
 }
 
 export function clampScale(scale: number, room: Size, image: Size): number {
-  return Math.min(MAX_SCALE, Math.max(fitScale(room, image), scale));
+  return Math.max(fitScale(room, image), Math.min(MAX_SCALE, scale));
 }
 
 function clampAxis(offset: number, room: number, drawn: number): number {
@@ -107,10 +111,10 @@ export function stepScale(scale: number, direction: 1 | -1, fit: number): number
   return all.findLast((level) => level < scale - EPSILON) ?? all[0]!;
 }
 
-/** A click: from fit to 100% (or 200% when 100% already fits), and from anything else back to fit. */
+/** A click: from fit to 100% (or the next step up when 100% already fits), and from anything else back to fit. */
 export function toggleScale(scale: number, fit: number): number {
   if (Math.abs(scale - fit) > EPSILON) return fit;
-  return fit < 1 - EPSILON ? 1 : 2;
+  return fit < 1 - EPSILON ? 1 : stepScale(fit, 1, fit);
 }
 
 export function pan(t: Transform, dx: number, dy: number, room: Size, image: Size): Transform {

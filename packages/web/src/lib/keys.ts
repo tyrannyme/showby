@@ -377,7 +377,7 @@ export function keySheet(context: SheetContext): SheetGroup[] {
         [press("-", "zoom"), press("+", "zoom")],
         view,
       ),
-      row([KEYS.actual], "picture at 1:1, in full size", [press("\\", "actual")], view),
+      row([KEYS.actual], "100% and back to fit, in full size", [press("\\", "actual")], view),
     ],
   });
   const move = context.mode === "review" ? "previous, next held ask" : "previous, next ask";

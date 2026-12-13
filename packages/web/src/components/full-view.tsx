@@ -40,6 +40,7 @@ import { client } from "@/lib/client";
 import { Key } from "./key";
 import type { StageState } from "./stage";
 import { FileTabs, FileView, fileTitle, TransportBar } from "./take";
+import { stallHandlers, Unplayable, useJoin } from "./viewers";
 
 type ViewAnswer = { k: string; label: string; act: () => void; quiet?: boolean };
 
@@ -286,11 +287,12 @@ function Room({
   const file = ask.files[index]!;
   const image = sizes[index];
   const picture = file.kind === "picture";
+  const zoomable = picture || file.kind === "clip";
   const several = ask.files.length > 1;
-  const t = picture && image && room.width > 0 ? toTransform(stage.view, room, image) : null;
+  const t = zoomable && image && room.width > 0 ? toTransform(stage.view, room, image) : null;
   const surround = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  const shownPicture = useRef<HTMLImageElement>(null);
+  const shownPicture = useRef<HTMLElement>(null);
   const opening = useRef<Animation[]>([]);
   const started = useRef(false);
   // A click on the zoom (or 100 %, or fit) moves in one short step; nothing else does.
@@ -394,7 +396,9 @@ function Room({
     if (lastInput() !== "keyboard") setStepping(true);
   };
   const centre = { x: room.width / 2, y: room.height / 2 };
-  const actual = !!t && Math.abs(t.scale - 1) < 1e-6;
+  // Where a click on the zoom goes: in from fit, and back to fit from anything else.
+  const fitted = !!t && !!image && isFit(t.scale, room, image);
+  const toggled = t && image ? toggleScale(t.scale, fitScale(room, image)) : 1;
 
   const act = (action: ViewAction) => {
     const { type } = action;
@@ -428,14 +432,15 @@ function Room({
     >
       <Dialog.Title className="sr-only">{fileTitle(ask, index)}, full size</Dialog.Title>
       <Dialog.Description className="sr-only">
-        {picture
+        {zoomable
           ? "Click or press plus to zoom, drag to pan, Escape to close."
           : "Escape to close."}
       </Dialog.Description>
       <div ref={surround} aria-hidden className="absolute inset-0 bg-stage" />
       <div ref={box} tabIndex={-1} className="relative min-h-0 flex-1 overflow-hidden outline-none">
         {ask.files.map((each, at) =>
-          each.kind === "picture" ? (
+          // Every picture stays loaded; only the clip shown plays, so it alone joins the take.
+          each.kind === "picture" || (each.kind === "clip" && at === index) ? (
             <ZoomPicture
               key={at}
               stage={stage}
@@ -476,13 +481,13 @@ function Room({
                   step();
                   act({ type: "actual" });
                 }}
-                aria-pressed={actual}
+                aria-pressed={!fitted}
                 className={cn(
                   "flex h-8 items-center gap-1.5 px-1",
-                  actual ? "text-foreground underline underline-offset-4" : "hover:text-foreground",
+                  fitted ? "hover:text-foreground" : "text-foreground underline underline-offset-4",
                 )}
               >
-                {actual ? "fit" : "100%"}
+                {fitted ? percent(toggled) : "fit"}
               </button>
             </span>
           )}
@@ -530,6 +535,7 @@ interface Gesture {
 }
 
 const DOUBLE_MS = 300;
+const NO_MEDIA = { current: null };
 const DOUBLE_PX = 30;
 
 function ZoomPicture({
@@ -550,14 +556,23 @@ function ZoomPicture({
   room: Size;
   image?: Size;
   onImage: (size: Size) => void;
-  imageRef?: React.RefObject<HTMLImageElement | null>;
+  imageRef?: React.RefObject<HTMLElement | null>;
   /** A click's zoom step is moving: the picture eases to its new zoom. */
   stepping: boolean;
   onStep: (on: boolean) => void;
   onSwipe?: (by: 1 | -1) => void;
 }) {
-  const { view, setView: onView, closeFull: onClose } = stage;
+  const { view, setView: onView, closeFull: onClose, transport } = stage;
+  const file = stage.ask.files[index]!;
+  const clip = file.kind === "clip";
   const url = client.fileUrl(stage.ask.id, index);
+  const own = useRef<HTMLElement>(null);
+  const media = imageRef ?? own;
+  // A clip is one of the take's players: it plays, seeks and stalls with the transport.
+  useJoin(clip ? (media as React.RefObject<HTMLMediaElement | null>) : NO_MEDIA, transport);
+  const self = useRef({});
+  useEffect(() => () => transport.stall(self.current, false), [transport]);
+  const [failed, setFailed] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<Gesture | null>(null);
@@ -606,8 +621,23 @@ function ZoomPicture({
   };
 
   const zoomed = !!t && !!image && !isFit(t.scale, room, image);
-  const crisp = !!t && t.scale >= 2;
+  // A clip is mostly a small game capture, so its pixels stay sharp as soon as it is blown up.
+  const crisp = !!t && t.scale >= (clip ? 1 : 2);
+  // Drawn at its own size and moved and scaled only by a transform, so
+  // the browser never shrinks it first and a zoom touches no layout.
+  const drawn = {
+    className: cn("absolute top-0 left-0 max-w-none origin-top-left", stepping && "zoom-step"),
+    style: {
+      width: image?.width,
+      height: image?.height,
+      visibility: t ? undefined : ("hidden" as const),
+      transform: t ? transformCss(t) : undefined,
+      // Crisp pixels once a step has landed, never while it moves.
+      imageRendering: crisp && !stepping ? ("pixelated" as const) : undefined,
+    },
+  };
 
+  if (failed) return <Unplayable file={file} url={url} />;
   return (
     <div
       ref={layer}
@@ -622,11 +652,11 @@ function ZoomPicture({
         // A press on the picture while it is still growing finishes the growing at
         // once, so a zoom or a drag starts from where it lands. A press beside it
         // (to close) leaves it be, so the picture goes back from where it is.
-        const growing = (imageRef?.current?.getAnimations() ?? []).filter(
+        const growing = (media.current?.getAnimations() ?? []).filter(
           (animation) => !(animation instanceof CSSTransition),
         );
         if (growing.length > 0) {
-          const box = imageRef!.current!.getBoundingClientRect();
+          const box = media.current!.getBoundingClientRect();
           const inside =
             event.clientX >= box.left &&
             event.clientX <= box.right &&
@@ -639,8 +669,8 @@ function ZoomPicture({
         if (pointers.current.size === 1) gesture.current = null;
         // Caught mid-step, a drag starts from where the picture is, not where it was going.
         let from = t;
-        if (stepping && imageRef?.current && image) {
-          const now = readMatrix(getComputedStyle(imageRef.current).transform);
+        if (stepping && media.current && image) {
+          const now = readMatrix(getComputedStyle(media.current).transform);
           if (now) {
             from = now;
             onView(toView(now, room, image));
@@ -706,30 +736,37 @@ function ZoomPicture({
         if (pointers.current.size === 0) gesture.current = null;
       }}
     >
-      <img
-        ref={imageRef}
-        src={url}
-        alt={shown ? fileTitle(stage.ask, index) : ""}
-        draggable={false}
-        decoding="async"
-        onLoad={(event) =>
-          onImage({
-            width: event.currentTarget.naturalWidth,
-            height: event.currentTarget.naturalHeight,
-          })
-        }
-        // Drawn at its own size and moved and scaled only by a transform, so
-        // the browser never shrinks it first and a zoom touches no layout.
-        className={cn("absolute top-0 left-0 max-w-none origin-top-left", stepping && "zoom-step")}
-        style={{
-          width: image?.width,
-          height: image?.height,
-          visibility: t ? undefined : "hidden",
-          transform: t ? transformCss(t) : undefined,
-          // Crisp pixels once a step has landed, never while it moves.
-          imageRendering: crisp && !stepping ? "pixelated" : undefined,
-        }}
-      />
+      {clip ? (
+        <video
+          ref={media as React.RefObject<HTMLVideoElement | null>}
+          src={url}
+          playsInline
+          preload="auto"
+          aria-label={fileTitle(stage.ask, index)}
+          {...stallHandlers((waiting) => transport.stall(self.current, waiting))}
+          onError={() => setFailed(true)}
+          onLoadedMetadata={(event) => {
+            const { videoWidth: width, videoHeight: height } = event.currentTarget;
+            if (width > 0 && height > 0) onImage({ width, height, fill: true });
+          }}
+          {...drawn}
+        />
+      ) : (
+        <img
+          ref={media as React.RefObject<HTMLImageElement | null>}
+          src={url}
+          alt={shown ? fileTitle(stage.ask, index) : ""}
+          draggable={false}
+          decoding="async"
+          onLoad={(event) =>
+            onImage({
+              width: event.currentTarget.naturalWidth,
+              height: event.currentTarget.naturalHeight,
+            })
+          }
+          {...drawn}
+        />
+      )}
     </div>
   );
 }
