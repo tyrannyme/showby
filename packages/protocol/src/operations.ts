@@ -95,6 +95,8 @@ export const OPERATIONS = {
 
   // The queue and answering
   queue: op("answer", None, QueueView),
+  /** The quick asks waiting, oldest first. */
+  quick: op("answer", None, z.object({ asks: z.array(Ask) })),
   answer: op("answer", z.object({ id: z.number().int(), verdict: VerdictInput }), Ask),
   seeFyis: op(
     "answer",

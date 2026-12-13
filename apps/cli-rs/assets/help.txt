@@ -1,4 +1,4 @@
-showby 0.4.10: one queue where agents show a person what they made and ask about it.
+showby 0.4.16: one queue where agents show a person what they made and ask about it.
 
 Usage: showby <command> [options]
 
@@ -63,7 +63,7 @@ Show the person files and ask one question about them.
 
 Usage:
   showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]
-             [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]
+             [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT] [--quick]
              [--wake COMMAND] [--wait] [--json]
 
 --project P      the project; see the end of showby --help for where it comes from otherwise
@@ -74,6 +74,11 @@ Usage:
 --label LABEL    a label per file, in order
 --choice LABEL   add a named choice not tied to a file (repeatable)
 --note TEXT      what the take is for
+--quick          a gut check, decided at a glance on the person's quick page: a question of
+                 at most 100 characters, no note, no file or one picture, or a clip or sound
+                 of at most 15 s (no pages), and two --choice in your own words, the first
+                 meaning yes (Yes and No when none). --thing, --after and --wake work as usual.
+                 A lane may have 100 unanswered quick asks, apart from its ordinary ones.
 --wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server
 --wait           then wait for the answer, like: showby wait --ask <id>
 Files are needed unless the ask names its choices: a decision in words, such as
@@ -249,7 +254,7 @@ Usage:
   showby settings [--json]
   showby settings set <key> <value>
 
-Keys: windowSeconds, laneLimit, notNowMinutes, and the prices
+Keys: windowSeconds, laneLimit, quickLimit, notNowMinutes, and the prices
 price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown, in seconds.
 Held lanes change with "showby hold" and "showby unhold"; themes with "showby theme use".
 

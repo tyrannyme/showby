@@ -22,6 +22,7 @@ import {
   Settings,
   Smartphone,
   X,
+  Zap,
 } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { useId, useLayoutEffect, useRef, useState } from "react";
@@ -660,7 +661,7 @@ export function useSnoozed(enabled = true) {
     queryKey: [...keys.asks, "snoozed"],
     enabled,
     queryFn: async () => {
-      const open = (await client.listAsks({ state: "open", limit: 200 })).asks;
+      const open = (await client.listAsks({ state: "open", kind: "ask", limit: 200 })).asks;
       const now = new Date().toISOString();
       return open
         .filter((ask) => ask.snoozedUntil !== undefined && ask.snoozedUntil > now)
@@ -752,6 +753,7 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
   const add = (href: string, icon: React.ReactNode, name: string, count?: number) =>
     places.push({ href, icon, name, on: on(href), count: count || undefined });
   if (answer) add("/", <ListVideo />, "Queue", view?.window.length);
+  if (answer) add("/quick", <Zap />, "Quick", view?.quick);
   if (review) add("/review", <Eye />, "Second look", view?.held ?? held.data?.length);
   if (watch) add("/fyi", <Megaphone />, "FYI", view?.fyi);
   if (watch) add("/record", <RotateCcwClock />, "Record");

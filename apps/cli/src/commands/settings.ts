@@ -81,6 +81,7 @@ function numbers(current: Settings): Record<string, number> {
   const out: Record<string, number> = {
     windowSeconds: current.windowSeconds,
     laneLimit: current.laneLimit,
+    quickLimit: current.quickLimit,
     notNowMinutes: current.notNowMinutes,
   };
   for (const [key, value] of Object.entries(current.price)) out[`price.${key}`] = value;
@@ -129,8 +130,8 @@ export async function settings(argv: string[], ctx: Context): Promise<number> {
     ? Settings.shape.price.shape[sub as keyof Settings["price"]]
     : Settings.shape[top];
   if (raw.trim() === "" || !schema.safeParse(value).success) {
-    const whole = key === "laneLimit" ? "a whole number" : "a number";
-    const least = key === "laneLimit" || key === "windowSeconds" || key === "notNowMinutes";
+    const whole = key.endsWith("Limit") ? "a whole number" : "a number";
+    const least = key.endsWith("Limit") || key === "windowSeconds" || key === "notNowMinutes";
     throw new Exit(
       EXIT.error,
       `${key} takes ${whole} ${least ? "above 0" : "of 0 or more"}; got "${raw}".`,

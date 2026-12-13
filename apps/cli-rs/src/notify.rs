@@ -168,6 +168,7 @@ fn log_line(entry: &Value) -> String {
     let kind = match text(&entry["kind"]) {
         "queue" => "asks waiting",
         "held" => "held asks",
+        "quick" => "quick asks",
         _ => "test",
     };
     let device = &entry["device"];

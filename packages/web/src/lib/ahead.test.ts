@@ -37,6 +37,7 @@ function view(ids: number[]): QueueView {
     paused: 0,
     held: 0,
     fyi: 0,
+    quick: 0,
     focus: null,
   };
 }

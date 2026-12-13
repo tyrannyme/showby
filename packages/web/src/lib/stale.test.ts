@@ -29,6 +29,7 @@ test("one batch refreshes each list and detail once and still defers hidden view
   expect(keysRead).toEqual([
     keys.queue,
     keys.held,
+    keys.quick,
     keys.asks,
     keys.projects,
     keys.pushLog,

@@ -74,6 +74,14 @@ Change one only on purpose, together with this page and the tests that hold it.
 - `queue` counts the unseen fyis (`fyi`), and `listAsks { kind }` lists only fyis or only asks. The page's FYI list shows unseen and seen fyis newest first and marks them seen up to the newest it shows, while it is visible. It can show only one project (`/fyi?project=P`) or one lane (`&lane=L`, picked by a run's name), and then marks only those seen.
 - The command line refuses a line over 280 characters before sending. A Showby from before fyis would take one as an ask, so the command line withdraws it at once and says the server needs updating.
 
+### Quick asks
+
+- A quick ask is an ask of kind `quick`: a gut check the person decides at a glance. `ask { kind: "quick" }` makes one; `showby ask --quick` is the command line's way. An old server refuses the kind, so it never becomes an ordinary ask by mistake.
+- It has a question of at most 100 characters, no note, no file or one picture, or one clip or sound of at most 15 s whose length is known, and exactly two choices of at most 24 characters with no file, or none, which the core makes Yes and No (`QUICK` in `packages/protocol`). Anything else is refused with `invalid` and the way out: ask without `--quick`.
+- A lane may have `quickLimit` unanswered quick asks (100). They and ordinary asks never count against each other's limit and never replace each other.
+- It is held, snoozed, paused, released, returned, withdrawn and answered like any ask, and its answer writes a letter like any other. It has a price but no window: `quick` (`answer` scope) lists the quick asks that are candidates, oldest first, with no price limit, and `queue` counts them (`quick`). They are never in the queue's window.
+- The page's quick page shows them one card at a time. Right, `→`, is the first choice; left, `←`, the second; up, `↓` or `Backspace`, not now, for `notNowMinutes`. Each answer waits 4 s on the page, where `Z` or Undo takes the newest back, before it is sent; leaving the page sends what is waiting. So an answer taken back never reaches the record or the agent, and one sent stands, as in the queue.
+
 ### The queue
 
 - Each file has a price: a clip's or sound's length plus the extra, a picture's and a page's flat price, a plugin kind's declared price, and `price.unknown` when a length is not known. A length over a week counts as not known: only a corrupt header claims one. An ask's price is the sum of its files'.
@@ -128,6 +136,7 @@ Change one only on purpose, together with this page and the tests that hold it.
   - **Queue** (to `answer` devices): when an ask is in the window that was not there at the last notification, one message for the whole window, such as "3 asks are waiting", tag `showby-queue`, opening `/`. Pause and focus decide the window, so notifications follow them with no rule of their own: a paused or unfocused project's asks notify no one, and resuming brings them in as new.
   - When every ask in the message belongs to one project other than `default`, the title names it, such as "game: 3 asks are waiting". The held message does the same, and its body names the ask's `<project>/<lane>`.
   - When every ask in a message belongs to one project that has an icon, the payload's `icon` is that icon's address.
+  - **Quick** (to `answer` devices): as the queue, for the quick asks, such as "5 quick asks are waiting", tag `showby-quick`, opening `/quick`.
   - **Held** (to `review` devices): when an ask is held that was not before, tag `showby-held`, opening `/review`. None while `notify.held` is false, for when an agent does the reviewing and the person should hear only about asks that reach them; the log records each as off.
   - No more than one of each kind per `notify.minGapMinutes`. What arrives during the gap is sent when it ends, unless it has left the window by then.
   - None while the person is looking, which means a person is actually at a page, not that one is open. A device counts only while its page is visible, its window has focus, and the person used it (a pointer move, a key, a touch, a scroll or a click) within the last two minutes. While all three hold, the page sends `{"type":"here","idle":<ms since its last input>}` on the live socket it already holds, at once and then every 30 seconds; when they stop holding it sends `{"type":"away","idle":<ms since its last input>}` once and then nothing, so an idle page never wakes the server (`PRESENCE` in `packages/protocol`). The host keeps each socket's last beat in memory (on Cloudflare, in the hibernating socket's attachment) and forgets it 75 seconds after that beat, two minutes after the input it reported, on "away", or when the socket closes. A socket that sends no beats is not looking, and only a browser's socket (one that sent `Origin`, which the waker's never does) counts at all. The live socket itself stays open whether the page is shown or hidden, so a page nobody is at still updates and a background tab's badge stays true; it closes only on `pagehide` or `freeze`, and the page opens it again and refetches on `pageshow`, `resume` or being shown. A hidden page sends no beats, so it never counts as looking, and on Cloudflare its socket sits hibernating at no cost until a change is broadcast.
@@ -136,7 +145,7 @@ Change one only on purpose, together with this page and the tests that hold it.
   - An ask that leaves (answered, snoozed, released) is forgotten, so it notifies again if it comes back, as from "not now".
   - None while `notify.enabled` is false.
   - The open page shows the same count (`badgeCount`) on the app icon (`setAppBadge`) and on its browser tab: the title reads "(3) Showby", and the icon gets a red dot with a dark ring in its top right corner. A tab icon is drawn at 16 CSS pixels whatever sizes are offered, and a browser picks one of the icon links when they change at run time, so a digit there would be unreadable: the dot says something waits, the title says how many. Signed out, closed, offline or not yet known, the tab shows the plain icon and title, never a stale count. A hidden page refetches only these counts on each change (`keys.badge`); everything else is marked stale and refetched when it is shown, so a background tab loads no asks or media (`lib/tab-badge.ts`, `lib/stale.ts`).
-  - Each message carries the number for the app icon's badge, counted as the open page counts it (`badgeCount`): the window plus the asks waiting behind it for a device that answers, the held asks for one that only reviews.
+  - Each message carries the number for the app icon's badge, counted as the open page counts it (`badgeCount`): the window, the asks waiting behind it and the quick asks for a device that answers, the held asks for one that only reviews.
 - Deciding and sending are two steps. The decision is made inside the request that made the change, synchronously, after the core's transaction: it records in the core that a message is owed (or why none is) and tells the host. Nothing is sent from work left running after the response, because a host may drop it.
 - Sending happens only from `tick()`. The server answers `tick()` and `nextTick()`: a message owed (often now), a retry, the end of a gap with something waiting, or the next `snoozedUntil`. The local host runs a timer to it; the Cloudflare host sets the Durable Object's alarm inside the request, so the response waits for that alarm to be stored, and the alarm runs `tick()` and sets itself again from `nextTick()`. There is one alarm for every reason, always worked out from the stored state, so a snooze cannot push back a retry or lose one.
 - A message is never stale. Each try looks at the queue again when it goes: if every ask it was about has left, nothing is sent; otherwise it describes the window as it is then, with the badge count and the project icon as they are then. If the person is looking by then, it is dropped as seen.
@@ -159,7 +168,7 @@ Change one only on purpose, together with this page and the tests that hold it.
 ```
 showby serve [--port 4747] [--host 127.0.0.1] [--remote] [--data DIR]
 showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]
-           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]
+           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT] [--quick]
            [--wake COMMAND] [--wait] [--json]
 showby fyi "<line>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID] [--label LABEL]... [--json]
                                                 tell the person something in one line, with nothing to answer
@@ -185,7 +194,7 @@ showby focus <project> | focus --off
 showby hold <project>/<lane pattern>            hold new asks from matching lanes
 showby unhold <project>/<lane pattern>
 showby settings [--json]                        print every setting
-showby settings set <key> <value>               windowSeconds, laneLimit, notNowMinutes,
+showby settings set <key> <value>               windowSeconds, laneLimit, quickLimit, notNowMinutes,
                                                 price.clipExtra, price.soundExtra,
                                                 price.picture, price.page, price.unknown
 showby notify [--json]                          notification settings and devices
@@ -265,7 +274,7 @@ One transport per ask plays every file with a clock in step: the transport bar a
 
 Motion is there to confirm a press, show where something came from, and keep a change from jarring. It is never decoration on the take.
 
-- **The take never moves.** The next take, flipping files, holding to compare, the playhead and the frames change at once: a crossfade would blend two takes, and telling them apart is the judgement.
+- **The take never moves.** The next take, flipping files, holding to compare, the playhead and the frames change at once: a crossfade would blend two takes, and telling them apart is the judgement. The one exception is the quick page, where a finger drags the card and lets it fly off (`--motion-slow`) or spring back; its keys still change the card at once.
 - **The keyboard path is instant.** Choice keys, moving along the window, `-`, `?`, Enter and Esc are pressed hundreds of times a day, so what they open, close or bring is there at once. Many changes move only when a pointer or a finger made them. One mechanism decides it: `lib/motion.ts` notes the last input (a key, a pointer, a touch; a click no pointer made, as from a screen reader or a switch, counts as a key) and `useChangedBy` reads it at the moment of a change. Whatever the keyboard opens carries `data-instant`.
 - **The answers hold still.** Opening or leaving the line on the desk moves no answer: the keys for the line take the place of "? all keys" at the foot of the column, at the same height.
 - **Nothing loops while a take is on screen.** No spinner, pulse, rolling number or zoom inertia. Waiting words appear only after 300 ms, and a stalled clip says "buffering" in words.

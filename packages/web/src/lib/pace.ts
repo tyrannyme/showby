@@ -3,7 +3,7 @@
 import { NOT_NOW_MAX_MINUTES, Settings, type SettingsChange } from "@showby/protocol";
 
 type Price = keyof Settings["price"];
-export type PaceKey = "windowSeconds" | "laneLimit" | "notNowMinutes" | Price;
+export type PaceKey = "windowSeconds" | "laneLimit" | "quickLimit" | "notNowMinutes" | Price;
 
 export interface PaceEdits {
   /** The text typed into each number field the person touched. */
@@ -25,7 +25,8 @@ export function readPace(key: PaceKey, text: string): number | { problem: string
   const schema = isPrice(key) ? Settings.shape.price.shape[key] : Settings.shape[key];
   const value = Number(text);
   if (text.trim() !== "" && schema.safeParse(value).success) return value;
-  if (key === "laneLimit") return { problem: "Needs a whole number above 0." };
+  if (key === "laneLimit" || key === "quickLimit")
+    return { problem: "Needs a whole number above 0." };
   if (key === "notNowMinutes") {
     return { problem: `Needs a number above 0, at most ${NOT_NOW_MAX_MINUTES}.` };
   }

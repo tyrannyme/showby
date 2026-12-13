@@ -123,6 +123,19 @@ ask 2 is open, in front of the person now
 
 `--note` says what the take is for. A clip's length is read from the file, so a 4-second clip costs 9 s.
 
+### Quick asks
+
+For a gut check the person can give at a glance, add `--quick`. It skips the queue and goes to the quick page, where you go through cards one at a time: drag right or press `→` for the first answer, left or `←` for the second, up or `↓` for not now, and `Z` to take back an answer in the 4 s before it is sent.
+
+```console
+$ showby ask "Is the icon readable at 16 px?" icon-16.png --quick --thing icon-16
+quick ask 7 is open, on the person's quick page
+  lane: my-game/main
+  choices: "Yes", "No"
+```
+
+A quick ask has a question of at most 100 characters, no note, no file or one picture, or one clip or sound of at most 15 s, and two `--choice` in your own words, the first meaning yes (Yes and No when you give none). Each lane may have 100 unanswered quick asks, apart from its ordinary ones (`showby settings set quickLimit N`).
+
 ### Name the thing
 
 `--thing` names what the ask is about. Ask again about the same thing and the new ask replaces the unanswered one, so a redo never stacks up in front of you. The old ask stays in the record as superseded.

@@ -210,7 +210,10 @@ fn question<'a>(cmd: &str, args: &'a Args) -> Result<&'a str> {
             }
             Ok(q.trim())
         }
-        _ if q.trim().is_empty() || (!files && !args.has("choice")) => Err(Exit::error(
+        _ if args.has("quick") && args.has("options") => Err(Exit::error(
+            "A quick ask shows one file at most, so it has no --options. Give its two answers with --choice, or none for Yes and No.",
+        )),
+        _ if q.trim().is_empty() || (!files && !args.has("choice") && !args.has("quick")) => Err(Exit::error(
             r#"showby ask needs a question and at least one file, such as: showby ask "Which logo?" a.png b.png
 A decision in words needs no file when it names its choices: showby ask "Ship it today?" --choice Yes --choice No
 To tell the person something with nothing to answer, send an fyi: showby fyi "<line>""#,
@@ -253,7 +256,8 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
         }
     }
     choices.extend(args.all("choice").iter().map(|s| json!({"label":s})));
-    if cmd == "ask" {
+    let quick = cmd == "ask" && args.has("quick");
+    if cmd == "ask" && !quick {
         let length = q.trim().encode_utf16().count();
         if length > 140 {
             eprintln!(
@@ -280,7 +284,13 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
         }
         files.push(file);
     }
-    input["kind"] = json!(if fyi { "fyi" } else { "ask" });
+    input["kind"] = json!(if fyi {
+        "fyi"
+    } else if quick {
+        "quick"
+    } else {
+        "ask"
+    });
     input["question"] = json!(q);
     input["files"] = Value::Array(files);
     if sample {
@@ -300,7 +310,17 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     if !choices.is_empty() {
         input["choices"] = Value::Array(choices);
     }
-    let mut result = client.post("ask", input)?;
+    let mut result = client.post("ask", input).map_err(|e| {
+        // A Showby from before quick asks refuses the kind it does not know.
+        if quick && e.kind == "invalid" && e.message.contains("kind") {
+            Exit::refused(format!(
+                "The Showby at {} is too old to take a quick ask. Update it, or ask without --quick.",
+                client.url
+            ))
+        } else {
+            e
+        }
+    })?;
     let created = &result["ask"];
     let id = created["id"]
         .as_i64()

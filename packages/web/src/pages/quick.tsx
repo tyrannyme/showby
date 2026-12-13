@@ -1,0 +1,377 @@
+// The quick page: gut checks one card at a time. Right picks the first answer, left the second,
+// up is not now. Each answer waits HOLD_MS on the page, so Z takes it back before anyone sees it.
+import { type Ask, createClient, type VerdictInput } from "@showby/protocol";
+import { useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
+import { useEffect, useRef, useState } from "react";
+import { Meta, PlainTop } from "@/components/deck";
+import { Key } from "@/components/key";
+import { useKeys } from "@/components/stage";
+import { Waiting } from "@/components/waiting";
+import { client } from "@/lib/client";
+import { describe, keys, queryClient } from "@/lib/data";
+import { motionMs, reducedMotion } from "@/lib/motion";
+import { answerFor, HOLD_MS, type Way, wayOf } from "@/lib/quick";
+
+interface Held {
+  ask: Ask;
+  verdict: VerdictInput;
+  label: string;
+  at: number;
+}
+
+// Answers still held when the page goes away are sent with keepalive, so leaving does not drop them.
+const leaving = createClient({
+  baseUrl: "",
+  fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
+    globalThis.fetch(input, { ...init, keepalive: true })) as typeof fetch,
+});
+
+export function QuickPage() {
+  const list = useQuery({
+    queryKey: keys.quick,
+    queryFn: async () => (await client.quick()).asks,
+  });
+  const [held, setHeld] = useState<Held[]>([]);
+  // Sent, but the list may not have caught up yet.
+  const [sent, setSent] = useState<number[]>([]);
+  const [problem, setProblem] = useState<string>();
+  const heldNow = useRef(held);
+  heldNow.current = held;
+
+  const gone = new Set([...held.map((h) => h.ask.id), ...sent]);
+  const stack = (list.data ?? []).filter((ask) => !gone.has(ask.id));
+  const [top, next] = stack;
+
+  function send(answers: Held[], via = client) {
+    for (const { ask, verdict } of answers) {
+      setSent((ids) => [...ids, ask.id]);
+      via.answer({ id: ask.id, verdict }).then(
+        () => void queryClient.invalidateQueries({ queryKey: keys.quick }),
+        (error: unknown) => {
+          setSent((ids) => ids.filter((id) => id !== ask.id));
+          setProblem(`#${ask.id} was not answered: ${describe(error).message}`);
+          void queryClient.invalidateQueries({ queryKey: keys.quick });
+        },
+      );
+    }
+  }
+
+  // Send each answer once it has waited its time.
+  useEffect(() => {
+    const first = held[0];
+    if (!first) return;
+    const timer = setTimeout(
+      () => {
+        const now = Date.now();
+        const due = heldNow.current.filter((h) => now - h.at >= HOLD_MS);
+        setHeld((all) => all.filter((h) => !due.includes(h)));
+        send(due);
+      },
+      Math.max(0, first.at + HOLD_MS - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [held]);
+
+  useEffect(() => {
+    const flush = () => {
+      send(heldNow.current, leaving);
+      setHeld([]);
+    };
+    addEventListener("pagehide", flush);
+    return () => {
+      removeEventListener("pagehide", flush);
+      // Moving to another place in Showby sends them too.
+      flush();
+    };
+  }, []);
+
+  function answer(way: Way) {
+    if (!top) return;
+    setProblem(undefined);
+    // A key pressed while a flung card is still flying answers it once.
+    setHeld((all) =>
+      all.some((h) => h.ask.id === top.id)
+        ? all
+        : [...all, { ask: top, ...answerFor(top, way), at: Date.now() }],
+    );
+  }
+
+  function undo() {
+    setHeld((all) => all.slice(0, -1));
+  }
+
+  useKeys((event, inText) => {
+    if (inText || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+    const way = (
+      { ArrowRight: "right", ArrowLeft: "left", ArrowDown: "up", Backspace: "up" } as const
+    )[event.key as "ArrowRight"];
+    if (way) {
+      event.preventDefault();
+      answer(way);
+    } else if (event.key === "z" || event.key === "Z") {
+      event.preventDefault();
+      undo();
+    }
+  });
+
+  const last = held.at(-1);
+  return (
+    <>
+      <PlainTop title="Quick" right={stack.length > 0 ? `${stack.length} left` : undefined} />
+      <div className="flex min-h-0 flex-1 flex-col bg-background">
+        <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col px-3 pt-3">
+          <div className="relative min-h-0 flex-1">
+            {list.isPending ? (
+              <Waiting className="p-4 text-dim">Loading the quick asks…</Waiting>
+            ) : list.isError ? (
+              <p className="p-4 text-dim">{describe(list.error).message}</p>
+            ) : top ? (
+              <>
+                {next && <Card key={next.id} ask={next} behind />}
+                <Card key={top.id} ask={top} onWay={answer} />
+              </>
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
+                <p className="text-lg font-medium">Nothing quick waits.</p>
+                <p className="text-sm text-dim">
+                  Agents send gut checks here with showby ask --quick.
+                </p>
+              </div>
+            )}
+          </div>
+          <div className="flex min-h-11 items-center gap-2.5 py-1.5 text-sm" aria-live="polite">
+            {last ? (
+              <>
+                <span className="font-mono">
+                  {last.label} · #{last.ask.id}
+                </span>
+                {held.length > 1 && (
+                  <span className="font-mono text-xs text-dim">+{held.length - 1} waiting</span>
+                )}
+                <button
+                  type="button"
+                  onClick={undo}
+                  className="ml-auto flex h-9 items-center gap-2 rounded-md bg-raised px-3"
+                >
+                  Undo <Key next>Z</Key>
+                </button>
+              </>
+            ) : (
+              problem && <span className="text-danger">{problem}</span>
+            )}
+          </div>
+        </div>
+        <div className="border-t border-line bg-surface pb-[var(--deck-bottom)]">
+          <div
+            className={cn(
+              "mx-auto grid w-full max-w-xl grid-cols-[1fr_auto_1fr] gap-2 px-3 py-3",
+              !top && "invisible",
+            )}
+          >
+            <Answer onClick={() => answer("left")} label={top?.choices[1]?.label} keyCap="←" />
+            <button
+              type="button"
+              onClick={() => answer("up")}
+              className="flex h-[52px] items-center gap-2 rounded-lg border border-line bg-raised px-3.5 text-sm text-dim"
+            >
+              Not now <Key>↓</Key>
+            </button>
+            <Answer
+              onClick={() => answer("right")}
+              label={top?.choices[0]?.label}
+              keyCap="→"
+              right
+            />
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Answer({
+  onClick,
+  label,
+  keyCap,
+  right,
+}: {
+  onClick: () => void;
+  label?: string;
+  keyCap: string;
+  right?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex h-[52px] min-w-0 items-center justify-center gap-2 rounded-lg border border-line bg-raised px-3 text-base font-medium",
+        right && "flex-row-reverse",
+      )}
+    >
+      <Key next>{keyCap}</Key>
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
+/** One card. A finger drags it; let go past a quarter of the way and it goes. Keys never move it. */
+function Card({ ask, behind, onWay }: { ask: Ask; behind?: boolean; onWay?: (way: Way) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; t: number; vx: number; vy: number } | null>(null);
+  const start = useRef({ x: 0, y: 0 });
+
+  function place(dx: number, dy: number, moving: boolean) {
+    const card = ref.current;
+    if (!card) return;
+    card.style.transition = moving ? "none" : "";
+    card.style.transform = dx || dy ? `translate(${dx}px, ${dy}px) rotate(${dx / 20}deg)` : "";
+    for (const stamp of card.querySelectorAll<HTMLElement>("[data-way]")) {
+      const way = stamp.dataset.way;
+      const share = way === "right" ? dx : way === "left" ? -dx : Math.abs(dx) < 60 ? -dy : 0;
+      stamp.style.opacity = String(Math.max(0, Math.min(1, share / 100)));
+    }
+  }
+
+  function letGo(event: React.PointerEvent) {
+    const card = ref.current;
+    const moved = drag.current;
+    drag.current = null;
+    if (!card || !moved) return;
+    const dx = event.clientX - start.current.x;
+    const dy = event.clientY - start.current.y;
+    const way = wayOf({ dx, dy, vx: moved.vx, vy: moved.vy }, card.getBoundingClientRect());
+    if (!way || !onWay) return place(0, 0, false);
+    if (reducedMotion()) return onWay(way);
+    const x = way === "right" ? innerWidth : way === "left" ? -innerWidth : dx;
+    const y = way === "up" ? -innerHeight : dy;
+    card.style.transition = `transform ${motionMs("slow")}ms var(--ease-out), opacity ${motionMs("slow")}ms`;
+    card.style.transform = `translate(${x}px, ${y}px) rotate(${x / 20}deg)`;
+    card.style.opacity = "0";
+    setTimeout(() => onWay(way), motionMs("slow"));
+  }
+
+  const file = ask.files[0];
+  return (
+    <div
+      ref={ref}
+      aria-hidden={behind || undefined}
+      className={cn(
+        "absolute inset-0 flex touch-none flex-col overflow-hidden rounded-lg border border-line bg-surface select-none",
+        behind && "pointer-events-none translate-y-2.5 scale-95 opacity-60",
+        !behind && "transition-transform duration-(--motion-base) ease-(--ease-out)",
+      )}
+      onPointerDown={(event) => {
+        if (behind || event.button !== 0) return;
+        // A click on the clip's or sound's own controls is not a drag.
+        if ((event.target as HTMLElement).closest("audio")) return;
+        start.current = { x: event.clientX, y: event.clientY };
+        drag.current = { x: event.clientX, y: event.clientY, t: event.timeStamp, vx: 0, vy: 0 };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        const last = drag.current;
+        if (!last) return;
+        const dt = Math.max(1, event.timeStamp - last.t);
+        drag.current = {
+          x: event.clientX,
+          y: event.clientY,
+          t: event.timeStamp,
+          vx: (event.clientX - last.x) / dt,
+          vy: (event.clientY - last.y) / dt,
+        };
+        place(event.clientX - start.current.x, event.clientY - start.current.y, true);
+      }}
+      onPointerUp={letGo}
+      onPointerCancel={() => {
+        drag.current = null;
+        place(0, 0, false);
+      }}
+    >
+      <div className="relative min-h-0 flex-1 bg-stage">
+        {file ? (
+          <Media ask={ask} still={behind} />
+        ) : (
+          <h1 className="flex size-full items-center justify-center p-6 text-center text-2xl font-medium">
+            {ask.question}
+          </h1>
+        )}
+      </div>
+      <div className="flex shrink-0 flex-col gap-1 px-4 pt-3 pb-3.5">
+        {file && (
+          <h1 className="text-[19px] leading-[1.3] font-medium break-words">{ask.question}</h1>
+        )}
+        <Meta ask={ask} />
+      </div>
+      {!behind && (
+        <>
+          <Stamp way="right" label={ask.choices[0]?.label} />
+          <Stamp way="left" label={ask.choices[1]?.label} />
+          <Stamp way="up" label="Not now" />
+        </>
+      )}
+    </div>
+  );
+}
+
+function Stamp({ way, label }: { way: Way; label?: string }) {
+  return (
+    <span
+      aria-hidden
+      data-way={way}
+      className={cn(
+        "pointer-events-none absolute rounded-md border-[3px] bg-stage/80 px-2.5 py-1 text-2xl font-bold tracking-wide uppercase opacity-0",
+        way === "right" && "top-5 left-5 -rotate-12 border-ok text-ok",
+        way === "left" && "top-5 right-5 rotate-12 border-danger text-danger",
+        way === "up" && "bottom-28 left-1/2 -translate-x-1/2 border-dim text-lg text-dim",
+      )}
+    >
+      {label}
+    </span>
+  );
+}
+
+/** The one file, as large as fits. A clip or sound loops; the card behind stays still. */
+function Media({ ask, still }: { ask: Ask; still?: boolean }) {
+  const file = ask.files[0]!;
+  const url = client.fileUrl(ask.id, 0);
+  const media = useRef<HTMLMediaElement>(null);
+  useEffect(() => {
+    const element = media.current;
+    if (!element || still) return;
+    // Sound is allowed once the person has pressed or touched the page; until then, play muted.
+    element.play().catch(() => {
+      element.muted = true;
+      void element.play().catch(() => {});
+    });
+  }, [still, url]);
+  if (file.kind === "clip") {
+    return (
+      <video
+        ref={media as React.RefObject<HTMLVideoElement>}
+        src={url}
+        loop
+        playsInline
+        preload={still ? "metadata" : "auto"}
+        onClick={(event) => (event.currentTarget.muted = false)}
+        className="size-full object-contain"
+      />
+    );
+  }
+  if (file.kind === "sound") {
+    return (
+      <div className="flex size-full items-center justify-center p-6">
+        <audio ref={media} src={url} loop controls preload={still ? "none" : "auto"} />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={url}
+      alt={file.label ?? file.name}
+      draggable={false}
+      className="size-full object-contain"
+    />
+  );
+}

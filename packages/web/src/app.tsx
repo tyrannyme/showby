@@ -22,6 +22,7 @@ import { useTheme } from "@/lib/use-theme";
 import { QueuePage } from "@/pages/queue";
 
 const FyiPage = lazyView(async () => ({ default: (await import("@/pages/fyi")).FyiPage }));
+const QuickPage = lazyView(async () => ({ default: (await import("@/pages/quick")).QuickPage }));
 const ReviewPage = lazyView(async () => ({ default: (await import("@/pages/review")).ReviewPage }));
 const RecordPage = lazyView(async () => ({ default: (await import("@/pages/record")).RecordPage }));
 const RecordAskPage = lazyView(async () => ({
@@ -191,6 +192,7 @@ function AppBadge({ me }: { me: Me }) {
         window: view.window.length,
         waiting: view.waiting.count,
         held: 0,
+        quick: view.quick,
       });
     },
   });
@@ -204,6 +206,7 @@ function AppBadge({ me }: { me: Me }) {
       window: queue.data?.window.length ?? 0,
       waiting: queue.data?.waiting.count ?? 0,
       held: held.data?.length ?? 0,
+      quick: queue.data?.quick ?? 0,
     });
   }
   const online = useOnline();
@@ -235,6 +238,7 @@ function Signed({ me }: { me: Me }) {
     <LoadBoundary key={path}>
       <Switch>
         {answer && <Route path="/" component={QueuePage} />}
+        {answer && <Route path="/quick" component={QuickPage} />}
         {review && <Route path="/review" component={ReviewPage} />}
         {watch && <Route path="/fyi" component={FyiPage} />}
         {watch && <Route path="/record" component={RecordPage} />}

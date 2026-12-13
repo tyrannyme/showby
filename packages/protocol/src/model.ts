@@ -59,11 +59,19 @@ export type AskState = z.infer<typeof AskState>;
 export const Place = z.enum(["window", "queued", "snoozed", "paused"]);
 export type Place = z.infer<typeof Place>;
 
-export const AskKind = z.enum(["ask", "fyi"]);
+export const AskKind = z.enum(["ask", "fyi", "quick"]);
 export type AskKind = z.infer<typeof AskKind>;
 
 export const FYI_MAX_CHARS = 280;
 export const FYI_MAX_FILES = 8;
+
+/** A quick ask is decided in a second or two: a short question, at most one short file, two answers. */
+export const QUICK = {
+  maxChars: 100,
+  maxSeconds: 15,
+  maxChoiceChars: 24,
+  choices: ["Yes", "No"],
+} as const;
 
 export const NOT_NOW_MAX_MINUTES = 365 * 24 * 60;
 
@@ -223,6 +231,8 @@ export const Settings = z.object({
   /** Seconds of price in front of the person at once. */
   windowSeconds: z.number().positive(),
   laneLimit: z.number().int().positive(),
+  /** Unanswered quick asks one lane may have; they do not count against laneLimit. */
+  quickLimit: z.number().int().positive(),
   price: z.object({
     clipExtra: z.number().nonnegative(),
     soundExtra: z.number().nonnegative(),
@@ -262,6 +272,8 @@ export const QueueView = z.object({
   paused: z.number().int(),
   held: z.number().int(),
   fyi: z.number().int(),
+  /** Quick asks waiting on the quick page. */
+  quick: z.number().int(),
   focus: z.string().nullable(),
 });
 export type QueueView = z.infer<typeof QueueView>;
@@ -437,7 +449,7 @@ export type Looker = z.infer<typeof Looker>;
 export const PushLogEntry = z.object({
   id: z.number().int(),
   at: z.string(),
-  kind: z.enum(["queue", "held", "test"]),
+  kind: z.enum(["queue", "held", "quick", "test"]),
   outcome: z.enum(["sent", "failed", "looking", "gap", "nothing", "no_devices", "off"]),
   device: z.object({ id: z.number().int(), label: z.string() }).optional(),
   viewer: z.string().optional(),
@@ -452,7 +464,7 @@ export const PushLogEntry = z.object({
 export type PushLogEntry = z.infer<typeof PushLogEntry>;
 
 export const PushPayload = z.object({
-  kind: z.enum(["queue", "held", "test"]),
+  kind: z.enum(["queue", "held", "quick", "test"]),
   title: z.string(),
   body: z.string(),
   url: z.string(),

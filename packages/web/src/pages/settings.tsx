@@ -143,6 +143,7 @@ export function SettingsPage({ part }: { part?: string }) {
 const NUMBERS: [label: string, note: string, key: PaceKey][] = [
   ["Window", "seconds of price in front of you at once", "windowSeconds"],
   ["Per lane", "unanswered asks one lane may have at once", "laneLimit"],
+  ["Quick per lane", "unanswered quick asks one lane may have at once", "quickLimit"],
   ["Not now", "minutes of the first time Not now offers", "notNowMinutes"],
   ["Clip extra", "seconds added to a clip's length", "clipExtra"],
   ["Sound extra", "seconds added to a sound's length", "soundExtra"],

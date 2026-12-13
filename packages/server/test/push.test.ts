@@ -228,6 +228,23 @@ describe("the operations", () => {
 });
 
 describe("when to send", () => {
+  test("quick asks send their own message, opening the quick page, and count on the badge", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    await r.person.ask({ lane: "one", kind: "quick", question: "Ship it?", files: [] });
+    await r.settle();
+    expect(r.service.to(endpoint).map((m) => m.payload)).toEqual([
+      expect.objectContaining({
+        kind: "quick",
+        title: "A quick ask is waiting",
+        body: "Ship it?",
+        url: "/quick",
+        tag: "showby-quick",
+        waiting: 1,
+      }),
+    ]);
+  });
+
   test("a burst sends one message and the rest when the gap ends; an ask that left is not announced, and one that comes back notifies again", async () => {
     {
       // a burst of five asks sends one message, and the rest go together when the gap ends

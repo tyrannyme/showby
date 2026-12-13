@@ -1,8 +1,9 @@
 use crate::{Args, Exit, Result, Value, api::Client, args::numeric, json, list, output, text};
 
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 9] = [
     "windowSeconds",
     "laneLimit",
+    "quickLimit",
     "notNowMinutes",
     "price.clipExtra",
     "price.soundExtra",
@@ -135,11 +136,11 @@ pub fn run(cmd: &str, args: &Args) -> Result {
             !raw.trim().is_empty()
                 && n >= 0.
                 && (price.is_some() || n > 0.)
-                && (key != "laneLimit" || (n.fract() == 0. && n <= 9_007_199_254_740_991.))
+                && (!key.ends_with("Limit") || (n.fract() == 0. && n <= 9_007_199_254_740_991.))
                 && (key != "notNowMinutes" || n <= 525600.)
         })
         .ok_or_else(|| {
-            let kind = if key == "laneLimit" {
+            let kind = if key.ends_with("Limit") {
                 "a whole number"
             } else {
                 "a number"

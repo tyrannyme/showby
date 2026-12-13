@@ -6,6 +6,7 @@ import {
   type FileInput,
   FYI_MAX_CHARS,
   type ShowbyClient,
+  ShowbyError,
 } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
@@ -114,7 +115,7 @@ export function checkFiles(cwd: string, names: string[]): string[] {
 
 export interface AskRequest {
   where: Where;
-  kind?: "ask" | "fyi";
+  kind?: "ask" | "fyi" | "quick";
   question: string;
   paths: string[];
   fileLabels: (string | undefined)[];
@@ -143,7 +144,21 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   if (request.choices.length > 0) input.choices = request.choices;
 
   // The wake command is kept out of `input` on purpose: it never leaves this machine.
-  const result = await client.ask(input);
+  const result = await client.ask(input).catch((error: unknown) => {
+    // A Showby from before quick asks refuses the kind it does not know.
+    if (
+      input.kind === "quick" &&
+      error instanceof ShowbyError &&
+      error.code === "invalid" &&
+      /kind/.test(error.message)
+    ) {
+      throw new Exit(
+        EXIT.refused,
+        `The Showby at ${server.url} is too old to take a quick ask. Update it, or ask without --quick.`,
+      );
+    }
+    throw error;
+  });
   const created = result.ask;
   if (input.kind === "fyi" && created.kind !== "fyi") {
     // A Showby from before fyis reads this as an ask; take it back at once.
@@ -207,12 +222,20 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     options: { type: "boolean" },
     label: { type: "string", multiple: true },
     note: { type: "string" },
+    quick: { type: "boolean" },
     wake: { type: "string" },
     wait: { type: "boolean" },
     json: { type: "boolean" },
   });
   const [question, ...names] = positionals;
-  if (!question?.trim() || (names.length === 0 && (values.choice ?? []).length === 0)) {
+  const quick = values.quick ?? false;
+  if (quick && values.options) {
+    throw new Exit(
+      EXIT.error,
+      "A quick ask shows one file at most, so it has no --options. Give its two answers with --choice, or none for Yes and No.",
+    );
+  }
+  if (!question?.trim() || (!quick && names.length === 0 && (values.choice ?? []).length === 0)) {
     throw new Exit(
       EXIT.error,
       [
@@ -231,11 +254,14 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     ? fileLabels.map((label, file) => ({ label: label as string, file }))
     : [];
   for (const label of values.choice ?? []) choices.push({ label });
-  for (const warning of askAdvice(question, choices.length))
-    line(ctx.stderr, `warning: ${warning}`);
+  if (!quick) {
+    for (const warning of askAdvice(question, choices.length))
+      line(ctx.stderr, `warning: ${warning}`);
+  }
 
   const { created, client, server, summary } = await submitAsk(ctx, {
     where: resolveWhere(ctx, values),
+    ...(quick ? { kind: "quick" as const } : {}),
     question,
     paths,
     fileLabels,

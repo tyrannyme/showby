@@ -6,6 +6,7 @@ export const keys = {
   me: ["me"] as const,
   queue: ["queue"] as const,
   held: ["held"] as const,
+  quick: ["quick"] as const,
   ask: (id: number) => ["ask", id] as const,
   asks: ["asks"] as const,
   settings: ["settings"] as const,
@@ -28,7 +29,7 @@ export const keys = {
 /** What a feed event makes stale. */
 export function staleFor(event: Pick<ShowbyEvent, "type" | "askId">): (readonly unknown[])[] {
   if (event.type === "settings.changed")
-    return [keys.settings, keys.queue, keys.held, keys.pushLog];
+    return [keys.settings, keys.queue, keys.held, keys.quick, keys.pushLog];
   if (event.type === "theme.changed") return [keys.themes, keys.settings];
   if (event.type === "plugin.changed") return [keys.plugins];
   if (event.type === "device.paired") return [keys.sessions];
@@ -39,10 +40,11 @@ export function staleFor(event: Pick<ShowbyEvent, "type" | "askId">): (readonly 
     event.type === "project.resumed" ||
     event.type === "focus.changed"
   )
-    return [keys.queue, keys.projects, keys.asks, keys.pushLog];
+    return [keys.queue, keys.quick, keys.projects, keys.asks, keys.pushLog];
   const touched: (readonly unknown[])[] = [
     keys.queue,
     keys.held,
+    keys.quick,
     keys.asks,
     keys.projects,
     keys.pushLog,

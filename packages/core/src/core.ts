@@ -11,6 +11,7 @@ import {
   type Actor,
   FYI_MAX_CHARS,
   FYI_MAX_FILES,
+  QUICK,
   type Ask,
   type AskKind,
   type AskState,
@@ -457,8 +458,8 @@ export function createCore(deps: CoreDeps) {
   }
 
   function openAsks() {
-    return sql.all<OpenAsk>(
-      "SELECT id, project, lane, price, queued_at AS queuedAt, snoozed_until AS snoozedUntil FROM asks WHERE state = 'open'",
+    return sql.all<OpenAsk & { kind: AskKind }>(
+      "SELECT id, kind, project, lane, price, queued_at AS queuedAt, snoozed_until AS snoozedUntil FROM asks WHERE state = 'open'",
     );
   }
 
@@ -471,8 +472,21 @@ export function createCore(deps: CoreDeps) {
     return { paused: new Set(paused.map((r) => r.name)), focus: focusNow() };
   }
 
-  function windowNow(now: string): WindowView {
-    return computeWindow(openAsks(), loadSettings(), now, visibility());
+  /** The window of ordinary asks, and the quick asks in their own line, which has no price limit. */
+  function windowNow(now: string): WindowView & { quick: number[] } {
+    const open = openAsks();
+    const settings = loadSettings();
+    const seen = visibility();
+    const view = computeWindow(
+      open.filter((a) => a.kind === "ask"),
+      settings,
+      now,
+      seen,
+    );
+    const quick = open.filter((a) => a.kind === "quick");
+    const line = computeWindow(quick, { ...settings, windowSeconds: Infinity }, now, seen);
+    for (const [id, place] of line.places) view.places.set(id, place);
+    return { ...view, quick: line.window };
   }
 
   interface ProjectRow {
@@ -515,7 +529,7 @@ export function createCore(deps: CoreDeps) {
     const iconFields = icons.fieldsByProject();
     const inWindow = new Map<string, number>();
     for (const ask of openAsks()) {
-      if (view.places.get(ask.id) === "window") {
+      if (ask.kind === "ask" && view.places.get(ask.id) === "window") {
         inWindow.set(ask.project, (inWindow.get(ask.project) ?? 0) + 1);
       }
     }
@@ -750,7 +764,7 @@ export function createCore(deps: CoreDeps) {
     }
     const ids = replaced.map((r) => r.id);
     emitAsk("ask.created", now, id, input, {
-      ...(input.kind === "fyi" ? { kind: "fyi" } : {}),
+      ...(input.kind === "ask" ? {} : { kind: input.kind }),
       question: input.question,
       thing: input.thing,
       price: made.price,
@@ -798,6 +812,55 @@ export function createCore(deps: CoreDeps) {
     return create(input, files, made, replaced, warnings, now);
   }
 
+  /** A quick ask's answers, after checking it can be decided in a second or two. */
+  function quickChoices(input: Parsed<"ask">, files: TakeFile[]): Choice[] {
+    const refuse = (message: string) =>
+      new ShowbyError("invalid", message, {
+        hint: "If it needs a closer look, ask without --quick.",
+      });
+    if (input.question.length > QUICK.maxChars) {
+      throw refuse(
+        `A quick question is at most ${QUICK.maxChars} characters; this one has ${input.question.length}.`,
+      );
+    }
+    if (input.note !== undefined) throw refuse("A quick ask has no note: only the question.");
+    if (files.length > 1) {
+      throw refuse(`A quick ask shows at most one file; this one has ${files.length}.`);
+    }
+    const file = files[0];
+    if (file && !["picture", "clip", "sound"].includes(file.kind)) {
+      throw refuse(`A quick ask shows a picture, a clip or a sound, not a ${file.kind}.`);
+    }
+    if (file && file.kind !== "picture") {
+      if (file.duration === undefined) {
+        throw refuse(`The length of "${file.name}" could not be read, so it cannot be quick.`);
+      }
+      if (file.duration > QUICK.maxSeconds) {
+        throw refuse(
+          `A quick ${file.kind} is at most ${QUICK.maxSeconds} s; "${file.name}" is ${Math.round(file.duration)} s.`,
+        );
+      }
+    }
+    const choices = input.choices ?? [];
+    if (choices.length === 0) return QUICK.choices.map((label) => ({ label }));
+    if (choices.length !== 2 || choices.some((c) => c.file !== undefined)) {
+      throw new ShowbyError(
+        "invalid",
+        "A quick ask has exactly two choices, or none for Yes and No.",
+        {
+          hint: "Give two, such as --choice Keep --choice Redo. The first is the right swipe.",
+        },
+      );
+    }
+    const long = choices.find((c) => c.label.length > QUICK.maxChoiceChars);
+    if (long) {
+      throw refuse(
+        `A quick choice is at most ${QUICK.maxChoiceChars} characters; "${long.label}" is longer.`,
+      );
+    }
+    return choices;
+  }
+
   const handlers: Handlers = {
     me(actor) {
       const { project, lane } = actor;
@@ -828,7 +891,8 @@ export function createCore(deps: CoreDeps) {
         return describeFile(file, index, blob, settings, kinds);
       });
       if (input.kind === "fyi") return postFyi(input, files, now);
-      const choices = input.choices ?? [];
+      const quick = input.kind === "quick";
+      const choices = quick ? quickChoices(input, files) : (input.choices ?? []);
       if (files.length === 0 && choices.length === 0) {
         throw new ShowbyError("invalid", "An ask with no files must offer choices.", {
           hint: 'Add the file the question is about, or offer the answers with --choice, such as --choice Yes --choice No. To tell the person something with nothing to answer, send an fyi: showby fyi "<line>"',
@@ -844,7 +908,12 @@ export function createCore(deps: CoreDeps) {
       }
 
       const warnings: string[] = [];
-      const { rows: unanswered, replaced, missed } = inLane(input, UNANSWERED);
+      // Quick asks and ordinary asks never replace each other, and each kind has its own limit.
+      const {
+        rows: unanswered,
+        replaced,
+        missed,
+      } = inLane(input, `${UNANSWERED} AND kind = '${quick ? "quick" : "ask"}'`);
       if (missed) {
         const found = get<AskRow>("SELECT * FROM asks WHERE id = ?", input.after!);
         // An ask outside the token's lanes is as good as missing.
@@ -863,16 +932,17 @@ export function createCore(deps: CoreDeps) {
         );
       }
 
-      const limit = settings.laneLimit;
+      const limit = quick ? settings.quickLimit : settings.laneLimit;
       if (unanswered.length - replaced.length >= limit) {
+        const key = quick ? "quickLimit" : "laneLimit";
         throw new ShowbyError(
           "lane_full",
-          `Lane ${input.project}/${input.lane} already has ${unanswered.length} unanswered asks (${unanswered.map((r) => r.id).join(", ")}), its limit of ${limit}.`,
+          `Lane ${input.project}/${input.lane} already has ${unanswered.length} unanswered ${quick ? "quick " : ""}asks (${unanswered.map((r) => r.id).join(", ")}), its limit of ${limit}.`,
           {
             hint:
               input.thing === undefined
-                ? "Name what the ask is about with --thing NAME: asking again about the same thing replaces the earlier ask instead of adding one. Or withdraw an ask that matters less: showby withdraw ID. The person can raise the limit with: showby settings set laneLimit N"
-                : "Withdraw an ask that matters less (showby withdraw ID), or replace one with --after ID. The person can raise the limit with: showby settings set laneLimit N",
+                ? `Name what the ask is about with --thing NAME: asking again about the same thing replaces the earlier ask instead of adding one. Or withdraw an ask that matters less: showby withdraw ID. The person can raise the limit with: showby settings set ${key} N`
+                : `Withdraw an ask that matters less (showby withdraw ID), or replace one with --after ID. The person can raise the limit with: showby settings set ${key} N`,
           },
         );
       }
@@ -955,6 +1025,7 @@ export function createCore(deps: CoreDeps) {
       let snoozed = 0;
       let paused = 0;
       for (const ask of openAsks()) {
+        if (ask.kind !== "ask") continue;
         const place = view.places.get(ask.id);
         if (place === "snoozed") snoozed++;
         else if (place === "paused") paused++;
@@ -971,8 +1042,14 @@ export function createCore(deps: CoreDeps) {
         paused,
         held: countState("held"),
         fyi: countState("unseen"),
+        quick: view.quick.length,
         focus: focusNow(),
       };
+    },
+
+    quick(_actor, _input, now) {
+      const view = windowNow(now);
+      return { asks: view.quick.map((id) => toAsk(askRow(id), view)) };
     },
 
     seeFyis(_actor, input, now) {
@@ -1049,7 +1126,7 @@ export function createCore(deps: CoreDeps) {
         input.index,
       );
       sql.run(
-        "UPDATE asks SET price = (SELECT COALESCE(SUM(price), 0) FROM ask_files WHERE ask_id = ?) WHERE id = ? AND kind = 'ask'",
+        "UPDATE asks SET price = (SELECT COALESCE(SUM(price), 0) FROM ask_files WHERE ask_id = ?) WHERE id = ? AND kind != 'fyi'",
         row.id,
         row.id,
       );

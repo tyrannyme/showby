@@ -19,12 +19,13 @@ export function askState(ask: Ask): string {
   if (ask.state === "held")
     return `ask ${ask.id} is held for a second look before the person sees it`;
   const place = ask.place ? `, ${placeWords(ask)}` : "";
-  return `ask ${ask.id} is ${ask.state}${place}`;
+  const noun = ask.kind === "quick" ? "quick ask" : "ask";
+  return `${noun} ${ask.id} is ${ask.state}${place}`;
 }
 
 function placeWords(ask: Ask): string {
   const words: Record<string, string> = {
-    window: "in front of the person now",
+    window: ask.kind === "quick" ? "on the person's quick page" : "in front of the person now",
     queued: "waiting for room in the window",
     snoozed: `put back until ${ask.snoozedUntil ?? "later"}`,
     paused: `waiting while project ${ask.project} is paused or another project has the focus`,

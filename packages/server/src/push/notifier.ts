@@ -17,9 +17,9 @@ import { generateVapidKeys, type VapidKeys } from "./vapid.ts";
 export const NOTIFIER: Actor = { scopes: ["answer", "review", "watch"] };
 /** Where the page's own address is kept once a device subscribes from it. */
 export const ORIGIN_KEY = "push.origin";
-const KINDS = ["queue", "held"] as const;
+const KINDS = ["queue", "held", "quick"] as const;
 type Kind = (typeof KINDS)[number];
-const SCOPE_OF: Record<Kind, WatchScope> = { queue: "answer", held: "review" };
+const SCOPE_OF: Record<Kind, WatchScope> = { queue: "answer", held: "review", quick: "answer" };
 const MAX_ATTEMPTS = 5;
 // FCM can answer 410 for a subscription made seconds ago, so a device that never took a
 // message is tried again after these waits before it counts as gone.
@@ -109,12 +109,18 @@ export function createNotifier(deps: NotifierDeps) {
   const lookersFor = (kind: Kind) =>
     deps.lookers().filter((looker) => looker.scopes.includes(SCOPE_OF[kind]));
 
-  /** The window and the held asks as they are now, and the message each would send. */
+  /** The window, the held asks and the quick asks as they are now, and the message each would send. */
   function look() {
     // Reading the queue also ends any "not now" whose time has passed.
     const queue = core.queue(NOTIFIER, undefined);
     const held = core.held(NOTIFIER, undefined).asks;
-    const tally = { window: queue.window.length, waiting: queue.waiting.count, held: held.length };
+    const quick = core.quick(NOTIFIER, undefined).asks;
+    const tally = {
+      window: queue.window.length,
+      waiting: queue.waiting.count,
+      held: held.length,
+      quick: quick.length,
+    };
     const badge = (target: PushTarget) => badgeCount(target.scopes, tally) ?? 0;
     const views: Record<Kind, { ids: number[]; payload: () => Payload }> = {
       queue: {
@@ -137,6 +143,22 @@ export function createNotifier(deps: NotifierDeps) {
           body: held[0] ? `${held[0].project}/${held[0].lane}: ${clip(held[0].question)}` : "",
           url: "/review",
           tag: "showby-held",
+        }),
+      },
+      quick: {
+        ids: quick.map((ask) => ask.id),
+        payload: () => ({
+          ...iconOf(core, quick),
+          kind: "quick",
+          title: named(
+            quick,
+            quick.length === 1
+              ? "a quick ask is waiting"
+              : `${quick.length} quick asks are waiting`,
+          ),
+          body: clip(quick[0]?.question ?? ""),
+          url: "/quick",
+          tag: "showby-quick",
         }),
       },
     };

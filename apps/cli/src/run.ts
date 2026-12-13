@@ -38,7 +38,7 @@ address, or if tailscale serve forwards to it.
   },
   ask: {
     usage:
-      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT]\n           [--wake COMMAND] [--wait] [--json]',
+      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT] [--quick]\n           [--wake COMMAND] [--wait] [--json]',
     about: "show the person files and ask one question about them",
     details: `--project P      the project; see the end of showby --help for where it comes from otherwise
 --lane L         the lane within the project
@@ -48,6 +48,11 @@ address, or if tailscale serve forwards to it.
 --label LABEL    a label per file, in order
 --choice LABEL   add a named choice not tied to a file (repeatable)
 --note TEXT      what the take is for
+--quick          a gut check, decided at a glance on the person's quick page: a question of
+                 at most 100 characters, no note, no file or one picture, or a clip or sound
+                 of at most 15 s (no pages), and two --choice in your own words, the first
+                 meaning yes (Yes and No when none). --thing, --after and --wake work as usual.
+                 A lane may have 100 unanswered quick asks, apart from its ordinary ones.
 --wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server
 --wait           then wait for the answer, like: showby wait --ask <id>
 Files are needed unless the ask names its choices: a decision in words, such as
@@ -185,7 +190,7 @@ of the project intern, and "game/art*" some lanes of game. Quote it so the shell
   settings: {
     usage: "showby settings [--json]\nshowby settings set <key> <value>",
     about: "print the settings, or change one of the pace numbers",
-    details: `Keys: windowSeconds, laneLimit, notNowMinutes, and the prices
+    details: `Keys: windowSeconds, laneLimit, quickLimit, notNowMinutes, and the prices
 price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown, in seconds.
 Held lanes change with "showby hold" and "showby unhold"; themes with "showby theme use".`,
     run: settings,

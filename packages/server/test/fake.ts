@@ -190,6 +190,7 @@ export function fakeCore() {
     getSettings: () => ({ notify: { enabled: false, minGapMinutes: 5, held: true } }),
     queue: () => ({ window: [], windowPrice: 0, waiting: { count: 0, price: 0 } }),
     held: () => ({ asks: [] }),
+    quick: () => ({ asks: [] }),
   };
   for (const name of Object.keys(OPERATIONS) as OperationName[]) {
     core[name] = (actor: Actor, input: unknown) => {

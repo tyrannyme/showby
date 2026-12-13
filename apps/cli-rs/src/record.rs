@@ -22,9 +22,11 @@ pub fn state(a: &Value) -> String {
     if state == "held" {
         return format!("ask {id} is held for a second look before the person sees it");
     }
-    let mut line = format!("ask {id} is {state}");
+    let quick = a["kind"] == "quick";
+    let mut line = format!("{} {id} is {state}", if quick { "quick ask" } else { "ask" });
     let place = match text(&a["place"]) {
         "" => return line,
+        "window" if quick => "on the person's quick page".into(),
         "window" => "in front of the person now".into(),
         "queued" => "waiting for room in the window".into(),
         "snoozed" => format!(

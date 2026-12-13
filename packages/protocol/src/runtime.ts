@@ -4,6 +4,7 @@ import type { ErrorBody, Settings } from "./model.ts";
 export const DEFAULT_SETTINGS: Settings = {
   windowSeconds: 600,
   laneLimit: 4,
+  quickLimit: 100,
   price: { clipExtra: 5, soundExtra: 5, picture: 5, page: 60, unknown: 30 },
   heldLanes: [],
   notNowMinutes: 30,
@@ -20,9 +21,9 @@ export function normalizeCode(code: string): string {
 
 export function badgeCount(
   scopes: readonly string[],
-  counts: { window: number; waiting: number; held: number },
+  counts: { window: number; waiting: number; held: number; quick?: number },
 ): number | null {
-  if (scopes.includes("answer")) return counts.window + counts.waiting;
+  if (scopes.includes("answer")) return counts.window + counts.waiting + (counts.quick ?? 0);
   if (scopes.includes("review")) return counts.held;
   return null;
 }

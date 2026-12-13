@@ -3,6 +3,7 @@ import type { PushLogEntry } from "@showby/protocol";
 const KIND: Record<PushLogEntry["kind"], string> = {
   queue: "asks waiting",
   held: "held asks",
+  quick: "quick asks",
   test: "test",
 };
 
