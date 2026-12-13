@@ -3,14 +3,16 @@
 // components, so a refetch never loses it.
 import { isCancelledError, QueryClient, type QueryKey, useQuery } from "@tanstack/react-query";
 import {
+  type Ask,
   DEFAULT_SETTINGS,
+  type Input,
   type Me,
   type QueueView,
   ShowbyError,
   type ShowbyEvent,
   type Scope,
 } from "@showby/protocol";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   access,
   client,
@@ -253,6 +255,46 @@ export function useMe() {
     retry: false,
     staleTime: 60_000,
   });
+}
+
+const PAGE = 50;
+
+/**
+ * Asks, newest first, 50 more each time `showMore` is called. A refetch reads every
+ * row shown in one request (listAsks gives up to 200), so an event costs one read, not
+ * one per page, and older rows still pick up their new states.
+ */
+export function useAskList(
+  key: readonly unknown[],
+  filters: Omit<NonNullable<Input<"listAsks">>, "before" | "limit">,
+) {
+  const id = JSON.stringify(key);
+  const [shown, setShown] = useState({ id, count: PAGE });
+  const count = shown.id === id ? shown.count : PAGE;
+  const list = useQuery({
+    queryKey: [...key, count],
+    queryFn: async () => {
+      const asks: Ask[] = [];
+      let next: number | undefined;
+      do {
+        const limit = Math.min(200, count - asks.length);
+        const page = await client.listAsks({ ...filters, before: next, limit });
+        asks.push(...page.asks);
+        next = page.next;
+      } while (next !== undefined && asks.length < count);
+      return { asks, next };
+    },
+    // Rows already shown stay while more load; other filters start empty.
+    placeholderData: (previous, query) =>
+      query && JSON.stringify(query.queryKey.slice(0, -1)) === id ? previous : undefined,
+  });
+  return {
+    ...list,
+    asks: list.data?.asks ?? [],
+    more: list.data?.next !== undefined,
+    loadingMore: list.isPlaceholderData,
+    showMore: () => setShown({ id, count: count + PAGE }),
+  };
 }
 
 export function can(scopes: readonly Scope[] | undefined, scope: Scope) {

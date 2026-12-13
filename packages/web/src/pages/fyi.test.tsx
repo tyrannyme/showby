@@ -16,6 +16,6 @@ test("the FYI filter keeps a literal %2F distinct from a slash in a lane", () =>
         </Router>
       </QueryClientProvider>,
     );
-    expect(client.getQueryState([...keys.asks, "fyi", "game", lane])).toBeDefined();
+    expect(client.getQueryState([...keys.asks, "fyi", "game", lane, 50])).toBeDefined();
   }
 });

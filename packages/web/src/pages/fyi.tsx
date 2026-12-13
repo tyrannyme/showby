@@ -1,5 +1,4 @@
 import type { Ask } from "@showby/protocol";
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronDown, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -8,7 +7,7 @@ import { PlainTop, Thumb } from "@/components/deck";
 import { ProjectIcon } from "@/components/project-icon";
 import { Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
-import { can, describe, keys, useMe, useProjects } from "@/lib/data";
+import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
 import { groupFyis, headline, newestUnseen, shownFyis, timeOfDay } from "@/lib/fyi";
 import { lanePath } from "@/lib/projects";
 
@@ -34,14 +33,8 @@ export function FyiPage() {
   const names = (projects.data ?? []).map((each) => each.name).toSorted();
   // A project named in the address but not (yet) listed still shows as chosen.
   if (project && !names.includes(project)) names.push(project);
-  const list = useInfiniteQuery({
-    queryKey: [...keys.asks, "fyi", project, lane],
-    queryFn: ({ pageParam }) =>
-      client.listAsks({ kind: "fyi", project, lane, before: pageParam, limit: 50 }),
-    initialPageParam: undefined as number | undefined,
-    getNextPageParam: (page) => page.next,
-  });
-  const fyis = shownFyis(list.data?.pages.flatMap((page) => page.asks) ?? []);
+  const list = useAskList([...keys.asks, "fyi", project, lane], { kind: "fyi", project, lane });
+  const fyis = shownFyis(list.asks);
 
   // New on this visit: they keep their dot after the server has them as seen.
   // The page stays mounted between visits, so leaving it starts the next one.
@@ -150,14 +143,14 @@ export function FyiPage() {
               ))}
             </section>
           ))}
-          {list.hasNextPage && (
+          {list.more && (
             <button
               type="button"
-              onClick={() => void list.fetchNextPage()}
-              disabled={list.isFetchingNextPage}
+              onClick={list.showMore}
+              disabled={list.loadingMore}
               className="m-4 min-h-11 rounded-lg border border-line bg-raised px-4 hover:border-dim"
             >
-              {list.isFetchingNextPage ? "Loading…" : "Older"}
+              {list.loadingMore ? "Loading…" : "Older"}
             </button>
           )}
         </div>

@@ -1,5 +1,5 @@
 import { AskState, type Ask, type AskDetail, type Verdict } from "@showby/protocol";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronDown, ChevronLeft, Search } from "lucide-react";
 import { useRef, useState } from "react";
@@ -11,7 +11,7 @@ import { FullView } from "@/components/full-view";
 import { useKeys, useStage } from "@/components/stage";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
-import { describe, keys, useProjects } from "@/lib/data";
+import { describe, keys, useAskList, useProjects } from "@/lib/data";
 import { clock, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName } from "@/lib/keys";
 import { lanePath, searchFilter } from "@/lib/projects";
@@ -80,12 +80,7 @@ export function RecordPage() {
     setThing(filters.thing ?? "");
   }
 
-  const list = useInfiniteQuery({
-    queryKey: [...keys.asks, filters],
-    queryFn: ({ pageParam }) => client.listAsks({ ...filters, before: pageParam, limit: 50 }),
-    initialPageParam: undefined as number | undefined,
-    getNextPageParam: (page) => page.next,
-  });
+  const list = useAskList([...keys.asks, filters], filters);
 
   const apply = (next: Partial<typeof filters>) => {
     const merged = { ...filters, ...next };
@@ -95,25 +90,25 @@ export function RecordPage() {
     navigate(`/record${query ? `?${query}` : ""}`);
   };
 
-  const asks = list.data?.pages.flatMap((page) => page.asks) ?? [];
+  const asks = list.asks;
   const projects = useProjects();
   const names = (projects.data ?? []).map((project) => project.name).toSorted();
   // A project named in the address but not (yet) listed still shows as chosen.
   if (filters.project && !names.includes(filters.project)) names.push(filters.project);
   const pickState = (event: React.ChangeEvent<HTMLSelectElement>) =>
     apply({ state: (event.target.value || undefined) as Ask["state"] | undefined });
-  const older = list.hasNextPage && (
+  const older = list.more && (
     <button
       type="button"
-      onClick={() => void list.fetchNextPage()}
-      disabled={list.isFetchingNextPage}
+      onClick={list.showMore}
+      disabled={list.loadingMore}
       className={
         deck
           ? "m-4 min-h-11 rounded-lg border border-line bg-raised px-4"
           : "self-start rounded-md border border-line bg-raised px-3 py-1.5 hover:border-dim"
       }
     >
-      {list.isFetchingNextPage ? "Loading…" : "Older asks"}
+      {list.loadingMore ? "Loading…" : "Older asks"}
     </button>
   );
 
