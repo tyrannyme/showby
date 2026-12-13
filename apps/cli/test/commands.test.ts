@@ -173,30 +173,45 @@ describe("plugin add", () => {
 });
 
 describe("status", () => {
-  test("counts unseen fyis and finds unanswered asks behind a full page of fyis", async () => {
+  test("reads only the waiting asks by state, never the lane's history, and pages through each", async () => {
     const fyi = makeAsk({ kind: "fyi", state: "unseen", id: 8 });
     const client = fakeClient({
-      listAsks: ({ before }: { before?: number }) => {
-        if (before === 9) return { asks: [fyi, makeAsk()], next: 7 };
-        if (before === 7) return { asks: [makeAsk({ id: 6, state: "held" })] };
+      listAsks: ({ state, before }: { state?: string; before?: number }) => {
+        if (state === "open") return { asks: [makeAsk({ id: 9 }), makeAsk()] };
+        if (state === "held") return { asks: [makeAsk({ id: 6, state: "held" })] };
+        if (before === 9) return { asks: [fyi] };
         return { asks: Array.from({ length: 200 }, (_, i) => ({ ...fyi, id: 208 - i })), next: 9 };
       },
     });
     const h = harness(client);
     expect(await h.run(["status", "--json"])).toBe(0);
-    expect(JSON.parse(h.out())).toMatchObject({ asks: [{ id: 6 }, { id: 7 }], unseenFyis: 201 });
-    expect(client.calls.at(-1)?.args[0]).toMatchObject({
-      project: "test",
-      lane: "lane",
-      before: 7,
+    expect(JSON.parse(h.out())).toMatchObject({
+      asks: [{ id: 6 }, { id: 7 }, { id: 9 }],
+      unseenFyis: 201,
     });
+    const reads = client.calls.filter((c) => c.method === "listAsks").map((c) => c.args[0]);
+    expect(reads).toHaveLength(4);
+    for (const read of reads) expect(read).toMatchObject({ project: "test", lane: "lane" });
+    expect(reads.map((read) => (read as { state?: string }).state).toSorted()).toEqual([
+      "held",
+      "open",
+      "unseen",
+      "unseen",
+    ]);
   });
 
   test("lists the lane's unanswered asks; an ask-only token is told it needs watch, and how many answers wait", async () => {
-    const client = fakeClient({ listAsks: () => ({ asks: [makeAsk()] }) });
+    const client = fakeClient({
+      listAsks: ({ state }: { state?: string }) => ({ asks: state === "open" ? [makeAsk()] : [] }),
+    });
     const h = harness(client);
     expect(await h.run(["status"])).toBe(0);
-    expect(client.calls[0]?.args[0]).toEqual({ project: "test", lane: "lane", limit: 200 });
+    expect(client.calls[0]?.args[0]).toEqual({
+      project: "test",
+      lane: "lane",
+      state: "open",
+      limit: 200,
+    });
     expect(h.out()).toStartWith("lane test/lane has 1 unanswered ask:");
     const askOnly = fakeClient({
       listAsks: forbidden("watch"),

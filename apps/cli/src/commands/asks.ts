@@ -20,8 +20,18 @@ export async function status(argv: string[], ctx: Context): Promise<number> {
   const at = resolveWhere(ctx, values);
   const pair = where(at);
   const { client } = await connect(ctx);
-  const query = { ...at, limit: 200 };
-  let page = await client.listAsks(query).catch(async (error: unknown) => {
+  // Only the asks that are still waiting, by state, so the lane's history is never read.
+  const all = async (state: "open" | "held" | "unseen") => {
+    const query = { ...at, state, limit: 200 };
+    const asks: Ask[] = [];
+    let page = await client.listAsks(query);
+    for (;;) {
+      asks.push(...page.asks);
+      if (!page.next) return asks;
+      page = await client.listAsks({ ...query, before: page.next });
+    }
+  };
+  const open = await all("open").catch(async (error: unknown) => {
     // An ask-only token may read its answers but not list asks.
     const forbidden = error instanceof ShowbyError && error.code === "forbidden";
     if (!forbidden || !/watch/.test(error.message)) throw error;
@@ -35,17 +45,10 @@ export async function status(argv: string[], ctx: Context): Promise<number> {
       `This token may ask and read answers, but showby status also needs the "watch" scope to list asks.${unread}\nTo use showby status, ask for a token made with --scope ask --scope watch.`,
     );
   });
-  const waiting: Ask[] = [];
-  let unseen = 0;
-  for (;;) {
-    for (const ask of page.asks) {
-      if (ask.state === "open" || ask.state === "held") waiting.push(ask);
-      if (ask.state === "unseen") unseen++;
-    }
-    if (!page.next) break;
-    page = await client.listAsks({ ...query, before: page.next });
-  }
-  waiting.reverse(); // listAsks returns newest first
+  const [onHold, fyis] = await Promise.all([all("held"), all("unseen")]);
+  // Oldest first.
+  const waiting = [...open, ...onHold].toSorted((a, b) => a.id - b.id);
+  const unseen = fyis.length;
   if (values.json) return json(ctx.stdout, { ...at, asks: waiting, unseenFyis: unseen });
   if (waiting.length === 0) line(ctx.stdout, `no unanswered asks in lane ${pair}`);
   else {
