@@ -4,5 +4,5 @@
     "lib": ["ES2024"],
     "types": ["./worker-configuration.d.ts"]
   },
-  "include": ["src"]
+  "include": ["src", "test/sha256-worker.ts"]
 }

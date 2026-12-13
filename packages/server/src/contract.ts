@@ -1,6 +1,12 @@
-import type { Blobs, Core, Hasher } from "@showby/core";
+import type { Blobs, Core } from "@showby/core";
 import type { Actor, LiveBeat } from "@showby/protocol";
 import type { Looking, WatchScope } from "./presence.ts";
+
+export interface UploadHasher {
+  update(chunk: Uint8Array): void | Promise<void>;
+  /** Lower-case hex. */
+  digest(): string | Promise<string>;
+}
 
 export interface AppDeps {
   core: Core;
@@ -11,8 +17,8 @@ export interface AppDeps {
   open: boolean;
   /** Remote mode's person secret. Missing, short or a placeholder: every request is `closed`. */
   personToken?: string;
-  /** A SHA-256 hasher for checking uploads; defaults to the core's pure TypeScript one. */
-  sha256?: () => Hasher;
+  /** A SHA-256 hasher for checking uploads, which may be async; defaults to the core's pure TypeScript one. */
+  sha256?: () => UploadHasher;
   assets?: (request: Request) => Promise<Response | null>;
   /** VAPID's `sub`, a mailto: or https: URL; without it, the page's address when https. */
   pushContact?: string;

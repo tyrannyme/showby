@@ -448,14 +448,14 @@ export function createApp(deps: AppDeps): App {
     let size = 0;
     let mismatch = false;
     const hashing = new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        hasher.update(chunk);
+      async transform(chunk, controller) {
+        await hasher.update(chunk);
         size += chunk.byteLength;
         controller.enqueue(chunk);
       },
-      flush(controller) {
+      async flush(controller) {
         // Failing the stream makes `blobs.put` leave nothing behind.
-        if (hasher.digest() !== sha256) {
+        if ((await hasher.digest()) !== sha256) {
           mismatch = true;
           controller.error(new Error("hash mismatch"));
         }

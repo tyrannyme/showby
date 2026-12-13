@@ -1,6 +1,6 @@
 // Large takes go up in parts, each an ordinary blob, then are joined.
 import { describe, expect, test } from "bun:test";
-import type { Blobs } from "@showby/core";
+import { type Blobs, createSha256 } from "@showby/core";
 import { createClient, SESSION_COOKIE } from "@showby/protocol";
 import {
   AGENT_TOKEN,
@@ -23,6 +23,15 @@ function take(size: number): Uint8Array {
   for (let i = 0; i < size; i++) bytes[i] = (i * 7 + 3) & 0xff;
   bytes.set(PNG_HEAD);
   return bytes;
+}
+
+/** The core's hasher behind promises, as Cloudflare's native one is. */
+function asyncSha256() {
+  const hasher = createSha256();
+  return {
+    update: async (chunk: Uint8Array) => hasher.update(chunk),
+    digest: async () => hasher.digest(),
+  };
 }
 
 /** A fetch through the app that records each request as "METHOD path". */
@@ -183,6 +192,16 @@ describe("uploading in parts", () => {
       const response = await putPart(app, sha, take(99));
       expect(response.status).toBe(400);
       expect(stored.size).toBe(0);
+    }
+    {
+      // an async hasher, as on Cloudflare, checks the bytes the same way
+      const { app, stored } = setup({ sha256: asyncSha256 });
+      const bytes = take(100);
+      const sha = await sha256Hex(bytes);
+      expect((await putPart(app, sha, take(99))).status).toBe(400);
+      expect(stored.size).toBe(0);
+      expect((await putPart(app, sha, bytes)).status).toBe(200);
+      expect(stored.get(sha)).toEqual(bytes);
     }
   });
 

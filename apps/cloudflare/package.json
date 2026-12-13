@@ -13,5 +13,8 @@
     "@showby/core": "workspace:*",
     "@showby/protocol": "workspace:*",
     "@showby/server": "workspace:*"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261127.0-beta"
   }
 }
