@@ -14,7 +14,7 @@ export function focusLabel(focus: string | null | undefined): string {
 export interface ProjectRow extends ProjectSummary {
   /** Its asks are out of the window because another project has the focus. */
   outOfFocus: boolean;
-  /** "2 in front · 5 open · 1 held", leaving out what is zero. */
+  /** "2 in front · 3 waiting · 1 put back", in the menu's words, leaving out what is zero. */
   counts: string;
 }
 
@@ -30,10 +30,16 @@ export function shapeProjects(projects: readonly ProjectSummary[]): ProjectRow[]
     .toSorted((a, b) => Number(b.focused) - Number(a.focused) || a.name.localeCompare(b.name));
 }
 
-function projectCounts(project: Pick<ProjectSummary, "inWindow" | "open" | "held">): string {
+type Counted = Pick<ProjectSummary, "inWindow" | "waiting" | "putBack" | "open" | "held">;
+
+function projectCounts(project: Counted): string {
+  // What is open and neither in front, waiting nor put back is a quick ask.
+  const quick = project.open - project.inWindow - project.waiting - project.putBack;
   const parts = [
     project.inWindow > 0 && `${project.inWindow} in front`,
-    project.open > 0 && `${project.open} open`,
+    project.waiting > 0 && `${project.waiting} waiting`,
+    project.putBack > 0 && `${project.putBack} put back`,
+    quick > 0 && `${quick} quick`,
     project.held > 0 && `${project.held} held`,
   ].filter((part): part is string => !!part);
   return parts.length > 0 ? parts.join(" · ") : "nothing waiting";

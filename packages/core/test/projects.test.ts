@@ -88,6 +88,8 @@ describe("projects", () => {
           focused: false,
           open: 2,
           inWindow: 2,
+          waiting: 0,
+          putBack: 0,
           held: 1,
           createdAt: first.createdAt,
           lastAskAt: r.now(),
@@ -120,7 +122,13 @@ describe("pause", () => {
       const game = r.ask({ project: "game" }).ask;
       const tool = r.ask({ project: "tool" }).ask;
       const summary = r.core.setProject(PERSON, { name: "game", paused: true });
-      expect(summary).toMatchObject({ name: "game", paused: true, open: 1, inWindow: 0 });
+      expect(summary).toMatchObject({
+        name: "game",
+        paused: true,
+        open: 1,
+        inWindow: 0,
+        waiting: 1,
+      });
       expect(windowIds(r)).toEqual([tool.id]);
       expect(r.core.getAsk(PERSON, { id: game.id }).ask.place).toBe("paused");
 

@@ -346,6 +346,10 @@ export const ProjectSummary = z.object({
   focused: z.boolean(),
   open: z.number().int(),
   inWindow: z.number().int(),
+  /** Asks behind the window, paused or out of focus included. */
+  waiting: z.number().int().default(0),
+  /** Asks put back with "not now" that have not come back yet. */
+  putBack: z.number().int().default(0),
   held: z.number().int(),
   createdAt: z.string(),
   lastAskAt: z.string().optional(),

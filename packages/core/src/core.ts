@@ -548,11 +548,16 @@ export function createCore(deps: CoreDeps) {
         project,
       )?.at ?? null;
     const iconFields = icons.fieldsByProject();
-    const inWindow = new Map<string, number>();
+    // Each project's asks by where they are, in the words the queue uses.
+    const places = new Map<string, { inWindow: number; waiting: number; putBack: number }>();
     for (const ask of openAsks()) {
-      if (ask.kind === "ask" && view.places.get(ask.id) === "window") {
-        inWindow.set(ask.project, (inWindow.get(ask.project) ?? 0) + 1);
-      }
+      if (ask.kind !== "ask") continue;
+      const place = view.places.get(ask.id);
+      const n = places.get(ask.project) ?? { inWindow: 0, waiting: 0, putBack: 0 };
+      if (place === "window") n.inWindow++;
+      else if (place === "snoozed") n.putBack++;
+      else n.waiting++;
+      places.set(ask.project, n);
     }
     return rows.map((row) => {
       const c = counts.get(row.name);
@@ -561,7 +566,9 @@ export function createCore(deps: CoreDeps) {
         paused: row.paused === 1,
         focused: focus === row.name,
         open: c?.open ?? 0,
-        inWindow: inWindow.get(row.name) ?? 0,
+        inWindow: places.get(row.name)?.inWindow ?? 0,
+        waiting: places.get(row.name)?.waiting ?? 0,
+        putBack: places.get(row.name)?.putBack ?? 0,
         held: c?.held ?? 0,
         createdAt: row.created_at,
         lastAskAt: lastAskAt(row.name),

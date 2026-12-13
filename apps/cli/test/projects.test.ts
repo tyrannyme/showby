@@ -9,6 +9,8 @@ function summary(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     focused: false,
     open: 2,
     inWindow: 1,
+    waiting: 1,
+    putBack: 0,
     held: 0,
     createdAt: "2026-11-01T00:00:00.000Z",
     ...overrides,

@@ -19,6 +19,8 @@ function project(name: string, more: Partial<ProjectSummary> = {}): ProjectSumma
     focused: false,
     open: 0,
     inWindow: 0,
+    waiting: 0,
+    putBack: 0,
     held: 0,
     createdAt: "2026-11-28T10:00:00Z",
     ...more,
@@ -43,11 +45,11 @@ describe("projects on the page", () => {
     const rows = shapeProjects([
       project("tools", { paused: true, open: 1 }),
       project("site", { open: 1 }),
-      project("game", { focused: true, inWindow: 2, open: 5, held: 1 }),
+      project("game", { focused: true, inWindow: 2, waiting: 1, putBack: 1, open: 5, held: 1 }),
       project("default"),
     ]);
     expect(rows.map((row) => row.name)).toEqual(["game", "default", "site", "tools"]);
-    expect(rows[0]!.counts).toBe("2 in front · 5 open · 1 held");
+    expect(rows[0]!.counts).toBe("2 in front · 1 waiting · 1 put back · 1 quick · 1 held");
     expect(rows[1]!.counts).toBe("nothing waiting");
     expect(rows.find((row) => row.name === "site")!.outOfFocus).toBe(true);
     expect(rows.find((row) => row.name === "tools")!.outOfFocus).toBe(false);
