@@ -269,8 +269,8 @@ export function useAskList(
   filters: Omit<NonNullable<Input<"listAsks">>, "before" | "limit">,
 ) {
   const id = JSON.stringify(key);
-  const [shown, setShown] = useState({ id, count: PAGE });
-  const count = shown.id === id ? shown.count : PAGE;
+  const [wanted, setWanted] = useState({ id, count: PAGE });
+  const count = wanted.id === id ? wanted.count : PAGE;
   const list = useQuery({
     queryKey: [...key, count],
     queryFn: async () => {
@@ -293,7 +293,7 @@ export function useAskList(
     asks: list.data?.asks ?? [],
     more: list.data?.next !== undefined,
     loadingMore: list.isPlaceholderData,
-    showMore: () => setShown({ id, count: count + PAGE }),
+    showMore: () => setWanted({ id, count: count + PAGE }),
   };
 }
 
