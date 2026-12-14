@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { badgeCount } from "@showby/protocol";
 import { PERSON } from "../src/index.ts";
 import { refusal, rig } from "./helpers.ts";
 
@@ -36,6 +37,24 @@ describe("fyis", () => {
       expect(error.message).toContain("fyi");
       expect(r.core.withdraw(PERSON, { id: ask.id }).state).toBe("withdrawn");
     }
+  });
+
+  test("an fyi never counts on a badge: not in front, not waiting, not quick, never held", () => {
+    const r = rig();
+    // A held lane holds asks; an fyi there stays unseen all the same.
+    r.core.putSettings(PERSON, { heldLanes: ["*"] });
+    for (let i = 0; i < 3; i++) r.ask({ kind: "fyi", question: `Step ${i} done.`, files: [] });
+    const queue = r.core.queue(PERSON, undefined);
+    const counts = {
+      window: queue.window.length,
+      waiting: queue.waiting.count,
+      held: queue.held,
+      quick: queue.quick,
+    };
+    expect(queue.fyi).toBe(3);
+    expect(counts).toEqual({ window: 0, waiting: 0, held: 0, quick: 0 });
+    expect(badgeCount(["answer", "review", "watch"], counts)).toBe(0);
+    expect(badgeCount(["review", "watch"], counts)).toBe(0);
   });
 
   test("an fyi takes files but no note, no choices and no more than 280 characters", () => {
