@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
 import { useWholeClip } from "@/lib/whole-clip";
+import { useParkedMedia } from "@/lib/media-park";
 import { drawsWaveform, loadWaveform, type Peak } from "@/lib/waveform";
 import { fitScale } from "@/lib/zoom";
 import { lazyView, LoadBoundary } from "./load-boundary";
@@ -136,6 +137,7 @@ export function ClipViewer({
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   useJoin(ref, playback, onDuration);
+  useParkedMedia(ref);
   const pixels = useClipPixels(ref);
   // Fetched whole when small enough, so it never waits on the server range by range.
   const { src, progress } = useWholeClip(url, file);
@@ -217,6 +219,7 @@ export function SoundViewer({
   const [wave, setWave] = useState<Peak[] | null>(null);
   const [failed, setFailed] = useState(false);
   useJoin(audio, playback, onDuration);
+  useParkedMedia(audio);
   // A long sound decodes to hundreds of MB of samples, enough to end a phone's tab.
   const [longSound, setLongSound] = useState<string>();
   const drawn = drawsWaveform(file) && longSound !== url;
@@ -289,7 +292,10 @@ export function SoundViewer({
         muted={!focused}
         preload={visible ? "auto" : "metadata"}
         {...stallHandlers(onStall)}
-        onError={() => setFailed(true)}
+        onError={(event) => {
+          // Parked off screen, it has no source; only a source that fails is unplayable.
+          if (event.currentTarget.getAttribute("src")) setFailed(true);
+        }}
       />
       {failed ? (
         <Unplayable file={file} url={url} />

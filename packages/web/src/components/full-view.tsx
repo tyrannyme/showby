@@ -15,6 +15,7 @@ import {
 } from "@/lib/fly";
 import { KEYS, viewActionFor, type ViewAction } from "@/lib/keys";
 import { useWholeClip } from "@/lib/whole-clip";
+import { useParkedMedia } from "@/lib/media-park";
 import { lastInput, motionEase, motionMs, reducedMotion, type InputKind } from "@/lib/motion";
 import { useSize } from "@/lib/use-layout";
 import { useChangedBy } from "@/lib/use-motion";
@@ -573,6 +574,7 @@ function ZoomPicture({
   const media = imageRef ?? own;
   // A clip is one of the take's players: it plays, seeks and stalls with the transport.
   useJoin(clip ? (media as React.RefObject<HTMLMediaElement | null>) : NO_MEDIA, transport);
+  useParkedMedia(clip ? (media as React.RefObject<HTMLMediaElement | null>) : NO_MEDIA);
   const self = useRef({});
   useEffect(() => () => transport.stall(self.current, false), [transport]);
   const [failed, setFailed] = useState(false);
