@@ -23,6 +23,11 @@ export interface TransportOptions {
  * apart, and seeking a playing element stalls it briefly, so less is left alone.
  */
 export const SEEK_DRIFT = 0.3;
+/**
+ * A pass this short, in seconds, is heard whole: hearing another file while it
+ * plays starts it over, so a short sound is never joined partway through.
+ */
+export const WHOLE_PASS = 3;
 /** A member is left alone this long after a correcting seek, in milliseconds. */
 const SEEK_COOLDOWN = 400;
 
@@ -145,6 +150,16 @@ export class Transport implements Playback {
       if (this.#playing && time < joined.member.duration) joined.member.play();
     }
     this.#emit();
+  }
+
+  /**
+   * The person now hears another file. Its member was playing muted in step, so
+   * it would sound from wherever the pass is; a short pass starts over instead,
+   * since a sound joined partway loses its attack and seems faster. A long pass
+   * keeps its place, to compare the same moment.
+   */
+  refocus() {
+    if (this.#playing && this.duration <= WHOLE_PASS) this.seek(0);
   }
 
   setRate(rate: number) {

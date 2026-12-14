@@ -281,4 +281,32 @@ describe("Transport", () => {
     transport.tick();
     expect(transport.version).toBeGreaterThan(playing);
   });
+
+  test("hearing another file restarts a short pass, and keeps a long one's place", () => {
+    const { clock, transport, run } = setup();
+    const today = fakeMember(clock, 0.347, { audible: true });
+    const next = fakeMember(clock, 0.347);
+    transport.join(today);
+    transport.join(next);
+    transport.play();
+    run(250);
+    transport.refocus();
+    expect(transport.time).toBe(0);
+    expect(next.time).toBe(0);
+
+    const long = setup();
+    const song = fakeMember(long.clock, 180, { audible: true });
+    long.transport.join(song);
+    long.transport.play();
+    long.run(5000);
+    long.transport.refocus();
+    expect(long.transport.time).toBeCloseTo(5, 1);
+
+    // Paused, nothing moves: the next play starts where the person left it.
+    transport.pause();
+    run(100);
+    const left = transport.time;
+    transport.refocus();
+    expect(transport.time).toBe(left);
+  });
 });

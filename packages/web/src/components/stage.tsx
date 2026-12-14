@@ -34,6 +34,13 @@ export function useStage(ask: Ask) {
   const [focus, setFocus] = useState(0);
   const [full, setFull] = useState<number | null>(null);
   const [view, setView] = useState<View>(FIT);
+  // Runs after the render that moves `muted` to the file now in focus, so only it sounds the restart.
+  const heard = useRef(focus);
+  useEffect(() => {
+    if (heard.current === focus) return;
+    heard.current = focus;
+    transport.refocus();
+  }, [focus, transport]);
 
   const toggleLayout = useCallback(() => {
     setLayout((current) => {

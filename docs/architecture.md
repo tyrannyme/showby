@@ -292,6 +292,7 @@ One transport per ask plays every file with a clock in step: the transport bar a
 
 - **A sound plays untouched.** While playing, the transport's time is the time of the file the person hears (the one in focus), so nothing seeks it or changes its rate to follow a clock. A browser time-stretches a sound whose rate changes, and that crackles. The playhead waits until the sound starts, then shows where it is.
 - **The others follow it.** A file nobody hears is left to play on, some tens of milliseconds out of step, and is seeked back only when it falls more than 300 ms behind or ahead, as after a stall. Changing focus changes which file leads.
+- **A short pass is heard whole.** The files nobody hears play muted, so changing focus while playing would let the person hear the next sound from partway in, without its attack. When the longest file is 3 seconds or less, changing focus starts the pass over. A longer pass keeps its place, to compare the same moment.
 - **Its own clock only without one.** When no file can tell its time (a plugin's viewer may not), or the files that can have ended, the transport keeps time by the wall clock, carrying on from where they were.
 
 ### Motion
