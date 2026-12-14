@@ -48,5 +48,9 @@ export const PATHS = {
 } as const;
 
 export const SESSION_COOKIE = "showby_session";
+
+/** On a served picture, clip or sound: the blob it is, so a host may keep the bytes near the
+ * reader. The Cloudflare Worker reads it and never sends it on. */
+export const BLOB_HEADER = "Showby-Blob";
 export const TOKEN_PREFIX = "sby_";
 export const DEFAULT_PORT = 4747;

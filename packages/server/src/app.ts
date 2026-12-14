@@ -20,6 +20,7 @@ import {
   SERVER_OPERATIONS,
   type ServerOperationName,
   SESSION_COOKIE,
+  BLOB_HEADER,
   SESSION_PREFIX,
   ShowbyError,
 } from "@showby/protocol";
@@ -545,6 +546,7 @@ export function createApp(deps: AppDeps): App {
       "Cache-Control": "private, max-age=31536000, immutable",
       "Accept-Ranges": "bytes",
       Vary: "Sec-Fetch-Dest, Accept",
+      [BLOB_HEADER]: file.blob,
     });
     const range = parseRange(request.headers.get("range") ?? undefined, file.size);
     if (range === "unsatisfiable") {
@@ -585,6 +587,7 @@ export function createApp(deps: AppDeps): App {
       "Cache-Control": "private, max-age=31536000, immutable",
       "Content-Length": String(poster.size),
       Vary: "Sec-Fetch-Dest, Accept",
+      [BLOB_HEADER]: poster.blob,
     });
     if (c.req.method === "HEAD") return new Response(null, { headers });
     const stored = await blobs.get(poster.blob);
