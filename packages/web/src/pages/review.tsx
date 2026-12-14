@@ -76,6 +76,7 @@ export function ReviewPage() {
 
   const said = line.line && (
     <DeckNotice
+      float={deck}
       tone="plain"
       steady={line.steady}
       sameWords={line.sameWords}
@@ -107,7 +108,7 @@ export function ReviewPage() {
 
   if (deck) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col">
         {said}
         {shown ?? (
           <>

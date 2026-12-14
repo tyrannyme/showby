@@ -54,6 +54,7 @@ import {
   useShapes,
   useTransportState,
 } from "./take";
+import { Linked } from "./linked";
 import { Waiting } from "./waiting";
 
 // onScreen: the ask on screen in the queue. focus: an ask the queue should show next,
@@ -300,6 +301,7 @@ export function DeckNotice({
   textKey,
   steady,
   sameWords,
+  float,
 }: {
   tone: NoticeTone;
   children: React.ReactNode;
@@ -312,13 +314,25 @@ export function DeckNotice({
   steady?: boolean;
   /** Its words did not change either. */
   sameWords?: boolean;
+  /** A phone: the line floats over the top of the page and fades by itself, so the take keeps
+   * the room. A warning stays until dismissed; a line with an action stays longer. */
+  float?: boolean;
 }) {
+  const fades = float && tone !== "warn" && onDismiss;
   return (
     <div
       role="status"
+      key={float ? textKey : undefined}
       data-steady={steady ? "" : undefined}
+      data-fade={fades ? (action ? "slow" : "") : undefined}
+      onAnimationEnd={(event) => {
+        if (fades && event.target === event.currentTarget) onDismiss();
+      }}
       className={cn(
-        "notice flex min-h-11 shrink-0 items-center gap-2.5 border-b bg-surface pr-1 pl-4 text-[13px]",
+        "notice flex min-h-11 shrink-0 items-center gap-2.5 bg-surface pr-1 pl-4 text-[13px]",
+        float
+          ? "absolute inset-x-2 top-2 z-30 rounded-lg border bg-raised/95 shadow-lg backdrop-blur-sm"
+          : "border-b",
         tone === "warn" ? "border-danger/45 text-foreground" : "border-line",
         tone === "plain" ? "text-dim" : "text-foreground",
       )}
@@ -375,25 +389,39 @@ export function Meta({ ask, ago = true }: { ask: Ask; ago?: boolean }) {
 export function Question({
   ask,
   oneLine,
+  along,
   className,
 }: {
   ask: Ask;
   oneLine?: boolean;
+  /** "‹ 1 of 2 ›", beside the ask's id rather than in a row of its own above the take. */
+  along?: React.ReactNode;
   className?: string;
 }) {
   return (
     <div className={cn("shrink-0 px-4 pt-2.5 pb-3", className)}>
-      <Meta ask={ask} ago={!oneLine} />
+      {along ? (
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <Meta ask={ask} ago={false} />
+          </div>
+          <div className="-my-2.5 -mr-3 flex shrink-0 items-center">{along}</div>
+        </div>
+      ) : (
+        <Meta ask={ask} ago={!oneLine} />
+      )}
       <h1
         className={cn(
           "mt-1 font-medium",
           oneLine ? "truncate text-base leading-[1.3]" : "text-[19px] leading-[1.3] break-words",
         )}
       >
-        {ask.question}
+        {oneLine ? ask.question : <Linked text={ask.question} />}
       </h1>
       {!oneLine && ask.note && (
-        <p className="mt-[3px] text-sm leading-[1.4] text-dim">{ask.note}</p>
+        <p className="mt-[3px] text-sm leading-[1.4] break-words text-dim">
+          <Linked text={ask.note} />
+        </p>
       )}
     </div>
   );

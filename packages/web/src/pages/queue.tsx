@@ -11,7 +11,6 @@ import {
   type NoticeTone,
   FocusBar,
   DeckStage,
-  DeckTop,
   Meta,
   MenuButton,
   BarMenuButton,
@@ -20,7 +19,6 @@ import {
   Question,
   setDeck,
   Thumb,
-  TopCount,
   useDeckField,
   useSnoozed,
 } from "@/components/deck";
@@ -33,6 +31,7 @@ import {
   KeysFoot,
 } from "@/components/desk";
 import { Key } from "@/components/key";
+import { Linked } from "@/components/linked";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import {
   FirstRun,
@@ -381,6 +380,7 @@ export function QueuePage() {
   if (deck && firstRun) return <FirstRunScreen />;
   const said = line.line && (
     <DeckNotice
+      float={deck}
       tone={line.line.tone}
       steady={line.steady}
       sameWords={line.sameWords}
@@ -408,7 +408,7 @@ export function QueuePage() {
     </>
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       {deck && (
         <>
           {said}
@@ -878,7 +878,8 @@ function AskScreen({
       {deckAnswers}
     </div>
   );
-  const stageRoom = Math.max(0, room.height - 48 - panelSize.height - (typing ? 52 : 76));
+  // No row above the take: the line floats, and "‹ 1 of 2 ›" sits beside the ask's id.
+  const stageRoom = Math.max(0, room.height - panelSize.height - (typing ? 60 : 84));
   const deckView = sideways ? (
     <div ref={root} className="flex min-h-0 flex-1 pb-[var(--deck-bottom)]">
       <DeckStage
@@ -896,11 +897,17 @@ function AskScreen({
         {!typing && (
           <div className="arrive shrink-0 px-3.5 pb-1">
             <Meta ask={ask} ago={false} />
-            <h1 className="mt-1 text-[15px] leading-[1.3] font-medium">{ask.question}</h1>
+            <h1 className="mt-1 text-[15px] leading-[1.3] font-medium">
+              <Linked text={ask.question} />
+            </h1>
           </div>
         )}
         <div className="arrive min-h-0 flex-1 overflow-y-auto">
-          {!typing && ask.note && <p className="px-3.5 text-[13px] text-dim">{ask.note}</p>}
+          {!typing && ask.note && (
+            <p className="px-3.5 text-[13px] break-words text-dim">
+              <Linked text={ask.note} />
+            </p>
+          )}
           {!typing && (
             <div className="px-3.5 pt-2 empty:hidden">
               <PluginPanels slot="ask.below" ask={ask} />
@@ -912,16 +919,6 @@ function AskScreen({
     </div>
   ) : (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
-      <DeckTop>
-        {position}
-        {screen.counts.waiting > 0 && (
-          <TopCount
-            n={screen.counts.waiting}
-            words="more waiting"
-            more={screen.counts.waitingTime}
-          />
-        )}
-      </DeckTop>
       <DeckStage
         stage={stage}
         bare={typing}
@@ -929,7 +926,7 @@ function AskScreen({
         onDuration={onDuration}
       />
       <div className="arrive min-h-0 flex-1 overflow-y-auto">
-        <Question ask={ask} oneLine={typing} />
+        <Question ask={ask} oneLine={typing} along={position} />
         {!typing && (
           <div className="flex flex-col gap-3 px-4 pb-3 empty:hidden">
             <PluginPanels slot="ask.below" ask={ask} />

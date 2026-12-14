@@ -4,6 +4,7 @@ import { ChevronDown, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
 import { PlainTop, Thumb } from "@/components/deck";
+import { Linked } from "@/components/linked";
 import { ProjectIcon } from "@/components/project-icon";
 import { Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
@@ -165,33 +166,38 @@ export function FyiPage() {
 function FyiRow({ ask, fresh }: { ask: Ask; fresh: boolean }) {
   const { head, rest } = headline(ask.question);
   return (
-    <li>
-      <Link
-        href={`/record/${ask.id}`}
-        className="flex gap-3 px-4 py-2 hover:bg-raised/60 active:bg-surface"
-      >
-        <span className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", fresh && "bg-foreground")}>
-          {fresh && <span className="sr-only">New: </span>}
-        </span>
-        <span className="min-w-0 flex-1 text-[15px] leading-snug break-words">
-          {head && <span className="font-semibold">{head}</span>}
-          {head && <span className="text-dim">: </span>}
-          <span className={cn(head && "text-dim")}>{rest}</span>
-        </span>
-        {ask.files.length > 0 && (
-          <span className="relative shrink-0">
-            <Thumb ask={ask} index={0} className="h-11 w-16" />
-            {ask.files.length > 1 && (
-              <span className="absolute right-0.5 bottom-0.5 rounded-[2px] bg-background/85 px-1 font-mono text-[11px] leading-4 tabular">
-                +{ask.files.length - 1}
-              </span>
-            )}
-          </span>
-        )}
-        <span className="w-10 shrink-0 pt-[3px] text-right font-mono text-xs text-dim">
-          {timeOfDay(ask.createdAt)}
+    // The whole row opens the fyi; a web address in its line opens itself, above the row's link.
+    <li className="relative flex gap-3 px-4 py-2 hover:bg-raised/60 active:bg-surface">
+      <Link href={`/record/${ask.id}`} className="absolute inset-0">
+        <span className="sr-only">
+          {fresh && "New: "}
+          {ask.question}
         </span>
       </Link>
+      <span
+        aria-hidden
+        className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", fresh && "bg-foreground")}
+      />
+      <span className="min-w-0 flex-1 text-[15px] leading-snug break-words">
+        {head && <span className="font-semibold">{head}</span>}
+        {head && <span className="text-dim">: </span>}
+        <span className={cn(head && "text-dim")}>
+          <Linked text={rest} />
+        </span>
+      </span>
+      {ask.files.length > 0 && (
+        <span className="pointer-events-none relative shrink-0">
+          <Thumb ask={ask} index={0} className="h-11 w-16" />
+          {ask.files.length > 1 && (
+            <span className="absolute right-0.5 bottom-0.5 rounded-[2px] bg-background/85 px-1 font-mono text-[11px] leading-4 tabular">
+              +{ask.files.length - 1}
+            </span>
+          )}
+        </span>
+      )}
+      <span className="w-10 shrink-0 pt-[3px] text-right font-mono text-xs text-dim">
+        {timeOfDay(ask.createdAt)}
+      </span>
     </li>
   );
 }

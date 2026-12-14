@@ -146,6 +146,13 @@ html {
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+@keyframes notice-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 @layer components {
   /* A field open for typing: set into the surface, with the accent's ring and caret, so it never
      reads as one of the buttons around it. */
@@ -252,6 +259,18 @@ html {
     .notice-text[data-steady] {
       opacity: 1;
     }
+  }
+
+  /* On a phone a line floats over the page, stays a few seconds, then fades by itself. A line with
+   * an action stays longer; a press or a touch on it holds it. */
+  .notice[data-fade] {
+    animation: notice-out var(--motion-slow) var(--ease-out) 4s forwards;
+  }
+  .notice[data-fade="slow"] {
+    animation-delay: 8s;
+  }
+  .notice[data-fade]:is(:hover, :active, :focus-within) {
+    animation-play-state: paused;
   }
 
   /* Inside a sheet, a line comes with the sheet: the sheet's own motion is enough. */

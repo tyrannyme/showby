@@ -37,6 +37,7 @@ import {
   type RecordFilters,
 } from "@/lib/record";
 import { Failed, Waiting } from "@/components/waiting";
+import { Linked } from "@/components/linked";
 
 const STATES = AskState.options;
 
@@ -423,10 +424,12 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
               <>
                 {head}
                 <span className="text-dim">: </span>
-                <span className="font-normal">{rest}</span>
+                <span className="font-normal">
+                  <Linked text={rest} />
+                </span>
               </>
             ) : (
-              rest
+              <Linked text={rest} />
             )}
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-dim">
@@ -643,7 +646,9 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                 )}
               >
                 {deck && <span className={time}>{timeOf(verdict.at)}</span>}
-                <span>{verdictText(ask, verdict)}</span>
+                <span className="break-words">
+                  <Linked text={verdictText(ask, verdict)} />
+                </span>
                 {!deck && <span className="ml-2 text-xs text-dim">{relative(verdict.at)}</span>}
               </li>
             ))}
@@ -724,8 +729,14 @@ function AskRecord({ detail }: { detail: AskDetail }) {
           />
           <div className="px-4 pt-3">
             <Meta ask={ask} />
-            <h1 className="mt-1 text-lg leading-[1.3] font-medium">{ask.question}</h1>
-            {ask.note && <p className="mt-[3px] text-sm leading-[1.4] text-dim">{ask.note}</p>}
+            <h1 className="mt-1 text-lg leading-[1.3] font-medium break-words">
+              <Linked text={ask.question} />
+            </h1>
+            {ask.note && (
+              <p className="mt-[3px] text-sm leading-[1.4] break-words text-dim">
+                <Linked text={ask.note} />
+              </p>
+            )}
             <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
               {links(ask).map(([words, id]) => (
                 <span key={words} className="flex items-center">
