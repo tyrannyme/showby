@@ -97,6 +97,7 @@ import { useLayout, useSize } from "@/lib/use-layout";
 import { usePushState } from "@/lib/push";
 import { emptyWords, type WayOut } from "@/lib/projects";
 import { emptyRoom } from "@/lib/empty";
+import { closeShownNotifications } from "@/lib/pwa";
 import {
   EmptyPanels,
   EmptyScene,
@@ -310,6 +311,7 @@ export function QueuePage() {
     try {
       const after = await client.answer({ id: ask.id, verdict });
       answered = after.state === "answered";
+      closeShownNotifications();
       dropDraft(ask.id);
       setLastIndex(Math.max(0, screen?.index ?? 0));
       if (outside?.id === ask.id) {

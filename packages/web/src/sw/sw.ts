@@ -132,7 +132,10 @@ self.addEventListener("push", (event) => {
       const focused = windows.some((client) => client.focused);
       const { title, options, waiting, quiet, count } = notificationFor(data, focused);
       if (quiet) {
-        await update(title, options, count);
+        // A lower count replaces what is shown, with no sound. A count of 0 is never shown: the
+        // server does not send one, and one from an older server only closes what is there.
+        if (count && count > 0) await self.registration.showNotification(title, options);
+        else await closeTagged(options.tag);
         if (waiting !== undefined) await setBadge(waiting);
         return;
       }
@@ -149,16 +152,8 @@ self.addEventListener("push", (event) => {
   );
 });
 
-/**
- * Answers lowered what a notification counts. One still shown is replaced without a sound; at 0,
- * or when the person already swiped it away, it goes. Every push must still show something, or
- * Safari drops the subscription, so that case shows it silently and closes it at once.
- */
-async function update(title: string, options: NotificationOptions & { tag: string }, count = 0) {
-  const shown = await self.registration.getNotifications({ tag: options.tag });
-  await self.registration.showNotification(title, options);
-  if (count > 0 && shown.length > 0) return;
-  for (const notification of await self.registration.getNotifications({ tag: options.tag }))
+async function closeTagged(tag: string) {
+  for (const notification of await self.registration.getNotifications({ tag }))
     notification.close();
 }
 

@@ -108,6 +108,14 @@ export function startPwa() {
     });
 }
 
+/** After an answer made here: what the notifications said is out of date, and the person is here. */
+export function closeShownNotifications() {
+  void navigator.serviceWorker
+    ?.getRegistration()
+    .then(closeNotifications)
+    .catch(() => {});
+}
+
 /** The person is looking at Showby now: what the notifications said is in front of them. */
 function closeNotifications(registration: ServiceWorkerRegistration | undefined) {
   void registration

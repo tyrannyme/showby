@@ -416,15 +416,16 @@ describe("when to send", () => {
       await r.settle();
       await r.person.answer({ id: ask.id, verdict: { kind: "not_now", minutes: 30 } });
       await r.settle();
-      // The ask left the window: the notification that counted it is closed quietly first.
+      // The ask left the window. At 0 nothing is sent: a phone shows every push, and the page
+      // closes what is shown when it opens.
       expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:00:15.000Z");
       r.clock.at += 15_000;
       await r.app.tick();
-      expect(r.service.received.at(-1)!.payload).toMatchObject({ quiet: true, count: 0 });
+      expect(r.service.received).toHaveLength(1);
       expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:30:00.000Z");
       r.advance(30);
       await r.app.tick();
-      expect(r.service.received).toHaveLength(3);
+      expect(r.service.received).toHaveLength(2);
       expect(r.app.nextTick()).toBeNull();
     }
     {
@@ -580,14 +581,14 @@ describe("when to send", () => {
       await r.ask("Run B?", "game/run");
       await r.settle();
       await r.app.tick();
-      // Pausing took its ask out of the window, so the notification was closed, quietly.
-      expect(r.service.to(endpoint).map((m) => m.payload.quiet ?? false)).toEqual([false, true]);
+      // Pausing took its ask out of the window: at 0 nothing is sent.
+      expect(r.service.to(endpoint).map((m) => m.payload.quiet ?? false)).toEqual([false]);
       expect(r.app.nextTick()).toBeNull();
 
       await r.person.setProject({ name: "game", paused: false });
       await r.settle();
       const last = r.service.to(endpoint).at(-1)!.payload;
-      expect(r.service.to(endpoint)).toHaveLength(3);
+      expect(r.service.to(endpoint)).toHaveLength(2);
       expect(last).toMatchObject({
         title: "game: 2 asks are waiting",
         body: "Walk A? (under a minute)",
@@ -880,12 +881,8 @@ describe("answers update what is shown", () => {
     await r.person.answer({ id: three.id, verdict: words });
     r.clock.at += 15_000;
     await r.app.tick();
-    expect(r.service.to(endpoint).at(-1)!.payload).toMatchObject({
-      quiet: true,
-      count: 0,
-      waiting: 0,
-    });
-    expect(r.service.to(endpoint)).toHaveLength(before + 2);
+    // The last answer takes the count to 0: nothing is sent, as a phone would show it.
+    expect(r.service.to(endpoint)).toHaveLength(before + 1);
     expect(r.app.nextTick()).toBeNull();
   });
 

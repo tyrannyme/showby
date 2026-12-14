@@ -24,6 +24,8 @@ import { motionMs, reducedMotion } from "@/lib/motion";
 import { answerFor, HOLD_MS, NOTE_MAX, type Way, wayOf } from "@/lib/quick";
 import { hasFullView } from "@/lib/zoom";
 import { useWholeClip } from "@/lib/whole-clip";
+import { useParkedMedia } from "@/lib/media-park";
+import { closeShownNotifications } from "@/lib/pwa";
 
 interface Held {
   ask: Ask;
@@ -104,6 +106,7 @@ export function QuickPage() {
       setSent((ids) => [...ids, ask.id]);
       via.answer({ id: ask.id, verdict }).then(
         () => {
+          closeShownNotifications();
           // Not now keeps the note for when the card comes back.
           if (verdict.kind !== "not_now") dropDraft(ask.id);
           void queryClient.invalidateQueries({ queryKey: keys.quick });
@@ -556,6 +559,7 @@ function Media({ ask, still, origin }: { ask: Ask; still?: boolean; origin?: boo
   const media = useRef<HTMLMediaElement>(null);
   const pixels = useClipPixels(media as React.RefObject<HTMLVideoElement | null>);
   const { src } = useWholeClip(url, file);
+  useParkedMedia(media);
   useEffect(() => {
     const element = media.current;
     if (!element || still || src === undefined) return;

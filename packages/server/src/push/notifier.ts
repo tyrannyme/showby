@@ -431,10 +431,17 @@ export function createNotifier(deps: NotifierDeps) {
       saveShown(kind, { count: shown.count, devices: shown.devices });
       return;
     }
+    // At 0 nothing is sent: a browser must show something for every push (Chrome shows its own
+    // "updated in the background" otherwise), and a notification saying 0 is worse than a stale
+    // one. The page closes what is shown when it is next opened, and the next alert replaces it.
+    if (ids.length === 0) {
+      saveShown(kind, undefined);
+      return;
+    }
     const targets = core
       .pushTargets(SCOPE_OF[kind])
       .filter((target) => shown.devices.includes(target.id));
-    saveShown(kind, ids.length > 0 ? { count: ids.length, devices: shown.devices } : undefined);
+    saveShown(kind, { count: ids.length, devices: shown.devices });
     if (targets.length === 0) return;
     const vapid = await keys();
     const quiet = { ...payload(), quiet: true, count: ids.length };
