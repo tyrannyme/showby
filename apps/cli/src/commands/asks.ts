@@ -3,8 +3,15 @@ import { join, resolve } from "node:path";
 import { id, parse } from "../args.ts";
 import { resolveWhere, stateDir, where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
-import { type Ask, ShowbyError } from "@showby/protocol";
-import { askRow, askState, count, formatAsk } from "../print.ts";
+import { type Ask, ShowbyError, type ShowbyClient, type Verdict } from "@showby/protocol";
+import {
+  askRow,
+  askState,
+  attachedFiles,
+  count,
+  formatAsk,
+  type SavedAttachment,
+} from "../print.ts";
 import { connect } from "../session.ts";
 import { listHoldWakes } from "../waker/store.ts";
 
@@ -72,8 +79,10 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
   if (detail.takes.length > 1) line(ctx.stdout, `  takes: ${detail.takes.join(" → ")}`);
   line(ctx.stdout, "  history:");
   for (const entry of detail.history) line(ctx.stdout, `    ${entry.at}  ${entry.type}`);
-  if (detail.ask.files.length > 0) {
-    line(ctx.stdout, `  to open the exact files sent: showby files ${detail.ask.id}`);
+  const attached = attachedFiles(detail.ask.verdict?.answer).length > 0;
+  if (detail.ask.files.length > 0 || attached) {
+    const what = attached ? "files sent and attached" : "files sent";
+    line(ctx.stdout, `  to open the exact ${what}: showby files ${detail.ask.id}`);
   }
   return EXIT.done;
 }
@@ -106,7 +115,8 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
   const askId = id("files", positionals[0]);
   const { client } = await connect(ctx);
   const { ask } = await client.getAsk({ id: askId });
-  if (ask.files.length === 0) {
+  const attached = attachedFiles(ask.verdict?.answer).length > 0;
+  if (ask.files.length === 0 && !attached) {
     throw new Exit(EXIT.refused, `Ask ${ask.id} has no files; its words are all there is.`);
   }
   const dir = values.out
@@ -138,13 +148,62 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
     }
     saved.push({ index: file.index, path, blob: file.blob, kind: file.kind });
   }
-  if (values.json) return json(ctx.stdout, { ask: ask.id, dir, files: saved });
-  line(ctx.stdout, `saved ${count(saved.length, "file")} of ask ${ask.id} as sent:`);
-  for (const file of saved) {
-    const label = ask.files[file.index]?.label;
-    line(ctx.stdout, `  ${label ? `${label}: ` : ""}${file.path}`);
+  const answer = await saveAttachments(ctx, client, ask.id, ask.verdict, join(dir, "answer"));
+  if (values.json) {
+    return json(ctx.stdout, {
+      ask: ask.id,
+      dir,
+      files: saved,
+      ...(attached ? { attachments: answer } : {}),
+    });
   }
-  return EXIT.done;
+  if (saved.length > 0) {
+    line(ctx.stdout, `saved ${count(saved.length, "file")} of ask ${ask.id} as sent:`);
+    for (const file of saved) {
+      const label = ask.files[file.index]?.label;
+      line(ctx.stdout, `  ${label ? `${label}: ` : ""}${file.path}`);
+    }
+  }
+  if (attached) {
+    line(ctx.stdout, `saved ${count(answer.length, "file")} attached to the answer:`);
+    for (const file of answer) {
+      line(ctx.stdout, `  ${file.path ?? `${file.name}, not saved: ${file.problem}`}`);
+    }
+  }
+  return answer.every((file) => file.path) ? EXIT.done : EXIT.error;
+}
+
+/**
+ * Saves the files the person attached to an answer, by default under the state folder beside
+ * the ask's own files. A file already there with the same bytes is kept. Each that cannot be
+ * saved says why, and the rest are still saved.
+ */
+export async function saveAttachments(
+  ctx: Context,
+  client: ShowbyClient,
+  askId: number,
+  verdict: Verdict | undefined,
+  dir = join(stateDir(ctx), "files", String(askId), "answer"),
+): Promise<SavedAttachment[]> {
+  const files = attachedFiles(verdict?.answer);
+  if (!verdict || files.length === 0) return [];
+  const names = savedNames(files.map((file) => file.name));
+  const saved: SavedAttachment[] = [];
+  for (const [index, file] of files.entries()) {
+    const facts = { index, name: file.name, kind: file.kind, size: file.size };
+    const path = join(dir, names[index]!);
+    try {
+      if (!(existsSync(path) && (await sameBytes(path, file.blob)))) {
+        mkdirSync(dir, { recursive: true });
+        await Bun.write(path, await client.readAnswerFile(verdict.id, index));
+      }
+      saved.push({ ...facts, path });
+    } catch (error) {
+      const problem = error instanceof Error ? error.message : String(error);
+      saved.push({ ...facts, problem });
+    }
+  }
+  return saved;
 }
 
 /** A file can appear after the directory check, even while the download is in progress. */

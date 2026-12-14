@@ -511,13 +511,33 @@ export function createApp(deps: AppDeps): App {
         ? core.fileBlob(askId, index)
         : null;
     if (!file) throw new ShowbyError("not_found", "There is no such file.");
+    return serveFile(c.req.raw, file);
+  });
+
+  // What the person attached to an answer. The agent that asked reads it with its own token.
+  app.get("/api/answers/:verdict/:index", async (c) => {
+    const actor = requireActor(c.req.raw, ["ask", "answer", "review", "watch"]);
+    const verdictId = Number(c.req.param("verdict"));
+    const index = Number(c.req.param("index"));
+    const file =
+      Number.isSafeInteger(verdictId) && Number.isSafeInteger(index)
+        ? core.answerFileBlob(actor, verdictId, index)
+        : null;
+    if (!file) throw new ShowbyError("not_found", "There is no such file.");
+    return serveFile(c.req.raw, file);
+  });
+
+  async function serveFile(
+    request: Request,
+    file: { blob: string; mime: string; name: string; size: number },
+  ): Promise<Response> {
     // A take is someone else's bytes: only inert types go as themselves, every response is
     // sandboxed, only HTML may run script (in its opaque origin), and never as a whole page here.
     const served = fileType(file.mime);
     const headers = new Headers({
       "Content-Type": served.type,
       "Content-Disposition": disposition(
-        isDocumentRequest(c.req.raw) ? "attachment" : "inline",
+        isDocumentRequest(request) ? "attachment" : "inline",
         file.name,
       ),
       "Content-Security-Policy": served.scripts ? "sandbox allow-scripts" : "sandbox",
@@ -526,23 +546,23 @@ export function createApp(deps: AppDeps): App {
       "Accept-Ranges": "bytes",
       Vary: "Sec-Fetch-Dest, Accept",
     });
-    const range = parseRange(c.req.header("range"), file.size);
+    const range = parseRange(request.headers.get("range") ?? undefined, file.size);
     if (range === "unsatisfiable") {
       headers.set("Content-Range", `bytes */${file.size}`);
       return new Response(null, { status: 416, headers });
     }
     const { offset, length } = range ?? { offset: 0, length: file.size };
     // A download, a range and the stored bytes stay exactly as they were sent.
-    const framed = !range && served.type === "text/html" && isFrameRequest(c.req.raw, file.mime);
+    const framed = !range && served.type === "text/html" && isFrameRequest(request, file.mime);
     headers.set("Content-Length", String(framed ? length + FRAME_STYLE.length : length));
     if (range) headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${file.size}`);
     const status = range ? 206 : 200;
-    if (c.req.method === "HEAD") return new Response(null, { status, headers });
+    if (request.method === "HEAD") return new Response(null, { status, headers });
     const stored = await blobs.get(file.blob, range ? { offset, length } : undefined);
     if (!stored) throw new ShowbyError("not_found", "This file's bytes are missing from storage.");
     const body = framed ? stored.body.pipeThrough(appending(FRAME_STYLE)) : stored.body;
     return new Response(body, { status, headers });
-  });
+  }
 
   app.get("/api/files/:ask/:index/poster", async (c) => {
     requireActor(c.req.raw, ["answer", "review", "watch"]);

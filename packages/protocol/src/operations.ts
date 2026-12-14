@@ -293,6 +293,9 @@ export type ShowbyClient = {
   /** A clip's still, when its file has a `poster`. */
   posterUrl(askId: number, index: number): string;
   readFile(askId: number, index: number): Promise<Response>;
+  /** A file the person attached to an answer, by the answer's verdict id and the file's place. */
+  answerFileUrl(verdictId: number, index: number): string;
+  readAnswerFile(verdictId: number, index: number): Promise<Response>;
   pluginUrl(pluginId: string, path: string): string;
   signIn(token: string, label?: string): Promise<Me>;
   signOut(): Promise<void>;

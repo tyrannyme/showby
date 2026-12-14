@@ -19,7 +19,7 @@ Agents make pictures, clips, sounds and pages faster than one person can look at
 
 - **One queue for every agent.** Claude Code, Codex, a shell script or you at a terminal all ask the same way: `showby ask "<question>" <files…>`. Each asker is a lane within a project, such as `my-game/main`, and one queue serves every project.
 - **A pace the queue protects.** Every ask has a price in seconds of attention: a picture 5 s, a clip its length plus 5 s, a page 60 s. You see at most 600 s of it at once, oldest first, and each lane may have at most four asks unanswered. The rest waits its turn.
-- **Answers go back to the agent that asked.** A choice, "none of these", a line of text (typed, or spoken where the browser can turn speech into text), or "not now". The agent reads it with `showby answers`, waits for it, or is woken if it had stopped.
+- **Answers go back to the agent that asked.** A choice, "none of these", a line of text (typed, or spoken where the browser can turn speech into text), or "not now", with files attached if the person wants: a picture, a clip, any file, picked, pasted or dropped. The agent reads it with `showby answers`, which saves the attached files and prints their paths, waits for it, or is woken if it had stopped.
 - **A record of everything.** Every ask, every take's bytes and every answer is kept. Nothing is deleted and ids are never reused.
 
 ## Five-minute start

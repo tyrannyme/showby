@@ -166,6 +166,16 @@ impl Client {
         Err(Exit::error("Download failed."))
     }
 
+    /// A file the person attached to an answer, by the answer's verdict id and its place.
+    pub fn download_answer(&self, verdict: i64, index: usize) -> Result<Body> {
+        let response = self.request("GET", &format!("answers/{verdict}/{index}"), None)?;
+        if response.status().is_success() {
+            return Ok(response.into_body());
+        }
+        self.decode(response)?;
+        Err(Exit::error("Download failed."))
+    }
+
     fn decode(&self, mut response: Response<Body>) -> Result<Value> {
         let status = response.status().as_u16();
         let bytes = response

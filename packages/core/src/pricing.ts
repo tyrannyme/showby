@@ -1,5 +1,12 @@
 // A plugin's kinds are data in its manifest, so a file is priced without running plugin code.
-import type { BlobRecord, FileInput, PluginManifest, Settings, TakeFile } from "@showby/protocol";
+import type {
+  AnswerFile,
+  BlobRecord,
+  FileInput,
+  PluginManifest,
+  Settings,
+  TakeFile,
+} from "@showby/protocol";
 import { mimeFromName } from "./probe/index.ts";
 import { extensionOf, mimeMatches } from "./util.ts";
 
@@ -72,4 +79,10 @@ export function describeFile(
   if (input.label !== undefined) file.label = input.label;
   if (duration !== undefined) file.duration = duration;
   return file;
+}
+
+/** A file attached to an answer, as kept: its type and kind as an ask's file would get them. */
+export function describeAttached(input: AnswerFile, blob: BlobRecord): AnswerFile {
+  const mime = input.mime ?? blob.mime ?? mimeFromName(input.name) ?? "application/octet-stream";
+  return { name: input.name, blob: input.blob, mime, size: blob.size, kind: kindFromMime(mime) };
 }

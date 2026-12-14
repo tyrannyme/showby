@@ -152,3 +152,51 @@ test("a clip's poster goes up beside it and is served as an inert picture; a fil
   expect(opened.headers.get("content-disposition")).toStartWith("attachment;");
   expect((await get(person.posterUrl(ask.id, 1))).status).toBe(404);
 });
+
+test("the person attaches a file to an answer, and the agent that asked reads it while another project's agent cannot", async () => {
+  const core = createCore({ sql: memorySql(), now: () => new Date() });
+  core.migrate();
+  const { blobs } = memoryBlobs();
+  const app = createApp({
+    core,
+    blobs,
+    host: "cloudflare",
+    version: "test",
+    open: false,
+    personToken: PERSON_TOKEN,
+  });
+  const person = createClient({ baseUrl: ORIGIN, token: PERSON_TOKEN, fetch: appFetch(app) });
+  const agentFor = async (project: string) => {
+    const { secret } = await person.createToken({ name: project, scopes: ["ask"], project });
+    return createClient({ baseUrl: ORIGIN, token: secret, fetch: appFetch(app) });
+  };
+  const agent = await agentFor("repo");
+  const stranger = await agentFor("other");
+
+  const { ask } = await agent.ask({
+    project: "repo",
+    lane: "main",
+    question: "Keep the title as it is?",
+    choices: [{ label: "Yes" }, { label: "No" }],
+    files: [],
+  });
+  const words = new TextEncoder().encode("Showby, in caps");
+  const sha = await sha256Hex(words);
+  await person.putBlob(sha, words);
+  await person.answer({
+    id: ask.id,
+    verdict: { kind: "none", files: [{ name: "title.txt", blob: sha, mime: "text/plain" }] },
+  });
+
+  const [letter] = (await agent.inbox({ project: "repo", lane: "main" })).letters;
+  const answer = letter!.verdict!.answer;
+  expect(answer).toMatchObject({
+    kind: "none",
+    files: [{ name: "title.txt", size: words.length }],
+  });
+  const read = await agent.readAnswerFile(letter!.verdict!.id, 0);
+  expect(read.headers.get("content-type")).toStartWith("text/plain");
+  expect(await read.text()).toBe("Showby, in caps");
+  const refused = await stranger.readAnswerFile(letter!.verdict!.id, 0).catch((error) => error);
+  expect(refused.code).toBe("not_found");
+});

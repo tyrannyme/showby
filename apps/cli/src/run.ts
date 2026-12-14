@@ -111,14 +111,16 @@ Running it again replaces the earlier sample ask (its thing is "showby-try").`,
   answers: {
     usage: "showby answers [--project P] [--lane L] [--peek] [--json]",
     about: "print the answers not yet read, then mark them read",
-    details: "--peek prints them without marking them read, so they come back next time.",
+    details: `--peek prints them without marking them read, so they come back next time.
+Files the person attached to an answer are saved to files/<id>/answer in the state
+directory, and each "attached:" line gives a file's path.`,
     run: answers,
   },
   wait: {
     usage: "showby wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]",
     about: "wait for an answer, then print it and mark it read",
     details:
-      "Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.\n--ask waits in that ask's own project and lane, and follows it if it was replaced. It exits 2\nat once if the ask does not exist, was withdrawn, or its answer was already read.",
+      "Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.\n--ask waits in that ask's own project and lane, and follows it if it was replaced. It exits 2\nat once if the ask does not exist, was withdrawn, or its answer was already read.\nFiles attached to the answer are saved as showby answers saves them.",
     run: wait,
   },
   withdraw: {
@@ -137,6 +139,7 @@ Running it again replaces the earlier sample ask (its thing is "showby-try").`,
     usage: "showby files <id> [--out DIR] [--force] [--json]",
     about: "save an ask's files exactly as they were sent, to open them",
     details: `Each file keeps its name, with its index in front when names match ignoring case.
+Files the person attached to the answer go in answer/ inside the same folder.
 --out DIR    where to save them; by default files/<id> in the state directory
 --force      replace existing files. Without it, different bytes at a destination cause
              a refusal (exit 2). Files with the same bytes are left in place.

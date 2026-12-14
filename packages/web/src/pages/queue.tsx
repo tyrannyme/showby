@@ -30,6 +30,7 @@ import {
   DeskTake,
   KeysFoot,
 } from "@/components/desk";
+import { AttachButton, AttachedList, filesOf, useAttachments } from "@/components/attach";
 import { Key } from "@/components/key";
 import { Linked } from "@/components/linked";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
@@ -113,14 +114,17 @@ const GONE = new Set([
 type Notice = { id: number; tone: NoticeTone; text: string; back?: number; after?: number };
 
 function verdictWords(ask: Ask, verdict: VerdictInput): string {
-  const line = "text" in verdict && verdict.text ? `, “${verdict.text}”` : "";
+  const files = "files" in verdict && verdict.files ? verdict.files.length : 0;
+  const line =
+    ("text" in verdict && verdict.text ? `, “${verdict.text}”` : "") +
+    (files ? `, ${files === 1 ? "a file" : `${files} files`}` : "");
   if (verdict.kind === "choice") {
     const letter = choiceKey(verdict.choice);
     const name = choiceName(ask, verdict.choice);
     return `${name && name !== letter ? `${letter}, ${name}` : letter}${line}`;
   }
   if (verdict.kind === "none") return `none of these${line}`;
-  if (verdict.kind === "text") return `“${verdict.text}”`;
+  if (verdict.kind === "text") return line.slice(2);
   if (verdict.kind === "custom") return `${verdict.control}${line}`;
   return "not now";
 }
@@ -483,12 +487,19 @@ function useAnswers(
     setText(value);
     onDraft(value);
   });
+  const attach = useAttachments();
   const submit = async (verdict: VerdictInput, which?: string) => {
     if (busy) return;
     dictation.abort();
     setBusy(true);
     setPressed(which ?? null);
     try {
+      // Attached files go with any answer but Not now, once they are all uploaded.
+      if (verdict.kind !== "not_now" && attach.list.length > 0) {
+        const files = await attach.files();
+        if (!files) return;
+        verdict = { ...verdict, files };
+      }
       await onAnswer(verdict);
     } finally {
       setBusy(false);
@@ -501,6 +512,7 @@ function useAnswers(
     stage,
     input,
     text,
+    attach,
     busy,
     pressed,
     typing,
@@ -538,7 +550,7 @@ function useAnswers(
       void submit({ kind: "not_now", minutes }, "notNow");
     },
     sendText: () => {
-      if (text.trim()) void submit({ kind: "text", text: text.trim() }, "text");
+      if (text.trim() || attach.list.length > 0) void submit({ kind: "text", ...line }, "text");
     },
   };
 }
@@ -642,7 +654,37 @@ function AskScreen({
   const { busy, tapped, pressed } = a;
   const choices = ask.choices.length > 0;
   const withText = text.trim() !== "";
-  const showField = typing || !choices || withText;
+  const attached = a.attach.list.length > 0;
+  const showField = typing || !choices || withText || attached;
+  // A file pasted anywhere on the screen, or dropped on it, goes with the answer.
+  useEffect(() => {
+    const paste = (event: ClipboardEvent) => {
+      const files = filesOf(event.clipboardData);
+      if (files.length === 0 || busy) return;
+      event.preventDefault();
+      a.attach.add(files);
+    };
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  });
+  const [dropping, setDropping] = useState(false);
+  const carriesFiles = (event: React.DragEvent) => event.dataTransfer.types.includes("Files");
+  const drop = {
+    onDragOver: (event: React.DragEvent) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      setDropping(true);
+    },
+    onDragLeave: (event: React.DragEvent) => {
+      if (event.currentTarget === event.target) setDropping(false);
+    },
+    onDrop: (event: React.DragEvent) => {
+      setDropping(false);
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      if (!busy) a.attach.add(filesOf(event.dataTransfer));
+    },
+  };
   const [tall, setTall] = useState(false);
   const deskAnswers = (
     <div
@@ -662,10 +704,13 @@ function AskScreen({
         className={cn(
           "answer flex w-full items-center gap-3 rounded-lg border px-3 has-disabled:cursor-progress",
           choices ? "min-h-11" : "min-h-[52px]",
+          attached && "flex-wrap gap-y-0 pt-2",
           typing ? "field-open" : "border-line bg-raised hover:border-dim",
           tall && "items-start py-1",
         )}
       >
+        {/* What is attached sits in the line's box, a pasted picture as a small thumbnail. */}
+        <AttachedList attach={a.attach} className="basis-full" />
         <Key className={cn("h-6 min-w-6 text-xs", tall && "mt-2")}>{KEYS.text}</Key>
         <LineField
           a={a}
@@ -683,13 +728,18 @@ function AskScreen({
               : "placeholder:text-dim placeholder:italic",
           )}
         />
+        <AttachButton
+          attach={a.attach}
+          disabled={a.busy}
+          className={cn("size-8 rounded-sm", tall && "mb-1 self-end")}
+        />
         <MicButton
           dictation={a.dictation}
           onClick={a.dictate}
           disabled={a.busy}
           className={cn("size-8 rounded-sm", tall && "mb-1 self-end")}
         />
-        {a.text.trim() !== "" && (
+        {(withText || attached) && (
           <button
             type="button"
             onPointerDown={keepFocus}
@@ -755,8 +805,8 @@ function AskScreen({
       {!typing && (
         <>
           <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
-          {!choices && (
-            <p className="text-[13px] text-dim">No named choices. Answer with a line.</p>
+          {!choices && !attached && (
+            <p className="text-[13px] text-dim">No named choices. Answer with a line or a file.</p>
           )}
           <Choices a={a} compact={sideways} />
         </>
@@ -766,10 +816,12 @@ function AskScreen({
         data-tapped={tapped ? "" : undefined}
         className={cn(
           showField ? "answer flex items-center gap-2 rounded-lg border pr-1.5 pl-3.5" : "sr-only",
+          attached && "flex-wrap gap-y-0 pt-2",
           typing ? "field-open min-h-[52px]" : "min-h-12 border-line bg-raised",
           tall && "items-end py-1",
         )}
       >
+        <AttachedList attach={a.attach} className="basis-full" />
         {!typing && <PenLine className={cn("size-[18px] shrink-0 text-dim", tall && "mb-3")} />}
         <LineField
           a={a}
@@ -778,19 +830,20 @@ function AskScreen({
           placeholder={choices ? "A line, alone or with a choice" : "Your answer"}
           className="min-w-0 flex-1 bg-transparent py-2.5 text-base leading-6 outline-none placeholder:text-dim"
         />
+        <AttachButton attach={a.attach} disabled={a.busy} className="size-10 rounded-lg" />
         <MicButton
           dictation={a.dictation}
           onClick={a.dictate}
           disabled={a.busy}
           className="size-10 rounded-lg"
         />
-        {typing && (
+        {(typing || (attached && !choices)) && (
           <button
             type="button"
             onPointerDown={keepFocus}
             onMouseDown={keepFocus}
             onClick={a.sendText}
-            disabled={busy || !withText}
+            disabled={busy || (!withText && !attached)}
             className={cn(
               "flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-key px-3 text-sm font-semibold text-key-foreground disabled:cursor-progress",
               !busy && "disabled:opacity-40",
@@ -957,7 +1010,11 @@ function AskScreen({
       />
       <PutBack open={a.puttingBack} layout={layout} onClose={a.stayNow} onPick={a.putBack} />
       <div
-        className="flex min-h-0 flex-1 flex-col"
+        {...drop}
+        className={cn(
+          "flex min-h-0 flex-1 flex-col",
+          dropping && "outline-2 -outline-offset-4 outline-key outline-dashed",
+        )}
         data-arrive={arriving ? (entry === "room" ? "room" : "") : undefined}
       >
         {layout !== "desk" ? (

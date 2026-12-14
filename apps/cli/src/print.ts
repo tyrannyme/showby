@@ -1,5 +1,5 @@
 // Human text for asks and letters. Machine output is the protocol's JSON as-is.
-import type { Ask, Letter, VerdictInput } from "@showby/protocol";
+import type { AnswerFile, Ask, Letter, VerdictInput } from "@showby/protocol";
 
 export function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`;
@@ -43,7 +43,9 @@ export function verdictWords(answer: VerdictInput, choiceLabel?: string): string
     case "none":
       return "none of these";
     case "text":
-      return `answered in words: ${JSON.stringify(answer.text)}`;
+      return answer.text
+        ? `answered in words: ${JSON.stringify(answer.text)}`
+        : `answered with ${count(answer.files?.length ?? 0, "file")} and no words`;
     case "custom":
       return `answered with ${answer.control}: ${JSON.stringify(answer.value ?? null)}`;
     case "not_now":
@@ -59,11 +61,50 @@ export function letterSummary(letter: Letter): string {
   return answer ? verdictWords(answer, letter.choiceLabel) : "answered";
 }
 
-export function formatLetter(letter: Letter): string {
+/** A file attached to an answer, once the CLI has tried to save it. */
+export interface SavedAttachment {
+  index: number;
+  name: string;
+  kind?: string;
+  size?: number;
+  /** Where it was saved; absent if it could not be. */
+  path?: string;
+  problem?: string;
+}
+
+export function attachedFiles(answer: VerdictInput | undefined): AnswerFile[] {
+  return answer && answer.kind !== "not_now" ? (answer.files ?? []) : [];
+}
+
+function attachedLine(file: AnswerFile): string {
+  const facts = [file.kind, file.size === undefined ? undefined : sizeWords(file.size)];
+  return `${file.name} (${facts.filter(Boolean).join(", ")})`;
+}
+
+export function sizeWords(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** The letter, with each file attached to its answer: where it was saved, or how to save it. */
+export function formatLetter(letter: Letter, saved: SavedAttachment[] = []): string {
   const lines = [`ask ${letter.askId}: ${letterSummary(letter)}`];
   const answer = letter.verdict?.answer;
   if (answer && answer.kind !== "text" && answer.kind !== "not_now" && answer.text) {
     lines.push(`  note: ${answer.text}`);
+  }
+  const files = attachedFiles(answer);
+  for (const [index, file] of files.entries()) {
+    const kept = saved.find((each) => each.index === index);
+    if (kept?.path) lines.push(`  attached: ${kept.path}`);
+    else {
+      const why = kept?.problem ? `; not saved: ${kept.problem}` : "";
+      lines.push(`  attached: ${attachedLine(file)}${why}`);
+    }
+  }
+  if (files.some((_, index) => !saved.find((e) => e.index === index)?.path)) {
+    lines.push(`  to save the attached files: showby files ${letter.askId}`);
   }
   lines.push(`  question: ${letter.question}`);
   if (letter.thing) lines.push(`  thing: ${letter.thing}`);
@@ -98,6 +139,9 @@ export function formatAsk(ask: Ask): string {
         ? `, and wrote: ${JSON.stringify(answer.text)}`
         : "";
     lines.push(`  verdict: ${verdictWords(answer, label)}${line}`);
+    for (const [index, file] of attachedFiles(answer).entries()) {
+      lines.push(`  attached ${index}: ${attachedLine(file)}`);
+    }
   }
   return lines.join("\n");
 }

@@ -47,7 +47,7 @@ import type { CoreDeps, CoreOperationName, PushTarget, Sql, SqlValue } from "./p
 import { createDevices, parentOf, TOUCH_MS } from "./devices.ts";
 import { createIcons } from "./icons.ts";
 import { createBackdrops, lastAnsweredIds } from "./backdrops.ts";
-import { describeFile, pluginKinds, priceOf } from "./pricing.ts";
+import { describeAttached, describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
 import { base64url, matchesPattern, parse, present, sameShape } from "./util.ts";
@@ -708,6 +708,23 @@ export function createCore(deps: CoreDeps) {
     );
   }
 
+  /** The answer as kept: each attached file must have been uploaded, and gets its size and kind. */
+  function withAttached(verdict: VerdictInput): VerdictInput {
+    if (verdict.kind === "not_now" || !verdict.files) return verdict;
+    const files = verdict.files.map((file) => {
+      const blob = getBlob(file.blob);
+      if (!blob) {
+        throw new ShowbyError(
+          "missing_blob",
+          `The attached file "${file.name}" names blob ${file.blob}, which was never uploaded.`,
+          { hint: "Upload the bytes first (PUT /api/blobs/<sha256>), then answer again." },
+        );
+      }
+      return describeAttached(file, blob);
+    });
+    return { ...verdict, files };
+  }
+
   function checkVerdict(row: AskRow, verdict: VerdictInput): string | undefined {
     if (verdict.kind === "choice") {
       const choices = JSON.parse(row.choices) as Choice[];
@@ -1245,7 +1262,7 @@ export function createCore(deps: CoreDeps) {
         "INSERT INTO verdicts (ask_id, at, answer) VALUES (?, ?, ?) RETURNING id",
         row.id,
         now,
-        JSON.stringify(verdict),
+        JSON.stringify(withAttached(verdict)),
       )[0]!.id;
       sql.run(
         "UPDATE asks SET state = 'answered', verdict_id = ?, snoozed_until = NULL WHERE id = ?",
@@ -1764,6 +1781,27 @@ export function createCore(deps: CoreDeps) {
           index,
         ) ?? null
       );
+    },
+
+    /**
+     * A file attached to an answer, with the lane its ask is in. A token that may only ask reaches
+     * the answers of its own lanes; one that may answer, review or watch reaches every answer.
+     */
+    answerFileBlob(actor: Actor, verdictId: number, index: number) {
+      const row = get<{ answer: string; ask_id: number; project: string; lane: string }>(
+        `SELECT v.answer, v.ask_id, a.project, a.lane FROM verdicts v JOIN asks a ON a.id = v.ask_id
+         WHERE v.id = ?`,
+        verdictId,
+      );
+      if (!row) return null;
+      const reader = actor.scopes.some((s) => s === "answer" || s === "review" || s === "watch");
+      if (!reader && !canSeeLane(actor, row)) return null;
+      const answer = JSON.parse(row.answer) as VerdictInput;
+      const file = answer.kind === "not_now" ? undefined : answer.files?.[index];
+      const blob = file && getBlob(file.blob);
+      if (!file || !blob) return null;
+      const mime = file.mime ?? blob.mime ?? "application/octet-stream";
+      return { blob: file.blob, mime, name: file.name, size: blob.size, askId: row.ask_id };
     },
 
     fileBlob(askId: number, index: number) {

@@ -141,6 +141,13 @@ export function createClient(options: ClientOptions): ShowbyClient {
       return response;
     },
 
+    answerFileUrl: (verdictId, index) => `${base}${PATHS.answerFile(verdictId, index)}`,
+    async readAnswerFile(verdictId, index) {
+      const response = await request(PATHS.answerFile(verdictId, index));
+      if (!response.ok) throw errorFrom(response, await bodyOf(response));
+      return response;
+    },
+
     pluginUrl: (pluginId, path) =>
       `${base}${PATHS.plugin(
         encodeURIComponent(pluginId),

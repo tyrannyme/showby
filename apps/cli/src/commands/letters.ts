@@ -2,12 +2,45 @@ import { type Ask, type Letter, ShowbyError, type ShowbyClient } from "@showby/p
 import { parse } from "../args.ts";
 import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
-import { count, formatLetter, letterSummary } from "../print.ts";
+import {
+  attachedFiles,
+  count,
+  formatLetter,
+  letterSummary,
+  type SavedAttachment,
+} from "../print.ts";
 import { connect } from "../session.ts";
+import { saveAttachments } from "./asks.ts";
 
-function printJson(ctx: Context, letters: Letter[], extra?: object): void {
-  const each = letters.map((letter) => ({ ...letter, summary: letterSummary(letter) }));
-  json(ctx.stdout, { ...extra, letters: each });
+/** Saves each file attached to the letters' answers, so the agent reads them from disk. */
+async function saveAll(ctx: Context, client: ShowbyClient, letters: Letter[]) {
+  const saved = new Map<number, SavedAttachment[]>();
+  for (const letter of letters) {
+    if (attachedFiles(letter.verdict?.answer).length === 0) continue;
+    saved.set(letter.id, await saveAttachments(ctx, client, letter.askId, letter.verdict));
+  }
+  return saved;
+}
+
+async function printLetters(
+  ctx: Context,
+  client: ShowbyClient,
+  letters: Letter[],
+  asJson: boolean,
+  extra?: object,
+): Promise<void> {
+  const saved = await saveAll(ctx, client, letters);
+  if (asJson) {
+    const each = letters.map((letter) => ({
+      ...letter,
+      summary: letterSummary(letter),
+      ...(saved.has(letter.id) ? { attachments: saved.get(letter.id) } : {}),
+    }));
+    json(ctx.stdout, { ...extra, letters: each });
+  } else if (letters.length > 0) {
+    const text = letters.map((letter) => formatLetter(letter, saved.get(letter.id)));
+    line(ctx.stdout, text.join("\n\n"));
+  }
 }
 
 /** The letters are printed before they are acked, so a crash in between repeats them. */
@@ -24,9 +57,8 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   const at = resolveWhere(ctx, values);
   const { client } = await connect(ctx);
   const { letters } = await client.inbox(at);
-  if (values.json) printJson(ctx, letters);
-  else if (letters.length === 0) line(ctx.stdout, `no answers yet in ${where(at)}`);
-  else line(ctx.stdout, letters.map(formatLetter).join("\n\n"));
+  if (!values.json && letters.length === 0) line(ctx.stdout, `no answers yet in ${where(at)}`);
+  else await printLetters(ctx, client, letters, values.json ?? false);
   if (!values.peek) await ackPrinted(client, letters);
   return EXIT.done;
 }
@@ -167,8 +199,7 @@ export async function finishWait(
   options: Where & { ask?: number; follow?: Ask; timeout?: number; json: boolean; extra?: object },
 ): Promise<number> {
   const letters = await waitForLetters(ctx, client, options);
-  if (options.json) printJson(ctx, letters, options.extra);
-  else if (letters.length > 0) line(ctx.stdout, letters.map(formatLetter).join("\n\n"));
+  await printLetters(ctx, client, letters, options.json, options.extra);
   if (letters.length === 0) {
     const what = options.ask === undefined ? `lane ${where(options)}` : `ask ${options.ask}`;
     line(

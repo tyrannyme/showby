@@ -23,7 +23,10 @@ pub fn state(a: &Value) -> String {
         return format!("ask {id} is held for a second look before the person sees it");
     }
     let quick = a["kind"] == "quick";
-    let mut line = format!("{} {id} is {state}", if quick { "quick ask" } else { "ask" });
+    let mut line = format!(
+        "{} {id} is {state}",
+        if quick { "quick ask" } else { "ask" }
+    );
     let place = match text(&a["place"]) {
         "" => return line,
         "window" if quick => "on the person's quick page".into(),
@@ -184,6 +187,9 @@ fn show(detail: &Value) {
             _ => String::new(),
         };
         println!("  verdict: {}{line}", letters::verdict(answer, label));
+        for (index, file) in list(&answer["files"]).iter().enumerate() {
+            println!("  attached {index}: {}", letters::attached(file));
+        }
     }
     let takes = list(&detail["takes"]);
     if takes.len() > 1 {
@@ -200,8 +206,14 @@ fn show(detail: &Value) {
     for entry in list(&detail["history"]) {
         println!("    {}  {}", text(&entry["at"]), text(&entry["type"]));
     }
-    if !list(&a["files"]).is_empty() {
-        println!("  to open the exact files sent: showby files {}", a["id"]);
+    let attached = !list(&a["verdict"]["answer"]["files"]).is_empty();
+    if !list(&a["files"]).is_empty() || attached {
+        let what = if attached {
+            "files sent and attached"
+        } else {
+            "files sent"
+        };
+        println!("  to open the exact {what}: showby files {}", a["id"]);
     }
 }
 
@@ -243,7 +255,8 @@ fn files(client: &Client, args: &Args, a: &Value) -> Result {
         .as_i64()
         .ok_or_else(|| Exit::error("Showby returned an invalid ask."))?;
     let files = list(&a["files"]);
-    if files.is_empty() {
+    let attached = !list(&a["verdict"]["answer"]["files"]).is_empty();
+    if files.is_empty() && !attached {
         return Err(Exit::refused(format!(
             "Ask {id} has no files; its words are all there is."
         )));
@@ -306,14 +319,99 @@ fn files(client: &Client, args: &Args, a: &Value) -> Result {
         };
         io::copy(&mut body.as_reader(), &mut out)?;
     }
+    let answer = save_attachments(client, id, &a["verdict"], Some(dir.join("answer")));
+    let all_saved = answer.iter().all(|f| !text(&f["path"]).is_empty());
     if args.has("json") {
-        return output(&json!({"ask":id,"dir":dir,"files":saved}));
+        let mut v = json!({"ask":id,"dir":dir,"files":saved});
+        if attached {
+            v["attachments"] = json!(answer);
+        }
+        output(&v)?;
+    } else {
+        if !saved.is_empty() {
+            println!("saved {} of ask {id} as sent:", count(saved.len(), "file"));
+            for (f, s) in files.iter().zip(saved) {
+                println!("  {}{}", prefix(f), text(&s["path"]));
+            }
+        }
+        if attached {
+            println!(
+                "saved {} attached to the answer:",
+                count(answer.len(), "file")
+            );
+            for f in &answer {
+                match text(&f["path"]) {
+                    "" => println!("  {}, not saved: {}", text(&f["name"]), text(&f["problem"])),
+                    path => println!("  {path}"),
+                }
+            }
+        }
     }
-    println!("saved {} of ask {id} as sent:", count(saved.len(), "file"));
-    for (f, s) in files.iter().zip(saved) {
-        println!("  {}{}", prefix(f), text(&s["path"]));
+    if all_saved {
+        Ok(())
+    } else {
+        Err(Exit::error(""))
     }
-    Ok(())
+}
+
+/// Saves the files the person attached to an answer, by default under the state folder beside
+/// the ask's own files. A file already there with the same bytes is kept. Each that cannot be
+/// saved says why, and the rest are still saved.
+pub fn save_attachments(
+    client: &Client,
+    ask: i64,
+    verdict: &Value,
+    dir: Option<std::path::PathBuf>,
+) -> Vec<Value> {
+    let files = list(&verdict["answer"]["files"]);
+    let Some(verdict_id) = verdict["id"].as_i64().filter(|_| !files.is_empty()) else {
+        return vec![];
+    };
+    let dir = dir.unwrap_or_else(|| {
+        config::home()
+            .join("files")
+            .join(ask.to_string())
+            .join("answer")
+    });
+    let names = names(files);
+    files
+        .iter()
+        .enumerate()
+        .map(|(index, file)| {
+            let mut facts = json!({"index":index,"name":file["name"]});
+            for key in ["kind", "size"] {
+                if !file[key].is_null() {
+                    facts[key] = file[key].clone();
+                }
+            }
+            let path = dir.join(&names[index]);
+            let same = File::open(&path)
+                .ok()
+                .and_then(|mut f| ask::sha256(&mut f).ok())
+                .is_some_and(|sha| sha == file["blob"]);
+            let done = if same {
+                Ok(())
+            } else {
+                fs::create_dir_all(&dir)
+                    .map_err(|e| e.to_string())
+                    .and_then(|()| {
+                        client
+                            .download_answer(verdict_id, index)
+                            .map_err(|e| e.message)
+                    })
+                    .and_then(|mut body| {
+                        let mut out = File::create(&path).map_err(|e| e.to_string())?;
+                        io::copy(&mut body.as_reader(), &mut out).map_err(|e| e.to_string())?;
+                        Ok(())
+                    })
+            };
+            match done {
+                Ok(()) => facts["path"] = json!(path),
+                Err(problem) => facts["problem"] = json!(problem),
+            }
+            facts
+        })
+        .collect()
 }
 
 fn held(args: &Args) -> Result {

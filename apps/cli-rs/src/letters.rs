@@ -1,5 +1,6 @@
 use crate::{
-    Args, Exit, Result, Value, api::Client, args::numeric, config, json, output, pair, text,
+    Args, Exit, Result, Value, api::Client, args::numeric, config, count, json, list, output, pair,
+    record, text,
 };
 use std::{
     io::{self, Write},
@@ -17,6 +18,10 @@ pub fn verdict(answer: &Value, label: &Value) -> String {
             format!("chose {}", if label.is_null() { &fallback } else { label })
         }
         "none" => "none of these".into(),
+        "text" if text(&answer["text"]).is_empty() => format!(
+            "answered with {} and no words",
+            count(list(&answer["files"]).len(), "file")
+        ),
         "text" => format!("answered in words: {}", answer["text"]),
         "custom" => format!(
             "answered with {}: {}",
@@ -39,11 +44,56 @@ fn summary(letter: &Value) -> String {
     }
 }
 
-fn show(letter: &Value) -> String {
+/// A file attached to an answer: its name, kind and size.
+pub fn attached(file: &Value) -> String {
+    let mut facts = vec![];
+    if !text(&file["kind"]).is_empty() {
+        facts.push(text(&file["kind"]).to_string());
+    }
+    if let Some(size) = file["size"].as_u64() {
+        facts.push(size_words(size));
+    }
+    format!("{} ({})", text(&file["name"]), facts.join(", "))
+}
+
+fn size_words(size: u64) -> String {
+    if size < 1024 {
+        format!("{size} B")
+    } else if size < 1024 * 1024 {
+        format!("{} KB", (size as f64 / 1024.0).round())
+    } else {
+        format!("{:.1} MB", size as f64 / 1024.0 / 1024.0)
+    }
+}
+
+/// The letter, with each file attached to its answer: where it was saved, or how to save it.
+fn show(letter: &Value, saved: &[Value]) -> String {
     let mut lines = vec![format!("ask {}: {}", letter["askId"], summary(letter))];
     let answer = &letter["verdict"]["answer"];
     if !matches!(text(&answer["kind"]), "text" | "not_now") && !text(&answer["text"]).is_empty() {
         lines.push(format!("  note: {}", text(&answer["text"])));
+    }
+    let files = list(&answer["files"]);
+    let mut unsaved = false;
+    for (index, file) in files.iter().enumerate() {
+        let kept = saved.iter().find(|s| s["index"] == index);
+        match kept.map(|s| text(&s["path"])).filter(|p| !p.is_empty()) {
+            Some(path) => lines.push(format!("  attached: {path}")),
+            None => {
+                unsaved = true;
+                let why = kept
+                    .map(|s| text(&s["problem"]))
+                    .filter(|p| !p.is_empty())
+                    .map_or(String::new(), |p| format!("; not saved: {p}"));
+                lines.push(format!("  attached: {}{why}", attached(file)));
+            }
+        }
+    }
+    if unsaved {
+        lines.push(format!(
+            "  to save the attached files: showby files {}",
+            letter["askId"]
+        ));
     }
     lines.push(format!("  question: {}", text(&letter["question"])));
     if !text(&letter["thing"]).is_empty() {
@@ -66,9 +116,24 @@ fn deliver(
     waiting: bool,
 ) -> Result {
     let ids: Vec<_> = letters.iter().map(|l| l["id"].clone()).collect();
+    // Each file attached to an answer is saved first, so the agent reads it from disk.
+    let saved: Vec<Vec<Value>> = letters
+        .iter()
+        .map(|l| {
+            record::save_attachments(
+                client,
+                l["askId"].as_i64().unwrap_or(0),
+                &l["verdict"],
+                None,
+            )
+        })
+        .collect();
     if args.has("json") {
-        for letter in &mut letters {
+        for (letter, kept) in letters.iter_mut().zip(&saved) {
             letter["summary"] = json!(summary(letter));
+            if !kept.is_empty() {
+                letter["attachments"] = json!(kept);
+            }
         }
         extra["letters"] = Value::Array(letters);
         output(&extra)?;
@@ -76,7 +141,12 @@ fn deliver(
         writeln!(
             io::stdout().lock(),
             "{}",
-            letters.iter().map(show).collect::<Vec<_>>().join("\n\n")
+            letters
+                .iter()
+                .zip(&saved)
+                .map(|(l, s)| show(l, s))
+                .collect::<Vec<_>>()
+                .join("\n\n")
         )?;
     } else if !waiting {
         println!("no answers yet in {}", pair(at));

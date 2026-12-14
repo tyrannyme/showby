@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { type Ask, type Letter, ShowbyError } from "@showby/protocol";
 import { fakeClient, harness, makeAsk, makeLetter } from "./helpers.ts";
 
@@ -61,6 +62,61 @@ describe("answers", () => {
       "none of these",
       'answered in words: "Use red"',
       'answered with p/rate: {"stars":4}',
+    ]);
+  });
+});
+
+describe("files attached to an answer", () => {
+  test("answers saves each one and prints where; one it cannot save says why and how to save it", async () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    const bytes = new TextEncoder().encode("the person's sketch");
+    const sha = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    const letter = makeLetter({
+      verdict: {
+        id: 41,
+        askId: 7,
+        at,
+        answer: {
+          kind: "text",
+          text: "Like this",
+          files: [
+            {
+              name: "sketch.png",
+              blob: sha,
+              mime: "image/png",
+              size: bytes.length,
+              kind: "picture",
+            },
+            { name: "gone.mp4", blob: "b".repeat(64), mime: "video/mp4", size: 9, kind: "clip" },
+          ],
+        },
+      },
+    });
+    const client = fakeClient({
+      inbox: () => ({ letters: [letter] }),
+      ack: () => ({ acked: 1 }),
+      readAnswerFile: (verdictId: number, index: number) => {
+        if (verdictId !== 41) throw new Error("wrong verdict");
+        if (index === 1) throw new ShowbyError("not_found", "There is no such file.");
+        return new Response(bytes);
+      },
+    });
+    const h = harness(client);
+    expect(await h.run(["answers"])).toBe(0);
+    const saved = join(h.ctx.env.SHOWBY_HOME!, "files", "7", "answer", "sketch.png");
+    expect(await Bun.file(saved).text()).toBe("the person's sketch");
+    expect(h.out()).toContain(`  attached: ${saved}\n`);
+    expect(h.out()).toContain(
+      "  attached: gone.mp4 (clip, 9 B); not saved: There is no such file.\n",
+    );
+    expect(h.out()).toContain("  to save the attached files: showby files 7\n");
+
+    const again = harness(client, { env: { SHOWBY_HOME: h.ctx.env.SHOWBY_HOME! } });
+    await again.run(["answers", "--json"]);
+    const [json] = JSON.parse(again.out()).letters;
+    expect(json.attachments).toEqual([
+      { index: 0, name: "sketch.png", kind: "picture", size: bytes.length, path: saved },
+      { index: 1, name: "gone.mp4", kind: "clip", size: 9, problem: "There is no such file." },
     ]);
   });
 });

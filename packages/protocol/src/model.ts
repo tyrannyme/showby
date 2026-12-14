@@ -96,26 +96,51 @@ export const REPEAT = {
 
 export const NOT_NOW_MAX_MINUTES = 365 * 24 * 60;
 
-export const VerdictInput = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("choice"),
-    choice: z.number().int().nonnegative(),
-    text: Line.optional(),
-  }),
-  z.object({ kind: z.literal("none"), text: Line.optional() }),
-  z.object({ kind: z.literal("text"), text: Line }),
-  z.object({
-    kind: z.literal("not_now"),
-    minutes: z.number().positive().max(NOT_NOW_MAX_MINUTES).optional(),
-  }),
-  z.object({
-    kind: z.literal("custom"),
-    /** "<plugin id>/<control id>" */
-    control: z.string().min(1),
-    value: z.unknown(),
-    text: Line.optional(),
-  }),
-]);
+/** The most files a person may attach to one answer. */
+export const ANSWER_MAX_FILES = 8;
+
+/**
+ * A file the person attached to an answer: uploaded first, like an ask's files, then named by
+ * its blob. Showby fills in its size, type and kind when the answer is kept.
+ */
+export const AnswerFile = z.object({
+  name: z.string().min(1).max(500),
+  blob: Sha256,
+  mime: z.string().max(200).optional(),
+  size: z.number().int().nonnegative().optional(),
+  kind: FileKind.optional(),
+});
+export type AnswerFile = z.infer<typeof AnswerFile>;
+
+const Attached = z.array(AnswerFile).min(1).max(ANSWER_MAX_FILES).optional();
+
+export const VerdictInput = z
+  .discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("choice"),
+      choice: z.number().int().nonnegative(),
+      text: Line.optional(),
+      files: Attached,
+    }),
+    z.object({ kind: z.literal("none"), text: Line.optional(), files: Attached }),
+    /** A written answer: a line, files, or both. */
+    z.object({ kind: z.literal("text"), text: Line.optional(), files: Attached }),
+    z.object({
+      kind: z.literal("not_now"),
+      minutes: z.number().positive().max(NOT_NOW_MAX_MINUTES).optional(),
+    }),
+    z.object({
+      kind: z.literal("custom"),
+      /** "<plugin id>/<control id>" */
+      control: z.string().min(1),
+      value: z.unknown(),
+      text: Line.optional(),
+      files: Attached,
+    }),
+  ])
+  .refine((verdict) => verdict.kind !== "text" || verdict.text || verdict.files, {
+    message: "A written answer needs a line or a file.",
+  });
 export type VerdictInput = z.infer<typeof VerdictInput>;
 
 export const Verdict = z.object({

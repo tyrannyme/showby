@@ -64,7 +64,9 @@ export function answerRow(ask: Ask): AnswerRow | null {
       tone = "none";
       break;
     case "text":
-      word = firstWords(answer.text);
+      word = answer.text
+        ? firstWords(answer.text)
+        : `${answer.files?.length ?? 0} ${answer.files?.length === 1 ? "file" : "files"}`;
       tone = "line";
       break;
     case "custom":

@@ -10,6 +10,9 @@ import type { OperationName } from "./operations.ts";
  *   PUT    /api/blobs/<sha256>?part   a part of a larger upload: stored, not registered; HEAD ?part too
  *   POST   /api/blobs/<sha256>/join   { parts: [sha256, ...] } -> BlobRecord (scope: ask, answer or admin)
  *   GET    /api/files/<ask>/<index>   the file, with Range support        (scope: answer, review or watch)
+ *   GET    /api/answers/<verdict>/<index>
+ *                                      a file attached to an answer, with Range support (scope: answer,
+ *                                      review or watch; or ask, for the answers of its own lanes)
  *   GET    /api/projects/<project>/icon?v=<version>
  *                                      a project's icon, as an image only     (any caller who may read its name)
  *   GET    /api/backdrop/<dark|light>?v=<version>
@@ -32,6 +35,7 @@ export const PATHS = {
   blobJoin: (sha256: string) => `/api/blobs/${sha256}/join`,
   file: (askId: number, index: number) => `/api/files/${askId}/${index}`,
   poster: (askId: number, index: number) => `/api/files/${askId}/${index}/poster`,
+  answerFile: (verdictId: number, index: number) => `/api/answers/${verdictId}/${index}`,
   plugin: (id: string, path: string) => `/plugins/${id}/${path}`,
   projectIcon: (project: string, version: number) =>
     `/api/projects/${encodeURIComponent(project)}/icon?v=${version}`,

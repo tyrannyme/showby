@@ -11,6 +11,7 @@ import {
   Play,
   Search,
   X,
+  Paperclip,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
@@ -25,7 +26,7 @@ import { hasFullView } from "@/lib/zoom";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { describe, keys, useAskList, useProjects } from "@/lib/data";
-import { clock, relative } from "@/lib/format";
+import { bytes, clock, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import {
@@ -71,6 +72,8 @@ function historyWords(ask: Ask, type: string, told: string, asked: string): stri
 function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): string {
   const answer = verdict.answer;
   const line = "text" in answer && answer.text ? ` “${answer.text}”` : "";
+  const files = answer.kind !== "not_now" && answer.files ? answer.files.length : 0;
+  if (answer.kind === "text" && !answer.text) return files === 1 ? "A file" : `${files} files`;
   if (answer.kind === "choice")
     return `${choiceKey(answer.choice)}: ${choiceName(ask, answer.choice) || "?"}${line}`;
   if (answer.kind === "none") return `None of these${line}`;
@@ -648,6 +651,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                 {deck && <span className={time}>{timeOf(verdict.at)}</span>}
                 <span className="break-words">
                   <Linked text={verdictText(ask, verdict)} />
+                  <AnswerFiles verdict={verdict} />
                 </span>
                 {!deck && <span className="ml-2 text-xs text-dim">{relative(verdict.at)}</span>}
               </li>
@@ -846,4 +850,31 @@ function timeOf(iso: string): string {
   if (Number.isNaN(date.getTime())) return iso;
   if (Date.now() - date.getTime() > 86_400_000) return relative(iso);
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+/** What the person attached to an answer: each opens in a new tab. */
+function AnswerFiles({ verdict }: { verdict: Verdict }) {
+  const { answer } = verdict;
+  if (answer.kind === "not_now" || !answer.files) return null;
+  return (
+    <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+      {answer.files.map((file, index) => (
+        <a
+          key={index}
+          href={client.answerFileUrl(verdict.id, index)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-w-0 items-center gap-1.5 text-sm underline decoration-current/40 underline-offset-[3px] hover:decoration-current"
+        >
+          <Paperclip className="size-3.5 shrink-0" />
+          <span className="truncate">{file.name}</span>
+          {file.size !== undefined && (
+            <span className="shrink-0 font-mono text-xs text-dim no-underline">
+              {bytes(file.size)}
+            </span>
+          )}
+        </a>
+      ))}
+    </span>
+  );
 }
