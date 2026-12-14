@@ -140,6 +140,16 @@ describe("a push message becomes one notification", () => {
     expect(notificationFor(payload, true).options).toMatchObject({ silent: true, renotify: false });
   });
 
+  test("an update after answers is quiet, never buzzes again, and carries the count left", () => {
+    const update = notificationFor({ ...payload, quiet: true, count: 2 }, false);
+    expect(update.quiet).toBe(true);
+    expect(update.count).toBe(2);
+    expect(update.options).toMatchObject({ silent: true, renotify: false, tag: "queue" });
+    expect(notificationFor({ ...payload, quiet: true, count: 0 }, false).count).toBe(0);
+    expect(notificationFor({ ...payload, quiet: true, count: -1 }, false).count).toBeUndefined();
+    expect(notificationFor(payload, false).quiet).toBe(false);
+  });
+
   test("it never opens another site or shows an icon from one", () => {
     for (const url of ["https://evil.example/", "//evil.example/", "javascript:alert(1)", 5]) {
       expect(notificationFor({ ...payload, url }, false).options.data.url).toBe("/");

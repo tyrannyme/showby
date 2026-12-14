@@ -529,6 +529,13 @@ export const PushPayload = z.object({
   waiting: z.number().int().nonnegative(),
   tag: z.string(),
   icon: z.string().optional(),
+  /**
+   * An update to a notification already shown, after answers lowered its count: it replaces it
+   * without a sound, or closes it when `count` is 0, and is never shown on its own.
+   */
+  quiet: z.boolean().optional(),
+  /** How many asks of this kind there are now. */
+  count: z.number().int().nonnegative().optional(),
 });
 export type PushPayload = z.infer<typeof PushPayload>;
 

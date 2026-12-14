@@ -416,10 +416,15 @@ describe("when to send", () => {
       await r.settle();
       await r.person.answer({ id: ask.id, verdict: { kind: "not_now", minutes: 30 } });
       await r.settle();
+      // The ask left the window: the notification that counted it is closed quietly first.
+      expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:00:15.000Z");
+      r.clock.at += 15_000;
+      await r.app.tick();
+      expect(r.service.received.at(-1)!.payload).toMatchObject({ quiet: true, count: 0 });
       expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:30:00.000Z");
       r.advance(30);
       await r.app.tick();
-      expect(r.service.received).toHaveLength(2);
+      expect(r.service.received).toHaveLength(3);
       expect(r.app.nextTick()).toBeNull();
     }
     {
@@ -575,13 +580,14 @@ describe("when to send", () => {
       await r.ask("Run B?", "game/run");
       await r.settle();
       await r.app.tick();
-      expect(r.service.to(endpoint)).toHaveLength(1);
+      // Pausing took its ask out of the window, so the notification was closed, quietly.
+      expect(r.service.to(endpoint).map((m) => m.payload.quiet ?? false)).toEqual([false, true]);
       expect(r.app.nextTick()).toBeNull();
 
       await r.person.setProject({ name: "game", paused: false });
       await r.settle();
       const last = r.service.to(endpoint).at(-1)!.payload;
-      expect(r.service.to(endpoint)).toHaveLength(2);
+      expect(r.service.to(endpoint)).toHaveLength(3);
       expect(last).toMatchObject({
         title: "game: 2 asks are waiting",
         body: "Walk A? (under a minute)",
@@ -836,6 +842,76 @@ describe("when to send", () => {
       const [last] = (await r.person.pushLog()).entries;
       expect(last).toMatchObject({ kind: "queue", outcome: "nothing", attempt: 2, asks: 0 });
     }
+  });
+});
+
+describe("answers update what is shown", () => {
+  test("a burst of answers lowers the count in one quiet update once they settle, and the last closes it", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    const one = await r.ask("One?", "a");
+    const two = await r.ask("Two?", "b");
+    const three = await r.ask("Three?", "c");
+    await r.settle();
+    const shown = r.service.to(endpoint);
+    expect(shown.at(-1)!.payload).toMatchObject({ title: "3 asks are waiting" });
+    const before = shown.length;
+
+    const words = { kind: "text", text: "Fine" } as const;
+    await r.person.answer({ id: one.id, verdict: words });
+    r.clock.at += 5_000;
+    await r.person.answer({ id: two.id, verdict: words });
+    await r.settle();
+    // Nothing yet: more answers may follow, and they go in the same update.
+    expect(r.service.to(endpoint)).toHaveLength(before);
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:00:20.000Z");
+    r.clock.at += 15_000;
+    await r.app.tick();
+    expect(r.service.to(endpoint)).toHaveLength(before + 1);
+    expect(r.service.to(endpoint).at(-1)!.payload).toMatchObject({
+      quiet: true,
+      count: 1,
+      title: "An ask is waiting",
+      body: "Three? (under a minute)",
+      tag: "showby-queue",
+      waiting: 1,
+    });
+
+    await r.person.answer({ id: three.id, verdict: words });
+    r.clock.at += 15_000;
+    await r.app.tick();
+    expect(r.service.to(endpoint).at(-1)!.payload).toMatchObject({
+      quiet: true,
+      count: 0,
+      waiting: 0,
+    });
+    expect(r.service.to(endpoint)).toHaveLength(before + 2);
+    expect(r.app.nextTick()).toBeNull();
+  });
+
+  test("a steady run of answers is told at least once a minute, and a count back up waits for its own alert", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    const asks = [];
+    for (const lane of ["a", "b", "c", "d", "e", "f"]) asks.push(await r.ask(`${lane}?`, lane));
+    await r.settle();
+    const before = r.service.to(endpoint).length;
+    for (const ask of asks.slice(0, 5)) {
+      await r.person.answer({ id: ask.id, verdict: { kind: "text", text: "ok" } });
+      r.clock.at += 14_000;
+      await r.settle();
+    }
+    // Five answers 14 s apart: one update, a minute after the first, with the count it found.
+    const quiet = r.service.to(endpoint).slice(before);
+    expect(quiet.map((m) => [m.payload.quiet, m.payload.count])).toEqual([[true, 1]]);
+    // The last answer, then a new ask before the update is due: the count is back where it was
+    // shown, so no update goes, and closing it would hide the new ask.
+    await r.person.answer({ id: asks[5]!.id, verdict: { kind: "text", text: "ok" } });
+    await r.ask("g?", "g");
+    r.clock.at += 15_000;
+    await r.settle();
+    const after = r.service.to(endpoint).slice(before + 1);
+    expect(after.some((m) => m.payload.quiet && m.payload.count === 0)).toBe(false);
   });
 });
 

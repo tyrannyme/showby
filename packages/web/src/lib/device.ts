@@ -150,6 +150,10 @@ export interface ShownNotification {
   };
   /** For the app icon's badge, when the payload says. */
   waiting?: number;
+  /** An update after answers: it replaces one still shown without a sound, and never stands alone. */
+  quiet: boolean;
+  /** The asks of its kind now, on an update; 0 closes it. */
+  count?: number;
 }
 
 function textOr(value: unknown, fallback: string): string {
@@ -172,10 +176,11 @@ export function notificationFor(data: unknown, focused: boolean): ShownNotificat
   const payload = (data && typeof data === "object" ? data : {}) as Partial<
     Record<keyof PushPayload, unknown>
   >;
-  const waiting =
-    typeof payload.waiting === "number" && Number.isInteger(payload.waiting) && payload.waiting >= 0
-      ? payload.waiting
-      : undefined;
+  const whole = (value: unknown) =>
+    typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+  const waiting = whole(payload.waiting);
+  const quiet = payload.quiet === true;
+  const hush = focused || quiet;
   return {
     title: textOr(payload.title, "Showby"),
     options: {
@@ -183,12 +188,14 @@ export function notificationFor(data: unknown, focused: boolean): ShownNotificat
       tag: textOr(payload.tag, "showby"),
       icon: iconOf(payload.icon),
       badge: BADGE,
-      silent: focused,
+      silent: hush,
       // A browser refuses renotify together with silent.
-      renotify: !focused,
+      renotify: !hush,
       data: { url: safePath(payload.url) },
     },
     waiting,
+    quiet,
+    count: quiet ? whole(payload.count) : undefined,
   };
 }
 

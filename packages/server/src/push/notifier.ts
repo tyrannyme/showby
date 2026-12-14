@@ -24,6 +24,22 @@ const MAX_ATTEMPTS = 5;
 // FCM can answer 410 for a subscription made seconds ago, so a device that never took a
 // message is tried again after these waits before it counts as gone.
 const NEW_SUBSCRIPTION_WAITS_MS = [2_000, 4_000, 8_000];
+// Answers that lower a shown count are told in one quiet update: this long after the last of
+// them, and never later than QUIET_MOST_MS after the first.
+const QUIET_AFTER_MS = 15_000;
+const QUIET_MOST_MS = 60_000;
+
+/** What a kind's notification says on the devices it was sent to, so answers can update it. */
+interface Shown {
+  count: number;
+  devices: number[];
+  /** Answers lowered the count: update it then. */
+  dueAt?: string;
+  /** When the first of those answers came. */
+  since?: string;
+  /** The count when the update was last put off, so only a new answer puts it off again. */
+  now?: number;
+}
 
 interface Owed {
   asks: number[];
@@ -92,6 +108,29 @@ export function createNotifier(deps: NotifierDeps) {
     });
     // Every change and every tick decides; most change nothing, and need no write.
     if (core.getPrivate(`notify.${kind}`) !== clean) core.setPrivate(`notify.${kind}`, clean);
+  }
+
+  function loadShown(kind: Kind): Shown | undefined {
+    try {
+      return JSON.parse(core.getPrivate(`notify.shown.${kind}`) ?? "") as Shown;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function saveShown(kind: Kind, shown: Shown | undefined) {
+    const clean = shown && shown.devices.length > 0 ? JSON.stringify(shown) : "";
+    if ((core.getPrivate(`notify.shown.${kind}`) ?? "") !== clean)
+      core.setPrivate(`notify.shown.${kind}`, clean);
+  }
+
+  /** Answers lowered what a shown notification counts: an update is due once they settle. */
+  function owedQuiet(kind: Kind, count: number, now: Date) {
+    const shown = loadShown(kind);
+    if (!shown || count >= shown.count || (shown.dueAt && shown.now === count)) return;
+    const since = shown.since ?? now.toISOString();
+    const due = Math.min(now.getTime() + QUIET_AFTER_MS, Date.parse(since) + QUIET_MOST_MS);
+    saveShown(kind, { ...shown, since, dueAt: new Date(due).toISOString(), now: count });
   }
 
   function log(entry: LogEntry) {
@@ -179,6 +218,7 @@ export function createNotifier(deps: NotifierDeps) {
       const { ids } = views[kind];
       const state = load(kind);
       const now = deps.now();
+      owedQuiet(kind, ids.length, now);
       const told = (id: number) => ids.includes(id);
       const held = (state.held ?? []).filter((each) => told(each.id));
       const news = ids.some((id) => !state.seen.includes(id)) || !!state.owed;
@@ -230,6 +270,7 @@ export function createNotifier(deps: NotifierDeps) {
   }
 
   async function deliver(): Promise<void> {
+    for (const kind of KINDS) await updateQuietly(kind);
     for (const kind of KINDS) {
       // Looked at for each kind, as a send of the other may have taken a while.
       const { views, badge } = look();
@@ -268,6 +309,15 @@ export function createNotifier(deps: NotifierDeps) {
       const retry = results.flatMap(({ target, outcome }) =>
         outcome.kind === "retry" ? [{ target, after: outcome.after ?? 0 }] : [],
       );
+      // Those devices now show this count; answers that lower it update it quietly.
+      const reached = results.filter((r) => r.outcome.kind === "sent").map((r) => r.target.id);
+      if (reached.length > 0) {
+        const before = loadShown(kind);
+        saveShown(kind, {
+          count: ids.length,
+          devices: [...new Set([...(before?.devices ?? []), ...reached])],
+        });
+      }
 
       const current = load(kind);
       // The message described the window as it is now, so all of it has been told.
@@ -300,12 +350,7 @@ export function createNotifier(deps: NotifierDeps) {
     last: boolean,
   ): Promise<{ target: PushTarget; outcome: PushOutcome }[]> {
     const vapid = await keys();
-    const origin = core.getPrivate(ORIGIN_KEY);
-    const sub = /^(mailto:|https:)/i.test(deps.contact ?? "")
-      ? deps.contact
-      : origin?.startsWith("https://")
-        ? origin
-        : undefined;
+    const sub = contactOf();
     const now = deps.now();
     // Devices that have taken a message before; any other may be too new for its push service.
     const reached = new Set(
@@ -370,6 +415,52 @@ export function createNotifier(deps: NotifierDeps) {
     );
   }
 
+  /**
+   * The quiet update owed after answers: the devices showing this kind's notification get its
+   * count and newest question as they are now, or word to close it at 0. Sent once, never
+   * retried, and not logged: it tells nobody anything new.
+   */
+  async function updateQuietly(kind: Kind) {
+    const shown = loadShown(kind);
+    const now = deps.now();
+    if (!shown?.dueAt || Date.parse(shown.dueAt) > now.getTime()) return;
+    const { views, badge } = look();
+    const { ids, payload } = views[kind];
+    // An alert for something new takes care of a count that went back up.
+    if (ids.length >= shown.count) {
+      saveShown(kind, { count: shown.count, devices: shown.devices });
+      return;
+    }
+    const targets = core
+      .pushTargets(SCOPE_OF[kind])
+      .filter((target) => shown.devices.includes(target.id));
+    saveShown(kind, ids.length > 0 ? { count: ids.length, devices: shown.devices } : undefined);
+    if (targets.length === 0) return;
+    const vapid = await keys();
+    const quiet = { ...payload(), quiet: true, count: ids.length };
+    await Promise.all(
+      targets.map(async (target) => {
+        const outcome = await sendPush(
+          deps.fetch,
+          target,
+          { ...quiet, waiting: badge(target) },
+          { keys: vapid, sub: contactOf(), now: deps.now(), timeoutMs: deps.timeoutMs },
+        );
+        if (outcome.kind === "sent" || outcome.kind === "gone")
+          core.recordPush(target.id, outcome.kind);
+      }),
+    );
+  }
+
+  function contactOf(): string | undefined {
+    const origin = core.getPrivate(ORIGIN_KEY);
+    return /^(mailto:|https:)/i.test(deps.contact ?? "")
+      ? deps.contact
+      : origin?.startsWith("https://")
+        ? origin
+        : undefined;
+  }
+
   async function testTargets(targets: PushTarget[]): Promise<number> {
     if (targets.length === 0) return 0;
     const payload = {
@@ -408,6 +499,8 @@ export function createNotifier(deps: NotifierDeps) {
         const state = load(kind);
         if (state.dueAt) times.push(Date.parse(state.dueAt));
         if (state.owed) times.push(Date.parse(state.owed.at));
+        const quietAt = loadShown(kind)?.dueAt;
+        if (quietAt) times.push(Date.parse(quietAt));
         // Something held back for a page in use: look again when its presence ends.
         if (!state.held?.length) continue;
         const people = lookersFor(kind);

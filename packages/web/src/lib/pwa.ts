@@ -90,16 +90,32 @@ export function startPwa() {
     // Reload while nobody is looking, so a half-typed answer is not lost in
     // front of the person. While visible, the top bar offers a reload.
     if (document.visibilityState === "hidden" && updateReady.get()) location.reload();
-    if (document.visibilityState === "visible") void registration?.update().catch(() => {});
+    if (document.visibilityState === "visible") {
+      void registration?.update().catch(() => {});
+      closeNotifications(registration);
+    }
   });
 
   let registration: ServiceWorkerRegistration | undefined;
   void container
     .register("/sw.js", { scope: "/", updateViaCache: "none" })
-    .then((made) => (registration = made))
+    .then((made) => {
+      registration = made;
+      if (document.visibilityState === "visible") closeNotifications(made);
+    })
     .catch(() => {
       // Refused (a private window, or the server is closed): the page still works.
     });
+}
+
+/** The person is looking at Showby now: what the notifications said is in front of them. */
+function closeNotifications(registration: ServiceWorkerRegistration | undefined) {
+  void registration
+    ?.getNotifications()
+    .then((shown) => {
+      for (const notification of shown) notification.close();
+    })
+    .catch(() => {});
 }
 
 /** The app icon's count of waiting asks. Zero clears it. */
