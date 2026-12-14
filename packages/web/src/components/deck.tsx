@@ -346,6 +346,7 @@ export function DeckNotice({
   steady,
   sameWords,
   float,
+  urgent,
 }: {
   tone: NoticeTone;
   children: React.ReactNode;
@@ -361,6 +362,8 @@ export function DeckNotice({
   /** A phone: the line floats over the top of the page and fades by itself, so the take keeps
    * the room. A warning stays until dismissed; a line with an action stays longer. */
   float?: boolean;
+  /** The action in the accent, like the menu button: one the person should take. */
+  urgent?: boolean;
 }) {
   const fades = float && tone !== "warn" && onDismiss;
   return (
@@ -399,7 +402,11 @@ export function DeckNotice({
         <button
           type="button"
           onClick={onAction}
-          className="min-h-11 shrink-0 px-2.5 text-sm text-foreground"
+          className={cn(
+            "min-h-11 shrink-0 px-2.5 text-sm text-foreground",
+            urgent &&
+              "my-1.5 mr-1.5 min-h-9 rounded-md bg-key px-3.5 font-medium text-key-foreground active:brightness-90",
+          )}
         >
           {action}
         </button>
@@ -981,7 +988,12 @@ export function MenuSheet({
               <PasskeyOffer deck />
               <FirstRun deck />
               {updated && (
-                <DeckNotice tone="plain" action="Reload" onAction={() => window.location.reload()}>
+                <DeckNotice
+                  tone="plain"
+                  action="Reload"
+                  urgent
+                  onAction={() => window.location.reload()}
+                >
                   A new version of Showby is ready.
                 </DeckNotice>
               )}
@@ -1078,7 +1090,7 @@ export function MenuSheet({
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mx-5 mt-2 min-h-11 rounded-lg border border-line bg-raised text-[15px]"
+              className="mx-5 mt-2 min-h-11 rounded-lg bg-key text-[15px] font-medium text-key-foreground shadow-[0_2px_6px_rgb(0_0_0/0.3)] active:brightness-90"
             >
               A new version is ready: reload
             </button>
