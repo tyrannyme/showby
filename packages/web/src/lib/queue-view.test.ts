@@ -73,6 +73,7 @@ describe("shaping the queue", () => {
       paused: 3,
       held: 2,
       fyi: 0,
+      quick: 0,
       waitingTime: "about 7 min",
     });
     expect(clock(65)).toBe("1:05");

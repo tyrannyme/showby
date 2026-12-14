@@ -1,7 +1,17 @@
 import { ShowbyError, type Ask, type VerdictInput } from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
-import { Ban, ChevronRight, Clock, Eye, Megaphone, PauseCircle, PenLine, Send } from "lucide-react";
+import {
+  Ban,
+  ChevronRight,
+  Clock,
+  Eye,
+  Megaphone,
+  PauseCircle,
+  PenLine,
+  Send,
+  Zap,
+} from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
@@ -1209,6 +1219,9 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
   const push = usePushState();
   const [, navigate] = useLocation();
   const { held, snoozed, paused } = screen.counts;
+  // Quick asks never stand in front; while any wait, the home says so first.
+  const quick = answer ? screen.counts.quick : 0;
+  const quickWords = `${quick} quick ${quick === 1 ? "ask" : "asks"}`;
   const asks = useSnoozed(watch && snoozed > 0);
   const next = asks.data?.[0];
   const special = useEmptyWords(screen);
@@ -1240,16 +1253,39 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
           </>
         ),
       }
-    : {
-        headline: own.headline,
-        line:
-          page?.line === undefined && push.data === "on"
-            ? `${own.line} This device gets a notification when they do.`
-            : own.line,
-      };
+    : quick > 0
+      ? {
+          headline: `${quickWords} ${quick === 1 ? "waits" : "wait"} for you.`,
+          line: "Each takes a second: a swipe or a tap.",
+          action: (
+            <button
+              type="button"
+              onClick={() => navigate("/quick")}
+              className="mt-5 flex min-h-[52px] items-center gap-2 self-start rounded-lg bg-key px-6 text-base font-medium text-key-foreground active:opacity-80"
+            >
+              <Zap className="size-5" />
+              Open Quick
+            </button>
+          ),
+        }
+      : {
+          headline: own.headline,
+          line:
+            page?.line === undefined && push.data === "on"
+              ? `${own.line} This device gets a notification when they do.`
+              : own.line,
+        };
   // Drawn only while the window is empty; any ask in front gets the neutral room.
   const shown = emptyRoom(screen) ? backdrop : undefined;
   const rows = [
+    quick > 0 && {
+      icon: <Zap />,
+      name: `${quickWords} waiting`,
+      hint: "a swipe or a tap each, on the Quick page",
+      value: quick,
+      onClick: () => navigate("/quick"),
+      strong: true,
+    },
     snoozed > 0 &&
       !watch && {
         icon: <Clock />,
@@ -1296,10 +1332,17 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
               type="button"
               disabled={!row.onClick}
               onClick={row.onClick}
-              className="flex min-h-14 w-full items-center gap-3.5 border-t border-line px-4 text-left disabled:cursor-default [&>svg]:size-5"
+              className={cn(
+                "flex min-h-14 w-full items-center gap-3.5 border-t border-line px-4 text-left disabled:cursor-default [&>svg]:size-5",
+                "strong" in row && "min-h-16 bg-key/10 active:bg-key/20",
+              )}
             >
-              <span className="text-dim [&>svg]:size-5">{row.icon}</span>
-              <span className="flex-1 text-base leading-tight">
+              <span className={cn("text-dim [&>svg]:size-5", "strong" in row && "text-key")}>
+                {row.icon}
+              </span>
+              <span
+                className={cn("flex-1 text-base leading-tight", "strong" in row && "font-medium")}
+              >
                 {row.name}
                 <br />
                 <span className="text-[13px] text-dim">{row.hint}</span>

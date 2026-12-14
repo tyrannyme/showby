@@ -16,6 +16,8 @@ export interface QueueScreen {
     paused: number;
     held: number;
     fyi: number;
+    /** Quick asks waiting on the quick page, outside the window. */
+    quick: number;
     waitingTime: string;
   };
 }
@@ -78,6 +80,7 @@ export function shapeQueue(
       paused: view.paused,
       held: view.held,
       fyi: view.fyi ?? 0,
+      quick: view.quick,
       waitingTime: rough(view.waiting.price),
     },
   };

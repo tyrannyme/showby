@@ -114,19 +114,35 @@ export function useOwnMenu(own: boolean) {
 }
 
 /** The deck's menu button: in thumb reach at the bottom right, clear of the home indicator. */
+// In the accent, so it reads on a dark list, a coloured backdrop and the light theme alike.
 function MenuFab() {
   const own = ownMenus.useValue();
   const dot = useMenuNotice();
+  const [location] = useLocation();
+  const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: false });
+  // Quick asks wait off the queue; the count says so from every page but their own.
+  const quick = location.startsWith("/quick") ? 0 : (queue.data?.quick ?? 0);
   if (own > 0) return null;
+  const label = [
+    "Menu",
+    quick > 0 && `${quick} quick ${quick === 1 ? "ask" : "asks"} waiting`,
+    dot && "something new",
+  ].filter(Boolean);
   return (
     <button
       type="button"
-      aria-label={dot ? "Menu, with something new" : "Menu"}
+      aria-label={label.join(", ")}
       onClick={() => setDeck({ menu: true })}
-      className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem+var(--deck-bottom))] z-40 flex size-14 items-center justify-center rounded-full border border-line bg-raised text-foreground shadow-[0_4px_16px_rgb(0_0_0/0.35)] active:bg-line"
+      className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem+var(--deck-bottom))] z-40 flex size-14 items-center justify-center rounded-full bg-key text-key-foreground shadow-[0_2px_6px_rgb(0_0_0/0.3),0_8px_24px_rgb(0_0_0/0.35)] active:brightness-90"
     >
-      <Menu className="size-[22px]" />
-      {dot && <span className="absolute top-3.5 right-3.5 size-1.5 rounded-full bg-foreground" />}
+      <Menu className="size-6" />
+      {quick > 0 ? (
+        <span className="absolute -top-1 -right-1 flex h-6 min-w-6 items-center justify-center rounded-full bg-foreground px-1.5 font-mono text-[13px] font-medium text-background tabular ring-2 ring-key">
+          {quick > 99 ? "99+" : quick}
+        </span>
+      ) : (
+        dot && <span className="absolute top-3 right-3 size-2 rounded-full bg-key-foreground" />
+      )}
     </button>
   );
 }
