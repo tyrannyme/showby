@@ -222,6 +222,7 @@ export function Along({
   onMove,
   title,
   tight,
+  edge,
 }: {
   index: number;
   count: number;
@@ -229,29 +230,31 @@ export function Along({
   title?: string;
   /** The desk's column: the arrows close beside the count, as one "‹ 2 of 5 ›". */
   tight?: boolean;
+  /** A phone's row: "2 of 5 ‹ ›", both arrows at the end of the row, so a thumb landing
+   * mid-row taps nothing. */
+  edge?: boolean;
 }) {
   const several = count > 1 || (index < 0 && count > 0);
   const button = tight ? "w-6 text-dim" : "text-dim";
   const arrow = tight ? "size-[18px]" : "size-[22px]";
+  const previous = (
+    <IconButton label="Previous" className={button} disabled={!several} onClick={() => onMove(-1)}>
+      <ChevronLeft className={arrow} />
+    </IconButton>
+  );
   return (
     <>
-      <IconButton
-        label="Previous"
-        className={button}
-        disabled={!several}
-        onClick={() => onMove(-1)}
-      >
-        <ChevronLeft className={arrow} />
-      </IconButton>
+      {!edge && previous}
       {title && <span className="mr-1 text-[15px] font-medium">{title}</span>}
       <span
         className={cn(
           "text-center font-mono text-[13px] tabular",
-          tight ? "px-0.5 whitespace-nowrap" : "min-w-[52px]",
+          tight ? "px-0.5 whitespace-nowrap" : edge ? "mr-2 whitespace-nowrap" : "min-w-[52px]",
         )}
       >
         {index >= 0 ? index + 1 : "–"} of {count}
       </span>
+      {edge && previous}
       <IconButton label="Next" className={button} disabled={!several} onClick={() => onMove(1)}>
         <ChevronRight className={arrow} />
       </IconButton>

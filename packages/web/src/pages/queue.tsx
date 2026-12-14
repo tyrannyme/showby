@@ -991,7 +991,11 @@ function AskScreen({
         onDuration={onDuration}
       />
       <div className="arrive min-h-0 flex-1 overflow-y-auto">
-        <Question ask={ask} oneLine={typing} along={position} />
+        <Question
+          ask={ask}
+          oneLine={typing}
+          along={<Along edge index={screen.index} count={screen.strip.length} onMove={onMove} />}
+        />
         {!typing && (
           <div className="flex flex-col gap-3 px-4 pb-3 empty:hidden">
             <PluginPanels slot="ask.below" ask={ask} />
