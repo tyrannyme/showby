@@ -33,13 +33,13 @@ One case to know: a thread waiting on a question it asked the person takes the m
 A thread that owns a project, or a lane of one, can set its wake once instead of on every ask. Run this from the thread, so the id is filled in now:
 
 ```sh
-showby wake set "$T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID"' "Showby answered ask $SHOWBY_ASK: ${SHOWBY_CHOICE:-$SHOWBY_NOTE}. Run showby answers and carry on."' --project <project>
+showby wake set "$T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID"' "Showby answered: $SHOWBY_ASKS. Run showby answers and carry on."' --project <project>
 ```
 
-The first part is in double quotes, expanded now; the second in single quotes, expanded when the answer comes, so the message names the ask and the choice or the words. Add `--lane <lane>` when threads share the project. A thread that reviews held asks can be woken for them the same way:
+The first part is in double quotes, expanded now; the second in single quotes, expanded when the answer comes, so the message names each ask with its choice and words. Answers that come close together wake the thread once, with a line for each ask. Add `--lane <lane>` when threads share the project. A thread that reviews held asks can be woken for them the same way:
 
 ```sh
-showby hold '<project>/*' --wake "$T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID"' "Showby is holding ask $SHOWBY_ASK in $SHOWBY_PROJECT/$SHOWBY_LANE for your second look. Run showby show $SHOWBY_ASK, then showby release or showby return."'
+showby hold '<project>/*' --wake "$T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID"' "Showby is holding ask $SHOWBY_ASKS for your second look. Run showby show on each, then showby release or showby return."'
 ```
 
 ## On another machine

@@ -30,21 +30,24 @@ Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out. Add 
 
 `--wake` takes any command. When the answer arrives, the waker runs it in the folder where you asked, with these set:
 
-| Variable         | What it holds                                       |
-| ---------------- | --------------------------------------------------- |
-| `SHOWBY_ASK`     | The ask's id.                                       |
-| `SHOWBY_PROJECT` | The project it was asked in.                        |
-| `SHOWBY_LANE`    | The lane, within the project, it was asked from.    |
-| `SHOWBY_URL`     | The Showby it was asked of.                         |
-| `SHOWBY_CHOICE`  | The chosen label, or empty for words alone.         |
-| `SHOWBY_NOTE`    | The words given, or a return's reason.              |
-| `SHOWBY_LETTER`  | The answer, as JSON.                                |
-| `SHOWBY_TOKEN`   | The token you asked with, if it was `SHOWBY_TOKEN`. |
+| Variable         | What it holds                                             |
+| ---------------- | --------------------------------------------------------- |
+| `SHOWBY_ASK`     | The ask's id; for a batch, every id, space-separated.     |
+| `SHOWBY_ASKS`    | One line per ask: id, project/lane, choice and words.     |
+| `SHOWBY_PROJECT` | The project it was asked in.                              |
+| `SHOWBY_LANE`    | The lane, within the project, it was asked from.          |
+| `SHOWBY_URL`     | The Showby it was asked of.                               |
+| `SHOWBY_CHOICE`  | The chosen label, or empty for words alone or a batch.    |
+| `SHOWBY_NOTE`    | The words given, or a return's reason; empty for a batch. |
+| `SHOWBY_LETTER`  | The answer, as JSON; for a batch, an array of them.       |
+| `SHOWBY_TOKEN`   | The token you asked with, if it was `SHOWBY_TOKEN`.       |
 
 ```sh
 showby ask "Approve the mix?" mix.wav --thing mix --wake "./after-review.sh"
 showby ask "Merge #12?" --choice Merge --choice Wait --wake '[ "$SHOWBY_CHOICE" = Merge ] && gh pr merge 12'
 ```
+
+Answers that wake the same command, in the same folder, close together are one batch: the command runs once, when no answer has joined it for 30 seconds, or two minutes after the first. `SHOWBY_PROJECT` and `SHOWBY_LANE` then list each distinct one. A batch of one reads exactly as above.
 
 To wake the same command for every ask from a project, without `--wake` each time, set a default: `showby wake set "./after-review.sh"`, or with `--lane L` for one lane. `SHOWBY_WAKE` in the environment does the same for one shell. `--wake` on an ask still wins, and `--no-wake` asks without one.
 

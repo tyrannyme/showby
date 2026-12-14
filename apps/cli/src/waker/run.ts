@@ -1,4 +1,5 @@
 // The waker: runs each stored wake's command when its ask's letter arrives.
+// Answers that wake the same command close together run it once, for all of them.
 // It never acks; the woken agent does.
 import { spawn } from "node:child_process";
 import { matchesPattern } from "@showby/core";
@@ -37,13 +38,17 @@ export interface WakerOptions {
   once?: boolean;
   signal?: AbortSignal;
   log?: Out;
-  /** `letter` is missing for a held ask's wake. */
-  exec?: (wake: Wake, letter: Letter | undefined) => Promise<number>;
+  /** Runs one batch: wakes with the same command, each with its letter (none for a held ask's). */
+  exec?: (batch: Wake[]) => Promise<number>;
   env?: Record<string, string | undefined>;
   maxAttempts?: number;
   backoffMs?: number;
   /** How often to look for new wake files. */
   scanMs?: number;
+  /** A batch runs once no answer has joined it for this long... */
+  quietMs?: number;
+  /** ...or this long after its first answer, whichever comes first. */
+  maxWaitMs?: number;
 }
 
 export interface WakerResult {
@@ -57,6 +62,8 @@ const SAFETY_MS = 5 * 60_000;
 const MAX_BACKOFF_MS = 60_000;
 /** Seconds each inbox request may hold when long-polling. */
 const POLL_SECONDS = 25;
+const QUIET_MS = 30_000;
+const MAX_WAIT_MS = 120_000;
 
 export async function runWaker(options: WakerOptions): Promise<WakerResult> {
   const waker = new Waker(options);
@@ -122,7 +129,7 @@ class Waker {
         await link.tidy();
         if (!(await link.check())) this.result.checkFailed = true;
       }
-      this.runDue();
+      this.runDue(true);
     } finally {
       await this.finish();
       release();
@@ -176,79 +183,141 @@ class Waker {
     while (this.inflight.size > 0) await Promise.all(this.inflight);
   }
 
-  /** Retries whose letter is already kept, and held asks' wakes, need no server once due. */
-  private runDue(): void {
+  /** A wake whose letter is kept, or a held ask's, is ready. Ready wakes for the same command
+   * wait together, and run as one batch once the answers stop coming; `--once` runs them all now. */
+  private runDue(flush = false): void {
+    const batches = new Map<string, Stored[]>();
     for (const stored of listWaiting(this.o.stateDir)) {
       const { letter, held } = stored.wake;
-      if ((letter || held !== undefined) && dueIn(stored.wake) <= 0) this.start(stored, letter);
+      if (!letter && held === undefined) continue;
+      if (this.running.has(stored.key) || dueIn(stored.wake) > 0) continue;
+      const key = batchKey(stored.wake);
+      batches.set(key, [...(batches.get(key) ?? []), stored]);
     }
+    for (const batch of batches.values()) if (flush || this.ripe(batch)) this.start(batch);
   }
 
-  /** Runs the wake without waiting for it. */
-  start(stored: Stored, letter: Letter | undefined): void {
-    const run: Promise<void> = this.handle(stored, letter)
-      .catch((error) => this.say(`the wake for ask ${stored.wake.askId} failed: ${message(error)}`))
-      .finally(() => this.inflight.delete(run));
+  /** A retry that is due runs at once and takes every answer waiting with it. */
+  private ripe(batch: Stored[]): boolean {
+    if (batch.some((stored) => stored.wake.attempts)) return true;
+    const times = batch.map((stored) => Date.parse(stored.wake.readyAt ?? stored.wake.createdAt));
+    const now = Date.now();
+    return (
+      now - Math.max(...times) >= (this.o.quietMs ?? QUIET_MS) ||
+      now - Math.min(...times) >= (this.o.maxWaitMs ?? MAX_WAIT_MS)
+    );
+  }
+
+  /** Keeps the letter in its wake, which makes it ready; the scan runs it. */
+  keep(stored: Stored, letter: Letter): void {
+    if (this.running.has(stored.key)) return;
+    const held = claim(this.o.stateDir, stored.key);
+    if (!held) return;
+    if (!held.wake.letter) {
+      held.wake.letter = letter;
+      held.wake.readyAt = new Date().toISOString();
+    }
+    settle(this.o.stateDir, held, "waiting");
+  }
+
+  /** Runs the batch without waiting for it, so a slow one holds up no other. */
+  private start(batch: Stored[]): void {
+    for (const stored of batch) this.running.add(stored.key);
+    const run: Promise<void> = this.handle(batch)
+      .catch((error) =>
+        this.say(`the wake for ${asksOf(batch.map((s) => s.wake))} failed: ${message(error)}`),
+      )
+      .finally(() => {
+        for (const stored of batch) this.running.delete(stored.key);
+        this.inflight.delete(run);
+      });
     this.inflight.add(run);
   }
 
-  private async handle(stored: Stored, letter: Letter | undefined): Promise<void> {
-    if (this.running.has(stored.key) || dueIn(stored.wake) > 0) return;
-    this.running.add(stored.key);
-    try {
+  private async handle(batch: Stored[]): Promise<void> {
+    const claims: Claim[] = [];
+    for (const stored of batch) {
       const held = claim(this.o.stateDir, stored.key);
-      if (!held) return; // another waker has it
+      if (!held) continue; // another waker has it
       if (dueIn(held.wake) > 0) {
         // Another waker ran it and failed since we listed it; its retry waits.
         settle(this.o.stateDir, held, "waiting");
-        return;
+        continue;
       }
-      await this.runClaimed(held, held.wake.letter ?? letter);
-    } finally {
-      this.running.delete(stored.key);
+      claims.push(held);
     }
+    if (claims.length > 0) await this.runClaimed(claims);
   }
 
-  private async runClaimed(held: Claim, letter: Letter | undefined): Promise<void> {
-    const wake = held.wake;
-    const exec = this.o.exec ?? ((w: Wake, l?: Letter) => shellExec(w, l, this.o.env));
+  private async runClaimed(claims: Claim[]): Promise<void> {
+    const wakes = claims.map((held) => held.wake);
+    const first = wakes[0] as Wake;
+    const what = `${first.held === undefined ? "" : "the holder of "}${asksOf(wakes)}`;
+    const exec = this.o.exec ?? ((batch: Wake[]) => shellExec(batch, this.o.env));
     let code: number;
     try {
-      code = await exec(wake, letter);
+      code = await exec(wakes);
     } catch (error) {
-      this.say(`could not start the wake for ask ${wake.askId}: ${message(error)}`);
+      this.say(`could not start the wake for ${asksOf(wakes)}: ${message(error)}`);
       code = -1;
     }
-    wake.lastExitCode = code;
+    const now = new Date().toISOString();
     if (code === 0) {
-      wake.finishedAt = new Date().toISOString();
-      delete wake.nextAt;
-      settle(this.o.stateDir, held, "done");
-      this.result.ran++;
-      this.say(
-        `woke ${wake.held === undefined ? "" : "the holder of "}ask ${wake.askId} in lane ${wake.project}/${wake.lane}`,
-      );
+      for (const held of claims) {
+        held.wake.lastExitCode = code;
+        held.wake.finishedAt = now;
+        delete held.wake.nextAt;
+        settle(this.o.stateDir, held, "done");
+        this.result.ran++;
+      }
+      this.say(`woke ${what}`);
       return;
     }
-    wake.attempts = (wake.attempts ?? 0) + 1;
-    if (letter) wake.letter = letter;
     const max = this.o.maxAttempts ?? 5;
-    if (wake.attempts >= max) {
-      wake.finishedAt = new Date().toISOString();
-      settle(this.o.stateDir, held, "failed");
-      this.result.failed++;
-      this.say(
-        `gave up on the wake for ask ${wake.askId} after ${wake.attempts} tries (last exit code ${code}). Its record is in wakes/failed/${held.key}.json; run its command yourself: ${wake.command}`,
-      );
-      return;
+    // The batch stays together: every wake in it waits as long as the one tried most.
+    const attempts = Math.max(...wakes.map((wake) => wake.attempts ?? 0)) + 1;
+    const delay = (this.o.backoffMs ?? 5000) * 2 ** (attempts - 1);
+    let retrying = false;
+    for (const held of claims) {
+      const wake = held.wake;
+      wake.lastExitCode = code;
+      wake.attempts = (wake.attempts ?? 0) + 1;
+      if (wake.attempts >= max) {
+        wake.finishedAt = now;
+        settle(this.o.stateDir, held, "failed");
+        this.result.failed++;
+        this.say(
+          `gave up on the wake for ask ${wake.askId} after ${wake.attempts} tries (last exit code ${code}). Its record is in wakes/failed/${held.key}.json; run its command yourself: ${wake.command}`,
+        );
+        continue;
+      }
+      wake.nextAt = new Date(Date.now() + delay).toISOString();
+      settle(this.o.stateDir, held, "waiting");
+      retrying = true;
     }
-    const delay = (this.o.backoffMs ?? 5000) * 2 ** (wake.attempts - 1);
-    wake.nextAt = new Date(Date.now() + delay).toISOString();
-    settle(this.o.stateDir, held, "waiting");
-    this.say(
-      `the wake for ask ${wake.askId} exited with ${code}; trying again in ${Math.round(delay / 1000)}s (${wake.attempts} of ${max})`,
-    );
+    if (retrying)
+      this.say(
+        `the wake for ${what} exited with ${code}; trying again in ${Math.round(delay / 1000)}s (${attempts} of ${max})`,
+      );
   }
+}
+
+/** Wakes with the same command, run the same way, are one batch. */
+function batchKey(wake: Wake): string {
+  return JSON.stringify([
+    wake.server,
+    wake.command,
+    wake.cwd,
+    wake.token ?? "",
+    wake.held !== undefined,
+  ]);
+}
+
+/** "ask 7 in lane p/l", or "asks 7 (p/a), 8 (p/b)" for a batch. */
+function asksOf(wakes: Wake[]): string {
+  const [one] = wakes;
+  if (wakes.length === 1 && one) return `ask ${one.askId} in lane ${one.project}/${one.lane}`;
+  return `asks ${wakes.map((w) => `${w.askId} (${w.project}/${w.lane})`).join(", ")}`;
 }
 
 /** A lane, read with a wake's own token or, without one, the waker's. */
@@ -493,7 +562,8 @@ class Link {
     }
   }
 
-  /** Each held ask a hold's wake matches gets a wake of its own, once, run by the scan. */
+  /** Each held ask a hold's wake matches gets a wake of its own, once, run by the scan with any
+   * other held asks for the same command. */
   private async readHeld(): Promise<boolean> {
     const holds = this.holds();
     let ok = true;
@@ -547,7 +617,7 @@ class Link {
       if (stored.wake.letter || stored.wake.held !== undefined) continue;
       if ((stored.wake.token ?? this.token) !== token) continue;
       const letter = letters.find((each) => each.askId === stored.wake.askId);
-      if (letter) this.w.start(stored, letter);
+      if (letter) this.w.keep(stored, letter);
     }
   }
 
@@ -699,33 +769,64 @@ function noteOf(letter: Letter | undefined): string {
   return (answer && "text" in answer ? answer.text : undefined) ?? letter?.reason ?? "";
 }
 
+/** One line for an ask in SHOWBY_ASKS: `7 in p/l: "Yes", and wrote "Ship it"`. */
+export function lineOf(wake: Wake): string {
+  const where = `${wake.askId} in ${wake.project}/${wake.lane}`;
+  const letter = wake.letter;
+  if (!letter) return where;
+  const note = noteOf(letter);
+  if (letter.kind === "return") return `${where}: returned${note ? `, saying "${note}"` : ""}`;
+  const choice = letter.choiceLabel;
+  if (choice) return `${where}: "${choice}"${note ? `, and wrote "${note}"` : ""}`;
+  return `${where}: ${note ? `wrote "${note}"` : "answered"}`;
+}
+
+const distinct = (values: string[]) => [...new Set(values)].join(" ");
+
+/** The environment a batch's command sees. A batch of one reads exactly as a single wake. */
+export function wakeEnv(
+  batch: Wake[],
+  baseEnv: Record<string, string | undefined> = process.env,
+): Record<string, string | undefined> {
+  const wake = batch[0] as Wake;
+  const one = batch.length === 1 ? wake.letter : undefined;
+  return {
+    ...baseEnv,
+    SHOWBY_ASK: batch.map((w) => w.askId).join(" "),
+    SHOWBY_ASKS: batch.map(lineOf).join("\n"),
+    SHOWBY_PROJECT: distinct(batch.map((w) => w.project)),
+    SHOWBY_LANE: distinct(batch.map((w) => w.lane)),
+    SHOWBY_URL: wake.server,
+    SHOWBY_LETTER:
+      batch.length === 1
+        ? one
+          ? JSON.stringify(one)
+          : ""
+        : JSON.stringify(batch.flatMap((w) => (w.letter ? [w.letter] : []))),
+    // Each answer's own choice and words are in SHOWBY_ASKS; one choice cannot speak for several.
+    SHOWBY_CHOICE: one?.choiceLabel ?? "",
+    SHOWBY_NOTE: noteOf(one),
+    SHOWBY_HELD: distinct(batch.flatMap((w) => (w.held === undefined ? [] : [w.held]))),
+    // A command that asks again must not take on the default wake of whoever started the waker.
+    SHOWBY_WAKE: undefined,
+    SHOWBY_TOKEN:
+      wake.token ??
+      (baseEnv.SHOWBY_TOKEN && selectedUrl({ env: baseEnv }) === wake.server
+        ? baseEnv.SHOWBY_TOKEN
+        : undefined),
+  };
+}
+
 export function shellExec(
-  wake: Wake,
-  letter: Letter | undefined,
+  batch: Wake[],
   baseEnv: Record<string, string | undefined> = process.env,
 ): Promise<number> {
+  const wake = batch[0] as Wake;
   const [file, ...args] = shellArgv(wake.command, process.platform, baseEnv);
   return new Promise((resolve, reject) => {
     const child = spawn(file as string, args, {
       cwd: wake.cwd,
-      env: {
-        ...baseEnv,
-        SHOWBY_ASK: String(wake.askId),
-        SHOWBY_PROJECT: wake.project,
-        SHOWBY_LANE: wake.lane,
-        SHOWBY_URL: wake.server,
-        SHOWBY_LETTER: letter ? JSON.stringify(letter) : "",
-        SHOWBY_CHOICE: letter?.choiceLabel ?? "",
-        SHOWBY_NOTE: noteOf(letter),
-        SHOWBY_HELD: wake.held ?? "",
-        // A command that asks again must not take on the default wake of whoever started the waker.
-        SHOWBY_WAKE: undefined,
-        SHOWBY_TOKEN:
-          wake.token ??
-          (baseEnv.SHOWBY_TOKEN && selectedUrl({ env: baseEnv }) === wake.server
-            ? baseEnv.SHOWBY_TOKEN
-            : undefined),
-      },
+      env: wakeEnv(batch, baseEnv),
       stdio: ["ignore", "inherit", "inherit"],
       windowsVerbatimArguments: process.platform === "win32",
       windowsHide: true,

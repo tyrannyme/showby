@@ -67,8 +67,9 @@ address, or if tailscale serve forwards to it.
                  hour, is refused: never send the same files twice; replace with --after ID.
 --wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server.
                  Without it, the ask takes SHOWBY_WAKE or the default from showby wake, if any.
-                 The command sees SHOWBY_ASK, SHOWBY_PROJECT, SHOWBY_LANE, SHOWBY_URL, SHOWBY_CHOICE
-                 (the chosen label, or empty), SHOWBY_NOTE (the words) and SHOWBY_LETTER (JSON).
+                 The command sees SHOWBY_ASK, SHOWBY_ASKS (a line per ask), SHOWBY_PROJECT, SHOWBY_LANE,
+                 SHOWBY_URL, SHOWBY_CHOICE (the chosen label, or empty), SHOWBY_NOTE (the words) and
+                 SHOWBY_LETTER (JSON). Answers close together run the same command once, for all.
 --no-wake        ask without the default wake
 --wait           then wait for the answer, like: showby wait --ask <id>
 Files are needed unless the ask names its choices: a decision in words, such as

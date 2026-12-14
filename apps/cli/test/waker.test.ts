@@ -61,6 +61,8 @@ function inboxWith(letters: Letter[]) {
   });
 }
 
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
 describe("waker", () => {
   test("a manual waker only uses SHOWBY_TOKEN for the selected server, including in commands", async () => {
     const h = harness(fakeClient({}), { env: { SHOWBY_TOKEN: "from-env" } });
@@ -142,6 +144,7 @@ describe("waker", () => {
         return quietLive();
       },
       signal: controller.signal,
+      quietMs: 0,
       scanMs: 10,
     });
     await until(() => reads.length > 0);
@@ -159,7 +162,7 @@ describe("waker", () => {
     const stateDir = tempDir();
     addWake(stateDir, wake());
     const runs: number[] = [];
-    const exec = async (w: Wake) => (runs.push(w.askId), 0);
+    const exec = async (batch: Wake[]) => (runs.push(...batch.map((w) => w.askId)), 0);
 
     // First waker starts before the answer exists: nothing runs, the wake stays.
     await runWaker({ stateDir, clientFor: () => inboxWith([]), once: true, exec });
@@ -186,8 +189,8 @@ describe("waker", () => {
     for (const askId of [1, 2, 3]) addWake(stateDir, wake({ askId }));
     const letters = [1, 2, 3].map((askId) => makeLetter({ id: askId, askId }));
     const runs: number[] = [];
-    const exec = async (w: Wake) => {
-      runs.push(w.askId);
+    const exec = async (batch: Wake[]) => {
+      runs.push(...batch.map((w) => w.askId));
       await Bun.sleep(30);
       return 0;
     };
@@ -214,6 +217,7 @@ describe("waker", () => {
       clientFor: () => inboxWith([]),
       openLive: noLive,
       signal: controller.signal,
+      quietMs: 0,
       scanMs: 20,
     };
     let ended = 0;
@@ -257,20 +261,22 @@ describe("waker", () => {
       stateDir,
       clientFor: () => inboxWith([makeLetter()]),
       once: true,
-      exec: async (w) => (runs.push(w.askId), 0),
+      exec: async (batch) => (runs.push(...batch.map((w) => w.askId)), 0),
     });
     expect(runs).toEqual([7]);
   });
 
   test("a slow wake holds up no other, and --once returns only when both have finished", async () => {
     const stateDir = tempDir();
-    addWake(stateDir, wake({ askId: 1 }));
-    addWake(stateDir, wake({ askId: 2 }));
+    // Different commands, so they are not one batch.
+    addWake(stateDir, wake({ askId: 1, command: "wake-one" }));
+    addWake(stateDir, wake({ askId: 2, command: "wake-two" }));
     const letters = [1, 2].map((askId) => makeLetter({ id: askId, askId }));
     // Whichever is run first is slow, as a command running a whole agent turn.
     let slow: number | undefined;
     const finished: number[] = [];
-    const exec = async (w: Wake) => {
+    const exec = async ([w]: Wake[]) => {
+      if (!w) return 1;
       slow ??= w.askId;
       if (w.askId === slow) await Bun.sleep(300);
       finished.push(w.askId);
@@ -318,7 +324,7 @@ describe("waker", () => {
       stateDir,
       clientFor,
       once: true,
-      exec: async (w) => (ran.push(`${w.askId}:${w.token}`), 0),
+      exec: async (batch) => (ran.push(...batch.map((w) => `${w.askId}:${w.token}`)), 0),
     });
     expect(ran.toSorted()).toEqual(["1:token-a", "2:token-b"]);
     expect(reads.toSorted()).toEqual(["token-a:pa", "token-b:pb"]);
@@ -344,7 +350,7 @@ describe("waker", () => {
             return { letters: [1, 2].map((askId) => makeLetter({ id: askId, askId })) };
           },
         }),
-      exec: async (w) => (ran.push(w.askId), 0),
+      exec: async (batch) => (ran.push(...batch.map((w) => w.askId)), 0),
     });
     expect(ran).toEqual([2]);
     expect(listWaiting(stateDir).map((s) => s.wake.askId)).toEqual([1]);
@@ -470,7 +476,10 @@ describe("waker", () => {
     const client = fakeClient({ held: () => ({ asks: held }), inbox: () => ({ letters: [] }) });
     const runs: Array<[Wake, Letter | undefined]> = [];
     let code = 1;
-    const exec = async (w: Wake, l: Letter | undefined) => (runs.push([w, l]), code);
+    const exec = async (batch: Wake[]) => (
+      runs.push(...batch.map((w) => [w, w.letter] as [Wake, Letter | undefined])),
+      code
+    );
     const run = () =>
       runWaker({
         stateDir,
@@ -523,7 +532,10 @@ describe("waker", () => {
       }),
     });
     const runs: string[] = [];
-    const exec = async (w: Wake) => (runs.push(`${w.project}/${w.lane}/${w.askId}`), 0);
+    const exec = async (batch: Wake[]) => (
+      runs.push(...batch.map((w) => `${w.project}/${w.lane}/${w.askId}`)),
+      0
+    );
     await runWaker({ stateDir, clientFor: () => client, once: true, exec });
     expect(runs.toSorted()).toEqual(["game/feature/x/7", "tool/main/8"]);
     const asked = client.calls.filter((c) => c.method === "inbox").map((c) => c.args[0]);
@@ -551,8 +563,9 @@ describe("waker", () => {
       clientFor: () => client,
       openLive: noLive,
       signal: controller.signal,
+      quietMs: 0,
       scanMs: 20,
-      exec: async (w) => (runs.push(w.askId), 0),
+      exec: async (batch) => (runs.push(...batch.map((w) => w.askId)), 0),
     });
     await Bun.sleep(60);
     expect(runs).toEqual([]);
@@ -589,8 +602,9 @@ describe("waker", () => {
       clientFor: () => client,
       openLive: noLive,
       signal: controller.signal,
+      quietMs: 0,
       scanMs: 20,
-      exec: async (w) => (runs.push(w.askId), 0),
+      exec: async (batch) => (runs.push(...batch.map((w) => w.askId)), 0),
     });
     await Bun.sleep(400);
     const waits = () =>
@@ -641,8 +655,9 @@ describe("waker", () => {
       clientFor: () => client,
       tokenFor: () => token,
       signal: controller.signal,
+      quietMs: 0,
       scanMs: 20,
-      exec: async (w) => (runs.push(w.askId), 0),
+      exec: async (batch) => (runs.push(...batch.map((w) => w.askId)), 0),
     });
     addWake(stateDir, wake({ server: url }));
     const inboxCalls = () => client.calls.filter((c) => c.method === "inbox");
@@ -675,7 +690,7 @@ describe("waker", () => {
       stateDir,
       clientFor: () => client,
       once: true,
-      exec: async (w) => (runs.push(w.askId), 0),
+      exec: async (batch) => (runs.push(...batch.map((w) => w.askId)), 0),
     });
     expect(listWaiting(stateDir)).toHaveLength(0);
     const dropped = listFinished(stateDir, "dropped");
@@ -720,7 +735,7 @@ describe("waker", () => {
       stateDir,
       clientFor: () => client,
       once: true,
-      exec: async (w: Wake) => (runs.push(w.askId), 0),
+      exec: async (batch: Wake[]) => (runs.push(...batch.map((w) => w.askId)), 0),
     };
     await runWaker(options);
     const waiting = listWaiting(stateDir);
@@ -764,7 +779,7 @@ describe("waker", () => {
         once: true,
         clientFor: () => client,
         maxAttempts: 1,
-        exec: async (w: Wake) => (runs.push(w.command), exit),
+        exec: async (batch: Wake[]) => (runs.push(...batch.map((w) => w.command)), exit),
       };
       await runWaker(options);
       watch = true;
@@ -813,6 +828,7 @@ describe("waker", () => {
       stateDir,
       clientFor: () => client,
       signal: controller.signal,
+      quietMs: 0,
       openLive: quietLive,
       exec: () => {
         started.resolve();
@@ -846,6 +862,7 @@ describe("waker", () => {
       stateDir,
       clientFor: () => client,
       signal: controller.signal,
+      quietMs: 0,
       openLive: quietLive,
       exec: async () => 1,
       log: {
@@ -875,7 +892,7 @@ describe("waker", () => {
       stateDir,
       clientFor: () => client,
       once: true,
-      exec: async (w: Wake) => (runs.push(w.askId), 0),
+      exec: async (batch: Wake[]) => (runs.push(...batch.map((w) => w.askId)), 0),
     };
     await runWaker(options);
     expect(runs).toEqual([7]);
@@ -887,5 +904,142 @@ describe("waker", () => {
     expect(runs).toEqual([7]);
     expect(listWaiting(stateDir)).toHaveLength(0);
     expect(listFinished(stateDir, "dropped")[0]?.wake.droppedReason).toContain("already read");
+  });
+
+  describe("batches", () => {
+    // A batch is the same command in the same folder.
+    const cwd = tempDir();
+    const ready = (askId: number, command: string, readyAgo: number): Wake =>
+      wake({
+        askId,
+        command,
+        cwd,
+        letter: makeLetter({ id: askId, askId }),
+        readyAt: ago(readyAgo),
+      });
+
+    test("a batch runs once its answers stop coming, or two minutes after its first", async () => {
+      const stateDir = tempDir();
+      // Still coming: the newest is 5 s old and the first not yet two minutes.
+      addWake(stateDir, ready(1, "still-coming", 40_000));
+      addWake(stateDir, ready(2, "still-coming", 5_000));
+      // Quiet for 30 s.
+      addWake(stateDir, ready(3, "quiet", 35_000));
+      addWake(stateDir, ready(4, "quiet", 31_000));
+      // Never quiet, but the first came two minutes ago.
+      addWake(stateDir, ready(5, "busy", 125_000));
+      addWake(stateDir, ready(6, "busy", 1_000));
+      const runs: number[][] = [];
+      const controller = new AbortController();
+      const done = runWaker({
+        stateDir,
+        clientFor: () => inboxWith([]),
+        openLive: quietLive,
+        signal: controller.signal,
+        scanMs: 10,
+        exec: async (batch) => (runs.push(batch.map((w) => w.askId).toSorted()), 0),
+      });
+      await until(() => runs.length >= 2);
+      await Bun.sleep(50);
+      controller.abort();
+      await done;
+      expect(runs.toSorted((a, b) => a[0]! - b[0]!)).toEqual([
+        [3, 4],
+        [5, 6],
+      ]);
+      expect(
+        listWaiting(stateDir)
+          .map((s) => s.wake.askId)
+          .toSorted(),
+      ).toEqual([1, 2]);
+    });
+
+    test("answers that arrive together wake their command once, with every ask; others on their own", async () => {
+      const stateDir = tempDir();
+      const folder = tempDir();
+      await Bun.write(
+        join(folder, "env.ts"),
+        `const e = process.env; console.log(JSON.stringify({ ask: e.SHOWBY_ASK, asks: e.SHOWBY_ASKS, project: e.SHOWBY_PROJECT, lane: e.SHOWBY_LANE, choice: e.SHOWBY_CHOICE, note: e.SHOWBY_NOTE, letter: JSON.parse(e.SHOWBY_LETTER || "null") }));`,
+      );
+      const command = `"${process.execPath}" env.ts >> env.jsonl`;
+      addWake(stateDir, wake({ cwd: folder, command, askId: 1, lane: "a" }));
+      addWake(stateDir, wake({ cwd: folder, command, askId: 2, lane: "b" }));
+      addWake(stateDir, wake({ cwd: folder, command, askId: 3, lane: "b" }));
+      addWake(stateDir, wake({ askId: 4, command: "exit 0" }));
+      const letters = [
+        makeLetter({ id: 1, askId: 1, lane: "a" }),
+        makeLetter({
+          id: 2,
+          askId: 2,
+          lane: "b",
+          choiceLabel: undefined,
+          verdict: { id: 2, askId: 2, at: "", answer: { kind: "text", text: "Bluer" } },
+        } as Partial<Letter>),
+        makeLetter({ id: 3, askId: 3, lane: "b", kind: "return", reason: "Too dark" }),
+        makeLetter({ id: 4, askId: 4 }),
+      ];
+      const result = await runWaker({ stateDir, clientFor: () => inboxWith(letters), once: true });
+      expect(result.ran).toBe(4);
+      const lines = readFileSync(join(folder, "env.jsonl"), "utf8").trim().split("\n");
+      expect(lines).toHaveLength(1);
+      const seen = JSON.parse(lines[0]!);
+      expect(seen).toMatchObject({
+        ask: "1 2 3",
+        asks: '1 in test/a: "B"\n2 in test/b: wrote "Bluer"\n3 in test/b: returned, saying "Too dark"',
+        project: "test",
+        lane: "a b",
+        choice: "",
+        note: "",
+      });
+      expect(seen.letter.map((l: Letter) => l.askId)).toEqual([1, 2, 3]);
+      expect(listFinished(stateDir, "done")).toHaveLength(4);
+    });
+
+    test("a failed batch is tried again together, and gives up on each once", async () => {
+      const stateDir = tempDir();
+      for (const askId of [1, 2]) addWake(stateDir, wake({ askId, cwd }));
+      const letters = [1, 2].map((askId) => makeLetter({ id: askId, askId }));
+      const runs: number[][] = [];
+      const options = {
+        stateDir,
+        clientFor: () => inboxWith(letters),
+        once: true,
+        backoffMs: 1,
+        maxAttempts: 2,
+        exec: async (batch: Wake[]) => (runs.push(batch.map((w) => w.askId).toSorted()), 1),
+      };
+      await runWaker(options);
+      expect(listWaiting(stateDir).map((s) => s.wake.attempts)).toEqual([1, 1]);
+      // Its letters are kept, so the retry needs no inbox.
+      await Bun.sleep(5);
+      await runWaker({ ...options, clientFor: () => inboxWith([]) });
+      await runWaker(options);
+      expect(runs).toEqual([
+        [1, 2],
+        [1, 2],
+      ]);
+      expect(listFinished(stateDir, "failed")).toHaveLength(2);
+      expect(listWaiting(stateDir)).toHaveLength(0);
+    });
+
+    test("asks held together wake their holder once", async () => {
+      const stateDir = tempDir();
+      setHoldWake(stateDir, {
+        server: SERVER,
+        pattern: "crew/*",
+        command: "wake-the-holder",
+        cwd: tempDir(),
+        createdAt: new Date().toISOString(),
+      });
+      const asks = [30, 31].map((id) => makeAsk({ id, state: "held", project: "crew", lane: "a" }));
+      const runs: Wake[][] = [];
+      await runWaker({
+        stateDir,
+        clientFor: () => fakeClient({ held: () => ({ asks }), inbox: () => ({ letters: [] }) }),
+        once: true,
+        exec: async (batch) => (runs.push(batch), 0),
+      });
+      expect(runs.map((batch) => batch.map((w) => w.askId).toSorted())).toEqual([[30, 31]]);
+    });
   });
 });

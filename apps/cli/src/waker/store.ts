@@ -36,8 +36,10 @@ export interface Wake {
   attempts?: number;
   /** Not before this time, after a failure. */
   nextAt?: string;
-  /** The letter that triggered it, kept so a retry does not depend on the inbox. */
+  /** Its answer's letter, kept once it arrives; the wake is then ready to run. */
   letter?: Letter;
+  /** When its letter arrived; a batch waits for its answers to stop coming. */
+  readyAt?: string;
   lastExitCode?: number;
   finishedAt?: string;
   /** Earlier asks this wake followed before they were superseded, oldest first. */
