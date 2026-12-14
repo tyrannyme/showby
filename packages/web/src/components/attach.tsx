@@ -25,18 +25,44 @@ export interface Attachment {
 
 let made = 0;
 
-export function useAttachments() {
-  const [list, setList] = useState<Attachment[]>([]);
+/** The files of answers held on the page, by ask, so Undo brings them back with the ask. */
+const kept = new Map<number, Attachment[]>();
+
+export function keepAttachments(ask: number, list: Attachment[]) {
+  if (list.length > 0) kept.set(ask, list);
+}
+
+/** The answer was sent (or not taken back): its previews are let go. */
+export function dropKept(ask: number) {
+  for (const each of kept.get(ask) ?? []) if (each.preview) URL.revokeObjectURL(each.preview);
+  kept.delete(ask);
+}
+
+/** The files attached to an answer to `ask`, starting with any its held answer kept. */
+export function useAttachments(ask?: number) {
+  const [list, setList] = useState<Attachment[]>(() => {
+    const back = ask === undefined ? undefined : kept.get(ask);
+    if (ask !== undefined) kept.delete(ask);
+    return back ?? [];
+  });
   const latest = useRef(list);
   latest.current = list;
-  useEffect(
-    () => () => {
-      for (const each of latest.current) if (each.preview) URL.revokeObjectURL(each.preview);
-    },
-    [],
-  );
   const change = (id: number, patch: Partial<Attachment>) =>
     setList((all) => all.map((each) => (each.id === id ? { ...each, ...patch } : each)));
+  useEffect(() => {
+    // One brought back mid-upload reports here now.
+    for (const each of latest.current) {
+      if (each.ready || each.problem) continue;
+      void each.done.then((file) => {
+        if (file) change(each.id, { ready: true, sent: 1 });
+      });
+    }
+    return () => {
+      if (ask !== undefined && kept.has(ask)) return;
+      for (const each of latest.current) if (each.preview) URL.revokeObjectURL(each.preview);
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, for the files it started with
+  }, []);
 
   const upload = async (id: number, file: File): Promise<AnswerFile | null> => {
     try {

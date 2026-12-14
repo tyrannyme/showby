@@ -156,6 +156,12 @@ html {
 @layer components {
   /* A field open for typing: set into the surface, with the accent's ring and caret, so it never
      reads as one of the buttons around it. */
+  /* A field at rest: sunk into the surface, like an input, so it never reads as a button. */
+  .field-rest {
+    background-color: var(--background);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.22);
+  }
+
   .field-open {
     border-color: var(--accent);
     background-color: var(--background);

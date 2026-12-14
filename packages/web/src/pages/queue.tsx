@@ -1,4 +1,4 @@
-import { ShowbyError, type Ask, type VerdictInput } from "@showby/protocol";
+import { ShowbyError, type Ask, type ShowbyClient, type VerdictInput } from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -40,7 +40,14 @@ import {
   DeskTake,
   KeysFoot,
 } from "@/components/desk";
-import { AttachButton, AttachedList, filesOf, useAttachments } from "@/components/attach";
+import {
+  AttachButton,
+  AttachedList,
+  dropKept,
+  filesOf,
+  keepAttachments,
+  useAttachments,
+} from "@/components/attach";
 import { Key } from "@/components/key";
 import { Linked } from "@/components/linked";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
@@ -86,8 +93,10 @@ import {
   replacedWords,
   shapeQueue,
   shouldReportDuration,
+  withoutHeld,
   type QueueScreen,
 } from "@/lib/queue-view";
+import { holds, releaseHolds, useHeld } from "@/lib/hold";
 import { replacementLookup } from "@/lib/replacements";
 import { lastInput, motionMs, type InputKind } from "@/lib/motion";
 import { useChangedBy, useDelayed, useLine } from "@/lib/use-motion";
@@ -122,7 +131,15 @@ const GONE = new Set([
 ]);
 
 // `after` is the ask the line is about: the line waits for the ask that follows it.
-type Notice = { id: number; tone: NoticeTone; text: string; back?: number; after?: number };
+type Notice = {
+  id: number;
+  tone: NoticeTone;
+  text: string;
+  back?: number;
+  after?: number;
+  /** The ask whose answer the line tells of, held: Undo takes it back. */
+  undo?: number;
+};
 
 function verdictWords(ask: Ask, verdict: VerdictInput): string {
   const files = "files" in verdict && verdict.files ? verdict.files.length : 0;
@@ -179,7 +196,12 @@ export function QueuePage() {
   const arrival = useRef<{ from: number; by: InputKind } | null>(null);
   const emptyShown = useRef(false);
 
-  const screen = queue.data ? shapeQueue(queue.data, focusId, lastIndex, outside) : null;
+  // An answer held on the page has left the queue, unless Undo brings it back.
+  const held = useHeld();
+  const heldIds = new Set(held.map((each) => each.ask.id));
+  const screen = queue.data
+    ? shapeQueue(withoutHeld(queue.data, heldIds), focusId, lastIndex, outside)
+    : null;
   const current = screen?.current ?? null;
 
   // Forget the copy as soon as it enters the window or becomes ineligible.
@@ -303,40 +325,48 @@ export function QueuePage() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- consume a focus request even if the displayed ask stayed put
   }, [current?.id, focusId]);
 
-  const answer = async (ask: Ask, verdict: VerdictInput) => {
+  // The answer is held for HOLD_MS, and the next ask comes up at once; it is sent after.
+  const answer = (ask: Ask, verdict: VerdictInput) => {
     lookup.cancel();
+    const back =
+      verdict.kind === "not_now" && verdict.minutes !== undefined
+        ? ` It returns ${returnsWords(new Date(Date.now() + verdict.minutes * 60_000), new Date())}.`
+        : "";
+    const label =
+      verdict.kind === "not_now"
+        ? `Put #${ask.id} back.${back}`
+        : `Answered #${ask.id}: ${verdictWords(ask, verdict)}.`;
+    const send = (via: ShowbyClient) => void sending.current(ask, verdict, via);
+    if (!holds.hold({ ask, verdict, label, send })) return;
     arrival.current = { from: ask.id, by: lastInput() };
     cause.current = { from: ask.id, by: "answer" };
+    setLastIndex(Math.max(0, screen?.index ?? 0));
+    if (outside?.id === ask.id) {
+      setOutsideId(null);
+      setFocusId(null);
+    }
+    say({
+      tone: "plain",
+      text: label,
+      undo: ask.id,
+      ...(verdict.kind === "not_now" && { back: ask.id }),
+    });
+  };
+
+  const send = async (ask: Ask, verdict: VerdictInput, via: ShowbyClient) => {
     let answered = false;
     try {
-      const after = await client.answer({ id: ask.id, verdict });
+      const after = await via.answer({ id: ask.id, verdict });
       answered = after.state === "answered";
       closeShownNotifications();
       dropDraft(ask.id);
-      setLastIndex(Math.max(0, screen?.index ?? 0));
-      if (outside?.id === ask.id) {
-        setOutsideId(null);
-        setFocusId(null);
-      }
-      if (verdict.kind === "not_now") {
-        const back = after.snoozedUntil
-          ? ` It returns ${returnsWords(new Date(after.snoozedUntil), new Date())}.`
-          : "";
-        say({ tone: "plain", text: `Put #${ask.id} back.${back}`, back: ask.id, after: ask.id });
-      } else {
-        say({
-          tone: "plain",
-          text: `Answered #${ask.id}: ${verdictWords(ask, verdict)}.`,
-          after: ask.id,
-        });
-      }
+      dropKept(ask.id);
     } catch (error) {
-      if (cause.current?.from === ask.id) cause.current = null;
       if (watch && error instanceof ShowbyError && error.code === "superseded") {
         await replaced(ask.id, error.replacedBy, true).catch(() => {});
         return;
       }
-      // A conflict on a second press may mean the first one landed: look before saying.
+      // A conflict may mean an answer from elsewhere landed: look before saying.
       const now =
         watch && error instanceof ShowbyError && error.code === "conflict"
           ? await client.getAsk({ id: ask.id }).then(
@@ -351,6 +381,33 @@ export function QueuePage() {
       else await queryClient.invalidateQueries({ queryKey: keys.queue });
     }
   };
+  // Sent after this render is gone, so it reads the page as it is then.
+  const sending = useRef(send);
+  sending.current = send;
+
+  /** Takes back the last answer held: the ask comes back in front as it was. */
+  const undo = () => {
+    const last = holds.undo();
+    if (!last) return false;
+    const { id } = last.ask;
+    setNotice(null);
+    arrival.current = null;
+    if (shown.current !== undefined) cause.current = { from: shown.current, by: "person", to: id };
+    if (!queue.data?.window.some((each) => each.id === id)) setOutsideId(id);
+    setFocusId(id);
+    return true;
+  };
+
+  // Here and not on the ask's screen, so Z works on the empty queue too.
+  useKeys((event, inText) => {
+    if (event.repeat) return;
+    const choices = current?.choices.length ?? 0;
+    const action = actionFor(event, { choices, files: 0, inText, mode: "queue" });
+    if (action?.type === "undo" && undo()) event.preventDefault();
+  });
+
+  // Moving to another place in Showby sends what is held.
+  useEffect(() => releaseHolds, []);
 
   const move = (by: number) => {
     if (!screen) return;
@@ -401,8 +458,18 @@ export function QueuePage() {
       steady={line.steady}
       sameWords={line.sameWords}
       textKey={line.line.id}
-      action={line.line.back !== undefined ? "Bring back" : undefined}
+      action={
+        line.line.undo !== undefined && heldIds.has(line.line.undo)
+          ? "Undo"
+          : line.line.back !== undefined
+            ? "Bring back"
+            : undefined
+      }
       onAction={async () => {
+        if (line.line!.undo !== undefined && heldIds.has(line.line!.undo)) {
+          undo();
+          return;
+        }
         const id = line.line!.back!;
         try {
           await bringBack(id);
@@ -478,7 +545,7 @@ function useAnswers(
   input: React.RefObject<HTMLTextAreaElement | null>,
   draft: string,
   onDraft: (text: string) => void,
-  onAnswer: (verdict: VerdictInput) => Promise<void>,
+  onAnswer: (verdict: VerdictInput) => void,
 ) {
   const stage = useStage(ask);
   const [edited, setText] = useState<string>();
@@ -499,7 +566,7 @@ function useAnswers(
     setText(value);
     onDraft(value);
   });
-  const attach = useAttachments();
+  const attach = useAttachments(ask.id);
   const submit = async (verdict: VerdictInput, which?: string) => {
     if (busy) return;
     dictation.abort();
@@ -512,7 +579,9 @@ function useAnswers(
         if (!files) return;
         verdict = { ...verdict, files };
       }
-      await onAnswer(verdict);
+      // Kept while the answer is held, so Undo brings the files back with the ask.
+      keepAttachments(ask.id, attach.list);
+      onAnswer(verdict);
     } finally {
       setBusy(false);
       setPressed(null);
@@ -592,7 +661,7 @@ function AskScreen({
   onLeave: (typing: boolean) => void;
   /** True for a moment after the ask in front changed without the person. */
   quiet: () => boolean;
-  onAnswer: (verdict: VerdictInput) => Promise<void>;
+  onAnswer: (verdict: VerdictInput) => void;
   onMove: (by: number) => void;
   screen: QueueScreen;
   layout: LayoutMode;
@@ -706,7 +775,14 @@ function AskScreen({
       <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
       <Choices a={a} desk />
       {choices && (
-        <DeskRow k={KEYS.none} onClick={a.none} disabled={busy} pressed={pressed === "none"}>
+        <DeskRow
+          k={KEYS.none}
+          onClick={a.none}
+          disabled={busy}
+          pressed={pressed === "none"}
+          icon={<Ban />}
+          tall
+        >
           None of these
         </DeskRow>
       )}
@@ -714,10 +790,11 @@ function AskScreen({
         data-pressed={pressed === "text" ? "" : undefined}
         data-tapped={tapped ? "" : undefined}
         className={cn(
-          "answer flex w-full items-center gap-3 rounded-lg border px-3 has-disabled:cursor-progress",
+          "answer flex w-full cursor-text items-center gap-3 rounded-lg border px-3 has-disabled:cursor-progress",
           choices ? "min-h-11" : "min-h-[52px]",
           attached && "flex-wrap gap-y-0 pt-2",
-          typing ? "field-open" : "border-line bg-raised hover:border-dim",
+          // A field, set into the column, never one of the answer buttons around it.
+          typing ? "field-open" : "field-rest border-line hover:border-dim",
           tall && "items-start py-1",
         )}
       >
@@ -729,16 +806,9 @@ function AskScreen({
           onTall={setTall}
           lines={6}
           placeholder={
-            choices ? (typing ? "A line, alone or with a choice" : "Write a line") : "Your answer"
+            choices ? (typing ? "A line, alone or with a choice" : "Write a line…") : "Your answer"
           }
-          className={cn(
-            "min-w-0 flex-1 bg-transparent py-[9px] text-[15px] leading-[22px] outline-none",
-            // Until it is used, the line reads as the row "Write a line"; open, as a field
-            // whose placeholder is plainly a placeholder.
-            choices && !typing
-              ? "cursor-pointer placeholder:text-foreground"
-              : "placeholder:text-dim placeholder:italic",
-          )}
+          className="min-w-0 flex-1 cursor-text bg-transparent py-[9px] text-[15px] leading-[22px] outline-none placeholder:text-dim"
         />
         <AttachButton
           attach={a.attach}

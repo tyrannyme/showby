@@ -1,9 +1,6 @@
 // The quick page's rules, apart from the page: which way a card was sent, and what that answers.
 import type { Ask, VerdictInput } from "@showby/protocol";
 
-/** How long an answer waits on the page, to be taken back, before it is sent. */
-export const HOLD_MS = 4000;
-
 /** Right is the first choice, left the second, up is not now. */
 export type Way = "right" | "left" | "up";
 

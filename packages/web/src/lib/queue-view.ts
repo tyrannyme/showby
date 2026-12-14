@@ -52,6 +52,17 @@ export function eligible(ask: Ask, view: QueueView): boolean {
  * The ask on screen stays while it is in the window; when it leaves, the next
  * in its place takes over. One shown from outside it stays until the person moves on.
  */
+/** The view without the asks whose answers are held on the page: they count as answered. */
+export function withoutHeld(view: QueueView, held: ReadonlySet<number>): QueueView {
+  if (!view.window.some((ask) => held.has(ask.id))) return view;
+  const gone = view.window.filter((ask) => held.has(ask.id));
+  return {
+    ...view,
+    window: view.window.filter((ask) => !held.has(ask.id)),
+    windowPrice: view.windowPrice - gone.reduce((sum, ask) => sum + ask.price, 0),
+  };
+}
+
 export function shapeQueue(
   view: QueueView,
   focusId: number | null,

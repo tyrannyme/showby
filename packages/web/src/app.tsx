@@ -21,6 +21,7 @@ import { showTabBadge } from "@/lib/tab-badge";
 import { useDeck, useVisualViewport } from "@/lib/use-layout";
 import { useTheme } from "@/lib/use-theme";
 import { QueuePage } from "@/pages/queue";
+import { useHeld } from "@/lib/hold";
 
 const FyiPage = lazyView(async () => ({ default: (await import("@/pages/fyi")).FyiPage }));
 const QuickPage = lazyView(async () => ({ default: (await import("@/pages/quick")).QuickPage }));
@@ -210,6 +211,9 @@ function AppBadge({ me }: { me: Me }) {
       quick: queue.data?.quick ?? 0,
     });
   }
+  // An answer held on the page counts as given.
+  const holding = useHeld().length;
+  if (count !== null && answer) count = Math.max(0, count - holding);
   const online = useOnline();
   useEffect(() => {
     if (count !== null) setBadge(count);

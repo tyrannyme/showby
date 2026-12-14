@@ -21,7 +21,8 @@ export type KeyAction =
   | { type: "return" }
   | { type: "menu" }
   | { type: "keys" }
-  | { type: "dictate" };
+  | { type: "dictate" }
+  | { type: "undo" };
 
 export interface KeyPress {
   key: string;
@@ -68,6 +69,7 @@ export const KEYS = {
   release: "R",
   reword: "E",
   return: "X",
+  undo: "Z",
   dictate: "Ctrl+Shift+D",
 } as const;
 
@@ -171,6 +173,8 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
     if (press.key.length === 1 && index >= 0 && index < context.choices) {
       return { type: "choice", index };
     }
+    // Takes back the answer just given, while it is held (an ask with 26 choices has Z itself).
+    if (press.key === "z" || press.key === "Z") return { type: "undo" };
     return null;
   }
 
@@ -343,6 +347,7 @@ export function keySheet(context: SheetContext): SheetGroup[] {
           [false, true].map((inText) => press("D", "dictate", { press: dictatePress, inText })),
         ),
         row([KEYS.notNow], "not now: pick when it comes back", [press("Backspace", "notNow")]),
+        row([KEYS.undo], "undo the answer just given, for 4 s", [press("z", "undo")]),
       ],
     });
   }

@@ -1,8 +1,8 @@
 // The quick page: gut checks one card at a time. Right picks the first answer, left the second,
 // up is not now. N opens a one-line note that goes with the answer. Each answer waits HOLD_MS on
-// the page, so Z takes it back before anyone sees it. A tap on the card's picture or clip, or F,
+// the page (lib/hold.ts), so Z takes it back before anyone sees it. A tap on the card's picture or clip, or F,
 // opens it full size, where the answer keys rest until it closes.
-import { type Ask, createClient, type VerdictInput } from "@showby/protocol";
+import type { Ask, ShowbyClient, VerdictInput } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { PenLine, X, ZoomIn } from "lucide-react";
@@ -21,25 +21,12 @@ import { useDictation } from "@/lib/dictation";
 import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
 import { actionFor } from "@/lib/keys";
 import { motionMs, reducedMotion } from "@/lib/motion";
-import { answerFor, HOLD_MS, NOTE_MAX, type Way, wayOf } from "@/lib/quick";
+import { holds, releaseHolds, useHeld } from "@/lib/hold";
+import { answerFor, NOTE_MAX, type Way, wayOf } from "@/lib/quick";
 import { hasFullView } from "@/lib/zoom";
 import { useWholeClip } from "@/lib/whole-clip";
 import { useParkedMedia } from "@/lib/media-park";
 import { closeShownNotifications } from "@/lib/pwa";
-
-interface Held {
-  ask: Ask;
-  verdict: VerdictInput;
-  label: string;
-  at: number;
-}
-
-// Answers still held when the page goes away are sent with keepalive, so leaving does not drop them.
-const leaving = createClient({
-  baseUrl: "",
-  fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
-    globalThis.fetch(input, { ...init, keepalive: true })) as typeof fetch,
-});
 
 export function QuickPage() {
   const deck = useDeck();
@@ -49,12 +36,10 @@ export function QuickPage() {
     queryKey: keys.quick,
     queryFn: async () => (await client.quick()).asks,
   });
-  const [held, setHeld] = useState<Held[]>([]);
+  const held = useHeld();
   // Sent, but the list may not have caught up yet.
   const [sent, setSent] = useState<number[]>([]);
   const [problem, setProblem] = useState<string>();
-  const heldNow = useRef(held);
-  heldNow.current = held;
 
   const gone = new Set([...held.map((h) => h.ask.id), ...sent]);
   const stack = (list.data ?? []).filter((ask) => !gone.has(ask.id));
@@ -101,65 +86,35 @@ export function QuickPage() {
     setNotingNow(false);
   }
 
-  function send(answers: Held[], via = client) {
-    for (const { ask, verdict } of answers) {
-      setSent((ids) => [...ids, ask.id]);
-      via.answer({ id: ask.id, verdict }).then(
-        () => {
-          closeShownNotifications();
-          // Not now keeps the note for when the card comes back.
-          if (verdict.kind !== "not_now") dropDraft(ask.id);
-          void queryClient.invalidateQueries({ queryKey: keys.quick });
-        },
-        (error: unknown) => {
-          setSent((ids) => ids.filter((id) => id !== ask.id));
-          setProblem(`#${ask.id} was not answered: ${describe(error).message}`);
-          void queryClient.invalidateQueries({ queryKey: keys.quick });
-        },
-      );
-    }
+  function send(ask: Ask, verdict: VerdictInput, via: ShowbyClient) {
+    setSent((ids) => [...ids, ask.id]);
+    via.answer({ id: ask.id, verdict }).then(
+      () => {
+        closeShownNotifications();
+        // Not now keeps the note for when the card comes back.
+        if (verdict.kind !== "not_now") dropDraft(ask.id);
+        void queryClient.invalidateQueries({ queryKey: keys.quick });
+      },
+      (error: unknown) => {
+        setSent((ids) => ids.filter((id) => id !== ask.id));
+        setProblem(`#${ask.id} was not answered: ${describe(error).message}`);
+        void queryClient.invalidateQueries({ queryKey: keys.quick });
+      },
+    );
   }
 
-  // Send each answer once it has waited its time.
-  useEffect(() => {
-    const first = held[0];
-    if (!first) return;
-    const timer = setTimeout(
-      () => {
-        const now = Date.now();
-        const due = heldNow.current.filter((h) => now - h.at >= HOLD_MS);
-        setHeld((all) => all.filter((h) => !due.includes(h)));
-        send(due);
-      },
-      Math.max(0, first.at + HOLD_MS - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [held]);
-
-  useEffect(() => {
-    const flush = () => {
-      send(heldNow.current, leaving);
-      setHeld([]);
-    };
-    addEventListener("pagehide", flush);
-    return () => {
-      removeEventListener("pagehide", flush);
-      // Moving to another place in Showby sends them too.
-      flush();
-    };
-  }, []);
+  // Moving to another place in Showby sends what is held.
+  useEffect(() => releaseHolds, []);
 
   function answer(way: Way) {
     if (!top) return;
     setProblem(undefined);
     dictation.abort();
     const text = noteText;
-    // A key pressed while a flung card is still flying answers it once.
-    setHeld((all) =>
-      all.some((h) => h.ask.id === top.id)
-        ? all
-        : [...all, { ask: top, ...answerFor(top, way, text), at: Date.now() }],
-    );
+    // A key pressed while a flung card is still flying answers it once: a second hold is refused.
+    const ask = top;
+    const { verdict, label } = answerFor(ask, way, text);
+    holds.hold({ ask, verdict, label, send: (via) => send(ask, verdict, via) });
     // The draft stays until the answer is sent, so Undo brings the note back with the card.
     setNote({ text: "" });
     noteField.current?.blur();
@@ -167,7 +122,7 @@ export function QuickPage() {
   }
 
   function undo() {
-    setHeld((all) => all.slice(0, -1));
+    holds.undo();
     setNote({ text: "" });
   }
 
