@@ -246,6 +246,8 @@ class Waker {
       }
       claims.push(held);
     }
+    // Oldest ask first, so the command reads them in order.
+    claims.sort((a, b) => a.wake.askId - b.wake.askId);
     if (claims.length > 0) await this.runClaimed(claims);
   }
 
