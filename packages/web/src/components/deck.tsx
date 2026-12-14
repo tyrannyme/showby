@@ -114,47 +114,77 @@ export function useOwnMenu(own: boolean) {
   }, [own]);
 }
 
-/** The deck's menu button: in thumb reach at the bottom right, clear of the home indicator. */
-// In the accent, so it reads on a dark list, a coloured backdrop and the light theme alike.
-function MenuFab() {
-  const own = ownMenus.useValue();
+/** What the menu button carries: the quick asks waiting (on every page but Quick, which counts
+ * them itself), and whether something new waits in the menu, such as an update. */
+export function useMenuBadge(): { quick: number; dot: boolean; label: string } {
   const dot = useMenuNotice();
   const [location] = useLocation();
+  // The queue as some page already reads it; this button never fetches it on its own.
   const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: false });
-  // Quick asks wait off the queue; the count says so from every page but their own.
   const quick = location.startsWith("/quick") ? 0 : (queue.data?.quick ?? 0);
-  if (own > 0) return null;
   const label = [
     "Menu",
     quick > 0 && `${quick} quick ${quick === 1 ? "ask" : "asks"} waiting`,
     dot && "something new",
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return { quick, dot, label };
+}
+
+/** The count of quick asks at the button's corner, or a dot when only news waits. */
+function MenuBadge({ quick, dot, round }: { quick: number; dot: boolean; round?: boolean }) {
+  if (quick > 0) {
+    return (
+      <span
+        className={cn(
+          "absolute flex h-5 min-w-5 items-center justify-center rounded-full bg-key px-1 font-mono text-xs font-medium text-key-foreground tabular",
+          round
+            ? "-top-1 -right-1 h-6 min-w-6 bg-foreground px-1.5 text-[13px] text-background ring-2 ring-key"
+            : "-top-1.5 -right-1.5 ring-2 ring-background",
+        )}
+      >
+        {quick > 99 ? "99+" : quick}
+      </span>
+    );
+  }
+  if (!dot) return null;
+  return (
+    <span
+      className={cn(
+        "absolute size-2 rounded-full",
+        round ? "top-3 right-3 bg-key-foreground" : "top-1.5 right-1.5 bg-key",
+      )}
+    />
+  );
+}
+
+/** The deck's menu button: in thumb reach at the bottom right, clear of the home indicator. */
+// In the accent, so it reads on a dark list, a coloured backdrop and the light theme alike.
+function MenuFab() {
+  const own = ownMenus.useValue();
+  const badge = useMenuBadge();
+  if (own > 0) return null;
   return (
     <button
       type="button"
-      aria-label={label.join(", ")}
+      aria-label={badge.label}
       onClick={() => setDeck({ menu: true })}
       className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[calc(1rem+var(--deck-bottom))] z-40 flex size-14 items-center justify-center rounded-full bg-key text-key-foreground shadow-[0_2px_6px_rgb(0_0_0/0.3),0_8px_24px_rgb(0_0_0/0.35)] active:brightness-90"
     >
       <Menu className="size-6" />
-      {quick > 0 ? (
-        <span className="absolute -top-1 -right-1 flex h-6 min-w-6 items-center justify-center rounded-full bg-foreground px-1.5 font-mono text-[13px] font-medium text-background tabular ring-2 ring-key">
-          {quick > 99 ? "99+" : quick}
-        </span>
-      ) : (
-        dot && <span className="absolute top-3 right-3 size-2 rounded-full bg-key-foreground" />
-      )}
+      <MenuBadge {...badge} round />
     </button>
   );
 }
 
 /** The menu button as one more cell of an answer bar. */
 export function BarMenuButton({ className }: { className?: string }) {
-  const dot = useMenuNotice();
+  const badge = useMenuBadge();
   return (
     <button
       type="button"
-      aria-label={dot ? "Menu, with something new" : "Menu"}
+      aria-label={badge.label}
       onClick={() => setDeck({ menu: true })}
       className={cn(
         "relative flex w-14 shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-foreground active:border-dim active:bg-line",
@@ -162,20 +192,17 @@ export function BarMenuButton({ className }: { className?: string }) {
       )}
     >
       <Menu className="size-5" />
-      {dot && <span className="absolute top-2 right-2 size-1.5 rounded-full bg-foreground" />}
+      <MenuBadge {...badge} />
     </button>
   );
 }
 
-export function MenuButton({ dot, small }: { dot?: boolean; small?: boolean }) {
+export function MenuButton({ small }: { small?: boolean }) {
+  const badge = useMenuBadge();
   return (
-    <IconButton
-      label={dot ? "Menu, with something new" : "Menu"}
-      className="relative"
-      onClick={() => setDeck({ menu: true })}
-    >
+    <IconButton label={badge.label} className="relative" onClick={() => setDeck({ menu: true })}>
       <Menu className={small ? "size-5" : "size-[22px]"} />
-      {dot && <span className="absolute top-2.5 right-2 size-1.5 rounded-full bg-foreground" />}
+      <MenuBadge {...badge} />
     </IconButton>
   );
 }

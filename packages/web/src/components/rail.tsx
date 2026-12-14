@@ -1,15 +1,14 @@
 import type { Me } from "@showby/protocol";
 import { cn } from "cn";
 import { Link } from "wouter";
-import { MenuButton, useMenuNotice, usePlaces } from "./deck";
+import { MenuButton, usePlaces } from "./deck";
 
 export function Rail({ me, pages }: { me: Me; pages: { id: string; name: string }[] }) {
   const { places } = usePlaces(me, pages);
-  const notice = useMenuNotice();
   return (
     <div className="flex w-16 shrink-0 flex-col border-r border-line bg-surface 2xl:w-52">
       <div className="flex h-12 shrink-0 items-center justify-center gap-1 px-1.5 2xl:justify-start">
-        <MenuButton small dot={notice} />
+        <MenuButton small />
         <span className="hidden text-[15px] font-medium 2xl:inline">Showby</span>
       </div>
       <nav aria-label="Places" className="flex flex-col gap-0.5 px-1.5 pt-1">
