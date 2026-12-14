@@ -14,6 +14,7 @@ import {
   type Rect,
 } from "@/lib/fly";
 import { KEYS, viewActionFor, type ViewAction } from "@/lib/keys";
+import { useWholeClip } from "@/lib/whole-clip";
 import { lastInput, motionEase, motionMs, reducedMotion, type InputKind } from "@/lib/motion";
 import { useSize } from "@/lib/use-layout";
 import { useChangedBy } from "@/lib/use-motion";
@@ -566,6 +567,8 @@ function ZoomPicture({
   const file = stage.ask.files[index]!;
   const clip = file.kind === "clip";
   const url = client.fileUrl(stage.ask.id, index);
+  // The take's viewer has usually fetched the clip whole already; this view plays the same bytes.
+  const whole = useWholeClip(url, file);
   const own = useRef<HTMLElement>(null);
   const media = imageRef ?? own;
   // A clip is one of the take's players: it plays, seeks and stalls with the transport.
@@ -739,12 +742,15 @@ function ZoomPicture({
       {clip ? (
         <video
           ref={media as React.RefObject<HTMLVideoElement | null>}
-          src={url}
+          src={whole.src}
+          poster={file.poster ? `${url}/poster` : undefined}
           playsInline
           preload="auto"
           aria-label={fileTitle(stage.ask, index)}
           {...stallHandlers((waiting) => transport.stall(self.current, waiting))}
-          onError={() => setFailed(true)}
+          onError={(event) => {
+            if (event.currentTarget.getAttribute("src")) setFailed(true);
+          }}
           onLoadedMetadata={(event) => {
             const { videoWidth: width, videoHeight: height } = event.currentTarget;
             if (width > 0 && height > 0) onImage({ width, height, fill: true });

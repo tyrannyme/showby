@@ -23,6 +23,7 @@ import { actionFor } from "@/lib/keys";
 import { motionMs, reducedMotion } from "@/lib/motion";
 import { answerFor, HOLD_MS, NOTE_MAX, type Way, wayOf } from "@/lib/quick";
 import { hasFullView } from "@/lib/zoom";
+import { useWholeClip } from "@/lib/whole-clip";
 
 interface Held {
   ask: Ask;
@@ -554,9 +555,10 @@ function Media({ ask, still, origin }: { ask: Ask; still?: boolean; origin?: boo
   const url = client.fileUrl(ask.id, 0);
   const media = useRef<HTMLMediaElement>(null);
   const pixels = useClipPixels(media as React.RefObject<HTMLVideoElement | null>);
+  const { src } = useWholeClip(url, file);
   useEffect(() => {
     const element = media.current;
-    if (!element || still) return;
+    if (!element || still || src === undefined) return;
     // Sound is allowed once the person has pressed or touched the page; until then, play muted.
     element.play().catch(() => {
       element.muted = true;
@@ -564,12 +566,13 @@ function Media({ ask, still, origin }: { ask: Ask; still?: boolean; origin?: boo
     });
     // Hidden while another page shows, it goes quiet until it is back.
     return () => element.pause();
-  }, [still, url]);
+  }, [still, url, src]);
   if (file.kind === "clip") {
     return (
       <video
         ref={media as React.RefObject<HTMLVideoElement>}
-        src={url}
+        src={src}
+        poster={file.poster ? `${url}/poster` : undefined}
         loop
         playsInline
         preload={still ? "metadata" : "auto"}

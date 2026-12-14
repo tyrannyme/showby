@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
+import { useWholeClip } from "@/lib/whole-clip";
 import { drawsWaveform, loadWaveform, type Peak } from "@/lib/waveform";
 import { fitScale } from "@/lib/zoom";
 import { lazyView, LoadBoundary } from "./load-boundary";
@@ -136,23 +137,46 @@ export function ClipViewer({
   const [failed, setFailed] = useState(false);
   useJoin(ref, playback, onDuration);
   const pixels = useClipPixels(ref);
+  // Fetched whole when small enough, so it never waits on the server range by range.
+  const { src, progress } = useWholeClip(url, file);
   if (failed) return <Unplayable file={file} url={url} />;
   return (
-    <video
-      ref={ref}
-      src={url}
-      muted={!focused}
-      playsInline
-      preload={visible ? "auto" : "metadata"}
-      {...stallHandlers(onStall)}
-      onError={() => setFailed(true)}
-      onLoadedMetadata={(event) =>
-        reportShape(event.currentTarget.videoWidth, event.currentTarget.videoHeight, onShape)
-      }
-      onClick={() => (playback.playing ? playback.pause() : playback.play())}
-      className="size-full"
-      style={pixels}
-    />
+    <div className="relative size-full">
+      <video
+        ref={ref}
+        src={src}
+        poster={file.poster ? `${url}/poster` : undefined}
+        muted={!focused}
+        playsInline
+        preload={visible ? "auto" : "metadata"}
+        {...stallHandlers(onStall)}
+        onError={() => {
+          // A video with no source yet errs too; only a source that fails is unplayable.
+          if (ref.current?.getAttribute("src")) setFailed(true);
+        }}
+        onLoadedMetadata={(event) =>
+          reportShape(event.currentTarget.videoWidth, event.currentTarget.videoHeight, onShape)
+        }
+        onClick={() => (playback.playing ? playback.pause() : playback.play())}
+        className="size-full"
+        style={pixels}
+      />
+      {src === undefined && (
+        <div
+          role="progressbar"
+          aria-label={`Loading ${file.name}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress * 100)}
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/40"
+        >
+          <div
+            className="h-full bg-key transition-[width] duration-150"
+            style={{ width: `${Math.max(2, progress * 100)}%` }}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 

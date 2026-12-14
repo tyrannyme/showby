@@ -67,7 +67,7 @@ describe("the ask that follows", () => {
 describe("fetching ahead", () => {
   test("pictures, clips and sounds are fetched ahead, pages and plain files wait, and a shape learned ahead lays out the first frame", () => {
     const plan = warmPlan(ask(7, ["picture", "page", "clip", "file", "sound"]), url);
-    expect(plan).toEqual([
+    expect(plan.map(({ url, how }) => ({ url, how }))).toEqual([
       { url: "/api/files/7/0", how: "picture" },
       { url: "/api/files/7/2", how: "clip" },
       { url: "/api/files/7/4", how: "sound" },
