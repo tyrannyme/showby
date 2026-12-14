@@ -7,7 +7,7 @@ import { isEbml, matroska } from "./ebml.ts";
 import { flacDuration } from "./flac.ts";
 import { gifDuration } from "./gif.ts";
 import { adtsDuration, adtsFrame, mp3Duration, mpegFrameChecked } from "./mpeg.ts";
-import { isBareMov, mp4Duration, mp4Mime, mp4VideoCodec } from "./mp4.ts";
+import { isBareMov, mp4Duration, mp4Mime, mp4VideoTrack } from "./mp4.ts";
 import { oggDuration, oggMime } from "./ogg.ts";
 import { wavDuration } from "./riff.ts";
 
@@ -156,6 +156,9 @@ export interface Probed {
   mime?: string;
   duration?: number;
   video?: string;
+  /** The video's display size, where the container says it (MP4 and MOV). */
+  width?: number;
+  height?: number;
 }
 
 /** Sniff the type from the bytes (falling back to the name) and read the length when the format has one. Never throws on a malformed file: return what is known. */
@@ -164,6 +167,7 @@ export async function probe(source: ProbeSource): Promise<Probed> {
   let mime: string | undefined;
   let seconds: number | undefined;
   let video: string | undefined;
+  let size: { width?: number; height?: number } = {};
   try {
     const r = new Reader(source);
     const head = await r.read(0, HEAD);
@@ -178,7 +182,11 @@ export async function probe(source: ProbeSource): Promise<Probed> {
       // An mp4 with a generic brand may still be a sound: trust an .m4a name.
       if (mime === "video/mp4" && byName === "audio/mp4") mime = byName;
       seconds = await duration(r, head, s).catch(() => undefined);
-      if (s.kind === "mp4") video = await mp4VideoCodec(r).catch(() => undefined);
+      if (s.kind === "mp4") {
+        const track = await mp4VideoTrack(r).catch(() => undefined);
+        video = track?.codec;
+        if (track?.width && track.height) size = { width: track.width, height: track.height };
+      }
     }
   } catch {
     // Unreadable or malformed: keep what is known.
@@ -187,6 +195,7 @@ export async function probe(source: ProbeSource): Promise<Probed> {
   const out: Probed = {};
   if (mime) out.mime = mime;
   if (video) out.video = video;
+  Object.assign(out, size);
   if (seconds !== undefined && seconds > 0 && seconds <= MAX_SECONDS) out.duration = seconds;
   return out;
 }

@@ -10,7 +10,8 @@ import {
   type ShowbyClient,
   ShowbyError,
 } from "@showby/protocol";
-import { probe, videoCodec } from "@showby/core";
+import { probe, type Probed, videoCodec } from "@showby/core";
+import { bitrateWarning, readyClips } from "../clips.ts";
 import { parse } from "../args.ts";
 import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
@@ -132,14 +133,17 @@ export function checkFiles(cwd: string, names: string[]): string[] {
 /** Refuses, before anything is uploaded, what would show the person nothing: a clip whose video
  * browsers cannot play (read from its container's header), or a PNG with no visible pixel. One
  * it cannot read, or whose codec is not known here, goes through. */
-export async function checkTakes(paths: string[], quick = false): Promise<void> {
+export async function checkTakes(paths: string[], quick = false): Promise<Probed[]> {
+  const probes: Probed[] = [];
   for (const path of paths) {
     const file = Bun.file(path);
-    const { mime, video, duration } = await probe({
+    const probed = await probe({
       name: basename(path),
       size: file.size,
       read: async (offset, length) => file.slice(offset, offset + length).bytes(),
     });
+    probes.push(probed);
+    const { mime, video, duration } = probed;
     const name = basename(path);
     if (mime === "image/png" && fullyTransparent(await file.bytes())) {
       throw new Exit(
@@ -172,6 +176,7 @@ export async function checkTakes(paths: string[], quick = false): Promise<void> 
       ].join("\n"),
     );
   }
+  return probes;
 }
 
 export interface AskRequest {
@@ -202,9 +207,20 @@ export function ensureWaker(ctx: Context, stateDir: string): void {
 
 export async function submitAsk(ctx: Context, request: AskRequest) {
   const { project, lane } = request.where;
-  await checkTakes(request.paths, request.kind === "quick");
+  const probes = await checkTakes(request.paths, request.kind === "quick");
+  for (const [i, path] of request.paths.entries()) {
+    const warning = bitrateWarning(basename(path), Bun.file(path).size, probes[i]!);
+    if (warning) line(ctx.stderr, warning);
+  }
   const { client, server, stateDir } = await connect(ctx);
-  const files = await uploadFiles(client, request.paths, request.fileLabels, ctx.stderr, true);
+  const clips = await readyClips(request.paths, probes, ctx.stderr);
+  const files = await uploadFiles(
+    client,
+    clips.paths,
+    request.fileLabels,
+    ctx.stderr,
+    true,
+  ).finally(clips.done);
   const input: AskInput = {
     project,
     lane,

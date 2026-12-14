@@ -57,8 +57,11 @@ async function findBox(
   return null;
 }
 
-/** The first video track's sample entry type (avc1, hvc1, vp09, av01, mp4v…): moov/trak/mdia/minf/stbl/stsd. */
-export async function mp4VideoCodec(r: Reader): Promise<string | undefined> {
+/** The first video track: its sample entry type (avc1, hvc1, vp09, av01, mp4v…), from
+ * moov/trak/mdia/minf/stbl/stsd, and its display size, from the track header (tkhd). */
+export async function mp4VideoTrack(
+  r: Reader,
+): Promise<{ codec: string; width?: number; height?: number } | undefined> {
   const budget = { left: MAX_BOXES };
   const moov = await findBox(r, budget, 0, r.size, "moov");
   if (!moov) return undefined;
@@ -78,7 +81,22 @@ export async function mp4VideoCodec(r: Reader): Promise<string | undefined> {
     if (!stsd) return undefined;
     // version and flags, the entry count, then the first entry's size and type.
     const entry = await r.read(stsd.offset + stsd.header + 8, 8);
-    return entry.length === 8 ? entry.ascii(4, 4) : undefined;
+    if (entry.length !== 8) return undefined;
+    const track: { codec: string; width?: number; height?: number } = {
+      codec: entry.ascii(4, 4),
+    };
+    const tkhd = await findBox(r, budget, ...inside(trak), "tkhd");
+    if (tkhd) {
+      // After the times, ids, layer, volume and matrix: width and height in 16.16 fixed point.
+      const h = await r.read(tkhd.offset + tkhd.header, 96);
+      const at = h.length > 0 && h.u8(0) === 1 ? 88 : 76;
+      if (h.length >= at + 8) {
+        const width = Math.round(h.u32(at) / 65536);
+        const height = Math.round(h.u32(at + 4) / 65536);
+        if (width > 0 && height > 0) Object.assign(track, { width, height });
+      }
+    }
+    return track;
   }
   return undefined;
 }

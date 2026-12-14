@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AskInput, ShowbyError } from "@showby/protocol";
 import { checkTakes, sha256File } from "../src/commands/ask.ts";
+import { bitrateWarning } from "../src/clips.ts";
 import { makePoster } from "../src/poster.ts";
 import { listWaiting, lockWaker } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
@@ -345,6 +346,69 @@ describe("ask", () => {
     expect(await at().run(["wake", "clear", "--lane", "lane"])).toBe(0);
     expect(await at().run(["wake", "clear"])).toBe(0);
     expect((await woken([])).command).toBeUndefined();
+  });
+});
+
+describe("a clip whose index sits at the end", () => {
+  const box = (type: string, ...parts: (Uint8Array | string)[]) => {
+    const body = Buffer.concat(
+      parts.map((p) => (typeof p === "string" ? Buffer.from(p, "latin1") : p)),
+    );
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(8 + body.length);
+    head.write(type, 4, "latin1");
+    return Buffer.concat([head, body]);
+  };
+  const u32 = (n: number) => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32BE(n);
+    return b;
+  };
+  const ftyp = box("ftyp", "isom", u32(0), "isom");
+  const stco = box("stco", u32(0), u32(1), u32(ftyp.length + 8));
+  const moov = box("moov", box("trak", box("mdia", box("minf", box("stbl", stco)))));
+  const clip = Buffer.concat([ftyp, box("mdat", "FRAME"), moov]);
+
+  test("goes up with its index moved to the front, under its own name, and says so", async () => {
+    const cwd = tempDir();
+    writeFileSync(join(cwd, "take.mp4"), clip);
+    const sent: { sha: string; bytes: Uint8Array; path: string }[] = [];
+    const client = fakeClient({
+      hasBlob: () => false,
+      putBlob: async (sha: string, file: Blob & { name?: string }) => {
+        sent.push({ sha, bytes: await file.bytes(), path: file.name ?? "" });
+        return { sha256: sha, size: file.size };
+      },
+      ask: () => ({ ask: makeAsk(), replaced: [], warnings: [] }),
+    });
+    const h = harness(client, { cwd });
+    expect(await h.run(["ask", "Does it play?", "take.mp4", "--choice", "Yes"])).toBe(0);
+    const [up] = sent;
+    expect(up!.bytes.length).toBe(clip.length);
+    expect(Buffer.from(up!.bytes.subarray(ftyp.length + 4, ftyp.length + 8)).toString()).toBe(
+      "moov",
+    );
+    // The chunk offset now points past moov, at the same frame.
+    const at = Buffer.from(up!.bytes).indexOf("stco") + 12;
+    const offset = Buffer.from(up!.bytes).readUInt32BE(at);
+    expect(Buffer.from(up!.bytes.subarray(offset, offset + 5)).toString()).toBe("FRAME");
+    const input = client.calls.find((c) => c.method === "ask")?.args[0] as AskInput;
+    expect(input.files[0]).toMatchObject({ name: "take.mp4", blob: up!.sha });
+    expect(h.err()).toContain("Moved the index (moov) of take.mp4 to the front");
+    // The copy is gone; the agent's own file is untouched.
+    expect(existsSync(up!.path)).toBe(false);
+    expect(Buffer.compare(readFileSync(join(cwd, "take.mp4")), clip)).toBe(0);
+  });
+
+  test("a clip far heavier than a phone needs is named with the line that makes a lighter one", () => {
+    const probed = { mime: "video/mp4", width: 1280, height: 720, duration: 16 };
+    const warning = bitrateWarning("sovereign-3.mp4", 11.6e6, probed);
+    expect(warning).toContain("sovereign-3.mp4 is 5.8 Mbit/s for 1280×720 video");
+    expect(warning).toContain(
+      "ffmpeg -i sovereign-3.mp4 -c:v libopenh264 -b:v 2M -pix_fmt yuv420p -movflags +faststart sovereign-3-phone.mp4",
+    );
+    expect(bitrateWarning("light.mp4", 4e6, probed)).toBeUndefined();
+    expect(bitrateWarning("song.m4a", 11.6e6, { mime: "audio/mp4", duration: 16 })).toBeUndefined();
   });
 });
 
