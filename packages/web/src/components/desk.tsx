@@ -1,5 +1,6 @@
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
+import { AskId } from "./ask-id";
 import { Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { playhead, relative } from "@/lib/format";
@@ -78,7 +79,7 @@ export function ColumnQuestion({
   return (
     <div className="px-5 pt-3.5">
       <div className="flex min-w-0 items-center gap-2.5 text-xs whitespace-nowrap text-dim">
-        {id && <span className="font-mono text-foreground tabular">#{ask.id}</span>}
+        {id && <AskId id={ask.id} className="font-mono" />}
         <span className="flex min-w-0 items-center gap-1.5">
           <ProjectIcon project={ask.project} size={16} />
           <span className="truncate font-mono">{lanePath(ask)}</span>

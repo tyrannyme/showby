@@ -1,6 +1,7 @@
 import type { Ask, Me } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
+import { AskId } from "./ask-id";
 import {
   AudioLines,
   Check,
@@ -388,7 +389,7 @@ export function DeckNotice({
 export function Meta({ ask, ago = true }: { ask: Ask; ago?: boolean }) {
   return (
     <div className="flex gap-2.5 overflow-hidden font-mono text-xs whitespace-nowrap text-dim">
-      <span className="text-foreground tabular">#{ask.id}</span>
+      <AskId id={ask.id} />
       <span className="flex min-w-0 items-center gap-1.5">
         <ProjectIcon project={ask.project} size={16} />
         <span className="truncate">{lanePath(ask)}</span>
@@ -758,7 +759,7 @@ export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px]">{ask.question}</span>
             <span className="flex items-center gap-1.5 text-xs text-dim">
-              <span className="font-mono text-foreground">#{ask.id}</span>
+              <AskId id={ask.id} className="font-mono" />
               <ProjectIcon project={ask.project} size={14} />
               <span className="truncate font-mono">{ask.project}</span>
               <span className="shrink-0">back {relative(ask.snoozedUntil!)}</span>
