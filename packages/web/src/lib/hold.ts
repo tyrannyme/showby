@@ -1,7 +1,8 @@
 // Answers wait on the page for HOLD_MS before they are sent, so the person can take one back.
 // One store for every page that answers (a full ask, Quick): each answer is held on its own,
 // sent when its time is up, and every held answer is sent at once when the page is hidden,
-// closed or left, so an answer is never lost.
+// closed or left, so an answer is never lost. An ask stays gone from the page while its answer
+// is on the way, until the page has read the queue without it.
 import { createClient, type Ask, type ShowbyClient, type VerdictInput } from "@showby/protocol";
 import { useSyncExternalStore } from "react";
 import { client } from "./client.ts";
@@ -16,8 +17,11 @@ export interface Held {
   label: string;
   /** When it was given, in ms on the store's clock. */
   at: number;
-  /** Sends it, with the client given, and says what came of it. */
-  send: (via: ShowbyClient) => void;
+  /**
+   * Sends it, with the client given, and says what came of it. Settles when the page can show
+   * the queue as it is again: it was read after the answer, or the answer was not sent.
+   */
+  send: (via: ShowbyClient) => Promise<void>;
 }
 
 export interface HoldsOptions {
@@ -33,11 +37,15 @@ export function createHolds({
   },
 }: HoldsOptions = {}) {
   let held: readonly Held[] = [];
+  /** Asks whose answers have left the page but may still be in the queue it shows. */
+  const sending = new Set<number>();
+  let gone: ReadonlySet<number> = new Set();
   let cancel: (() => void) | undefined;
   const listeners = new Set<() => void>();
 
   const change = (next: readonly Held[]) => {
     held = next;
+    gone = new Set([...held.map((each) => each.ask.id), ...sending]);
     cancel?.();
     cancel = undefined;
     const first = held[0];
@@ -45,20 +53,38 @@ export function createHolds({
     for (const listener of listeners) listener();
   };
 
+  /** In one change the answers go from held to on the way, so their asks never show between. */
+  function start(ready: readonly Held[], via: ShowbyClient) {
+    for (const each of ready) sending.add(each.ask.id);
+    change(held.filter((each) => !ready.includes(each)));
+    for (const each of ready) {
+      const done = () => {
+        sending.delete(each.ask.id);
+        change(held);
+      };
+      void each.send(via).then(done, done);
+    }
+  }
+
   function due() {
     const time = now();
-    const ready = held.filter((each) => time - each.at >= HOLD_MS);
-    change(held.filter((each) => !ready.includes(each)));
-    for (const each of ready) each.send(client);
+    start(
+      held.filter((each) => time - each.at >= HOLD_MS),
+      client,
+    );
   }
 
   return {
     get held() {
       return held;
     },
-    /** Holds an answer; false if that ask already has one held. */
+    /** The asks answered here that the queue may still show: their answers are held or on the way. */
+    get gone() {
+      return gone;
+    },
+    /** Holds an answer; false if that ask already has one held or on the way. */
     hold(entry: Omit<Held, "at">): boolean {
-      if (held.some((each) => each.ask.id === entry.ask.id)) return false;
+      if (gone.has(entry.ask.id)) return false;
       change([...held, { ...entry, at: now() }]);
       return true;
     },
@@ -70,10 +96,7 @@ export function createHolds({
     },
     /** Sends every held answer now, as when the page goes away. */
     release(via: ShowbyClient = client) {
-      const all = held;
-      if (all.length === 0) return;
-      change([]);
-      for (const each of all) each.send(via);
+      if (held.length > 0) start(held, via);
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -108,4 +131,9 @@ export function releaseHolds() {
 
 export function useHeld(): readonly Held[] {
   return useSyncExternalStore(holds.subscribe, () => holds.held);
+}
+
+/** The asks to leave out of what the page shows and counts. */
+export function useGone(): ReadonlySet<number> {
+  return useSyncExternalStore(holds.subscribe, () => holds.gone);
 }

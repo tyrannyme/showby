@@ -21,7 +21,7 @@ import { showTabBadge } from "@/lib/tab-badge";
 import { useDeck, useVisualViewport } from "@/lib/use-layout";
 import { useTheme } from "@/lib/use-theme";
 import { QueuePage } from "@/pages/queue";
-import { useHeld } from "@/lib/hold";
+import { useGone, useHeld } from "@/lib/hold";
 
 const FyiPage = lazyView(async () => ({ default: (await import("@/pages/fyi")).FyiPage }));
 const QuickPage = lazyView(async () => ({ default: (await import("@/pages/quick")).QuickPage }));
@@ -201,8 +201,10 @@ function AppBadge({ me }: { me: Me }) {
   const view = answer ? queue : held;
   // Keep the latest count while the tab switches and the stale view catches up.
   let count: number | null = null;
+  let fromBadge = false;
   if (badge.dataUpdatedAt > view.dataUpdatedAt && !badge.isError && (hidden || !view.isError)) {
     count = badge.data ?? null;
+    fromBadge = true;
   } else if (view.data && !view.isError && !(hidden && badge.isError)) {
     count = badgeCount(me.scopes, {
       window: queue.data?.window.length ?? 0,
@@ -211,9 +213,11 @@ function AppBadge({ me }: { me: Me }) {
       quick: queue.data?.quick ?? 0,
     });
   }
-  // An answer held on the page counts as given.
+  // An answer held on the page counts as given, and one on the way until the queue is read
+  // again. A hidden tab reads only the badge, which may already count without it.
   const holding = useHeld().length;
-  if (count !== null && answer) count = Math.max(0, count - holding);
+  const gone = useGone().size;
+  if (count !== null && answer) count = Math.max(0, count - (fromBadge ? holding : gone));
   const online = useOnline();
   useEffect(() => {
     if (count !== null) setBadge(count);

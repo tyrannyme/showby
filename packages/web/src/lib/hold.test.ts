@@ -16,13 +16,17 @@ function setup() {
     },
   });
   const sent: string[] = [];
+  const arrived = new Map<number, () => void>();
   const answer = (id: number) => {
     const ask = { id } as Ask;
     return holds.hold({
       ask,
       verdict: { kind: "none" },
       label: `#${id}`,
-      send: (via) => sent.push(`#${id}${via === leaving ? " leaving" : ""}`),
+      send: (via) => {
+        sent.push(`#${id}${via === leaving ? " leaving" : ""}`);
+        return new Promise((resolve) => arrived.set(id, resolve));
+      },
     });
   };
   const leaving = {} as ShowbyClient;
@@ -31,6 +35,11 @@ function setup() {
     sent,
     answer,
     leaving,
+    /** The page's queue has caught up with this answer. */
+    async caughtUp(id: number) {
+      arrived.get(id)!();
+      await Bun.sleep(0);
+    },
     /** Moves the clock on, running the timer when it is due, as setTimeout would. */
     wait(ms: number) {
       const end = time + ms;
@@ -81,5 +90,19 @@ describe("held answers", () => {
     expect(sent).toEqual(["#1 leaving", "#2 leaving"]);
     wait(HOLD_MS * 2);
     expect(sent).toHaveLength(2);
+  });
+
+  test("an ask stays gone while its answer is on the way, with no moment between", async () => {
+    const { holds, answer, wait, caughtUp } = setup();
+    const seen: boolean[] = [];
+    answer(1);
+    holds.subscribe(() => seen.push(holds.gone.has(1)));
+    wait(HOLD_MS);
+    expect(holds.held).toEqual([]);
+    expect(holds.gone.has(1)).toBe(true);
+    expect(answer(1)).toBe(false);
+    expect(seen).toEqual([true]);
+    await caughtUp(1);
+    expect(seen).toEqual([true, false]);
   });
 });

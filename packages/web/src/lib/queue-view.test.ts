@@ -12,7 +12,7 @@ import {
   shapeQueue,
   shouldReportDuration,
   withoutAnswered,
-  withoutHeld,
+  withoutGone,
 } from "./queue-view.ts";
 
 function ask(id: number, kinds: string[] = ["clip"]): Ask {
@@ -56,12 +56,12 @@ function view(ids: number[]): QueueView {
 
 describe("shaping the queue", () => {
   test("an ask whose answer is held is out of the window, and its price with it", () => {
-    const shown = withoutHeld(view([3, 4, 5]), new Set([4, 9]));
+    const shown = withoutGone(view([3, 4, 5]), new Set([4, 9]));
     expect(shown.window.map((a) => a.id)).toEqual([3, 5]);
     expect(shown.windowPrice).toBe(20);
     expect(shapeQueue(shown, 4, 1).current?.id).toBe(5);
     const same = view([3]);
-    expect(withoutHeld(same, new Set([4]))).toBe(same);
+    expect(withoutGone(same, new Set([4]))).toBe(same);
   });
 
   test("the ask on screen: the first by default, the one in focus while in the window, the next in its place after an answer", () => {

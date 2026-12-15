@@ -69,6 +69,7 @@ import {
   describe,
   keys,
   queryClient,
+  readAgain,
   refreshAnswered,
   useMe,
   useProjects,
@@ -93,10 +94,10 @@ import {
   replacedWords,
   shapeQueue,
   shouldReportDuration,
-  withoutHeld,
+  withoutGone,
   type QueueScreen,
 } from "@/lib/queue-view";
-import { holds, releaseHolds, useHeld } from "@/lib/hold";
+import { holds, releaseHolds, useGone, useHeld } from "@/lib/hold";
 import { replacementLookup } from "@/lib/replacements";
 import { lastInput, motionMs, type InputKind } from "@/lib/motion";
 import { useChangedBy, useDelayed, useLine } from "@/lib/use-motion";
@@ -196,11 +197,13 @@ export function QueuePage() {
   const arrival = useRef<{ from: number; by: InputKind } | null>(null);
   const emptyShown = useRef(false);
 
-  // An answer held on the page has left the queue, unless Undo brings it back.
+  // An ask answered here has left the queue, unless Undo brings it back while its answer is
+  // held. It stays gone while the answer is on the way, until the queue is read without it.
   const held = useHeld();
   const heldIds = new Set(held.map((each) => each.ask.id));
+  const gone = useGone();
   const screen = queue.data
-    ? shapeQueue(withoutHeld(queue.data, heldIds), focusId, lastIndex, outside)
+    ? shapeQueue(withoutGone(queue.data, gone), focusId, lastIndex, outside)
     : null;
   const current = screen?.current ?? null;
 
@@ -336,7 +339,7 @@ export function QueuePage() {
       verdict.kind === "not_now"
         ? `Put #${ask.id} back.${back}`
         : `Answered #${ask.id}: ${verdictWords(ask, verdict)}.`;
-    const send = (via: ShowbyClient) => void sending.current(ask, verdict, via);
+    const send = (via: ShowbyClient) => sending.current(ask, verdict, via);
     if (!holds.hold({ ask, verdict, label, send })) return;
     arrival.current = { from: ask.id, by: lastInput() };
     cause.current = { from: ask.id, by: "answer" };
@@ -355,6 +358,7 @@ export function QueuePage() {
 
   const send = async (ask: Ask, verdict: VerdictInput, via: ShowbyClient) => {
     let answered = false;
+    let sent = true;
     try {
       const after = await via.answer({ id: ask.id, verdict });
       answered = after.state === "answered";
@@ -374,11 +378,14 @@ export function QueuePage() {
               () => undefined,
             )
           : undefined;
-      if (now?.state === "answered") dropDraft(ask.id);
+      sent = now?.state === "answered";
+      if (sent) dropDraft(ask.id);
       say({ tone: "warn", text: notSentWords(ask.id, describe(error).message, now) });
     } finally {
       if (answered) await refreshAnswered(ask.id);
       else await queryClient.invalidateQueries({ queryKey: keys.queue });
+      // One not sent brings its ask back at once, to answer again.
+      if (sent) await readAgain(keys.queue);
     }
   };
   // Sent after this render is gone, so it reads the page as it is then.

@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { QueryObserver } from "@tanstack/react-query";
 import { client } from "./client.ts";
-import { followQueries, keys, queryClient, refreshAnswered } from "./data.ts";
+import { followQueries, keys, queryClient, readAgain, refreshAnswered } from "./data.ts";
 
 function livePage() {
   const original = new Map<string, PropertyDescriptor | undefined>();
@@ -221,5 +221,42 @@ test("a badge read left behind on return cannot restore a count from before an a
     stop();
     off();
     page.close();
+  }
+});
+
+test("a stale queue counts as read again only from the server, not after a failure or data set by hand", async () => {
+  const gate = () => Promise.withResolvers<ReturnType<typeof queueWith>>();
+  const reads: ReturnType<typeof gate>[] = [];
+  queryClient.setQueryData(keys.queue, queueWith(1, 2));
+  const queue = new QueryObserver(queryClient, {
+    queryKey: keys.queue,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: () => {
+      const read = gate();
+      reads.push(read);
+      return read.promise;
+    },
+  });
+  const stop = queue.subscribe(() => {});
+  const invalidate = () => void queryClient.invalidateQueries({ queryKey: keys.queue });
+  try {
+    let caughtUp = false;
+    invalidate();
+    const read = readAgain(keys.queue).then(() => (caughtUp = true));
+    reads[0]!.reject(new Error("offline"));
+    await Bun.sleep(0);
+    expect(caughtUp).toBe(false);
+    // Another answer takes its own ask out, then reads the queue.
+    queryClient.setQueryData(keys.queue, queueWith(1));
+    invalidate();
+    await Bun.sleep(0);
+    expect(caughtUp).toBe(false);
+    reads[1]!.resolve(queueWith());
+    await read;
+    expect(queryClient.getQueryData(keys.queue)).toEqual(queueWith());
+  } finally {
+    stop();
+    queryClient.clear();
   }
 });

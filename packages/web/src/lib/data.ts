@@ -53,6 +53,26 @@ export function refreshAnswered(id: number) {
   return read;
 }
 
+/**
+ * Settles once a query marked stale has been read from the server. Waiting on the refetch is not
+ * enough: a read can fail, or wait until the query is on the page again. Data set by hand, as for
+ * another answer, does not count: it can still hold what was answered.
+ */
+export function readAgain(queryKey: QueryKey): Promise<void> {
+  const query = queryClient.getQueryCache().find({ queryKey });
+  if (!query?.state.isInvalidated) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = queryClient.getQueryCache().subscribe((event) => {
+      if (event.query !== query) return;
+      const read =
+        event.type === "updated" && event.action.type === "success" && !event.action.manual;
+      if (!read && event.type !== "removed") return;
+      stop();
+      resolve();
+    });
+  });
+}
+
 const hidden = () => document.visibilityState === "hidden";
 
 // With no cached data, invalidating reuses the first request. Several events

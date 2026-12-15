@@ -16,7 +16,7 @@ import { useClipPixels } from "@/components/viewers";
 import { useKeys, useStage, type StageState } from "@/components/stage";
 import { Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
-import { describe, keys, queryClient } from "@/lib/data";
+import { describe, keys, queryClient, readAgain } from "@/lib/data";
 import { useDictation } from "@/lib/dictation";
 import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
 import { actionFor } from "@/lib/keys";
@@ -88,12 +88,15 @@ export function QuickPage() {
 
   function send(ask: Ask, verdict: VerdictInput, via: ShowbyClient) {
     setSent((ids) => [...ids, ask.id]);
-    via.answer({ id: ask.id, verdict }).then(
-      () => {
+    return via.answer({ id: ask.id, verdict }).then(
+      async () => {
         closeShownNotifications();
         // Not now keeps the note for when the card comes back.
         if (verdict.kind !== "not_now") dropDraft(ask.id);
         void queryClient.invalidateQueries({ queryKey: keys.quick });
+        // The badge counts Quick from the queue.
+        await queryClient.invalidateQueries({ queryKey: keys.queue });
+        await readAgain(keys.queue);
       },
       (error: unknown) => {
         setSent((ids) => ids.filter((id) => id !== ask.id));
