@@ -79,6 +79,25 @@ describe("markdown", () => {
     }
   });
 
+  test("a bare address is a link, whole, without the sentence's last stop", () => {
+    const link = (href: string) => ({
+      type: "link" as const,
+      href,
+      children: [{ type: "text" as const, text: href }],
+    });
+    expect(inline("See https://example.com/_a_/b_c?d=1.")).toEqual([
+      { type: "text", text: "See " },
+      link("https://example.com/_a_/b_c?d=1"),
+      { type: "text", text: "." },
+    ]);
+    expect(inline("**http://127.0.0.1:7415**")).toEqual([
+      { type: "strong", children: [link("http://127.0.0.1:7415")] },
+    ]);
+    expect(inline("xhttps://example.com https://")).toEqual([
+      { type: "text", text: "xhttps://example.com https://" },
+    ]);
+  });
+
   test("headings, lists, code, quotes and tables, without taking snake_case words for emphasis", () => {
     {
       // headings, lists, code, quotes and tables

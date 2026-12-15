@@ -39,6 +39,7 @@ import {
 } from "@/lib/record";
 import { Failed, Waiting } from "@/components/waiting";
 import { Linked } from "@/components/linked";
+import { Note } from "@/components/note";
 
 const STATES = AskState.options;
 
@@ -736,11 +737,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
             <h1 className="mt-1 text-lg leading-[1.3] font-medium break-words">
               <Linked text={ask.question} />
             </h1>
-            {ask.note && (
-              <p className="mt-[3px] text-sm leading-[1.4] break-words text-dim">
-                <Linked text={ask.note} />
-              </p>
-            )}
+            {ask.note && <Note text={ask.note} className="mt-[3px] text-sm leading-[1.4]" />}
             <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
               {links(ask).map(([words, id]) => (
                 <span key={words} className="flex items-center">

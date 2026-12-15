@@ -53,6 +53,7 @@ address, or if tailscale serve forwards to it.
                  One short line, at most ${DESCRIPTION_MAX_CHARS} characters. Each option's meaning goes here.
 --note TEXT      the context the options share and what the answer decides. Do not describe
                  the options one by one in the note ("A: …, B: …"); give each its --about.
+                 Markdown works: lists, **bold**, code, links, tables. Line breaks are kept.
 --quick          a gut check, decided at a glance on the person's quick page: a question of
                  at most 100 characters, no note, no file or one picture, or a clip or sound
                  of at most 15 s (no pages), and two --choice in your own words, the first

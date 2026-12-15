@@ -219,6 +219,8 @@ export function safeHref(href) {
 
 const PUNCTUATION = /[!-/:-@[-`{-~]/;
 const AUTOLINK = /<((?:https?:\/\/|mailto:)[^\s<>]+)>/iy;
+// A bare address stops before punctuation that ends the sentence around it.
+const BARE = /https?:\/\/[^\s<>"'()[\]]*[^\s<>"'()[\].,;:!?*]/iy;
 const TARGET = /\(\s*(<[^>]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+("[^"]*"|'[^']*'))?\s*\)/y;
 
 /**
@@ -293,6 +295,17 @@ export function inline(text, depth = 0) {
         const href = /** @type {string} */ (auto[1]);
         out.push({ type: "link", href: safeHref(href), children: [{ type: "text", text: href }] });
         i += auto[0].length;
+        continue;
+      }
+    }
+
+    if ((c === "h" || c === "H") && !/[\p{L}\p{N}]/u.test(text[i - 1] ?? "")) {
+      BARE.lastIndex = i;
+      const href = BARE.exec(text)?.[0];
+      if (href) {
+        flush();
+        out.push({ type: "link", href, children: [{ type: "text", text: href }] });
+        i += href.length;
         continue;
       }
     }

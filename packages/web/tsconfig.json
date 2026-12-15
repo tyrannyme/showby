@@ -3,6 +3,7 @@
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
+    "allowJs": true,
     "types": ["vite/client", "bun"],
     "noUnusedLocals": true,
     "noUnusedParameters": true,

@@ -56,6 +56,7 @@ import {
   useTransportState,
 } from "./take";
 import { Linked } from "./linked";
+import { Note } from "./note";
 import { Waiting } from "./waiting";
 
 // onScreen: the ask on screen in the queue. focus: an ask the queue should show next,
@@ -472,11 +473,7 @@ export function Question({
       >
         {oneLine ? ask.question : <Linked text={ask.question} />}
       </h1>
-      {!oneLine && ask.note && (
-        <p className="mt-[3px] text-sm leading-[1.4] break-words text-dim">
-          <Linked text={ask.note} />
-        </p>
-      )}
+      {!oneLine && ask.note && <Note text={ask.note} className="mt-[3px] text-sm leading-[1.4]" />}
     </div>
   );
 }

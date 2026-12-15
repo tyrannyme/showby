@@ -130,7 +130,7 @@ $ showby ask "Which empty home on the phone?" band.png lists.png --options \
     --label "Lists first" --about "One slim strip of words; the lists take the rest" --thing empty-home
 ```
 
-`--note` says what the take is for: what the options share and what the answer decides. Each option's meaning goes in its `--about`, not the note. A clip's length is read from the file, so a 4-second clip costs 9 s.
+`--note` says what the take is for: what the options share and what the answer decides. Each option's meaning goes in its `--about`, not the note. The note is Markdown: lists, bold, code, links, quotes and tables show as such, line breaks are kept, pictures become links and HTML stays text. A clip's length is read from the file, so a 4-second clip costs 9 s.
 
 ### Quick asks
 

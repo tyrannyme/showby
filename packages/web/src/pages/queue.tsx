@@ -50,6 +50,7 @@ import {
 } from "@/components/attach";
 import { Key } from "@/components/key";
 import { Linked } from "@/components/linked";
+import { Note } from "@/components/note";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import {
   FirstRun,
@@ -1045,11 +1046,7 @@ function AskScreen({
           </div>
         )}
         <div className="arrive min-h-0 flex-1 overflow-y-auto">
-          {!typing && ask.note && (
-            <p className="px-3.5 text-[13px] break-words text-dim">
-              <Linked text={ask.note} />
-            </p>
-          )}
+          {!typing && ask.note && <Note text={ask.note} className="px-3.5 text-[13px]" />}
           {!typing && (
             <div className="px-3.5 pt-2 empty:hidden">
               <PluginPanels slot="ask.below" ask={ask} />

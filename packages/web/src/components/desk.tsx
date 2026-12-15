@@ -18,6 +18,7 @@ import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
 import { Buffering, FileTabs, FileView, Scrubber, useShapes, useTransportState } from "./take";
 import { Linked } from "./linked";
+import { Note } from "./note";
 
 export function subscribeWidth(listener: () => void) {
   addEventListener("resize", listener);
@@ -89,11 +90,7 @@ export function ColumnQuestion({
       <h1 className="mt-1.5 text-[21px] leading-[1.3] font-medium break-words">
         <Linked text={ask.question} />
       </h1>
-      {ask.note && (
-        <p className="mt-1.5 leading-[1.45] break-words text-dim">
-          <Linked text={ask.note} />
-        </p>
-      )}
+      {ask.note && <Note text={ask.note} className="mt-1.5 leading-[1.45]" />}
       {children}
     </div>
   );
