@@ -37,7 +37,9 @@ describe("showby map", () => {
     expect(await art.run(["map", "frame", "boss", "Attacks"])).toBe(0);
     expect(await art.run(["map", "add", "boss", "Phase 1: a slam", "--frame", "Attacks"])).toBe(0);
     expect(await art.run(["map", "add", "boss", "Phase 2: a charge", "--link", "#2"])).toBe(0);
-    expect(art.out()).toContain('added note #3 in "Attacks", right of #2, linked to #2');
+    expect(art.out()).toMatch(
+      /added note #3 in "Attacks", right of #2, at [\d,]+, 196×\d+, linked to #2/,
+    );
     expect(await art.run(["map", "show", "game/boss"])).toBe(0);
     const shown = art.out().slice(art.out().indexOf("game/boss:"));
     expect(shown).toContain('Frame #1 "Attacks", 2 notes');

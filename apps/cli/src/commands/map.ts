@@ -36,7 +36,9 @@ showby map apply <map> <file.json | ->`;
 
 export const MAP_DETAILS = `<map> is a name, such as boss-fight, in the project (see showby --help), or <project>/<map>.
 The first edit that names a map makes it. Every command takes --project P, --lane L and --json.
-<id> is a note's, frame's or link's number as show prints it (7 or #7); F is a frame's id or title.
+<id> is a note's, frame's or link's number as show prints it (7 or #7); notes, frames and links
+share one count. F is a frame's id or title. File paths are from the current folder.
+Places are map units: x grows right, y grows down; show prints each one's "at x,y, w×h".
 show     prints every frame with its notes, then the notes in no frame, then what was removed.
          Read the map with show before changing it: an edit to something another agent or the
          person changed since you last read it is refused (exit 2), and you read it again.
@@ -54,7 +56,8 @@ apply    several edits in one go: all are made or none. The file holds a JSON ar
          ops: add (text, or file: a picture's or clip's path; frame, near, link, x, y), edit (id, and
          text, title or file),
          move (id, near, frame or null, x, y), link (from, to), unlink (id, or from and to),
-         frame (title, notes), remove (id), restore (id). "ref" names a new item for later edits.
+         frame (title, notes), remove (id), restore (id). "ref" names a new item so later edits
+         in the same file can use it wherever an id goes: link, near, frame and a frame's notes.
 Words are Markdown: lists, **bold**, \`code\`, links. A note holds at most 4000 characters.`;
 
 const FLAGS = {
@@ -136,6 +139,8 @@ function remember(ctx: Context, key: string, rev: number) {
   }
 }
 
+const box = (i: { x: number; y: number; w: number; h: number }) =>
+  `at ${Math.round(i.x)},${Math.round(i.y)}, ${Math.round(i.w)}×${Math.round(i.h)}`;
 const by = (who: string) => (who === "person" ? "you" : who);
 const live = (map: MapView) => {
   const notes = new Map(map.notes.filter((n) => !n.removed).map((n) => [n.id, n]));
@@ -160,7 +165,8 @@ function besideWords(note: MapNote, others: MapNote[]): string | undefined {
   const dy = cy(note) - cy(near);
   const side =
     Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right of" : "left of") : dy > 0 ? "below" : "above";
-  return `${side} #${near.id}`;
+  const gap = Math.max(Math.abs(dx) - (note.w + near.w) / 2, Math.abs(dy) - (note.h + near.h) / 2);
+  return `${gap > 200 ? "far " : ""}${side} #${near.id}`;
 }
 
 function noteLines(note: MapNote, map: MapView, all: MapNote[], removed = false): string[] {
@@ -176,10 +182,11 @@ function noteLines(note: MapNote, map: MapView, all: MapNote[], removed = false)
   const id = `#${note.id}`.padEnd(5);
   const meta = [
     removed ? `removed by ${by(note.changed.by)}` : `by ${by(note.added.by)}`,
+    !removed && note.changed.by !== note.added.by ? `changed by ${by(note.changed.by)}` : undefined,
     removed && note.frame !== undefined ? `was in ${frames.get(note.frame)?.title}` : undefined,
     removed ? undefined : besideWords(note, all),
     linked.length > 0 ? `linked to ${linked.map((n) => `#${n}`).join(", ")}` : undefined,
-    `at ${Math.round(note.x)},${Math.round(note.y)}`,
+    box(note),
   ].filter(Boolean);
   return [
     `  ${id}${head[0]}`,
@@ -201,7 +208,10 @@ export function printMap(map: MapView): string[] {
   );
   for (const frame of order) {
     const inside = all.filter((n) => n.frame === frame.id).sort(reading);
-    out.push("", `Frame #${frame.id} "${frame.title}", ${count(inside.length, "note")}`);
+    out.push(
+      "",
+      `Frame #${frame.id} "${frame.title}", ${count(inside.length, "note")} · ${box(frame)}`,
+    );
     for (const note of inside) out.push(...noteLines(note, map, all));
   }
   const loose = all.filter((n) => n.frame === undefined).sort(reading);
@@ -233,7 +243,7 @@ function describe(edit: MapEdit, id: number, map: MapView): string {
       note,
       map.notes.filter((n) => !n.removed),
     );
-  const place = [inFrame(note), beside].filter(Boolean).join(", ");
+  const place = [inFrame(note), beside, note && box(note)].filter(Boolean).join(", ");
   switch (edit.op) {
     case "add":
       return `added note #${id} ${place}${edit.link?.length ? `, linked to ${edit.link.map((l) => (typeof l === "number" ? `#${l}` : l)).join(", ")}` : ""}`;

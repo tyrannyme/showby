@@ -505,8 +505,11 @@ export function createMaps(deps: {
         item = named[0];
       }
       if (!item) {
+        const title = typeof ref === "string" && !/^#?\d+$/.test(ref) && kinds.includes("frame");
         throw new ShowbyError("not_found", `There is no ${show(ref)} on ${place}.`, {
-          hint: `Read the map again to see what is there: showby map show ${place}`,
+          hint: title
+            ? `Make the frame first: showby map frame ${place} "${ref}", or read the map to see its frames: showby map show ${place}`
+            : `Read the map again to see what is there: showby map show ${place}`,
         });
       }
       if (!kinds.includes(item.kind)) {
