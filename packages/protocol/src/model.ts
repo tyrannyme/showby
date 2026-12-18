@@ -314,6 +314,8 @@ export const EVENT_TYPES = [
   "ask.shared",
   "ask.unshared",
   "ask.opinion",
+  "map.changed",
+  "map.seen",
 ] as const;
 export const EventType = z.enum(EVENT_TYPES);
 export type EventType = z.infer<typeof EventType>;

@@ -50,6 +50,7 @@ import { createDevices, parentOf, TOUCH_MS } from "./devices.ts";
 import { createIcons } from "./icons.ts";
 import { createBackdrops, lastAnsweredIds } from "./backdrops.ts";
 import { createShares } from "./shares.ts";
+import { createMaps } from "./maps.ts";
 import { describeAttached, describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -479,6 +480,7 @@ export function createCore(deps: CoreDeps) {
     notThrown: devices.notThrown,
   });
   const backdrops = createBackdrops({ sql, emit, getBlob });
+  const maps = createMaps({ sql, emit, getBlob });
 
   function askRow(id: number): AskRow {
     const row = get<AskRow>("SELECT * FROM asks WHERE id = ?", id);
@@ -1755,6 +1757,7 @@ export function createCore(deps: CoreDeps) {
 
     ...icons.handlers,
     ...backdrops.handlers,
+    ...maps.handlers,
     ...devices.handlers,
   };
 
@@ -1850,6 +1853,7 @@ export function createCore(deps: CoreDeps) {
     },
 
     projectIconBlob: icons.iconFile,
+    mapFileBlob: maps.mapFile,
     backdropBlob: backdrops.backdropFile,
 
     pluginBlob(pluginId: string, path: string) {

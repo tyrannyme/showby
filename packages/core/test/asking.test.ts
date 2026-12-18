@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createCore, migrate, PERSON, SCHEMA_VERSION } from "../src/index.ts";
+import { createCore, migrate, PERSON } from "../src/index.ts";
 import { memorySql, refusal, rig } from "./helpers.ts";
 
 describe("asking", () => {
@@ -120,7 +120,8 @@ describe("asking", () => {
 
   test("a lane's old front and waiting limits become one limit, their sum", () => {
     const sql = memorySql();
-    migrate(sql, SCHEMA_VERSION - 7);
+    // The tenth migration made the one limit.
+    migrate(sql, 10);
     sql.run(
       "INSERT INTO settings (id, value) VALUES (1, ?)",
       JSON.stringify({ laneFront: 1, laneWaiting: 12, windowSeconds: 900 }),

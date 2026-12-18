@@ -4,6 +4,7 @@ import { ICON_TABLES } from "./icons.ts";
 import { BACKDROP_TABLES } from "./backdrops.ts";
 import type { Sql } from "./ports.ts";
 import { SHARE_TABLES } from "./shares.ts";
+import { MAP_TABLES } from "./maps.ts";
 
 type Step = string | ((sql: Sql) => void);
 
@@ -240,6 +241,8 @@ const MIGRATIONS: Step[][] = [
   SHARE_TABLES,
   // Friends' views the person sent with an answer, kept apart from the answer itself.
   [`ALTER TABLE verdicts ADD COLUMN views TEXT`],
+  // Maps: a shared canvas of notes, links and frames, every change a row.
+  MAP_TABLES,
 ];
 
 /** The schema version this code expects. */

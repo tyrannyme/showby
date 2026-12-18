@@ -13,6 +13,8 @@ import type { OperationName } from "./operations.ts";
  *   GET    /api/answers/<verdict>/<index>
  *                                      a file attached to an answer, with Range support (scope: answer,
  *                                      review or watch; or ask, for the answers of its own lanes)
+ *   GET    /api/maps/<map>/<note>     a map note's picture or clip, with Range support; /poster its still
+ *                                      (scope: answer, review or watch; or ask, within its projects)
  *   GET    /api/projects/<project>/icon?v=<version>
  *                                      a project's icon, as an image only     (any caller who may read its name)
  *   GET    /api/backdrop/<dark|light>?v=<version>
@@ -36,6 +38,8 @@ export const PATHS = {
   file: (askId: number, index: number) => `/api/files/${askId}/${index}`,
   poster: (askId: number, index: number) => `/api/files/${askId}/${index}/poster`,
   answerFile: (verdictId: number, index: number) => `/api/answers/${verdictId}/${index}`,
+  mapFile: (mapId: number, noteId: number) => `/api/maps/${mapId}/${noteId}`,
+  mapPoster: (mapId: number, noteId: number) => `/api/maps/${mapId}/${noteId}/poster`,
   plugin: (id: string, path: string) => `/plugins/${id}/${path}`,
   projectIcon: (project: string, version: number) =>
     `/api/projects/${encodeURIComponent(project)}/icon?v=${version}`,

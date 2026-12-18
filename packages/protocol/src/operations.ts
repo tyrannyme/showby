@@ -46,6 +46,7 @@ import {
 } from "./devices.ts";
 import { EmptyPage, EmptyWordsInput, SetBackdropInput } from "./backdrop-schema.ts";
 import { GUEST, OpinionInput, ShareLabel, ShareMade, Shared } from "./shares.ts";
+import { EditMapInput, EditMapResult, MapPlace, MapSummary, MapView } from "./maps.ts";
 
 const Id = z.object({ id: z.number().int() });
 const None = z.object({}).optional();
@@ -72,6 +73,8 @@ export function scopesOf(scope: OperationScope): readonly Scope[] {
 const IconResult = z.object({ project: z.string(), icon: ProjectIcon.optional() });
 
 const ANSWER_OR_REVIEW = ["answer", "review"] as const satisfies readonly Scope[];
+/** Reading a map: anyone who reads the record, or an agent within its token's projects. */
+const MAP_READERS = ["answer", "review", "watch", "ask"] as const satisfies readonly Scope[];
 const Endpoint = z.object({ endpoint: z.string().max(2000) });
 
 export const OPERATIONS = {
@@ -210,6 +213,21 @@ export const OPERATIONS = {
     "watch",
     z.object({ limit: z.number().int().min(1).max(50).optional() }).optional(),
     z.object({ asks: z.array(Ask) }),
+  ),
+
+  // Maps: a shared canvas, never an ask (maps.ts). An agent's edit names its lane.
+  listMaps: op(
+    MAP_READERS,
+    z.object({ project: ProjectName.optional() }).optional(),
+    z.object({ maps: z.array(MapSummary) }),
+  ),
+  getMap: op(MAP_READERS, MapPlace, MapView),
+  editMap: op(["ask", "answer"], EditMapInput, EditMapResult),
+  /** The person has looked at the map's changes up to `through`, or all of them. */
+  seeMap: op(
+    "answer",
+    MapPlace.extend({ through: z.number().int().optional() }),
+    z.object({ seen: z.number().int() }),
   ),
 
   // Settings, themes, plugins, tokens

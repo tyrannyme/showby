@@ -1,0 +1,970 @@
+// Maps: notes, links and frames on a free canvas, edited by the person and by agents. Nothing is
+// deleted: removing changes an item's state, and every change is a row in map_changes, the map's
+// history, whose number (`rev`) only grows.
+import {
+  type Actor,
+  type BlobRecord,
+  type Output,
+  type EventType,
+  MAPS,
+  type MapChange,
+  type MapEdit,
+  type MapFile,
+  type MapFileInput,
+  type MapFrame,
+  type MapLink,
+  type MapNote,
+  type MapRef,
+  type MapSummary,
+  type MapView,
+  POSTER_MAX_BYTES,
+  POSTER_TYPES,
+  ShowbyError,
+} from "@showby/protocol";
+import type { Sql } from "./ports.ts";
+import { matchesPattern, present } from "./util.ts";
+
+export const MAP_TABLES = [
+  `CREATE TABLE maps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT NOT NULL,
+    name TEXT NOT NULL,
+    next_item INTEGER NOT NULL DEFAULT 1,
+    rev INTEGER NOT NULL DEFAULT 0,
+    seen INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    changed_at TEXT NOT NULL,
+    changed_by TEXT NOT NULL,
+    UNIQUE (project, name)
+  )`,
+  `CREATE TABLE map_items (
+    map_id INTEGER NOT NULL,
+    id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    removed INTEGER NOT NULL DEFAULT 0,
+    data TEXT NOT NULL,
+    added_by TEXT NOT NULL,
+    added_at TEXT NOT NULL,
+    added_rev INTEGER NOT NULL,
+    changed_by TEXT NOT NULL,
+    changed_at TEXT NOT NULL,
+    changed_rev INTEGER NOT NULL,
+    PRIMARY KEY (map_id, id)
+  )`,
+  `CREATE TABLE map_changes (
+    rev INTEGER PRIMARY KEY AUTOINCREMENT,
+    map_id INTEGER NOT NULL,
+    item INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    by TEXT NOT NULL,
+    what TEXT NOT NULL,
+    before TEXT,
+    after TEXT
+  )`,
+  `CREATE INDEX map_changes_map ON map_changes (map_id, rev)`,
+];
+
+export const PERSON_BY = "person";
+
+/** Room inside a frame around its notes, and above them for its title. */
+const FRAME_PAD = 20;
+const FRAME_TOP = 36;
+const EMPTY_FRAME = { w: 240, h: 120 };
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+type NoteData = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text?: string;
+  file?: MapFile;
+  frame?: number;
+};
+type FrameData = { title: string; x: number; y: number };
+type LinkData = { from: number; to: number };
+type Data = NoteData | FrameData | LinkData;
+type Kind = "note" | "frame" | "link";
+type What = "add" | "edit" | "move" | "shift" | "remove" | "restore";
+
+interface Item {
+  id: number;
+  kind: Kind;
+  removed: boolean;
+  data: Data;
+  added: { by: string; at: string; rev: number };
+  changed: { by: string; at: string; rev: number };
+}
+interface ItemRow {
+  id: number;
+  kind: Kind;
+  removed: number;
+  data: string;
+  added_by: string;
+  added_at: string;
+  added_rev: number;
+  changed_by: string;
+  changed_at: string;
+  changed_rev: number;
+}
+interface MapRow {
+  id: number;
+  project: string;
+  name: string;
+  next_item: number;
+  rev: number;
+  seen: number;
+  changed_at: string;
+  changed_by: string;
+}
+interface ChangeRow {
+  rev: number;
+  item: number;
+  at: string;
+  by: string;
+  what: What;
+  before: string | null;
+}
+
+/** A note's box: words are 196 wide and as tall as their lines are likely to be; a picture or clip keeps its shape. */
+export function noteSize(note: {
+  text?: string;
+  file?: Pick<MapFile, "kind" | "width" | "height">;
+}): {
+  w: number;
+  h: number;
+} {
+  if (note.file) {
+    const { width, height, kind } = note.file;
+    const ratio = width && height ? Math.min(1.5, Math.max(0.3, height / width)) : 0.5625;
+    const shot = Math.round(MAPS.mediaWidth * ratio);
+    return { w: MAPS.mediaWidth, h: shot + 46 + (kind === "clip" ? 26 : 0) };
+  }
+  // At 13 px a character is about 6.5 units wide; counting 7.2 errs toward a taller box.
+  const perLine = Math.floor((MAPS.noteWidth - 22) / 7.2);
+  let lines = 0;
+  for (const line of (note.text ?? "").split("\n")) {
+    const words = line
+      .replace(/^\s*(#+|[-*+]|\d+\.)\s+/, "")
+      .replace(/[*_`[\]]|\(https?:[^)]*\)/g, "");
+    lines += words.trim() ? Math.ceil(words.length / perLine) : 0.4;
+  }
+  return { w: MAPS.noteWidth, h: Math.round(42 + Math.max(1, lines) * 18.5) };
+}
+
+const overlaps = (a: Rect, b: Rect, gap = 0) =>
+  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+
+function union(a: Rect, b: Rect): Rect {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+/** A frame's box around a note placed in it. */
+const framed = (r: Rect): Rect => ({
+  x: r.x - FRAME_PAD,
+  y: r.y - FRAME_TOP,
+  w: r.w + 2 * FRAME_PAD,
+  h: r.h + FRAME_TOP + FRAME_PAD,
+});
+
+/**
+ * Where a note of `size` goes: the free spot nearest `target`, at least `MAPS.gap` from every
+ * note. In a frame (`grow`, its box), the frame grown around the note must not meet another
+ * frame; outside any frame the note keeps clear of every frame (`frames`). Pure.
+ */
+export function placeNote(
+  size: { w: number; h: number },
+  target: { x: number; y: number },
+  notes: Rect[],
+  frames: Rect[],
+  grow?: Rect,
+): { x: number; y: number } {
+  const step = 24;
+  const fits = (x: number, y: number) => {
+    const r = { x, y, w: size.w, h: size.h };
+    if (notes.some((n) => overlaps(r, n, MAPS.gap))) return false;
+    const box = grow ? union(grow, framed(r)) : r;
+    return !frames.some((f) => overlaps(box, f, grow ? 8 : MAPS.gap));
+  };
+  for (let ring = 0; ring <= 120; ring++) {
+    let best: { x: number; y: number; d: number } | undefined;
+    for (let i = -ring; i <= ring; i++) {
+      for (let j = -ring; j <= ring; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+        const x = target.x + i * step;
+        const y = target.y + j * step;
+        // Below or to the right of the target reads as "next to it", so those come first.
+        const d = Math.hypot(i, j) + (j < 0 ? 0.5 : 0) + (i < 0 ? 0.25 : 0);
+        if ((!best || d < best.d) && fits(x, y)) best = { x, y, d };
+      }
+    }
+    if (best) return { x: best.x, y: best.y };
+  }
+  // Nothing near is free: under everything there always is room.
+  const bottom = Math.max(...[...notes, ...frames, ...(grow ? [grow] : [])].map((r) => r.y + r.h));
+  return { x: target.x, y: bottom + MAPS.gap * 2 };
+}
+
+type Emit = (
+  type: EventType,
+  at: string,
+  extra?: { project?: string; lane?: string; data?: unknown },
+) => void;
+
+export function createMaps(deps: {
+  sql: Sql;
+  emit: Emit;
+  getBlob: (sha256: string) => BlobRecord | null;
+}) {
+  const { sql, emit } = deps;
+
+  const readsAll = (actor: Actor) =>
+    actor.scopes.some((s) => s === "answer" || s === "review" || s === "watch");
+  const inPattern = (actor: Actor, project: string) =>
+    actor.project === undefined || matchesPattern(actor.project, project);
+  const mayRead = (actor: Actor, project: string) =>
+    readsAll(actor) || (actor.scopes.includes("ask") && inPattern(actor, project));
+  const mayEdit = (actor: Actor, project: string) =>
+    actor.scopes.includes("answer") || (actor.scopes.includes("ask") && inPattern(actor, project));
+
+  function noSuchMap(project: string, name: string) {
+    return new ShowbyError("not_found", `There is no map ${project}/${name}.`, {
+      hint: `A map exists from its first edit. List the project's maps with: showby map list --project ${project}`,
+    });
+  }
+
+  function mapRow(project: string, name: string): MapRow | undefined {
+    return sql.all<MapRow>("SELECT * FROM maps WHERE project = ? AND name = ?", project, name)[0];
+  }
+
+  function loadItems(mapId: number): Map<number, Item> {
+    const rows = sql.all<ItemRow>("SELECT * FROM map_items WHERE map_id = ? ORDER BY id", mapId);
+    return new Map(
+      rows.map((r) => [
+        r.id,
+        {
+          id: r.id,
+          kind: r.kind,
+          removed: r.removed === 1,
+          data: JSON.parse(r.data) as Data,
+          added: { by: r.added_by, at: r.added_at, rev: r.added_rev },
+          changed: { by: r.changed_by, at: r.changed_at, rev: r.changed_rev },
+        },
+      ]),
+    );
+  }
+
+  const noteRect = (d: NoteData): Rect => ({ x: d.x, y: d.y, w: d.w, h: d.h });
+
+  /** Each live frame's box: around its live notes, or its own place when it has none. */
+  function frameBoxes(items: Map<number, Item>): Map<number, Rect> {
+    const boxes = new Map<number, Rect>();
+    const members = new Map<number, Rect>();
+    for (const item of items.values()) {
+      if (item.kind !== "note" || item.removed) continue;
+      const d = item.data as NoteData;
+      if (d.frame === undefined) continue;
+      const r = framed(noteRect(d));
+      const had = members.get(d.frame);
+      members.set(d.frame, had ? union(had, r) : r);
+    }
+    for (const item of items.values()) {
+      if (item.kind !== "frame" || item.removed) continue;
+      const d = item.data as FrameData;
+      boxes.set(item.id, members.get(item.id) ?? { x: d.x, y: d.y, ...EMPTY_FRAME });
+    }
+    return boxes;
+  }
+
+  /** The note's frame, when that frame is live. */
+  function liveFrame(items: Map<number, Item>, d: NoteData): number | undefined {
+    const frame = d.frame === undefined ? undefined : items.get(d.frame);
+    return frame && !frame.removed ? frame.id : undefined;
+  }
+
+  function changesOf(map: MapRow, items: Map<number, Item>): MapChange[] {
+    const rows = sql.all<ChangeRow>(
+      "SELECT rev, item, at, by, what, before FROM map_changes WHERE map_id = ? AND rev > ? ORDER BY rev",
+      map.id,
+      map.seen,
+    );
+    const byItem = new Map<number, ChangeRow[]>();
+    for (const row of rows) byItem.set(row.item, [...(byItem.get(row.item) ?? []), row]);
+    const out: MapChange[] = [];
+    for (const [id, all] of byItem) {
+      const item = items.get(id);
+      const agent = all.filter((r) => r.by !== PERSON_BY && r.what !== "shift");
+      const last = agent.at(-1);
+      if (!item || item.kind === "link" || !last) continue;
+      const added = agent.some((r) => r.what === "add" || r.what === "restore");
+      let what: MapChange["what"] | undefined;
+      let from: MapChange["from"];
+      if (item.removed) what = !added && last.what === "remove" ? "removed" : undefined;
+      else if (added) what = "new";
+      else if (agent.some((r) => r.what === "edit")) what = "edited";
+      else if (agent.some((r) => r.what === "move") && item.kind === "note") {
+        const before = JSON.parse(
+          all.find((r) => r.what === "move")!.before ?? "{}",
+        ) as Partial<NoteData>;
+        const now = item.data as NoteData;
+        const moved = before.x !== now.x || before.y !== now.y || before.frame !== now.frame;
+        if (moved && before.x !== undefined && before.y !== undefined) {
+          what = "moved";
+          from = present({ x: before.x, y: before.y, frame: before.frame });
+        }
+      }
+      if (what)
+        out.push(present({ item: id, what, by: last.by, at: last.at, rev: last.rev, from }));
+    }
+    return out.sort((a, b) => a.rev - b.rev);
+  }
+
+  function stamps(item: Item) {
+    return {
+      added: item.added,
+      changed: item.changed,
+      ...(item.removed ? { removed: true as const } : {}),
+    };
+  }
+
+  function view(map: MapRow, items = loadItems(map.id)): MapView {
+    const boxes = frameBoxes(items);
+    const notes: MapNote[] = [];
+    const frames: MapFrame[] = [];
+    const links: MapLink[] = [];
+    for (const item of items.values()) {
+      if (item.kind === "note") {
+        const d = item.data as NoteData;
+        notes.push({
+          id: item.id,
+          kind: "note",
+          ...stamps(item),
+          ...d,
+          frame: liveFrame(items, d),
+        });
+        if (notes.at(-1)!.frame === undefined) delete notes.at(-1)!.frame;
+      } else if (item.kind === "frame") {
+        const d = item.data as FrameData;
+        const box = boxes.get(item.id) ?? { x: d.x, y: d.y, ...EMPTY_FRAME };
+        frames.push({ id: item.id, kind: "frame", ...stamps(item), title: d.title, ...box });
+      } else links.push({ id: item.id, kind: "link", ...stamps(item), ...(item.data as LinkData) });
+    }
+    return {
+      id: map.id,
+      project: map.project,
+      name: map.name,
+      rev: map.rev,
+      seen: map.seen,
+      notes,
+      frames,
+      links,
+      changes: changesOf(map, items),
+    };
+  }
+
+  function unseen(map: MapRow): number {
+    if (map.rev <= map.seen) return 0;
+    const agent = sql.all<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM map_changes WHERE map_id = ? AND rev > ? AND by <> ?",
+      map.id,
+      map.seen,
+      PERSON_BY,
+    )[0]!.n;
+    return agent === 0 ? 0 : changesOf(map, loadItems(map.id)).length;
+  }
+
+  function summary(map: MapRow): MapSummary {
+    const counts = sql.all<{ kind: Kind; n: number }>(
+      "SELECT kind, COUNT(*) AS n FROM map_items WHERE map_id = ? AND removed = 0 GROUP BY kind",
+      map.id,
+    );
+    const n = (kind: Kind) => counts.find((c) => c.kind === kind)?.n ?? 0;
+    return {
+      id: map.id,
+      project: map.project,
+      name: map.name,
+      notes: n("note"),
+      frames: n("frame"),
+      links: n("link"),
+      rev: map.rev,
+      unseen: unseen(map),
+      changedAt: map.changed_at,
+      changedBy: map.changed_by,
+    };
+  }
+
+  function readable(actor: Actor, project: string, name: string): MapRow {
+    const map = mapRow(project, name);
+    if (!map || !mayRead(actor, project)) throw noSuchMap(project, name);
+    return map;
+  }
+
+  /** Who the edit is by: the agent whose lane it names, or else the person. */
+  function editor(actor: Actor, project: string, lane: string | undefined): string {
+    if (lane !== undefined) {
+      if (
+        !actor.scopes.includes("answer") &&
+        actor.lane !== undefined &&
+        !matchesPattern(actor.lane, lane)
+      ) {
+        throw new ShowbyError(
+          "forbidden",
+          `This token may only use lanes matching "${actor.lane}", and "${lane}" does not match.`,
+          {
+            hint: "Edit with a lane that matches the token's pattern (--lane), or use a token made for this one.",
+          },
+        );
+      }
+      return `${project}/${lane}`;
+    }
+    if (actor.scopes.includes("answer")) return PERSON_BY;
+    throw new ShowbyError(
+      "invalid",
+      "An agent's edit names its lane, so the map says who made it.",
+      {
+        hint: 'Send "lane" with the edit; showby map does this for you.',
+      },
+    );
+  }
+
+  function editMap(
+    actor: Actor,
+    input: { project: string; map: string; rev?: number; lane?: string; edits: MapEdit[] },
+    now: string,
+  ): Output<"editMap"> {
+    const { project } = input;
+    if (!mayEdit(actor, project)) throw noSuchMap(project, input.map);
+    const by = editor(actor, project, input.lane);
+    let map = mapRow(project, input.map);
+    if (!map) {
+      const count = sql.all<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM maps WHERE project = ?",
+        project,
+      )[0]!.n;
+      if (count >= MAPS.perProject) {
+        throw new ShowbyError(
+          "invalid",
+          `${project} already has ${MAPS.perProject} maps, the most a project may have.`,
+          {
+            hint: `Add to one of them instead; list them with: showby map list --project ${project}`,
+          },
+        );
+      }
+      map = sql.all<MapRow>(
+        "INSERT INTO maps (project, name, created_at, changed_at, changed_by) VALUES (?, ?, ?, ?, ?) RETURNING *",
+        project,
+        input.map,
+        now,
+        now,
+        by,
+      )[0]!;
+    }
+    const m = map;
+    const place = `${project}/${m.name}`;
+    const items = loadItems(m.id);
+    const refs = new Map<string, number>();
+    const dirty = new Set<Item>();
+    let next = m.next_item;
+    let rev = m.rev;
+
+    const show = (ref: MapRef) => (typeof ref === "number" ? `#${ref}` : `"${ref}"`);
+    function find(ref: MapRef, kinds: Kind[]): Item {
+      let id: number | undefined;
+      if (typeof ref === "number") id = ref;
+      else id = refs.get(ref) ?? (/^#?\d+$/.test(ref) ? Number(ref.replace("#", "")) : undefined);
+      let item = id === undefined ? undefined : items.get(id);
+      if (!item && typeof ref === "string" && kinds.includes("frame")) {
+        const title = ref.toLowerCase();
+        const named = [...items.values()].filter(
+          (i) =>
+            i.kind === "frame" && !i.removed && (i.data as FrameData).title.toLowerCase() === title,
+        );
+        if (named.length > 1) {
+          throw new ShowbyError(
+            "invalid",
+            `${named.length} frames on ${place} are called "${ref}".`,
+            {
+              hint: `Name the frame by its id instead: ${named.map((i) => `#${i.id}`).join(" or ")}.`,
+            },
+          );
+        }
+        item = named[0];
+      }
+      if (!item) {
+        throw new ShowbyError("not_found", `There is no ${show(ref)} on ${place}.`, {
+          hint: `Read the map again to see what is there: showby map show ${place}`,
+        });
+      }
+      if (!kinds.includes(item.kind)) {
+        throw new ShowbyError(
+          "invalid",
+          `#${item.id} is a ${item.kind}, not a ${kinds.join(" or ")}.`,
+          {
+            hint: `Read the map again to see what is there: showby map show ${place}`,
+          },
+        );
+      }
+      return item;
+    }
+    const live = (ref: MapRef, kinds: Kind[]) => {
+      const item = find(ref, kinds);
+      if (item.removed) {
+        throw new ShowbyError("invalid", `#${item.id} was removed.`, {
+          hint: `Bring it back first with: showby map restore ${place} ${item.id}`,
+        });
+      }
+      return item;
+    };
+    /** Something changed since the editor read the map, by someone else, is not theirs to overwrite. */
+    function unchanged(item: Item) {
+      if (input.rev === undefined || item.changed.rev <= input.rev || item.changed.by === by)
+        return;
+      const who = item.changed.by === PERSON_BY ? "the person" : item.changed.by;
+      throw new ShowbyError(
+        "conflict",
+        `#${item.id} was changed by ${who} after you read the map, so this edit was not made.`,
+        {
+          hint: `Read the map again (showby map show ${place}) and make your edit to what is there now.`,
+        },
+      );
+    }
+    function record(item: Item, what: What, before?: unknown, after?: unknown) {
+      rev = sql.all<{ rev: number }>(
+        "INSERT INTO map_changes (map_id, item, at, by, what, before, after) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING rev",
+        m.id,
+        item.id,
+        now,
+        by,
+        what,
+        before === undefined ? null : JSON.stringify(before),
+        after === undefined ? null : JSON.stringify(after),
+      )[0]!.rev;
+      item.changed = { by, at: now, rev };
+      if (what === "add") item.added = item.changed;
+      dirty.add(item);
+    }
+    function add(kind: Kind, data: Data, ref?: string): Item {
+      if (ref !== undefined && refs.has(ref)) {
+        throw new ShowbyError("invalid", `Two edits give the name "${ref}".`, {
+          hint: "Give each new item its own ref.",
+        });
+      }
+      const stamp = { by, at: now, rev: 0 };
+      const item: Item = { id: next++, kind, removed: false, data, added: stamp, changed: stamp };
+      items.set(item.id, item);
+      if (ref !== undefined) refs.set(ref, item.id);
+      record(item, "add", undefined, data);
+      return item;
+    }
+    function file(input: MapFileInput): MapFile {
+      const blob = deps.getBlob(input.blob);
+      if (!blob) {
+        throw new ShowbyError("missing_blob", `The bytes of "${input.name}" were never uploaded.`, {
+          hint: "Upload the file first (PUT /api/blobs/<sha256>); showby map add --file does this for you.",
+        });
+      }
+      const mime = blob.mime ?? "";
+      const kind = mime.startsWith("image/")
+        ? "picture"
+        : mime.startsWith("video/")
+          ? "clip"
+          : undefined;
+      if (!kind) {
+        throw new ShowbyError(
+          "invalid",
+          `"${input.name}" is not a picture or a clip, which is all a map shows.`,
+          {
+            hint: "Show other files in an ask (showby ask), or put their words in a note.",
+          },
+        );
+      }
+      if (input.poster !== undefined) {
+        const poster = deps.getBlob(input.poster);
+        if (
+          kind !== "clip" ||
+          !poster ||
+          !POSTER_TYPES.some((t) => t === poster.mime) ||
+          poster.size > POSTER_MAX_BYTES
+        ) {
+          throw new ShowbyError(
+            "invalid",
+            `The poster of "${input.name}" must be an uploaded PNG, JPEG or WebP of at most ${POSTER_MAX_BYTES / 1024} KB, and only a clip has one.`,
+            { hint: "Leave the poster out; the page shows the clip without a thumbnail." },
+          );
+        }
+      }
+      return present({
+        name: input.name,
+        blob: blob.sha256,
+        mime,
+        kind,
+        size: blob.size,
+        duration: blob.duration,
+        poster: input.poster,
+        width: input.width,
+        height: input.height,
+      }) as MapFile;
+    }
+    /** The free spot for a note: in `frame` (its box grows), or outside every frame. */
+    function spot(
+      size: { w: number; h: number },
+      target: { x: number; y: number },
+      frame: number | undefined,
+      self?: number,
+    ) {
+      const boxes = frameBoxes(items);
+      const notes = [...items.values()]
+        .filter((i) => i.kind === "note" && !i.removed && i.id !== self)
+        .map((i) => noteRect(i.data as NoteData));
+      const others = [...boxes].filter(([id]) => id !== frame).map(([, box]) => box);
+      // Leaving this note out of its frame's box, so the frame does not hold it in place.
+      const grow = frame === undefined ? undefined : frameBoxesWithout(self).get(frame);
+      return placeNote(size, target, notes, others, grow);
+    }
+    function frameBoxesWithout(self?: number) {
+      if (self === undefined) return frameBoxes(items);
+      const copy = new Map(items);
+      copy.delete(self);
+      return frameBoxes(copy);
+    }
+    /** Where to aim: right of `near`, inside the frame's top left, or under everything. */
+    function aim(
+      near: Item | undefined,
+      frame: number | undefined,
+      self?: number,
+    ): { x: number; y: number } {
+      if (near) {
+        const d = near.data as NoteData;
+        return { x: d.x + d.w + MAPS.gap, y: d.y };
+      }
+      if (frame !== undefined) {
+        const box = frameBoxesWithout(self).get(frame)!;
+        return { x: box.x + FRAME_PAD, y: box.y + FRAME_TOP };
+      }
+      const rects = [...items.values()]
+        .filter((i) => i.kind === "note" && !i.removed && i.id !== self)
+        .map((i) => noteRect(i.data as NoteData));
+      const all = [...rects, ...frameBoxes(items).values()];
+      if (all.length === 0) return { x: 0, y: 0 };
+      return {
+        x: Math.min(...all.map((r) => r.x)),
+        y: Math.max(...all.map((r) => r.y + r.h)) + MAPS.gap * 2,
+      };
+    }
+    function bothOrNeither(edit: { x?: number; y?: number }) {
+      if ((edit.x === undefined) !== (edit.y === undefined)) {
+        throw new ShowbyError("invalid", "A place needs both x and y.", {
+          hint: "Give both, or neither and let Showby place it.",
+        });
+      }
+      return edit.x !== undefined;
+    }
+    function link(from: Item, to: Item, ref?: string): Item {
+      if (from.id === to.id)
+        throw new ShowbyError("invalid", `A note cannot be linked to itself (#${from.id}).`);
+      const existing = [...items.values()].find((i) => {
+        const d = i.data as LinkData;
+        return (
+          i.kind === "link" &&
+          !i.removed &&
+          ((d.from === from.id && d.to === to.id) || (d.from === to.id && d.to === from.id))
+        );
+      });
+      if (existing) {
+        if (ref !== undefined) refs.set(ref, existing.id);
+        return existing;
+      }
+      return add("link", { from: from.id, to: to.id }, ref);
+    }
+
+    function apply(edit: MapEdit): number {
+      switch (edit.op) {
+        case "add": {
+          if ((edit.text === undefined) === (edit.file === undefined)) {
+            throw new ShowbyError(
+              "invalid",
+              "A note is words (text) or a picture or clip (file), and only one of them.",
+            );
+          }
+          const frame = edit.frame === undefined ? undefined : live(edit.frame, ["frame"]).id;
+          const linked = (edit.link ?? []).map((ref) => live(ref, ["note"]));
+          const near = edit.near === undefined ? linked[0] : live(edit.near, ["note"]);
+          const f = edit.file === undefined ? undefined : file(edit.file);
+          const size = noteSize({ text: edit.text, file: f });
+          const where = frame ?? (near ? liveFrame(items, near.data as NoteData) : undefined);
+          const at = bothOrNeither(edit)
+            ? { x: edit.x!, y: edit.y! }
+            : spot(size, aim(near, where), where);
+          const data: NoteData = present({
+            ...at,
+            ...size,
+            text: edit.text,
+            file: f,
+            frame: where,
+          });
+          const note = add("note", data, edit.ref);
+          for (const other of linked) link(note, other);
+          return note.id;
+        }
+        case "edit": {
+          const item = live(edit.id, ["note", "frame"]);
+          unchanged(item);
+          if (item.kind === "frame") {
+            if (edit.title === undefined || edit.text !== undefined || edit.file !== undefined) {
+              throw new ShowbyError("invalid", `#${item.id} is a frame: change its title (title).`);
+            }
+            const d = item.data as FrameData;
+            if (d.title !== edit.title) {
+              record(item, "edit", { title: d.title }, { title: edit.title });
+              d.title = edit.title;
+            }
+            return item.id;
+          }
+          const d = item.data as NoteData;
+          if (d.file) {
+            if (edit.text !== undefined) {
+              throw new ShowbyError(
+                "invalid",
+                `#${item.id} is a ${d.file.kind}: give it another file, or a new name (title).`,
+                {
+                  hint: "Put words beside it in a note of their own, linked to it.",
+                },
+              );
+            }
+            const f = edit.file ? file(edit.file) : { ...d.file, name: edit.title ?? d.file.name };
+            if (JSON.stringify(f) !== JSON.stringify(d.file)) {
+              record(item, "edit", { file: d.file }, { file: f });
+              Object.assign(d, { file: f, ...noteSize({ file: f }), x: d.x, y: d.y });
+            }
+            return item.id;
+          }
+          if (edit.text === undefined || edit.file !== undefined || edit.title !== undefined) {
+            throw new ShowbyError("invalid", `#${item.id} is a note of words: change them (text).`);
+          }
+          if (d.text !== edit.text) {
+            record(item, "edit", { text: d.text }, { text: edit.text });
+            Object.assign(d, { text: edit.text, h: noteSize({ text: edit.text }).h });
+          }
+          return item.id;
+        }
+        case "move": {
+          const item = live(edit.id, ["note", "frame"]);
+          unchanged(item);
+          const placed = bothOrNeither(edit);
+          if (!placed && edit.near === undefined && edit.frame === undefined) {
+            throw new ShowbyError(
+              "invalid",
+              `Say where #${item.id} goes: a place (x and y), next to a note (near) or a frame.`,
+            );
+          }
+          if (item.kind === "frame") {
+            if (!placed || edit.near !== undefined || edit.frame !== undefined) {
+              throw new ShowbyError(
+                "invalid",
+                `#${item.id} is a frame: move it to a place (x and y), and its notes go with it.`,
+              );
+            }
+            const box = frameBoxes(items).get(item.id)!;
+            const dx = edit.x! - box.x;
+            const dy = edit.y! - box.y;
+            if (dx === 0 && dy === 0) return item.id;
+            const d = item.data as FrameData;
+            record(item, "move", { x: box.x, y: box.y }, { x: edit.x, y: edit.y });
+            Object.assign(d, { x: d.x + dx, y: d.y + dy });
+            for (const note of items.values()) {
+              const n = note.data as NoteData;
+              if (note.kind !== "note" || note.removed || n.frame !== item.id) continue;
+              record(note, "shift", { x: n.x, y: n.y }, { x: n.x + dx, y: n.y + dy });
+              Object.assign(n, { x: n.x + dx, y: n.y + dy });
+            }
+            return item.id;
+          }
+          const d = item.data as NoteData;
+          const near = edit.near === undefined ? undefined : live(edit.near, ["note"]);
+          if (near?.id === item.id)
+            throw new ShowbyError("invalid", `#${item.id} cannot go next to itself.`);
+          let frame = liveFrame(items, d);
+          if (edit.frame !== undefined)
+            frame = edit.frame === null ? undefined : live(edit.frame, ["frame"]).id;
+          else if (near) frame = liveFrame(items, near.data as NoteData);
+          const at = placed
+            ? { x: edit.x!, y: edit.y! }
+            : spot(d, near || frame !== undefined ? aim(near, frame, item.id) : d, frame, item.id);
+          const before = present({ x: d.x, y: d.y, frame: liveFrame(items, d) });
+          if (before.x === at.x && before.y === at.y && before.frame === frame) return item.id;
+          record(item, "move", before, present({ ...at, frame }));
+          Object.assign(d, at);
+          if (frame === undefined) delete d.frame;
+          else d.frame = frame;
+          return item.id;
+        }
+        case "link":
+          return link(live(edit.from, ["note"]), live(edit.to, ["note"]), edit.ref).id;
+        case "unlink": {
+          let item: Item | undefined;
+          if (edit.id !== undefined) item = live(edit.id, ["link"]);
+          else if (edit.from !== undefined && edit.to !== undefined) {
+            const a = find(edit.from, ["note"]).id;
+            const b = find(edit.to, ["note"]).id;
+            item = [...items.values()].find((i) => {
+              const d = i.data as LinkData;
+              return (
+                i.kind === "link" &&
+                !i.removed &&
+                ((d.from === a && d.to === b) || (d.from === b && d.to === a))
+              );
+            });
+            if (!item)
+              throw new ShowbyError("not_found", `#${a} and #${b} are not linked on ${place}.`);
+          } else
+            throw new ShowbyError(
+              "invalid",
+              "Unlink names a link (id), or the two notes it joins (from and to).",
+            );
+          unchanged(item);
+          record(item, "remove");
+          item.removed = true;
+          return item.id;
+        }
+        case "frame": {
+          const notes = (edit.notes ?? []).map((ref) => live(ref, ["note"]));
+          let at: { x: number; y: number };
+          if (bothOrNeither(edit)) at = { x: edit.x!, y: edit.y! };
+          else if (notes.length > 0) {
+            const box = notes.map((n) => framed(noteRect(n.data as NoteData))).reduce(union);
+            at = { x: box.x, y: box.y };
+          } else {
+            const target = aim(undefined, undefined);
+            const boxes = [...frameBoxes(items).values()];
+            const rects = [...items.values()]
+              .filter((i) => i.kind === "note" && !i.removed)
+              .map((i) => noteRect(i.data as NoteData));
+            at = placeNote(EMPTY_FRAME, target, [...rects, ...boxes], []);
+          }
+          const frame = add("frame", { title: edit.title, ...at }, edit.ref);
+          for (const note of notes) {
+            unchanged(note);
+            const d = note.data as NoteData;
+            record(note, "move", present({ x: d.x, y: d.y, frame: liveFrame(items, d) }), {
+              x: d.x,
+              y: d.y,
+              frame: frame.id,
+            });
+            d.frame = frame.id;
+          }
+          return frame.id;
+        }
+        case "remove":
+        case "restore": {
+          const item = find(edit.id, ["note", "frame", "link"]);
+          const removing = edit.op === "remove";
+          if (item.removed === removing) return item.id;
+          unchanged(item);
+          record(item, edit.op);
+          item.removed = removing;
+          return item.id;
+        }
+      }
+    }
+
+    const ids = input.edits.map(apply);
+    if (items.size > MAPS.itemsMax) {
+      throw new ShowbyError(
+        "invalid",
+        `${place} would hold ${items.size} notes, frames and links; a map holds at most ${MAPS.itemsMax}, removed ones included.`,
+        {
+          hint: "Start another map for the rest.",
+        },
+      );
+    }
+    for (const item of dirty) {
+      sql.run(
+        `INSERT INTO map_items (map_id, id, kind, removed, data, added_by, added_at, added_rev, changed_by, changed_at, changed_rev)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (map_id, id) DO UPDATE SET removed = excluded.removed, data = excluded.data,
+           changed_by = excluded.changed_by, changed_at = excluded.changed_at, changed_rev = excluded.changed_rev`,
+        m.id,
+        item.id,
+        item.kind,
+        item.removed ? 1 : 0,
+        JSON.stringify(item.data),
+        item.added.by,
+        item.added.at,
+        item.added.rev,
+        item.changed.by,
+        item.changed.at,
+        item.changed.rev,
+      );
+    }
+    if (dirty.size > 0) {
+      sql.run(
+        "UPDATE maps SET next_item = ?, rev = ?, changed_at = ?, changed_by = ? WHERE id = ?",
+        next,
+        rev,
+        now,
+        by,
+        m.id,
+      );
+      Object.assign(m, { next_item: next, rev, changed_at: now, changed_by: by });
+      emit("map.changed", now, { project, lane: input.lane, data: { map: m.name, rev, by } });
+    }
+    return { map: view(m, items), ids };
+  }
+
+  const handlers = {
+    listMaps(actor: Actor, input: { project?: string } | undefined) {
+      const rows = input?.project
+        ? sql.all<MapRow>(
+            "SELECT * FROM maps WHERE project = ? ORDER BY changed_at DESC",
+            input.project,
+          )
+        : sql.all<MapRow>("SELECT * FROM maps ORDER BY changed_at DESC");
+      return { maps: rows.filter((row) => mayRead(actor, row.project)).map(summary) };
+    },
+    getMap(actor: Actor, input: { project: string; map: string }) {
+      return view(readable(actor, input.project, input.map));
+    },
+    editMap,
+    seeMap(actor: Actor, input: { project: string; map: string; through?: number }, now: string) {
+      const map = readable(actor, input.project, input.map);
+      const seen = Math.max(map.seen, Math.min(input.through ?? map.rev, map.rev));
+      if (seen !== map.seen) {
+        sql.run("UPDATE maps SET seen = ? WHERE id = ?", seen, map.id);
+        emit("map.seen", now, { project: map.project, data: { map: map.name, seen } });
+      }
+      return { seen };
+    },
+  };
+
+  return {
+    handlers,
+    /** A map note's picture or clip, or its poster, for a caller who may read the map. */
+    mapFile(actor: Actor, mapId: number, itemId: number, poster: boolean) {
+      const map = sql.all<MapRow>("SELECT * FROM maps WHERE id = ?", mapId)[0];
+      if (!map || !mayRead(actor, map.project)) return null;
+      const row = sql.all<ItemRow>(
+        "SELECT * FROM map_items WHERE map_id = ? AND id = ? AND kind = 'note'",
+        mapId,
+        itemId,
+      )[0];
+      const f = row && (JSON.parse(row.data) as NoteData).file;
+      const sha = poster ? f?.poster : f?.blob;
+      const blob = sha === undefined ? null : deps.getBlob(sha);
+      if (!f || !blob) return null;
+      return {
+        blob: blob.sha256,
+        mime: poster ? (blob.mime ?? "image/png") : f.mime,
+        name: f.name,
+        size: blob.size,
+      };
+    },
+  };
+}
