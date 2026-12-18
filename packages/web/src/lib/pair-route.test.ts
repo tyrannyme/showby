@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SHARED_PATH } from "@showby/protocol";
 import { createPairOnce, PAIR_PATH, pairStart, takeSecret } from "./pair-route.ts";
 
 const SECRET = "Scd6eNUYdzaA9mEE9vCt2cxyBpsCq4Zk";
@@ -45,6 +46,15 @@ describe("/pair", () => {
     const page = fake("/review", `#${SECRET}`);
     expect(takeSecret(page.location, page.history)).toBeNull();
     expect(page.steps).toEqual([]);
+  });
+
+  test("a shared link's secret is taken the same way from /shared, and only there", () => {
+    const page = fake("/shared", `#${SECRET}`);
+    expect(takeSecret(page.location, page.history, SHARED_PATH)).toBe(SECRET);
+    expect(page.address()).toBe(SHARED_PATH);
+    const pair = fake("/pair", `#${SECRET}`);
+    expect(takeSecret(pair.location, pair.history, SHARED_PATH)).toBeNull();
+    expect(pair.steps).toEqual([]);
   });
 
   test("a signed-in device keeps the link unspent; a framed page waits for a tap", () => {

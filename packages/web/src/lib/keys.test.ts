@@ -31,6 +31,9 @@ describe("the keyboard map", () => {
     expect(actionFor({ key: "?", shiftKey: true }, queue)).toEqual({ type: "keys" });
     expect(actionFor({ key: "?", shiftKey: true }, review)).toEqual({ type: "keys" });
     expect(actionFor({ key: "?", shiftKey: true }, typing)).toBeNull();
+    expect(actionFor({ key: "@", shiftKey: true }, queue)).toEqual({ type: "share" });
+    expect(actionFor({ key: "@", shiftKey: true }, review)).toBeNull();
+    expect(actionFor({ key: "@", shiftKey: true }, typing)).toBeNull();
   });
 
   test("transport, file and layout keys", () => {
@@ -140,6 +143,7 @@ describe("the keys sheet", () => {
     { mode: "queue", choices: 0, files: 1 },
     { mode: "review", choices: 2, files: 2 },
     { mode: "review", choices: 0, files: 1, readOnly: true },
+    { mode: "queue", choices: 2, files: 1, share: true },
   ] as const;
 
   test("every key the sheet lists does what it says in the page's own map", () => {
@@ -161,7 +165,7 @@ describe("the keys sheet", () => {
 
   test("no action the queue answers to is missing from its sheet", () => {
     const listed = new Set(
-      keySheet({ mode: "queue", choices: 3, files: 3 })
+      keySheet({ mode: "queue", choices: 3, files: 3, share: true })
         .flatMap((group) => group.rows)
         .flatMap((row) => row.presses.map((each) => each.action)),
     );
@@ -184,6 +188,7 @@ describe("the keys sheet", () => {
       "menu",
       "keys",
       "dictate",
+      "share",
     ];
     for (const type of every) expect(listed.has(type), type).toBe(true);
     // And none the second look alone has.
@@ -204,6 +209,10 @@ describe("the keys sheet", () => {
     expect(three.find((row) => row.what === "switch between tabs and side by side")?.keys).toEqual([
       "\\",
     ]);
+    // Asking a friend shows only where a friend can be reached.
+    expect(one.some((row) => row.keys[0] === "@")).toBe(false);
+    const shared = keySheet({ mode: "queue", choices: 2, files: 1, share: true });
+    expect(shared[0]!.rows.some((row) => row.keys[0] === "@")).toBe(true);
     const rows = keySheet({ mode: "queue", choices: 3, files: 3 })[0]!.rows;
     expect(rows[0]).toMatchObject({ keys: ["A", "B", "C"], answer: true, what: "choose" });
   });
