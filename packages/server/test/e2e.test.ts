@@ -200,3 +200,49 @@ test("the person attaches a file to an answer, and the agent that asked reads it
   const refused = await stranger.readAnswerFile(letter!.verdict!.id, 0).catch((error) => error);
   expect(refused.code).toBe("not_found");
 });
+
+test("a map note's picture and a clip's still are served as a take's are, to whoever may read the map", async () => {
+  const core = createCore({ sql: memorySql(), now: () => new Date() });
+  core.migrate();
+  const { blobs } = memoryBlobs();
+  const app = createApp({
+    core,
+    blobs,
+    host: "cloudflare",
+    version: "test",
+    open: false,
+    personToken: PERSON_TOKEN,
+  });
+  const person = createClient({ baseUrl: ORIGIN, token: PERSON_TOKEN, fetch: appFetch(app) });
+  const tokenFor = async (project: string) =>
+    (await person.createToken({ name: project, scopes: ["ask"], project })).secret;
+  const [game, other] = [await tokenFor("game"), await tokenFor("other")];
+  const agent = createClient({ baseUrl: ORIGIN, token: game, fetch: appFetch(app) });
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  const pngSha = await sha256Hex(png);
+  await agent.putBlob(pngSha, png);
+  const { map } = await agent.editMap({
+    project: "game",
+    map: "boss",
+    lane: "art",
+    edits: [{ op: "add", file: { name: "arena.png", blob: pngSha } }],
+  });
+  const get = (url: string, token: string, headers: Record<string, string> = {}) =>
+    app.fetch(
+      new Request(ORIGIN + new URL(url).pathname, {
+        headers: { Authorization: `Bearer ${token}`, ...headers },
+      }),
+    );
+  const url = person.mapFileUrl(map.id, 1);
+  const seen = await get(url, game, { Range: "bytes=0-3", "Sec-Fetch-Dest": "image" });
+  expect(seen.status).toBe(206);
+  expect(seen.headers.get("content-type")).toBe("image/png");
+  expect(seen.headers.get("content-security-policy")).toBe("sandbox");
+  expect(seen.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(seen.headers.get("content-disposition")).toStartWith("inline;");
+  const opened = await get(url, PERSON_TOKEN, { "Sec-Fetch-Dest": "document" });
+  expect(opened.headers.get("content-disposition")).toStartWith("attachment;");
+  // Another project's agent, and a picture with no still, find nothing.
+  expect((await get(url, other)).status).toBe(404);
+  expect((await get(person.mapFileUrl(map.id, 1, true), PERSON_TOKEN)).status).toBe(404);
+});

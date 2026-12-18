@@ -12,7 +12,7 @@ export const GRANT_SECONDS = 60;
 /** The Cache API keeps objects up to 512 MB. */
 export const MAX_CACHED_BYTES = 512 * 1024 ** 2;
 
-const FILE = /^\/api\/(files|answers)\/\d+\/\d+(\/poster)?$/;
+const FILE = /^\/api\/(files|answers|maps)\/\d+\/\d+(\/poster)?$/;
 /** Only inert types go through here, whose headers do not depend on how they are asked for. */
 const CACHED = /^(image|video|audio)\//;
 /** The object's headers a cached reply repeats. Length and range come from the cache. */
