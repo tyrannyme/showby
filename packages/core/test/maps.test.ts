@@ -225,10 +225,10 @@ describe("maps", () => {
     const { edit } = setup();
     let map = edit([
       { op: "frame", title: "Attacks", x: 0, y: 0 },
-      { op: "add", text: "tall\n".repeat(14), frame: "Attacks", x: 20, y: 36 },
-      { op: "add", text: "short", frame: "Attacks", x: 240, y: 36 },
+      { op: "add", text: "tall\n".repeat(14), frame: "Attacks", x: 20, y: 56 },
+      { op: "add", text: "short", frame: "Attacks", x: 240, y: 56 },
       { op: "frame", title: "Music", x: -900, y: 0 },
-      { op: "add", text: "elsewhere", frame: "Music", x: -880, y: 36 },
+      { op: "add", text: "elsewhere", frame: "Music", x: -880, y: 56 },
     ]).map;
     const before = map.frames[0]!;
     // Linked to a note in another frame, it still goes where Attacks reads on.
@@ -241,7 +241,7 @@ describe("maps", () => {
     for (const next of map.notes.slice(-2)) {
       expect(next.frame).toBe(frame.id);
       expect(next.x).toBeGreaterThanOrEqual(frame.x + 20);
-      expect(next.y).toBeGreaterThanOrEqual(frame.y + 36);
+      expect(next.y).toBeGreaterThanOrEqual(frame.y + 56);
     }
     noOverlaps(map);
     // Under a note: its left edge, one gap below.

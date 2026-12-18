@@ -9,6 +9,7 @@ import type {
   MapSummary,
   MapView,
 } from "@showby/protocol";
+import { MAPS } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronDown, ChevronLeft, ChevronRight, Link2, Maximize2, Play, Plus } from "lucide-react";
@@ -37,6 +38,7 @@ import {
   itemName,
   linkedTo,
   readingOrder,
+  spread,
   stepScale,
   zoomAt,
   type Box,
@@ -45,8 +47,10 @@ import {
 import { sha256Hex } from "@/lib/sha256";
 import { useDeck, useSize } from "@/lib/use-layout";
 
-const PAD = 20;
-const TOP = 36;
+const PAD = MAPS.framePad;
+const TOP = MAPS.frameTop;
+/** The lane at each side of the phone's map where the marks for changes out of view sit. */
+const EDGE = 28;
 const mapHref = (project: string, name: string) =>
   `/maps/${encodeURIComponent(project)}/${encodeURIComponent(name)}`;
 
@@ -192,12 +196,13 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
     }
     const box = first.kind === "note" ? noteBox(first) : frameBox(first);
     const scale = 0.67;
-    // Its whole frame from the left edge, when the frame fits; else the change in the middle.
+    // Its whole frame from the left, clear of the edge marks, when it fits; else the change in
+    // the middle.
     const frame = first.kind === "note" ? frameBoxes.find((f) => f.id === first.frame) : undefined;
     setPlace({
       x: Math.round(
-        frame && frame.w * scale < size.width
-          ? 4 - frame.x * scale
+        frame && frame.w * scale + EDGE < size.width
+          ? EDGE - frame.x * scale
           : size.width / 2 - (box.x + box.w / 2) * scale,
       ),
       y: Math.round(
@@ -1502,29 +1507,42 @@ function EdgeMarks({
   view: Place;
   size: { width: number; height: number };
 }) {
-  return changes.map((c, i) => {
+  const out = changes.flatMap((c, i) => {
     const item = byId.get(c.item);
-    if (!item) return null;
+    if (!item) return [];
     const b = box(item);
     const left = view.x + b.x * view.scale;
     const right = left + b.w * view.scale;
-    if (right > 0 && left < size.width) return null;
-    const top = Math.min(size.height - 24, Math.max(4, view.y + (b.y + b.h / 2) * view.scale - 10));
-    return (
-      <div
-        key={c.item}
-        className={cn(
-          "pointer-events-none absolute flex h-5 items-center gap-px font-mono",
-          left >= size.width ? "right-1" : "left-1",
-        )}
-        style={{ top }}
-      >
-        {left < 0 && <ChevronLeft className="size-3.5" />}
-        <Num n={i + 1} out={c.what === "removed"} />
-        {left >= size.width && <ChevronRight className="size-3.5" />}
-      </div>
-    );
+    if (right > 0 && left < size.width) return [];
+    const wish = view.y + (b.y + b.h / 2) * view.scale - 10;
+    return [{ c, n: i + 1, side: left < 0 ? ("left" as const) : ("right" as const), wish }];
   });
+  // Marks on one side keep apart, so two changes in nearly the same direction read as two.
+  const tops = new Map<MapChange, number>();
+  for (const side of ["left", "right"]) {
+    const marks = out.filter((m) => m.side === side);
+    const spaced = spread(
+      marks.map((m) => m.wish),
+      22,
+      4,
+      size.height - 24,
+    );
+    marks.forEach((m, k) => tops.set(m.c, spaced[k]!));
+  }
+  return out.map(({ c, n, side }) => (
+    <div
+      key={c.item}
+      className={cn(
+        "pointer-events-none absolute flex h-5 items-center gap-px font-mono",
+        side === "right" ? "right-1" : "left-1",
+      )}
+      style={{ top: tops.get(c) }}
+    >
+      {side === "left" && <ChevronLeft className="size-3.5" />}
+      <Num n={n} out={c.what === "removed"} />
+      {side === "right" && <ChevronRight className="size-3.5" />}
+    </div>
+  ));
 }
 
 function changeWords(c: MapChange, item: MapNote | MapFrame | undefined) {

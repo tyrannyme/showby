@@ -19,6 +19,10 @@ export const MAPS = {
   mediaWidth: 240,
   /** The least room kept between a placed note and any other. */
   gap: 24,
+  /** Room inside a frame around its notes. */
+  framePad: 20,
+  /** Room in a frame above its notes: the title's row, then the row for a top note's change mark. */
+  frameTop: 56,
 } as const;
 
 /** 1 to 60 characters with no "/" and no "*", printed `<project>/<map>`. */

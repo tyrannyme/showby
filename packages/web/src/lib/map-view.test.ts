@@ -6,7 +6,9 @@ import {
   changeMeta,
   fit,
   freeSpot,
+  plainWords,
   readingOrder,
+  spread,
   stepScale,
   zoomAt,
 } from "./map-view.ts";
@@ -107,4 +109,20 @@ test("a note added in the middle of the view goes to the nearest free spot", () 
   const spot = freeSpot({ w: 196, h: 80 }, { x: 0, y: 0 }, [{ x: -50, y: -50, w: 300, h: 200 }]);
   expect(spot.x >= 274 || spot.y >= 174 || spot.x + 196 <= -74 || spot.y + 80 <= -74).toBe(true);
   expect(freeSpot({ w: 196, h: 80 }, { x: 0, y: 0 }, [])).toEqual({ x: 0, y: 0 });
+});
+
+test("a change's line shows a note's words without their Markdown marks", () => {
+  expect(plainWords("**Add a note** with `a` and *type* [Markdown](https://x.y).")).toBe(
+    "Add a note with a and type Markdown.",
+  );
+  expect(plainWords("## A heading")).toBe("A heading");
+  expect(plainWords("- `Shift` `n` marks snake_case_words")).toBe("Shift n marks snake_case_words");
+});
+
+test("marks at the edge keep apart and stay in the room", () => {
+  expect(spread([100, 104], 22, 4, 500)).toEqual([100, 122]);
+  expect(spread([104, 100], 22, 4, 500)).toEqual([122, 100]);
+  expect(spread([0, 300], 22, 4, 500)).toEqual([4, 300]);
+  // Pushed against the bottom, they stack upward from it.
+  expect(spread([600, 600, 600], 22, 4, 500)).toEqual([456, 478, 500]);
 });

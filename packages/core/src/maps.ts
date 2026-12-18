@@ -67,9 +67,8 @@ export const MAP_TABLES = [
 
 export const PERSON_BY = "person";
 
-/** Room inside a frame around its notes, and above them for its title. */
-const FRAME_PAD = 20;
-const FRAME_TOP = 36;
+const FRAME_PAD = MAPS.framePad;
+const FRAME_TOP = MAPS.frameTop;
 const EMPTY_FRAME = { w: 240, h: 120 };
 
 export interface Rect {

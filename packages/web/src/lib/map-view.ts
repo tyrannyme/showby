@@ -150,11 +150,19 @@ export function linkedTo(id: number, map: Pick<MapView, "notes" | "links">): num
     .filter((other) => live.has(other));
 }
 
+/** A line of Markdown as plain words: no heading, list or quote marks, emphasis, code or links. */
+export const plainWords = (line: string) =>
+  line
+    .replace(/^\s*(#+|>|[-*+]|\d+\.)\s+/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/(^|\W)(\*\*|__|~~|\*|_)(\S(?:.*?\S)?)\2(?!\w)/g, "$1$3");
+
 /** What an item is called in a line: its words' first line, its file, or a frame's title. */
 export function itemName(item: MapNote | MapFrame | undefined): string {
   if (!item) return "";
   if (item.kind === "frame") return item.title;
-  return item.file?.name ?? (item.text ?? "").split("\n")[0]!.replace(/^#+\s*/, "");
+  return item.file?.name ?? plainWords((item.text ?? "").split("\n")[0]!);
 }
 
 /** The frame whose box holds a point, other than `except`, the innermost (smallest) first. */
@@ -194,4 +202,18 @@ export function freeSpot(
     if (best) return { x: best.x, y: best.y };
   }
   return target;
+}
+
+/** Tops for marks `gap` apart, each as near its wish as it can be, all within `low` to `high`. */
+export function spread(wishes: number[], gap: number, low: number, high: number): number[] {
+  const order = wishes.map((_, i) => i).toSorted((a, b) => wishes[a]! - wishes[b]!);
+  const tops = order.map((i) => Math.min(high, Math.max(low, wishes[i]!)));
+  for (let k = 1; k < tops.length; k++) tops[k] = Math.max(tops[k]!, tops[k - 1]! + gap);
+  for (let k = tops.length - 1; k >= 0; k--) {
+    const below = k === tops.length - 1 ? high : tops[k + 1]! - gap;
+    tops[k] = Math.max(low, Math.min(tops[k]!, below));
+  }
+  const out: number[] = [];
+  order.forEach((i, k) => (out[i] = tops[k]!));
+  return out;
 }
