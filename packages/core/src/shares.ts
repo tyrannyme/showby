@@ -11,6 +11,7 @@ import {
   type OpinionInput,
   type Output,
   SHARE,
+  shareSnoozeEnd,
   type ShareLink,
   ShowbyError,
   type TakeFile,
@@ -80,8 +81,6 @@ export interface ShareDeps {
 
 const HOUR_MS = 60 * 60 * 1000;
 const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
-/** When the snooze a link set ends. */
-export const shareSnoozeEnd = (createdAt: string) => later(createdAt, SHARE.snoozeHours * HOUR_MS);
 
 const ASK_PLACES =
   "Ask the person who sent it for a new link, if they still want to know what you think.";

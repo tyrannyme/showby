@@ -153,6 +153,7 @@ export type Verdict = z.infer<typeof Verdict>;
 
 /** What a friend made of an ask the person shared with them: a choice and/or a line. Never a verdict. */
 export const OpinionChoice = z.union([z.number().int().nonnegative(), z.literal("none")]);
+export type OpinionChoice = z.infer<typeof OpinionChoice>;
 
 export const Opinion = z.object({
   /** The link it came through. */

@@ -1,7 +1,7 @@
 // Sharing one ask with a friend: a link shows it to them, and they give an opinion on it.
 // The person still answers; an opinion is never a verdict and never reaches the agent.
 import { z } from "zod";
-import { Choice, OpinionChoice, Opinion, ShareLink, TakeFile } from "./model.ts";
+import { type Ask, Choice, OpinionChoice, Opinion, ShareLink, TakeFile } from "./model.ts";
 
 export const SHARE = {
   /** How long a link works, at most. */
@@ -57,3 +57,15 @@ export const ShareMade = z.object({
   url: z.string(),
 });
 export type ShareMade = z.infer<typeof ShareMade>;
+
+/** When the snooze a link set ends: a day after it was made. */
+export function shareSnoozeEnd(createdAt: string): string {
+  return new Date(Date.parse(createdAt) + SHARE.snoozeHours * 3_600_000).toISOString();
+}
+
+/** The friends an ask put away by sharing waits on, or none when another snooze holds it. */
+export function waitsOn(ask: Pick<Ask, "snoozedUntil" | "shares">): string[] {
+  const links = ask.shares ?? [];
+  const shared = links.some((link) => shareSnoozeEnd(link.createdAt) === ask.snoozedUntil);
+  return shared ? links.map((link) => link.label) : [];
+}
