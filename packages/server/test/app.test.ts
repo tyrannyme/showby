@@ -56,8 +56,17 @@ describe("operations", () => {
       }
       const routed = new Set(state.calls.map((entry) => entry.name));
       // The server answers the passkey registration itself, and open mode
-      // refuses pairing: nothing needs signing in there.
-      const unrouted = new Set(["me", "ask", "startPairing", ...SERVER_OPERATIONS]);
+      // refuses pairing and sharing: nothing needs signing in there, and no friend can reach it.
+      // The guest operations take only a link's guest cookie.
+      const unrouted = new Set([
+        "me",
+        "ask",
+        "startPairing",
+        "shareAsk",
+        "sharedAsk",
+        "giveOpinion",
+        ...SERVER_OPERATIONS,
+      ]);
       for (const name of Object.keys(OPERATIONS)) {
         if (!unrouted.has(name)) expect(routed.has(name)).toBe(true);
       }

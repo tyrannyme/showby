@@ -1,5 +1,6 @@
 import type { PasskeyRequestOptions } from "./devices.ts";
 import type { Me } from "./model.ts";
+import type { Shared } from "./shares.ts";
 import { ERROR_CODES, type ErrorCode, ShowbyError } from "./runtime.ts";
 import { PATHS } from "./paths.ts";
 import {
@@ -156,6 +157,7 @@ export function createClient(options: ClientOptions): ShowbyClient {
 
     signIn: (token, label) => call<Me>(PATHS.session)({ token, label }),
     pair: call<Me>(PATHS.pair),
+    openShare: (secret) => call<Shared>(PATHS.guest)({ secret }),
     passkeyOptions: () => call<PasskeyRequestOptions>(PATHS.passkeyOptions)(),
     passkeySignIn: call<Me>(PATHS.passkeyVerify),
 

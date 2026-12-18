@@ -45,11 +45,13 @@ import {
   DeviceLabel,
 } from "./devices.ts";
 import { EmptyPage, EmptyWordsInput, SetBackdropInput } from "./backdrop-schema.ts";
+import { GUEST, OpinionInput, ShareLabel, ShareMade, Shared } from "./shares.ts";
 
 const Id = z.object({ id: z.number().int() });
 const None = z.object({}).optional();
 
-export type OperationScope = Scope | readonly Scope[] | null;
+/** `null` lets any caller in; GUEST only a friend's page, with the cookie its link gave it. */
+export type OperationScope = Scope | readonly Scope[] | null | typeof GUEST;
 
 function op<I extends z.ZodType, O extends z.ZodType>(scope: OperationScope, input: I, output: O) {
   return { scope, input, output };
@@ -57,12 +59,13 @@ function op<I extends z.ZodType, O extends z.ZodType>(scope: OperationScope, inp
 
 export function permits(scope: OperationScope, held: readonly Scope[]): boolean {
   if (scope === null) return true;
+  if (scope === GUEST) return false;
   if (typeof scope === "string") return held.includes(scope);
   return scope.some((each) => held.includes(each));
 }
 
 export function scopesOf(scope: OperationScope): readonly Scope[] {
-  if (scope === null) return [];
+  if (scope === null || scope === GUEST) return [];
   return typeof scope === "string" ? [scope] : scope;
 }
 
@@ -116,6 +119,12 @@ export const OPERATIONS = {
     z.object({ id: z.number().int(), index: z.number().int(), duration: z.number().nonnegative() }),
     Ask,
   ),
+
+  // Sharing one ask with a friend (shares.ts). The friend's page holds a guest cookie, never a scope.
+  shareAsk: op("answer", z.object({ id: z.number().int(), label: ShareLabel }), ShareMade),
+  revokeShare: op("answer", Id, z.object({ revoked: z.boolean() })),
+  sharedAsk: op(GUEST, None, Shared),
+  giveOpinion: op(GUEST, OpinionInput, Shared),
 
   // Second look
   held: op("review", None, z.object({ asks: z.array(Ask) })),
@@ -261,6 +270,8 @@ export interface Actor {
   lane?: string;
   tokenId?: number;
   sessionId?: number;
+  /** A friend's page: the link it came through. Such a caller holds no scope. */
+  shareId?: number;
 }
 
 export const BlobRecord = z.object({
@@ -300,6 +311,8 @@ export type ShowbyClient = {
   signIn(token: string, label?: string): Promise<Me>;
   signOut(): Promise<void>;
   pair(request: PairRequest): Promise<Me>;
+  /** A friend's page spends a link's secret on a guest cookie, and gets the ask it shows. */
+  openShare(secret: string): Promise<Shared>;
   passkeyOptions(): Promise<PasskeyRequestOptions>;
   passkeySignIn(assertion: PasskeyAssertion): Promise<Me>;
 };

@@ -21,8 +21,12 @@ import {
   type ServerOperationName,
   SESSION_COOKIE,
   BLOB_HEADER,
+  GUEST,
+  GUEST_COOKIE,
   SESSION_PREFIX,
+  SHARE,
   ShowbyError,
+  PATHS,
 } from "@showby/protocol";
 import { Hono } from "hono";
 import type { App, AppDeps } from "./contract.ts";
@@ -122,6 +126,32 @@ export function createApp(deps: AppDeps): App {
     if (!actor) return core.authenticateSession(cookie);
     core.requireLive(actor);
     return actor;
+  }
+
+  /** A friend's page: its guest cookie's access, or why it has none. Never a session or a token. */
+  function guestOf(
+    request: Request,
+  ): { actor: Actor; askId: number } | { error: ShowbyError } | null {
+    if (deps.open || closed) return null;
+    const secret = readCookie(request, GUEST_COOKIE);
+    return secret ? core.guest(secret) : null;
+  }
+
+  function requireGuest(request: Request): Actor {
+    const found = guestOf(request) ?? {
+      error: new ShowbyError("unauthorized", "This page shows a question only from its link.", {
+        hint: "Open the link you were sent again.",
+      }),
+    };
+    if ("error" in found) throw found.error;
+    return found.actor;
+  }
+
+  /** A take's file: for those who read asks, or for the guest whose link shows this ask. */
+  function requireReader(request: Request, askId: number) {
+    const guest = guestOf(request);
+    if (guest && "actor" in guest && guest.askId === askId) return;
+    requireActor(request, ["answer", "review", "watch"]);
   }
 
   /** A cookie from before sessions holds a token: it is spent once on a session, and the cookie replaced. */
@@ -293,6 +323,34 @@ export function createApp(deps: AppDeps): App {
       headers: { "Set-Cookie": clearedCookie(isHttps(request)) },
     });
   });
+
+  // A friend opens a link: its secret buys a guest cookie that reads one ask and gives one
+  // opinion. Its own cookie, sent only to /api, so a session on the same browser stays as it was.
+  app.post(PATHS.guest, async (c) => {
+    refuseSharingInOpenMode();
+    const request = c.req.raw;
+    const body = await readJson(request);
+    const secret = isRecord(body) ? body.secret : undefined;
+    if (typeof secret !== "string" || secret === "" || secret.length > 200) {
+      throw new ShowbyError("invalid", "Send { secret } from a shared link.");
+    }
+    const made = core.openShare(secret);
+    if ("error" in made) throw made.error;
+    return Response.json(core.sharedAsk(made.actor, undefined), {
+      headers: { "Set-Cookie": guestCookie(made.secret, isHttps(request)) },
+    });
+  });
+
+  function refuseSharingInOpenMode() {
+    if (!deps.open) return;
+    throw new ShowbyError(
+      "invalid",
+      "A friend could not open a link to this Showby: it is in open mode, which serves only this machine.",
+      {
+        hint: "Share from a Showby others can reach: one on Cloudflare, or `showby serve --remote` with SHOWBY_PERSON_TOKEN set, on an address your friend can open.",
+      },
+    );
+  }
 
   // Hono routes HEAD as GET; a real GET of a blob is not offered. A `?part` is stored and
   // checked like any blob but not probed or registered; HEAD with `?part` looks in storage.
@@ -504,8 +562,8 @@ export function createApp(deps: AppDeps): App {
   }
 
   app.get("/api/files/:ask/:index", async (c) => {
-    requireActor(c.req.raw, ["answer", "review", "watch"]);
     const askId = Number(c.req.param("ask"));
+    requireReader(c.req.raw, askId);
     const index = Number(c.req.param("index"));
     const file =
       Number.isSafeInteger(askId) && Number.isSafeInteger(index)
@@ -567,8 +625,8 @@ export function createApp(deps: AppDeps): App {
   }
 
   app.get("/api/files/:ask/:index/poster", async (c) => {
-    requireActor(c.req.raw, ["answer", "review", "watch"]);
     const askId = Number(c.req.param("ask"));
+    requireReader(c.req.raw, askId);
     const index = Number(c.req.param("index"));
     const poster =
       Number.isSafeInteger(askId) && Number.isSafeInteger(index)
@@ -648,9 +706,14 @@ export function createApp(deps: AppDeps): App {
     const operation = name as OperationName;
     // Checked before the body is read, so a stranger cannot make the server read one, and again
     // after, so a slow body cannot outlast a sign-out. The core checks once more in its transaction.
-    requireActor(c.req.raw, null);
+    // A guest operation is the friend's page's alone, by its guest cookie; nothing else takes that.
+    const caller = () =>
+      OPERATIONS[operation].scope === GUEST
+        ? requireGuest(c.req.raw)
+        : requireActor(c.req.raw, null);
+    caller();
     const input = await readJson(c.req.raw);
-    const actor = requireActor(c.req.raw, null);
+    const actor = caller();
     if (operation === "me") return Response.json(me(actor));
     return Response.json(await run(operation, actor, input, c.req.raw));
   });
@@ -663,6 +726,7 @@ export function createApp(deps: AppDeps): App {
       return output;
     }
     if (name === "startPairing") devices.refuseInOpenMode();
+    if (name === "shareAsk") refuseSharingInOpenMode();
     const call = core[name as CoreOperationName] as (actor: Actor, input: unknown) => unknown;
     // Making keys and sending need Web Crypto and fetch, so the server does those around the core.
     const allowed = permits(OPERATIONS[name].scope, actor.scopes);
@@ -673,7 +737,11 @@ export function createApp(deps: AppDeps): App {
     if (name === "subscribePush") rememberOrigin(request);
     if (name === "listPushDevices" && isRecord(output))
       output = { ...output, looking: lookingNow() };
-    if (name === "startPairing" && isRecord(output) && typeof output.url === "string") {
+    if (
+      (name === "startPairing" || name === "shareAsk") &&
+      isRecord(output) &&
+      typeof output.url === "string"
+    ) {
       output = { ...output, url: devices.pairingUrl(output.url, request) };
     }
     if (name === "testPush" && isRecord(output) && output.sent === true) {
@@ -805,6 +873,12 @@ function grantOf(actor: Actor, label: string): Grant {
     label,
     parent: parentOf(actor),
   };
+}
+
+/** Sent only to /api, so it never rides along on the page itself. */
+function guestCookie(secret: string, secure: boolean): string {
+  const maxAge = SHARE.days * 24 * 60 * 60;
+  return `${GUEST_COOKIE}=${encodeURIComponent(secret)}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 }
 
 const ENDING_OPERATIONS = new Set<OperationName>(["revokeSession", "revokeToken", "removePasskey"]);

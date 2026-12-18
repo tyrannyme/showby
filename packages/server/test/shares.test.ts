@@ -1,0 +1,217 @@
+// A friend's link over HTTP: the guest cookie, and everything it must not reach.
+import { describe, expect, test } from "bun:test";
+import { createCore } from "@showby/core";
+import {
+  createClient,
+  GUEST_COOKIE,
+  SESSION_COOKIE,
+  type ShowbyClient,
+  ShowbyError,
+} from "@showby/protocol";
+import { createApp } from "../src/app.ts";
+import { appFetch, memoryBlobs, PERSON_TOKEN, sha256Hex } from "./fake.ts";
+import { memorySql } from "./sqlite.ts";
+
+const PAGE = "https://showby.example";
+const PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
+  0, 0, 0, 1, 8, 6, 0, 0, 0,
+]);
+
+function rig(open = false) {
+  const sql = memorySql();
+  const clock = { at: Date.parse("2026-12-01T09:00:00.000Z") };
+  const now = () => new Date(clock.at);
+  const core = createCore({ sql, now });
+  core.migrate();
+  const app = createApp({
+    core,
+    blobs: memoryBlobs().blobs,
+    host: "cloudflare",
+    version: "test",
+    open,
+    personToken: open ? undefined : PERSON_TOKEN,
+    now,
+  });
+  const base = open ? "http://127.0.0.1:4747" : PAGE;
+  const person = createClient({
+    baseUrl: base,
+    token: open ? undefined : PERSON_TOKEN,
+    fetch: appFetch(app),
+  });
+  return { app, core, person, clock, base };
+}
+
+/** A browser that keeps every cookie it is given, and sends each only where its Path says. */
+function browser(app: { fetch(request: Request): Promise<Response> }, base = PAGE) {
+  const jar = new Map<string, { value: string; path: string }>();
+  const sets: string[] = [];
+  const send = (async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input as string, init);
+    request.headers.set("Origin", base);
+    const path = new URL(request.url).pathname;
+    const cookies = [...jar]
+      .filter(([, cookie]) => path.startsWith(cookie.path))
+      .map(([name, cookie]) => `${name}=${cookie.value}`);
+    if (cookies.length > 0) request.headers.set("Cookie", cookies.join("; "));
+    const response = await app.fetch(request);
+    const set = response.headers.get("set-cookie");
+    if (set) {
+      sets.push(set);
+      const [pair = "", ...attributes] = set.split(";").map((part) => part.trim());
+      const at = pair.indexOf("=");
+      const where = attributes.find((a) => a.startsWith("Path="))?.slice(5) ?? "/";
+      jar.set(pair.slice(0, at), { value: pair.slice(at + 1), path: where });
+    }
+    return response;
+  }) as typeof fetch;
+  return { client: createClient({ baseUrl: base, fetch: send }), send, jar, sets };
+}
+
+async function askWithPicture(person: ShowbyClient, thing: string) {
+  const sha = await sha256Hex(PNG);
+  await person.putBlob(sha, PNG);
+  const made = await person.ask({
+    lane: "main",
+    thing,
+    question: `Which ${thing}?`,
+    files: [{ name: "dot.png", blob: sha }],
+    choices: [{ label: "Keep" }, { label: "Redo", description: "Start over" }],
+    again: true,
+  });
+  return made.ask;
+}
+
+async function refused(work: Promise<unknown>): Promise<ShowbyError> {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof ShowbyError) return error;
+    throw error;
+  }
+  throw new Error("expected a refusal");
+}
+
+const secretOf = (url: string) => url.slice(url.indexOf("#") + 1);
+
+describe("a shared link over HTTP", () => {
+  test("the person shares; the friend's page spends the link on a guest cookie sent only to /api", async () => {
+    const r = rig();
+    const ask = await askWithPicture(r.person, "logo");
+    const made = await r.person.shareAsk({ id: ask.id, label: "Sam" });
+    expect(made.url).toStartWith(`${PAGE}/shared#`);
+    const friend = browser(r.app);
+    const view = await friend.client.openShare(secretOf(made.url));
+    expect(view).toMatchObject({ askId: ask.id, label: "Sam", question: "Which logo?" });
+    expect(view.choices[1]).toEqual({ label: "Redo", description: "Start over" });
+    const cookie = friend.sets[0]!;
+    expect(cookie).toStartWith(`${GUEST_COOKIE}=sbg_`);
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Path=/api;");
+    expect(cookie).toContain("Secure");
+
+    expect((await friend.client.sharedAsk()).askId).toBe(ask.id);
+    const given = await friend.client.giveOpinion({ choice: 0, text: "Clean" });
+    expect(given.opinion).toMatchObject({ label: "Sam", choice: 0, text: "Clean" });
+    const seen = await r.person.getAsk({ id: ask.id });
+    expect(seen.ask.opinions?.[0]).toMatchObject({ label: "Sam", choice: 0, text: "Clean" });
+    expect((await r.person.inbox({ lane: "main" })).letters).toHaveLength(0);
+  });
+
+  test("a guest reads its ask's files and posters only, and is refused everything else as if signed out", async () => {
+    const r = rig();
+    const ask = await askWithPicture(r.person, "logo");
+    const other = await askWithPicture(r.person, "icon");
+    const made = await r.person.shareAsk({ id: ask.id, label: "Sam" });
+    const friend = browser(r.app);
+    await friend.client.openShare(secretOf(made.url));
+
+    const file = await friend.send(`${PAGE}/api/files/${ask.id}/0`);
+    expect(file.status).toBe(200);
+    expect(file.headers.get("content-security-policy")).toBe("sandbox");
+    expect((await friend.send(`${PAGE}/api/files/${other.id}/0`)).status).toBe(401);
+    // No poster, but the guest is let in to be told so.
+    expect((await friend.send(`${PAGE}/api/files/${ask.id}/0/poster`)).status).toBe(404);
+    expect((await friend.send(`${PAGE}/api/files/${other.id}/0/poster`)).status).toBe(401);
+
+    for (const call of [
+      () => friend.client.me(),
+      () => friend.client.queue(),
+      () => friend.client.getAsk({ id: ask.id }),
+      () => friend.client.listAsks(),
+      () => friend.client.events(),
+      () => friend.client.listProjects(),
+      () => friend.client.getSettings(),
+      () => friend.client.answer({ id: ask.id, verdict: { kind: "choice", choice: 0 } }),
+      () => friend.client.shareAsk({ id: ask.id, label: "Kim" }),
+      () => friend.client.startPairing(),
+      () => friend.client.createToken({ name: "x", scopes: ["ask"] }),
+      () =>
+        friend.client.subscribePush({
+          endpoint: "https://push.example.net/x",
+          keys: { p256dh: "a", auth: "b" },
+        }),
+      () => friend.client.putBlob("0".repeat(64), new Uint8Array([1])),
+    ]) {
+      expect((await refused(call())).code).toBe("unauthorized");
+    }
+    expect((await friend.send(`${PAGE}/api/projects/default/icon`)).status).toBe(401);
+    expect((await friend.send(`${PAGE}/api/backdrop/dark`)).status).toBe(401);
+
+    // The live socket does not take it, so a guest hears nothing and is never "looking".
+    const cookie = [...friend.jar].map(([name, c]) => `${name}=${c.value}`).join("; ");
+    const socket = r.app.liveActor(
+      new Request(`${PAGE}/api/live`, { headers: { Cookie: cookie, Origin: PAGE } }),
+    );
+    expect(socket).toBeInstanceOf(Response);
+    expect((socket as Response).status).toBe(401);
+  });
+
+  test("a revoked link stops at once, and the friend is told plainly with none of the ask", async () => {
+    const r = rig();
+    const ask = await askWithPicture(r.person, "logo");
+    const made = await r.person.shareAsk({ id: ask.id, label: "Sam" });
+    const friend = browser(r.app);
+    await friend.client.openShare(secretOf(made.url));
+    await r.person.revokeShare({ id: made.share.id });
+    const error = await refused(friend.client.sharedAsk());
+    expect(error.code).toBe("unauthorized");
+    expect(error.message).toBe("The person who sent this link turned it off.");
+    expect((await friend.send(`${PAGE}/api/files/${ask.id}/0`)).status).toBe(401);
+    expect((await refused(browser(r.app).client.openShare(secretOf(made.url)))).code).toBe(
+      "unauthorized",
+    );
+    // An answered ask says so.
+    const next = await askWithPicture(r.person, "mark");
+    const link = await r.person.shareAsk({ id: next.id, label: "Sam" });
+    const again = browser(r.app);
+    await again.client.openShare(secretOf(link.url));
+    await r.person.answer({ id: next.id, verdict: { kind: "choice", choice: 0 } });
+    expect((await refused(again.client.giveOpinion({ text: "late" }))).message).toContain(
+      "has been answered",
+    );
+  });
+
+  test("the person testing their own link keeps their session; the guest cookie sits beside it", async () => {
+    const r = rig();
+    const ask = await askWithPicture(r.person, "logo");
+    const made = await r.person.shareAsk({ id: ask.id, label: "Me" });
+    const own = browser(r.app);
+    await own.client.signIn(PERSON_TOKEN);
+    const session = own.jar.get(SESSION_COOKIE)!.value;
+    await own.client.openShare(secretOf(made.url));
+    expect(own.jar.get(SESSION_COOKIE)!.value).toBe(session);
+    expect((await own.client.queue()).snoozed).toBe(1);
+    expect((await own.client.sharedAsk()).label).toBe("Me");
+  });
+
+  test("open mode refuses to share, saying why and what works", async () => {
+    const r = rig(true);
+    const ask = await askWithPicture(r.person, "logo");
+    const error = await refused(r.person.shareAsk({ id: ask.id, label: "Sam" }));
+    expect(error.code).toBe("invalid");
+    expect(error.message).toContain("open mode");
+    expect(error.hint).toContain("--remote");
+    expect((await refused(r.person.openShare("x".repeat(32)))).message).toContain("open mode");
+  });
+});

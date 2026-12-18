@@ -151,6 +151,30 @@ export const Verdict = z.object({
 });
 export type Verdict = z.infer<typeof Verdict>;
 
+/** What a friend made of an ask the person shared with them: a choice and/or a line. Never a verdict. */
+export const OpinionChoice = z.union([z.number().int().nonnegative(), z.literal("none")]);
+
+export const Opinion = z.object({
+  /** The link it came through. */
+  share: z.number().int(),
+  /** The friend's name, as the person gave it. */
+  label: z.string(),
+  /** One of the ask's choices by index, or "none" for none of these. */
+  choice: OpinionChoice.optional(),
+  text: z.string().optional(),
+  at: z.string(),
+});
+export type Opinion = z.infer<typeof Opinion>;
+
+/** A link that shows one ask to a friend. Its secret is shown once, when it is made. */
+export const ShareLink = z.object({
+  id: z.number().int(),
+  label: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+});
+export type ShareLink = z.infer<typeof ShareLink>;
+
 export const Ask = z.object({
   id: z.number().int(),
   kind: AskKind,
@@ -172,6 +196,10 @@ export const Ask = z.object({
   replacedBy: z.number().int().optional(),
   returnReason: z.string().optional(),
   verdict: Verdict.optional(),
+  /** Friends' opinions, the newest from each link, oldest link first. */
+  opinions: z.array(Opinion).optional(),
+  /** The links that still show it. */
+  shares: z.array(ShareLink).optional(),
 });
 export type Ask = z.infer<typeof Ask>;
 
@@ -264,6 +292,9 @@ export const EVENT_TYPES = [
   "empty.changed",
   "focus.changed",
   "device.paired",
+  "ask.shared",
+  "ask.unshared",
+  "ask.opinion",
 ] as const;
 export const EventType = z.enum(EVENT_TYPES);
 export type EventType = z.infer<typeof EventType>;

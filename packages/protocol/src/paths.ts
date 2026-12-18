@@ -42,6 +42,7 @@ export const PATHS = {
   backdrop: (scheme: BackdropScheme, version: number) => `/api/backdrop/${scheme}?v=${version}`,
   session: "/api/session",
   pair: "/api/pair",
+  guest: "/api/guest",
   passkeyOptions: "/api/passkey/options",
   passkeyVerify: "/api/passkey/verify",
   live: "/api/live",

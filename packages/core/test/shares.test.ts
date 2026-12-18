@@ -1,0 +1,241 @@
+// Sharing one ask with a friend: the link's rules, the guest's reach, and what an opinion does
+// and does not do.
+import { describe, expect, test } from "bun:test";
+import { type Actor, SHARE } from "@showby/protocol";
+import { PERSON } from "../src/index.ts";
+import { refusal, rig, type Rig } from "./helpers.ts";
+
+const secretOf = (url: string) => url.slice(url.indexOf("#") + 1);
+
+/** An ask with two choices, shared with Sam; the friend's guest actor. */
+function shared(r: Rig, by: Actor = PERSON) {
+  const ask = r.ask({ thing: "logo", choices: [{ label: "Keep" }, { label: "Redo" }] }).ask;
+  const made = r.core.shareAsk(by, { id: ask.id, label: "Sam" });
+  const opened = r.core.openShare(secretOf(made.url));
+  if ("error" in opened) throw opened.error;
+  return { ask, made, guest: opened.actor, cookie: opened.secret };
+}
+
+/** The link has ended: the guest is refused, and its cookie says why. */
+function ends(r: Rig, guest: Actor, cookie: string, words: string) {
+  expect(refusal(() => r.core.sharedAsk(guest, undefined))).toMatchObject({
+    code: "unauthorized",
+  });
+  const access = r.core.guest(cookie);
+  expect("error" in access && access.error.message).toContain(words);
+}
+
+describe("sharing an ask", () => {
+  test("a link puts the ask away for a day, and the first opinion brings it back where its age puts it", () => {
+    const r = rig();
+    const { ask, made, guest } = shared(r);
+    expect(made.url).toStartWith("/shared#");
+    expect(made.share.label).toBe("Sam");
+    const after = r.core.getAsk(PERSON, { id: ask.id }).ask;
+    expect(after.place).toBe("snoozed");
+    expect(after.snoozedUntil).toBe(new Date(Date.parse(r.now()) + 24 * 3600_000).toISOString());
+    expect(after.shares?.map((s) => s.label)).toEqual(["Sam"]);
+    expect(r.core.queue(PERSON, undefined).window).toHaveLength(0);
+
+    r.advance(600);
+    r.core.giveOpinion(guest, { choice: 1, text: "The old one read better" });
+    const back = r.core.getAsk(PERSON, { id: ask.id }).ask;
+    expect(back.snoozedUntil).toBeUndefined();
+    expect(back.queuedAt).toBe(ask.queuedAt);
+    expect(back.place).toBe("window");
+    expect(back.opinions).toEqual([
+      {
+        share: made.share.id,
+        label: "Sam",
+        choice: 1,
+        text: "The old one read better",
+        at: r.now(),
+      },
+    ]);
+    const types = r.core.getAsk(PERSON, { id: ask.id }).history.map((h) => h.type);
+    expect(types).toEqual(["ask.created", "ask.shared", "ask.opinion", "ask.unsnoozed"]);
+  });
+
+  test("with no opinion, the ask comes back after a day like any not now", () => {
+    const r = rig();
+    const { ask } = shared(r);
+    r.advance(24 * 3600 + 1);
+    expect(r.core.queue(PERSON, undefined).window.map((a) => a.id)).toEqual([ask.id]);
+  });
+
+  test("an opinion writes no letter and answers nothing; changing it keeps the newest and records each", () => {
+    const r = rig();
+    const { ask, guest } = shared(r);
+    r.core.giveOpinion(guest, { choice: 0 });
+    r.advance(60);
+    const view = r.core.giveOpinion(guest, { choice: "none", text: "Neither" });
+    expect(view.opinion).toMatchObject({ choice: "none", text: "Neither" });
+    expect(r.core.inbox(PERSON, { lane: "lane-a" }).letters).toHaveLength(0);
+    const now = r.core.getAsk(PERSON, { id: ask.id });
+    expect(now.ask.state).toBe("open");
+    expect(now.verdicts).toHaveLength(0);
+    expect(now.ask.opinions).toHaveLength(1);
+    expect(now.history.filter((h) => h.type === "ask.opinion")).toHaveLength(2);
+  });
+
+  test("an opinion is a choice of the ask, none of these, or a line of at most 280 characters", () => {
+    const r = rig();
+    const { guest } = shared(r);
+    expect(refusal(() => r.core.giveOpinion(guest, { choice: 2 })).code).toBe("invalid");
+    expect(refusal(() => r.core.giveOpinion(guest, {})).code).toBe("invalid");
+    expect(
+      refusal(() => r.core.giveOpinion(guest, { text: "x".repeat(SHARE.lineMax + 1) })).code,
+    ).toBe("invalid");
+    expect(r.core.giveOpinion(guest, { text: "x".repeat(SHARE.lineMax) }).opinion).toBeDefined();
+  });
+
+  test("only an open ask that is not an fyi can be shared, by a caller holding answer", () => {
+    const r = rig();
+    const fyi = r.ask({ kind: "fyi", question: "Built it" }).ask;
+    expect(refusal(() => r.core.shareAsk(PERSON, { id: fyi.id, label: "Sam" })).code).toBe(
+      "conflict",
+    );
+    const ask = r.ask({ thing: "a" }).ask;
+    r.core.answer(PERSON, { id: ask.id, verdict: { kind: "none" } });
+    expect(refusal(() => r.core.shareAsk(PERSON, { id: ask.id, label: "Sam" })).code).toBe(
+      "conflict",
+    );
+    const other = r.ask({ thing: "b" }).ask;
+    const reader: Actor = { scopes: ["watch", "review"] };
+    expect(refusal(() => r.core.shareAsk(reader, { id: other.id, label: "Sam" })).code).toBe(
+      "forbidden",
+    );
+    expect(refusal(() => r.core.shareAsk(PERSON, { id: 999, label: "Sam" })).code).toBe(
+      "not_found",
+    );
+  });
+
+  test("links per ask are capped and a name has one live link; past either it is refused, never pushed out", () => {
+    const r = rig();
+    const ask = r.ask({ thing: "a" }).ask;
+    r.core.shareAsk(PERSON, { id: ask.id, label: "Sam" });
+    const twice = refusal(() => r.core.shareAsk(PERSON, { id: ask.id, label: "sam" }));
+    expect(twice.code).toBe("conflict");
+    expect(twice.hint).toContain("Revoke");
+    for (let i = 1; i < SHARE.maxLinks; i++)
+      r.core.shareAsk(PERSON, { id: ask.id, label: `F${i}` });
+    const full = refusal(() => r.core.shareAsk(PERSON, { id: ask.id, label: "Kim" }));
+    expect(full.code).toBe("conflict");
+    expect(full.hint).toContain("Revoke");
+    expect(r.core.getAsk(PERSON, { id: ask.id }).ask.shares).toHaveLength(SHARE.maxLinks);
+  });
+
+  test("a guest reads only its ask, and may call nothing but the guest operations", () => {
+    const r = rig();
+    const { ask, guest } = shared(r);
+    r.ask({ thing: "other", question: "Something else?" });
+    const view = r.core.sharedAsk(guest, undefined);
+    expect(view).toMatchObject({ askId: ask.id, label: "Sam", question: ask.question });
+    expect(view.choices.map((c) => c.label)).toEqual(["Keep", "Redo"]);
+    expect(view.files).toHaveLength(1);
+    expect(view).not.toHaveProperty("project");
+    for (const call of [
+      () => r.core.me(guest, undefined),
+      () => r.core.queue(guest, undefined),
+      () => r.core.getAsk(guest, { id: ask.id }),
+      () => r.core.listAsks(guest, undefined),
+      () => r.core.events(guest, undefined),
+      () => r.core.answer(guest, { id: ask.id, verdict: { kind: "none" } }),
+      () => r.core.shareAsk(guest, { id: ask.id, label: "Kim" }),
+      () => r.core.startPairing(guest, undefined),
+      () => r.core.revokeSession(guest, { id: 1 }),
+    ]) {
+      expect(refusal(call).code).toBe("unauthorized");
+    }
+    // And nobody else may call the guest operations.
+    expect(refusal(() => r.core.sharedAsk(PERSON, undefined)).code).toBe("forbidden");
+    expect(refusal(() => r.core.giveOpinion(PERSON, { choice: 0 })).code).toBe("forbidden");
+  });
+
+  test("a link ends with its ask, its revoke, its expiry, and the throw-out of its maker", () => {
+    {
+      const r = rig();
+      const { ask, guest, cookie } = shared(r);
+      r.core.answer(PERSON, { id: ask.id, verdict: { kind: "choice", choice: 0 } });
+      ends(r, guest, cookie, "has been answered");
+    }
+    {
+      const r = rig();
+      const { ask, guest, cookie } = shared(r);
+      r.core.withdraw(PERSON, { id: ask.id });
+      ends(r, guest, cookie, "taken back");
+    }
+    {
+      const r = rig();
+      const { ask, made, guest, cookie } = shared(r);
+      expect(r.core.revokeShare(PERSON, { id: made.share.id }).revoked).toBe(true);
+      ends(r, guest, cookie, "turned it off");
+      expect(r.core.getAsk(PERSON, { id: ask.id }).ask.shares).toBeUndefined();
+      expect("error" in r.core.openShare(secretOf(made.url))).toBe(true);
+    }
+    {
+      const r = rig();
+      const { guest, cookie } = shared(r);
+      // A week is long; the ask, put away for a day, comes back meanwhile.
+      r.advance(SHARE.days * 24 * 3600);
+      ends(r, guest, cookie, "ran out");
+    }
+    {
+      const r = rig();
+      const phone = r.core.createSession({
+        scopes: ["answer"],
+        via: "token",
+        label: "Phone",
+        parent: "person",
+      }).actor;
+      const { ask, guest, cookie } = shared(r, phone);
+      expect(r.core.getAsk(PERSON, { id: ask.id }).ask.shares).toHaveLength(1);
+      r.core.revokeSession(PERSON, { id: phone.sessionId! });
+      ends(r, guest, cookie, "has ended");
+      expect(r.core.getAsk(PERSON, { id: ask.id }).ask.shares).toBeUndefined();
+    }
+    {
+      // A new person token ends the links the old one made.
+      const r = rig();
+      r.core.adoptPersonToken("old");
+      const { guest, cookie } = shared(r);
+      r.core.adoptPersonToken("new");
+      ends(r, guest, cookie, "turned it off");
+    }
+  });
+
+  test("a device that leaves keeps its links working, as it keeps what else it made", () => {
+    const r = rig();
+    const phone = r.core.createSession({
+      scopes: ["answer"],
+      via: "token",
+      label: "Phone",
+      parent: "person",
+    }).actor;
+    const { guest } = shared(r, phone);
+    r.core.revokeSession(phone, { id: phone.sessionId! });
+    expect(r.core.sharedAsk(guest, undefined).label).toBe("Sam");
+  });
+
+  test("a link opens on several devices; a wrong secret or cookie gets one plain answer", () => {
+    const r = rig();
+    const { made } = shared(r);
+    const again = r.core.openShare(secretOf(made.url));
+    expect("actor" in again).toBe(true);
+    const wrong = r.core.openShare("not-the-secret");
+    expect("error" in wrong && wrong.error.code).toBe("unauthorized");
+    expect("error" in r.core.guest("sbg_nothing")).toBe(true);
+    expect("error" in r.core.guest(secretOf(made.url))).toBe(true);
+  });
+
+  test("an agent that may only ask never reads a friend's opinion, even withdrawing", () => {
+    const r = rig();
+    const agent: Actor = { scopes: ["ask"] };
+    const ask = r.ask({ thing: "a", choices: [{ label: "A" }] }, agent).ask;
+    const made = r.core.shareAsk(PERSON, { id: ask.id, label: "Sam" });
+    const opened = r.core.openShare(secretOf(made.url));
+    if ("error" in opened) throw opened.error;
+    r.core.giveOpinion(opened.actor, { text: "Fine" });
+    expect(r.core.withdraw(agent, { id: ask.id })).not.toHaveProperty("opinions");
+  });
+});

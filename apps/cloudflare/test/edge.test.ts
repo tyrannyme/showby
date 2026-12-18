@@ -109,6 +109,19 @@ test("another credential, or none, asks the object; it alone decides who reads",
   expect(calls.origin).toBe(4);
 });
 
+test("a friend's guest cookie is a credential of its own, and beside a session it is another one", async () => {
+  const { calls, work, get } = setup();
+  const friend = { cookie: "showby_guest=sbg_friend", range: "bytes=0-3" };
+  await get(friend);
+  await Promise.all(work);
+  await get(friend);
+  expect(calls.origin).toBe(1);
+  // The person testing their own link: neither cookie lends the other its grant.
+  await get({ cookie: "showby_session=sbs_abc; showby_guest=sbg_friend", range: "bytes=0-3" });
+  await get(phone);
+  expect(calls.origin).toBe(3);
+});
+
 test("a page, a refusal, a reply that sets a cookie, or a type that is not inert is never kept", async () => {
   for (const [type, extra] of [
     ["text/html", {}],

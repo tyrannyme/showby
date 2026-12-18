@@ -10,6 +10,7 @@ import {
   TOKEN_PREFIX,
   type Actor,
   FYI_MAX_CHARS,
+  GUEST,
   FYI_MAX_FILES,
   POSTER_MAX_BYTES,
   POSTER_TYPES,
@@ -47,6 +48,7 @@ import type { CoreDeps, CoreOperationName, PushTarget, Sql, SqlValue } from "./p
 import { createDevices, parentOf, TOUCH_MS } from "./devices.ts";
 import { createIcons } from "./icons.ts";
 import { createBackdrops, lastAnsweredIds } from "./backdrops.ts";
+import { createShares } from "./shares.ts";
 import { describeAttached, describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -221,7 +223,7 @@ function addMinutes(iso: string, minutes: number): string {
 }
 
 function requireScope(actor: Actor, scope: OperationScope, name: string) {
-  if (permits(scope, actor.scopes)) return;
+  if (scope === GUEST || permits(scope, actor.scopes)) return;
   const needed = scopesOf(scope);
   const named = needed.map((each) => `"${each}"`).join(" or ");
   throw new ShowbyError(
@@ -464,6 +466,15 @@ export function createCore(deps: CoreDeps) {
   }
 
   const icons = createIcons({ sql, emit, getBlob });
+  const shares = createShares({
+    sql,
+    random,
+    now: iso,
+    emit: emitAsk,
+    files: (askId) =>
+      sql.all<FileRow>("SELECT * FROM ask_files WHERE ask_id = ? ORDER BY idx", askId).map(toFile),
+    notThrown: devices.notThrown,
+  });
   const backdrops = createBackdrops({ sql, emit, getBlob });
 
   function askRow(id: number): AskRow {
@@ -592,6 +603,7 @@ export function createCore(deps: CoreDeps) {
     const files = sql
       .all<FileRow>("SELECT * FROM ask_files WHERE ask_id = ? ORDER BY idx", row.id)
       .map(toFile);
+    const { opinions, shares: links } = shares.fieldsFor(row.id, row.state);
     const { id, kind, project, lane, question, state, price, note, thing, replaces } = row;
     return present({
       id,
@@ -613,6 +625,8 @@ export function createCore(deps: CoreDeps) {
       replacedBy: row.replaced_by,
       returnReason: row.return_reason,
       verdict: verdictById(row.verdict_id),
+      opinions,
+      shares: links,
     });
   }
 
@@ -1169,7 +1183,11 @@ export function createCore(deps: CoreDeps) {
       }
       sql.run("UPDATE asks SET state = 'withdrawn' WHERE id = ?", row.id);
       emitAsk("ask.withdrawn", now, row.id, row);
-      return askById(row.id, now);
+      // Friends' opinions are for the person: an agent that may only ask never reads them.
+      const { opinions, ...withdrawn } = askById(row.id, now);
+      return permits(["answer", "review", "watch"], actor.scopes)
+        ? { ...withdrawn, ...(opinions ? { opinions } : {}) }
+        : withdrawn;
     },
 
     inbox(actor, input) {
@@ -1317,6 +1335,15 @@ export function createCore(deps: CoreDeps) {
       }
       return askById(row.id, now);
     },
+
+    shareAsk(actor, input, now) {
+      refuseUnlessOpen(askRow(input.id), "shared");
+      return shares.handlers.shareAsk(input, now, parentOf(actor));
+    },
+
+    revokeShare: (_actor, input, now) => shares.handlers.revokeShare(input, now),
+    sharedAsk: (actor) => shares.handlers.sharedAsk(actor),
+    giveOpinion: (actor, input, now) => shares.handlers.giveOpinion(actor, input, now),
 
     held(_actor, _input, now) {
       const view = windowNow(now);
@@ -1727,6 +1754,8 @@ export function createCore(deps: CoreDeps) {
 
   const core = {
     ...devices.methods,
+    openShare: shares.openShare,
+    guest: shares.guest,
 
     migrate() {
       migrate(sql);
@@ -1913,11 +1942,21 @@ export function createCore(deps: CoreDeps) {
       now: string,
     ) => unknown;
     operations[name] = (actor: Actor, input: unknown) => {
+      // A friend's page may call only the guest operations, and nobody else may call those.
+      if (actor.shareId !== undefined && operation.scope !== GUEST) {
+        throw new ShowbyError("unauthorized", "This Showby needs a token.");
+      }
+      if (operation.scope === GUEST && actor.shareId === undefined) {
+        throw new ShowbyError("forbidden", `Only a shared link's page may call ${name}.`);
+      }
       requireScope(actor, operation.scope, name);
       const parsed = parse(operation.input as Parameters<typeof parse>[0], input);
       return sql.transaction(() => {
         // Checked again atomically with the write, so nothing outlives a sign-out or revocation.
-        devices.methods.requireLive(actor);
+        if (actor.shareId !== undefined) {
+          const ended = shares.whyEnded(actor.shareId);
+          if (ended) throw ended;
+        } else devices.methods.requireLive(actor);
         const now = iso();
         wakeSnoozed(now);
         return handler(actor, parsed, now);

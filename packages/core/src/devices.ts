@@ -992,6 +992,11 @@ export function createDevices(deps: DeviceDeps) {
         if (stored !== undefined) {
           clearOutside("person", iso(), false);
           endChildren("person", iso());
+          // Links shared with the old token end too; those below a device end with it.
+          sql.run(
+            "UPDATE shares SET revoked_at = ? WHERE parent = 'person' AND revoked_at IS NULL",
+            iso(),
+          );
         }
         sql.run(
           "INSERT INTO private (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -1049,6 +1054,7 @@ export function createDevices(deps: DeviceDeps) {
         lane: actor.lane ?? input.lane ?? null,
       };
     },
+    notThrown,
     madeBy: (parent: Parent) => madeBy(parent, iso()),
     descendants: (parent: Parent) => descendants(parent, iso()),
     makerWorks: (parent: Parent) => works(parent, iso()),

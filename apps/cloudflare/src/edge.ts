@@ -5,7 +5,7 @@
 // which never change, in this data center's cache. A repeat read within the grant, ranged or
 // not, is answered here. A signed-out device keeps reading what it was already reading for at
 // most GRANT_SECONDS.
-import { BLOB_HEADER, SESSION_COOKIE } from "@showby/protocol";
+import { BLOB_HEADER, GUEST_COOKIE, SESSION_COOKIE } from "@showby/protocol";
 
 /** How long one check by the object lets a credential read one address from the cache. */
 export const GRANT_SECONDS = 60;
@@ -46,16 +46,20 @@ interface Grant {
   headers: [string, string][];
 }
 
+/** Every credential the request carries: a grant is for exactly that set, so a friend's guest
+ * cookie beside a session never lends one the other's reads. */
 function credential(request: Request): string | null {
   const bearer = request.headers.get("authorization");
   if (bearer) return `bearer ${bearer}`;
+  const found: string[] = [];
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const at = part.indexOf("=");
-    if (at > 0 && part.slice(0, at).trim() === SESSION_COOKIE) {
-      return `cookie ${part.slice(at + 1).trim()}`;
+    const name = at > 0 ? part.slice(0, at).trim() : "";
+    if (name === SESSION_COOKIE || name === GUEST_COOKIE) {
+      found.push(`${name} ${part.slice(at + 1).trim()}`);
     }
   }
-  return null;
+  return found.length > 0 ? found.sort().join("\n") : null;
 }
 
 /** Whether this request may be answered here at all. */

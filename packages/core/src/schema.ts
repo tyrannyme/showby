@@ -3,6 +3,7 @@ import { DEVICE_TABLES, DEVICE_TABLES_ENDED, DEVICE_TABLES_TREE } from "./device
 import { ICON_TABLES } from "./icons.ts";
 import { BACKDROP_TABLES } from "./backdrops.ts";
 import type { Sql } from "./ports.ts";
+import { SHARE_TABLES } from "./shares.ts";
 
 type Step = string | ((sql: Sql) => void);
 
@@ -235,6 +236,8 @@ const MIGRATIONS: Step[][] = [
   [`ALTER TABLE ask_files ADD COLUMN poster TEXT`],
   // A file sent again is found by its bytes.
   [`CREATE INDEX ask_files_blob ON ask_files (blob)`],
+  // Links that show one ask to a friend, the guests they let in, and their opinions.
+  SHARE_TABLES,
 ];
 
 /** The schema version this code expects. */
