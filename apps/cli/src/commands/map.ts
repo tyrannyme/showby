@@ -51,7 +51,8 @@ apply    several edits in one go: all are made or none. The file holds a JSON ar
          [{"op":"add","ref":"a","text":"Drums per phase","frame":"Music"},
           {"op":"add","text":"Choir in phase 3","frame":"Music","link":["a"]},
           {"op":"move","id":8,"frame":"Attacks"}, {"op":"remove","id":12}]
-         ops: add (text or file:{name,blob}, frame, near, link, x, y), edit (id, text or title),
+         ops: add (text, or file: a picture's or clip's path; frame, near, link, x, y), edit (id, and
+         text, title or file),
          move (id, near, frame or null, x, y), link (from, to), unlink (id, or from and to),
          frame (title, notes), remove (id), restore (id). "ref" names a new item for later edits.
 Words are Markdown: lists, **bold**, \`code\`, links. A note holds at most 4000 characters.`;
@@ -476,6 +477,15 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
         );
       }
       for (const [i, each] of (Array.isArray(parsed) ? parsed : [parsed]).entries()) {
+        // A file named by its path goes up first, as add --file sends it.
+        if (
+          each &&
+          typeof each === "object" &&
+          typeof (each as { file?: unknown }).file === "string"
+        ) {
+          const [up] = await files(ctx, client, [(each as { file: string }).file]);
+          (each as { file: unknown }).file = up;
+        }
         const checked = MapEditSchema.safeParse(each);
         if (!checked.success) {
           throw new Exit(
