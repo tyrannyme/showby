@@ -447,11 +447,14 @@ export function Question({
   ask,
   oneLine,
   along,
+  passOn,
   className,
   children,
 }: {
   ask: Ask;
   oneLine?: boolean;
+  /** The person answers here: friends' views carry the box that sends them with the answer. */
+  passOn?: boolean;
   /** "‹ 1 of 2 ›", beside the ask's id rather than in a row of its own above the take. */
   along?: React.ReactNode;
   className?: string;
@@ -477,7 +480,7 @@ export function Question({
       >
         {oneLine ? ask.question : <Linked text={ask.question} />}
       </h1>
-      {!oneLine && <Opinions ask={ask} className="mt-2.5 mb-1" />}
+      {!oneLine && <Opinions ask={ask} passOn={passOn} className="mt-2.5 mb-1" />}
       {!oneLine && ask.note && <Note text={ask.note} className="mt-[3px] text-sm leading-[1.4]" />}
       {!oneLine && children}
     </div>

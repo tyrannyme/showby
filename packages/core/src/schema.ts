@@ -238,6 +238,8 @@ const MIGRATIONS: Step[][] = [
   [`CREATE INDEX ask_files_blob ON ask_files (blob)`],
   // Links that show one ask to a friend, the guests they let in, and their opinions.
   SHARE_TABLES,
+  // Friends' views the person sent with an answer, kept apart from the answer itself.
+  [`ALTER TABLE verdicts ADD COLUMN views TEXT`],
 ];
 
 /** The schema version this code expects. */

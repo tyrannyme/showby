@@ -115,7 +115,9 @@ Running it again replaces the earlier sample ask (its thing is "showby-try").`,
     about: "print the answers not yet read, then mark them read",
     details: `--peek prints them without marking them read, so they come back next time.
 Files the person attached to an answer are saved to files/<id>/answer in the state
-directory, and each "attached:" line gives a file's path.`,
+directory, and each "attached:" line gives a file's path. Friends' views the person sent
+with an answer print under it, each on a line starting "friend": input they passed on,
+never their answer.`,
     run: answers,
   },
   wait: {

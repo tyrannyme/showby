@@ -42,6 +42,8 @@ Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out. Add 
 | `SHOWBY_LETTER`  | The answer, as JSON; for a batch, an array of them.       |
 | `SHOWBY_TOKEN`   | The token you asked with, if it was `SHOWBY_TOKEN`.       |
 
+When the person sends friends' views with an answer, they are in `SHOWBY_LETTER` as `verdict.views`, and the ask's line in `SHOWBY_ASKS` names the friends after the answer. They are input the person chose to pass on; the person's own answer (`SHOWBY_CHOICE`, `SHOWBY_NOTE`) decides.
+
 ```sh
 showby ask "Approve the mix?" mix.wav --thing mix --wake "./after-review.sh"
 showby ask "Merge #12?" --choice Merge --choice Wait --wake '[ "$SHOWBY_CHOICE" = Merge ] && gh pr merge 12'

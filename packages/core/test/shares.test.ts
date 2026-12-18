@@ -240,6 +240,94 @@ describe("sharing an ask", () => {
   });
 });
 
+describe("sending friends' views with an answer", () => {
+  /** Shared with Sam, who picked Redo and wrote a line, and with Aris, who gave no view. */
+  function viewed(r: Rig) {
+    const { ask, guest } = shared(r);
+    r.core.giveOpinion(guest, { choice: 1, text: "The old one read better" });
+    const aris = r.core.shareAsk(PERSON, { id: ask.id, label: "Aris" });
+    const opened = r.core.openShare(secretOf(aris.url));
+    if ("error" in opened) throw opened.error;
+    return { ask, sam: guest, aris: opened.actor };
+  }
+
+  test("ticked, the letter carries the views standing at the answer, beside an answer left as it is", () => {
+    const r = rig();
+    const { ask, sam } = viewed(r);
+    r.advance(60);
+    r.core.giveOpinion(sam, { choice: 0, text: "On second look, keep it" });
+    const opinionAt = r.now();
+    r.advance(60);
+    r.core.answer(PERSON, {
+      id: ask.id,
+      verdict: { kind: "choice", choice: 1, text: "Redo it" },
+      withViews: true,
+    });
+    const [letter] = r.core.inbox(PERSON, { lane: "lane-a" }).letters;
+    expect(letter!.choiceLabel).toBe("Redo");
+    expect(letter!.verdict!.answer).toEqual({ kind: "choice", choice: 1, text: "Redo it" });
+    expect(letter!.verdict!.views).toEqual([
+      {
+        label: "Sam",
+        choice: 0,
+        choiceLabel: "Keep",
+        text: "On second look, keep it",
+        at: opinionAt,
+      },
+    ]);
+    // The record keeps what was sent.
+    expect(r.core.getAsk(PERSON, { id: ask.id }).verdicts[0]!.views).toHaveLength(1);
+  });
+
+  test("unticked, or with no views, the answer goes as it always did", () => {
+    const r = rig();
+    const { ask } = viewed(r);
+    r.core.answer(PERSON, { id: ask.id, verdict: { kind: "none" } });
+    const plain = r.ask({ thing: "plain", choices: [{ label: "A" }] }).ask;
+    r.core.answer(PERSON, {
+      id: plain.id,
+      verdict: { kind: "choice", choice: 0 },
+      withViews: true,
+    });
+    const letters = r.core.inbox(PERSON, { lane: "lane-a" }).letters;
+    expect(letters).toHaveLength(2);
+    for (const letter of letters) expect(letter.verdict).not.toHaveProperty("views");
+  });
+
+  test("every answer that writes a letter can carry them; not now sends nothing", () => {
+    const r = rig();
+    const { ask } = viewed(r);
+    r.core.answer(PERSON, { id: ask.id, verdict: { kind: "not_now" }, withViews: true });
+    expect(r.core.inbox(PERSON, { lane: "lane-a" }).letters).toHaveLength(0);
+    expect(r.core.getAsk(PERSON, { id: ask.id }).verdicts).toHaveLength(0);
+    r.core.answer(PERSON, { id: ask.id, verdict: { kind: "text", text: "Hm" }, withViews: true });
+    const [letter] = r.core.inbox(PERSON, { lane: "lane-a" }).letters;
+    expect(letter!.verdict!.answer).toEqual({ kind: "text", text: "Hm" });
+    expect(letter!.verdict!.views).toEqual([
+      {
+        label: "Sam",
+        choice: 1,
+        choiceLabel: "Redo",
+        text: "The old one read better",
+        at: expect.any(String),
+      },
+    ]);
+  });
+
+  test("a view of none of these, or a line alone, is sent as given", () => {
+    const r = rig();
+    const { ask, sam, aris } = viewed(r);
+    r.core.giveOpinion(sam, { choice: "none" });
+    r.core.giveOpinion(aris, { text: "Ask me tomorrow" });
+    r.core.answer(PERSON, { id: ask.id, verdict: { kind: "none" }, withViews: true });
+    const [letter] = r.core.inbox(PERSON, { lane: "lane-a" }).letters;
+    expect(letter!.verdict!.views).toEqual([
+      { label: "Sam", choice: "none", at: r.now() },
+      { label: "Aris", text: "Ask me tomorrow", at: r.now() },
+    ]);
+  });
+});
+
 describe("a link's secret", () => {
   test("opens however a chat app mangled it, and an older link's secret still opens as it was", () => {
     const r = rig();

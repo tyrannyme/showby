@@ -1,10 +1,13 @@
 // Friends' views on an ask the person shared: each friend's name, their choice and their line.
 // They are not answers; the person still gives that. They stand apart from the note, in the
-// foreground colour, so the eye finds them when the ask comes back.
+// foreground colour, so the eye finds them when the ask comes back. Where the person answers, a
+// box beside them says whether they go to the agent with the answer, as views beside it.
 import type { Ask, Opinion, OpinionChoice } from "@showby/protocol";
 import { cn } from "cn";
 import { UserRound } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { choiceKey, choiceName } from "@/lib/keys";
+import { toggleSendViews, useSendsViews } from "@/lib/send-views";
 
 type Asked = Pick<Ask, "choices" | "files">;
 
@@ -51,11 +54,14 @@ export function Opinions({
   ask,
   className,
   heading = true,
+  passOn = false,
 }: {
-  ask: Asked & Pick<Ask, "opinions">;
+  ask: Asked & Pick<Ask, "id" | "opinions">;
   className?: string;
   /** False where the page heads the list itself. Headed, the views sit between two rules. */
   heading?: boolean;
+  /** Where the person answers: the box that sends the views to the agent with the answer. */
+  passOn?: boolean;
 }) {
   const opinions = ask.opinions ?? [];
   if (opinions.length === 0) return null;
@@ -69,9 +75,12 @@ export function Opinions({
       aria-label="Friends' views"
     >
       {heading && (
-        <h2 className="text-[11px] font-medium tracking-[0.07em] text-dim uppercase">
-          {opinions.length === 1 ? "A friend's view" : "Friends' views"}
-        </h2>
+        <div className="flex items-center gap-3">
+          <h2 className="shrink-0 text-[11px] font-medium tracking-[0.07em] text-dim uppercase">
+            {opinions.length === 1 ? "A friend's view" : "Friends' views"}
+          </h2>
+          {passOn && <SendViews id={ask.id} />}
+        </div>
       )}
       <ul className={cn("flex flex-col gap-2", heading && "mt-1.5")}>
         {opinions.map((opinion) => (
@@ -83,5 +92,21 @@ export function Opinions({
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Ticked, the views go to the agent with the answer, marked as friends'. It takes no height of its
+ * own, so the answers below never move when it shows. */
+function SendViews({ id }: { id: number }) {
+  const checked = useSendsViews(id);
+  return (
+    <label className="-my-1 ml-auto flex min-w-0 cursor-pointer items-center gap-1.5 text-xs text-dim hover:text-foreground">
+      <Checkbox
+        checked={checked}
+        onCheckedChange={() => toggleSendViews(id)}
+        className="size-3.5 rounded-[3px] border-dim data-checked:border-foreground data-checked:bg-foreground data-checked:text-background dark:data-checked:bg-foreground [&_svg]:size-3"
+      />
+      <span className="truncate">Send to the agent with my answer</span>
+    </label>
   );
 }

@@ -670,6 +670,12 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                 <span className="break-words">
                   <Linked text={verdictText(ask, verdict)} />
                   <AnswerFiles verdict={verdict} />
+                  {verdict.views && (
+                    <span className="block text-[13px] text-dim">
+                      Sent with {verdict.views.map((view) => `${view.label}'s`).join(", ")}{" "}
+                      {verdict.views.length === 1 ? "view" : "views"}
+                    </span>
+                  )}
                 </span>
                 {!deck && <span className="ml-2 text-xs text-dim">{relative(verdict.at)}</span>}
               </li>

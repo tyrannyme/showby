@@ -6,6 +6,7 @@ import {
   type AskState,
   type Choice,
   type EventType,
+  type FriendView,
   GUEST_PREFIX,
   readShareSecret,
   SHARE_SECRET,
@@ -310,6 +311,21 @@ export function createShares(deps: ShareDeps) {
         );
         return { secret: guestSecret, actor: { scopes: [], shareId: share!.id } };
       });
+    },
+
+    /** The friends' views standing on an ask, as an answer sends them: with each pick's label. */
+    viewsFor(askId: number): FriendView[] {
+      const choices = JSON.parse(askFacts(askId).choices) as Choice[];
+      return sql
+        .all<ShareRow>(
+          "SELECT * FROM shares WHERE ask_id = ? AND opinion IS NOT NULL ORDER BY id",
+          askId,
+        )
+        .map((row) => {
+          const { label, choice, text, at } = toOpinion(row);
+          const choiceLabel = typeof choice === "number" ? choices[choice]?.label : undefined;
+          return present({ label, choice, choiceLabel, text, at });
+        });
     },
 
     /** The ask's opinions, and its links while it is open. */

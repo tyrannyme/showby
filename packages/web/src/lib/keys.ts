@@ -23,7 +23,8 @@ export type KeyAction =
   | { type: "keys" }
   | { type: "dictate" }
   | { type: "undo" }
-  | { type: "share" };
+  | { type: "share" }
+  | { type: "sendViews" };
 
 export interface KeyPress {
   key: string;
@@ -72,6 +73,7 @@ export const KEYS = {
   return: "X",
   undo: "Z",
   share: "@",
+  sendViews: "&",
   dictate: "Ctrl+Shift+D",
 } as const;
 
@@ -171,6 +173,7 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
   if (context.mode === "queue") {
     if (press.key === "0") return { type: "none" };
     if (press.key === "@") return { type: "share" };
+    if (press.key === "&") return { type: "sendViews" };
     if (press.key === "Backspace") return { type: "notNow" };
     const index = letterIndex(press);
     if (press.key.length === 1 && index >= 0 && index < context.choices) {
@@ -297,6 +300,8 @@ export interface SheetContext {
   readOnly?: boolean;
   /** The ask can be shared with a friend: not on the person's own machine, which no friend reaches. */
   share?: boolean;
+  /** The ask has friends' views, which the answer can send to the agent. */
+  views?: boolean;
 }
 
 type Press = SheetRow["presses"][number];
@@ -357,6 +362,13 @@ export function keySheet(context: SheetContext): SheetGroup[] {
           ? [
               row([KEYS.share], "ask a friend: a link for their view", [
                 press("@", "share", { press: { key: "@", shiftKey: true } }),
+              ]),
+            ]
+          : []),
+        ...(context.views
+          ? [
+              row([KEYS.sendViews], "send friends' views with the answer, or not", [
+                press("&", "sendViews", { press: { key: "&", shiftKey: true } }),
               ]),
             ]
           : []),

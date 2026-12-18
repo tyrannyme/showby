@@ -143,17 +143,35 @@ export const VerdictInput = z
   });
 export type VerdictInput = z.infer<typeof VerdictInput>;
 
+/** What a friend made of an ask the person shared with them: a choice and/or a line. Never a verdict. */
+export const OpinionChoice = z.union([z.number().int().nonnegative(), z.literal("none")]);
+export type OpinionChoice = z.infer<typeof OpinionChoice>;
+
+/**
+ * A friend's view the person passed on with their answer, as it stood when the answer was kept:
+ * input for the agent, never the person's answer, which `answer` alone holds.
+ */
+export const FriendView = z.object({
+  /** The friend's name, as the person gave it. */
+  label: z.string(),
+  /** One of the ask's choices by index, or "none" for none of these. */
+  choice: OpinionChoice.optional(),
+  /** The label of the choice the friend picked. */
+  choiceLabel: z.string().optional(),
+  text: z.string().optional(),
+  at: z.string(),
+});
+export type FriendView = z.infer<typeof FriendView>;
+
 export const Verdict = z.object({
   id: z.number().int(),
   askId: z.number().int(),
   at: z.string(),
   answer: VerdictInput,
+  /** Friends' views the person chose to send with the answer. */
+  views: z.array(FriendView).optional(),
 });
 export type Verdict = z.infer<typeof Verdict>;
-
-/** What a friend made of an ask the person shared with them: a choice and/or a line. Never a verdict. */
-export const OpinionChoice = z.union([z.number().int().nonnegative(), z.literal("none")]);
-export type OpinionChoice = z.infer<typeof OpinionChoice>;
 
 export const Opinion = z.object({
   /** The link it came through. */

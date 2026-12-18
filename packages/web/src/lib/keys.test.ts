@@ -144,6 +144,7 @@ describe("the keys sheet", () => {
     { mode: "review", choices: 2, files: 2 },
     { mode: "review", choices: 0, files: 1, readOnly: true },
     { mode: "queue", choices: 2, files: 1, share: true },
+    { mode: "queue", choices: 2, files: 1, views: true },
   ] as const;
 
   test("every key the sheet lists does what it says in the page's own map", () => {
@@ -165,7 +166,7 @@ describe("the keys sheet", () => {
 
   test("no action the queue answers to is missing from its sheet", () => {
     const listed = new Set(
-      keySheet({ mode: "queue", choices: 3, files: 3, share: true })
+      keySheet({ mode: "queue", choices: 3, files: 3, share: true, views: true })
         .flatMap((group) => group.rows)
         .flatMap((row) => row.presses.map((each) => each.action)),
     );
@@ -189,6 +190,7 @@ describe("the keys sheet", () => {
       "keys",
       "dictate",
       "share",
+      "sendViews",
     ];
     for (const type of every) expect(listed.has(type), type).toBe(true);
     // And none the second look alone has.
@@ -213,6 +215,10 @@ describe("the keys sheet", () => {
     expect(one.some((row) => row.keys[0] === "@")).toBe(false);
     const shared = keySheet({ mode: "queue", choices: 2, files: 1, share: true });
     expect(shared[0]!.rows.some((row) => row.keys[0] === "@")).toBe(true);
+    // Sending friends' views shows only when the ask has some.
+    expect(one.some((row) => row.keys[0] === "&")).toBe(false);
+    const viewed = keySheet({ mode: "queue", choices: 2, files: 1, views: true });
+    expect(viewed[0]!.rows.some((row) => row.keys[0] === "&")).toBe(true);
     const rows = keySheet({ mode: "queue", choices: 3, files: 3 })[0]!.rows;
     expect(rows[0]).toMatchObject({ keys: ["A", "B", "C"], answer: true, what: "choose" });
   });

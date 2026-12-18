@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { formatAsk } from "../src/print.ts";
+import { Letter, Verdict } from "@showby/protocol";
+import { formatAsk, formatLetter } from "../src/print.ts";
+import { lineOf } from "../src/waker/run.ts";
 import { makeAsk } from "./helpers.ts";
 
 const at = "2026-01-01T00:00:00.000Z";
@@ -38,5 +40,62 @@ describe("show", () => {
       verdict: { id: 1, askId: 7, at, answer: { kind: "text", text: "Darker" } },
     });
     expect(formatAsk(words)).toEndWith('  verdict: answered in words: "Darker"');
+  });
+});
+
+describe("friends' views sent with an answer", () => {
+  const letter: Letter = {
+    id: 3,
+    project: "game",
+    lane: "main",
+    askId: 7,
+    question: "Ship the logo?",
+    kind: "verdict",
+    choiceLabel: "Yes",
+    at,
+    verdict: {
+      id: 1,
+      askId: 7,
+      at,
+      answer: { kind: "choice", choice: 0, text: "Ship it" },
+      views: [
+        { label: "Aris", choice: 1, choiceLabel: "Not yet", text: "Too dark", at },
+        { label: "Sam", choice: "none", at },
+        { label: "Jo", text: "Ask me tomorrow", at },
+      ],
+    },
+  };
+
+  test("print under the answer, each on a line that starts with the friend, never as the answer", () => {
+    expect(formatLetter(letter)).toBe(
+      [
+        'ask 7: chose "Yes"',
+        "  note: Ship it",
+        "  friends' views the person sent with their answer (not their answer):",
+        '  friend Aris picked "Not yet": "Too dark"',
+        "  friend Sam picked none of these",
+        '  friend Jo said: "Ask me tomorrow"',
+        "  question: Ship the logo?",
+        "  lane: game/main",
+        `  at: ${at}`,
+      ].join("\n"),
+    );
+  });
+
+  test("a batch's line names who, and stays one answer", () => {
+    const wake = { askId: 7, project: "game", lane: "main", letter } as Parameters<
+      typeof lineOf
+    >[0];
+    expect(lineOf(wake)).toBe(
+      '7 in game/main: "Yes", and wrote "Ship it"; sent with friends\' views from Aris, Sam, Jo',
+    );
+  });
+
+  test("a reader from before views still parses the letter, and reads the same answer", () => {
+    // The letter as an older command line knew it: a verdict with no views.
+    const Old = Letter.extend({ verdict: Verdict.omit({ views: true }).optional() });
+    const old = Old.parse(JSON.parse(JSON.stringify(letter)));
+    expect(old.verdict!.answer).toEqual(letter.verdict!.answer);
+    expect(old.verdict).not.toHaveProperty("views");
   });
 });

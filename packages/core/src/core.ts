@@ -21,6 +21,7 @@ import {
   type AskState,
   type BlobRecord,
   type Choice,
+  type FriendView,
   type InstalledPlugin,
   type Letter,
   type OperationName,
@@ -105,6 +106,7 @@ interface VerdictRow {
   ask_id: number;
   at: string;
   answer: string;
+  views: string | null;
 }
 
 interface LetterRow {
@@ -324,6 +326,7 @@ function toVerdict(row: VerdictRow): Verdict {
     askId: row.ask_id,
     at: row.at,
     answer: JSON.parse(row.answer) as VerdictInput,
+    ...(row.views === null ? {} : { views: JSON.parse(row.views) as FriendView[] }),
   };
 }
 
@@ -1276,11 +1279,14 @@ export function createCore(deps: CoreDeps) {
         return askById(row.id, now);
       }
       const choiceLabel = checkVerdict(row, verdict);
+      // The views standing now, only when the person chose to send them; never part of the answer.
+      const views = input.withViews ? shares.viewsFor(row.id) : [];
       const verdictId = sql.all<{ id: number }>(
-        "INSERT INTO verdicts (ask_id, at, answer) VALUES (?, ?, ?) RETURNING id",
+        "INSERT INTO verdicts (ask_id, at, answer, views) VALUES (?, ?, ?, ?) RETURNING id",
         row.id,
         now,
         JSON.stringify(withAttached(verdict)),
+        views.length > 0 ? JSON.stringify(views) : null,
       )[0]!.id;
       sql.run(
         "UPDATE asks SET state = 'answered', verdict_id = ?, snoozed_until = NULL WHERE id = ?",

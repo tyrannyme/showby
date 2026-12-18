@@ -101,6 +101,7 @@ import {
   type QueueScreen,
 } from "@/lib/queue-view";
 import { holds, releaseHolds, useGiven, useHeld } from "@/lib/hold";
+import { toggleSendViews, withViews } from "@/lib/send-views";
 import { replacementLookup } from "@/lib/replacements";
 import { lastInput, motionMs, type InputKind } from "@/lib/motion";
 import { useChangedBy, useDelayed, useLine } from "@/lib/use-motion";
@@ -160,6 +161,14 @@ function verdictWords(ask: Ask, verdict: VerdictInput): string {
   if (verdict.kind === "text") return line.slice(2);
   if (verdict.kind === "custom") return `${verdict.control}${line}`;
   return "not now";
+}
+
+/** ", with Aris's view" or ", with 2 friends' views": what went to the agent beside the answer. */
+function viewsWords(ask: Ask): string {
+  const views = ask.opinions ?? [];
+  return views.length === 1
+    ? `, with ${views[0]!.label}'s view`
+    : `, with ${views.length} friends' views`;
 }
 
 export function QueuePage() {
@@ -354,11 +363,13 @@ export function QueuePage() {
       verdict.kind === "not_now" && verdict.minutes !== undefined
         ? ` It returns ${returnsWords(new Date(Date.now() + verdict.minutes * 60_000), new Date())}.`
         : "";
+    // The tick goes with the held answer: unticking after this changes nothing that was given.
+    const views = withViews(ask, verdict);
     const label =
       verdict.kind === "not_now"
         ? `Put #${ask.id} back.${back}`
-        : `Answered #${ask.id}: ${verdictWords(ask, verdict)}.`;
-    const send = (via: ShowbyClient) => sending.current(ask, verdict, via);
+        : `Answered #${ask.id}: ${verdictWords(ask, verdict)}${views ? viewsWords(ask) : ""}.`;
+    const send = (via: ShowbyClient) => sending.current(ask, verdict, views, via);
     if (!holds.hold({ ask, verdict, label, send })) return;
     arrival.current = { from: ask.id, by: lastInput() };
     cause.current = { from: ask.id, by: "answer" };
@@ -375,11 +386,11 @@ export function QueuePage() {
     });
   };
 
-  const send = async (ask: Ask, verdict: VerdictInput, via: ShowbyClient) => {
+  const send = async (ask: Ask, verdict: VerdictInput, views: boolean, via: ShowbyClient) => {
     let answered = false;
     let sent = true;
     try {
-      const after = await via.answer({ id: ask.id, verdict });
+      const after = await via.answer({ id: ask.id, verdict, ...(views && { withViews: true }) });
       answered = after.state === "answered";
       closeShownNotifications();
       dropDraft(ask.id);
@@ -751,6 +762,7 @@ function AskScreen({
     else if (type === "blur") input.current?.blur();
     else if (type === "move") onMove(action.by);
     else if (type === "share") onShare?.();
+    else if (type === "sendViews" && (ask.opinions?.length ?? 0) > 0) toggleSendViews(ask.id);
   });
 
   const onDuration = (index: number, seconds: number) => {
@@ -892,6 +904,7 @@ function AskScreen({
           choices: ask.choices.length,
           files: ask.files.length,
           share: !!onShare,
+          views: (ask.opinions?.length ?? 0) > 0,
         }}
         instead={
           typing ? (
@@ -1101,6 +1114,7 @@ function AskScreen({
       <div className="arrive min-h-0 flex-1 overflow-y-auto">
         <Question
           ask={ask}
+          passOn
           oneLine={typing}
           along={<Along edge index={screen.index} count={screen.strip.length} onMove={onMove} />}
         >
@@ -1155,7 +1169,7 @@ function AskScreen({
                 </ColumnTop>
                 {top}
                 <div className="arrive min-h-0 flex-1 overflow-y-auto">
-                  <ColumnQuestion ask={ask} id>
+                  <ColumnQuestion ask={ask} id passOn>
                     {onShare && <ShareButton ask={ask} onShare={onShare} />}
                   </ColumnQuestion>
                   <div className="flex flex-col gap-3 px-5 pt-3 pb-3 empty:hidden">

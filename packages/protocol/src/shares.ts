@@ -1,5 +1,6 @@
 // Sharing one ask with a friend: a link shows it to them, and they give an opinion on it.
-// The person still answers; an opinion is never a verdict and never reaches the agent.
+// The person still answers; an opinion is never a verdict. It reaches the agent only when the
+// person sends it with their answer, as a friend's view beside it (Verdict.views).
 import { z } from "zod";
 import { type Ask, Choice, OpinionChoice, Opinion, ShareLink, TakeFile } from "./model.ts";
 import { CODE_ALPHABET } from "./runtime.ts";

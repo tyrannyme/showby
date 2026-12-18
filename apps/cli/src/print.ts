@@ -1,5 +1,5 @@
 // Human text for asks and letters. Machine output is the protocol's JSON as-is.
-import type { AnswerFile, Ask, Letter, VerdictInput } from "@showby/protocol";
+import type { AnswerFile, Ask, FriendView, Letter, VerdictInput } from "@showby/protocol";
 
 export function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`;
@@ -61,6 +61,28 @@ export function letterSummary(letter: Letter): string {
   return answer ? verdictWords(answer, letter.choiceLabel) : "answered";
 }
 
+/**
+ * A friend's view the person sent with their answer, on a line of its own that starts "friend",
+ * so it is never read as the answer: `friend Aris picked "Not yet": "Too dark"`.
+ */
+export function viewWords(view: FriendView): string {
+  const pick =
+    view.choice === undefined
+      ? ""
+      : view.choice === "none"
+        ? " picked none of these"
+        : ` picked ${JSON.stringify(view.choiceLabel ?? `choice ${view.choice + 1}`)}`;
+  if (!view.text) return `friend ${view.label}${pick}`;
+  return `friend ${view.label}${pick || " said"}: ${JSON.stringify(view.text)}`;
+}
+
+/** The views sent with an answer, under a line that says whose they are. */
+function viewLines(views: FriendView[] = []): string[] {
+  if (views.length === 0) return [];
+  const head = "  friends' views the person sent with their answer (not their answer):";
+  return [head, ...views.map((view) => `  ${viewWords(view)}`)];
+}
+
 /** A file attached to an answer, once the CLI has tried to save it. */
 export interface SavedAttachment {
   index: number;
@@ -106,6 +128,7 @@ export function formatLetter(letter: Letter, saved: SavedAttachment[] = []): str
   if (files.some((_, index) => !saved.find((e) => e.index === index)?.path)) {
     lines.push(`  to save the attached files: showby files ${letter.askId}`);
   }
+  lines.push(...viewLines(letter.verdict?.views));
   lines.push(`  question: ${letter.question}`);
   if (letter.thing) lines.push(`  thing: ${letter.thing}`);
   lines.push(`  lane: ${letter.project}/${letter.lane}`, `  at: ${letter.at}`);
@@ -142,6 +165,7 @@ export function formatAsk(ask: Ask): string {
     for (const [index, file] of attachedFiles(answer).entries()) {
       lines.push(`  attached ${index}: ${attachedLine(file)}`);
     }
+    lines.push(...viewLines(ask.verdict.views));
   }
   return lines.join("\n");
 }

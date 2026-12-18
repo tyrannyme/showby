@@ -100,7 +100,16 @@ export const OPERATIONS = {
   queue: op("answer", None, QueueView),
   /** The quick asks waiting, oldest first. */
   quick: op("answer", None, z.object({ asks: z.array(Ask) })),
-  answer: op("answer", z.object({ id: z.number().int(), verdict: VerdictInput }), Ask),
+  answer: op(
+    "answer",
+    z.object({
+      id: z.number().int(),
+      verdict: VerdictInput,
+      /** Send the friends' views standing on the ask with the answer. "Not now" sends none. */
+      withViews: z.boolean().optional(),
+    }),
+    Ask,
+  ),
   seeFyis: op(
     "answer",
     z

@@ -779,8 +779,11 @@ export function lineOf(wake: Wake): string {
   const note = noteOf(letter);
   if (letter.kind === "return") return `${where}: returned${note ? `, saying "${note}"` : ""}`;
   const choice = letter.choiceLabel;
-  if (choice) return `${where}: "${choice}"${note ? `, and wrote "${note}"` : ""}`;
-  return `${where}: ${note ? `wrote "${note}"` : "answered"}`;
+  const names = (letter.verdict?.views ?? []).map((view) => view.label);
+  // Only the names: the views themselves are in SHOWBY_LETTER, so the line stays one answer.
+  const views = names.length > 0 ? `; sent with friends' views from ${names.join(", ")}` : "";
+  if (choice) return `${where}: "${choice}"${note ? `, and wrote "${note}"` : ""}${views}`;
+  return `${where}: ${note ? `wrote "${note}"` : "answered"}${views}`;
 }
 
 const distinct = (values: string[]) => [...new Set(values)].join(" ");
