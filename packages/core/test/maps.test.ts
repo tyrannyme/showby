@@ -197,6 +197,30 @@ describe("maps", () => {
     noOverlaps(edit([{ op: "move", id: 5, near: 7 }]).map);
   });
 
+  test("a note joins a frame beside its notes even when frames already overlap", () => {
+    const { edit } = setup();
+    // Music's top note sits under Arena's tall one, so the two frames' boxes meet.
+    let map = edit([
+      { op: "frame", title: "Arena", x: 0, y: 0 },
+      { op: "frame", title: "Music", x: 0, y: 500 },
+      { op: "add", text: "tall\n".repeat(20), frame: "Arena", x: 20, y: 40 },
+      { op: "add", text: "drums", frame: "Music", x: 20, y: 480 },
+      ...[1, 2, 3, 4, 5].map((i): MapEdit => ({
+        op: "add",
+        text: "more",
+        frame: "Music",
+        x: 20,
+        y: 520 + i * 90,
+      })),
+    ]).map;
+    map = edit([{ op: "add", text: "loops", frame: "Music", near: 4 }]).map;
+    const drums = map.notes.find((n) => n.id === 4)!;
+    const loops = map.notes.at(-1)!;
+    expect(loops.frame).toBe(2);
+    expect(Math.hypot(loops.x - drums.x, loops.y - drums.y)).toBeLessThan(300);
+    noOverlaps({ ...map, frames: [] });
+  });
+
   test("placement is pure: the nearest free spot, clear of notes", () => {
     const notes = [{ x: 0, y: 0, w: 196, h: 80 }];
     const spot = placeNote({ w: 196, h: 80 }, { x: 0, y: 0 }, notes, []);

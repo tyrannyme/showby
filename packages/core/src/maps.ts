@@ -143,8 +143,9 @@ export function noteSize(note: {
   if (note.file) {
     const { width, height, kind } = note.file;
     const ratio = width && height ? Math.min(1.5, Math.max(0.3, height / width)) : 0.5625;
-    const shot = Math.round(MAPS.mediaWidth * ratio);
-    return { w: MAPS.mediaWidth, h: shot + 46 + (kind === "clip" ? 26 : 0) };
+    // A tall picture is as narrow as a note of words, so it does not tower.
+    const w = ratio > 1 ? MAPS.noteWidth : MAPS.mediaWidth;
+    return { w, h: Math.round(w * ratio) + 46 + (kind === "clip" ? 26 : 0) };
   }
   // At 13 px a character is about 6.5 units wide; counting 7.2 errs toward a taller box.
   const perLine = Math.floor((MAPS.noteWidth - 22) / 7.2);
@@ -188,11 +189,16 @@ export function placeNote(
   grow?: Rect,
 ): { x: number; y: number } {
   const step = 24;
+  // Frames the frame already meets do not count against it growing, or nothing would fit.
+  const apart = grow ? frames.filter((f) => !overlaps(grow, f, 8)) : frames;
   const fits = (x: number, y: number) => {
     const r = { x, y, w: size.w, h: size.h };
     if (notes.some((n) => overlaps(r, n, MAPS.gap))) return false;
-    const box = grow ? union(grow, framed(r)) : r;
-    return !frames.some((f) => overlaps(box, f, grow ? 8 : MAPS.gap));
+    if (!grow) return !frames.some((f) => overlaps(r, f, MAPS.gap));
+    const box = union(grow, framed(r));
+    return (
+      !frames.some((f) => overlaps(framed(r), f, 8)) && !apart.some((f) => overlaps(box, f, 8))
+    );
   };
   for (let ring = 0; ring <= 120; ring++) {
     let best: { x: number; y: number; d: number } | undefined;
