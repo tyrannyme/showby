@@ -23,13 +23,13 @@ answered, no one is woken. Edit one when the person tells you to; they see what 
 
 export const MAP_USAGE = `showby map list [--json]
 showby map show <map> [--json]
-showby map add <map> "<words>" [--frame F] [--near ID] [--link ID]...
-showby map add <map> --file <picture or clip> [--frame F] [--near ID] [--link ID]...
+showby map add <map> "<words>" [--frame F] [--near ID | --below ID] [--link ID]...
+showby map add <map> --file <picture or clip> [--frame F] [--near ID | --below ID] [--link ID]...
 showby map edit <map> <id> "<words>" | edit <map> <id> --file <file> | edit <map> <frame id> "<title>"
-showby map move <map> <id> (--near ID | --frame F | --out | --at X,Y)
+showby map move <map> <id> (--near ID | --below ID | --frame F | --out | --at X,Y)
 showby map link <map> <id> <id>
 showby map unlink <map> <id> <id> | unlink <map> <link id>
-showby map frame <map> "<title>" [<id>...]
+showby map frame <map> "<title>" [<id>...] [--at X,Y]
 showby map remove <map> <id>...
 showby map restore <map> <id>...
 showby map apply <map> <file.json | ->`;
@@ -43,25 +43,27 @@ show     prints every frame with its notes, then the notes in no frame, then wha
          Read the map with show before changing it: an edit to something another agent or the
          person changed since you last read it is refused (exit 2), and you read it again.
 add      a note of words, or a picture or clip. Without --at, Showby puts it in free space,
-         never on another note: right of --near (or of the first --link in the same frame), or
-         else as close as there is room; with only --frame, right of or below the frame's notes.
-         A frame is the box around its notes: it grows and shrinks to fit them.
-         To put a note in an exact place, such as under another, use --at with the x and y show
-         prints; reading order follows the places, top to bottom, then left to right.
+         never on another note: right of --near, under --below (or right of the first --link
+         in the same frame), or as close to that as there is room; with only --frame, right of
+         or below the frame's notes. Notes keep 24 units apart. Changing a note's words changes
+         its height. A frame is the box around its notes: it grows and shrinks to fit them.
+         --at X,Y puts a note in an exact place; reading order follows the places, top to bottom,
+         then left to right.
 --link   links the new note to that note (repeatable).
 edit     replaces a note's words, a frame's title, or with --file a picture's or clip's file.
-move     next to another note (--near, joining its frame), into a frame (--frame), out of its
+move     next to another note (--near or --below, joining its frame), into a frame (--frame), out of its
          frame (--out), or to a place (--at X,Y, map units; a note keeps its frame, and a frame
          moves with its notes). After an edit, Showby warns when frames or notes overlap.
+frame    makes a frame around the notes given; with none, an empty one right of everything,
+         at the top, or at --at. Each note added to it after makes it grow.
 remove   nothing is deleted: restore brings it back. Removing a note hides its links.
 apply    several edits in one go: all are made or none. The file holds a JSON array such as
          [{"op":"frame","ref":"m","title":"Music"},
           {"op":"add","ref":"a","text":"Drums per phase","frame":"m"},
           {"op":"add","text":"Choir in phase 3","frame":"m","link":["a"]},
           {"op":"move","id":8,"frame":"Attacks"}, {"op":"remove","id":12}]
-         ops: add (text, or file: a picture's or clip's path; frame, near, link, x, y), edit (id, and
-         text, title or file),
-         move (id, near, frame or null, x, y), link (from, to), unlink (id, or from and to),
+         ops: add (text, or file: a picture's or clip's path; frame, near or below, link, x, y),
+         edit (id, and text, title or file), move (id, near or below, frame or null, x, y), link (from, to), unlink (id, or from and to),
          frame (title, notes), remove (id), restore (id). "ref" names a new item so later edits
          in the same file can use it wherever an id goes: link, near, frame and a frame's notes.
 Words are Markdown: lists, **bold**, \`code\`, links. A note holds at most 4000 characters.`;
@@ -72,6 +74,7 @@ const FLAGS = {
   file: { type: "string" },
   frame: { type: "string" },
   near: { type: "string" },
+  below: { type: "string" },
   link: { type: "string", multiple: true },
   at: { type: "string" },
   out: { type: "boolean" },
@@ -404,7 +407,7 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
   };
   switch (sub) {
     case "add": {
-      oneOf(values, sub, ["near", "at"]);
+      oneOf(values, sub, ["near", "below", "at"]);
       const [words, ...extra] = args;
       if (extra.length > 0)
         throw new Exit(
@@ -427,6 +430,7 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
         ...(file ? { file } : {}),
         ...(values.frame === undefined ? {} : { frame: refOf(values.frame, "a frame") }),
         ...(values.near === undefined ? {} : { near: refOf(values.near, "a note") }),
+        ...(values.below === undefined ? {} : { below: refOf(values.below, "a note") }),
         ...(values.link ? { link: values.link.map((l) => refOf(l, "a note")) } : {}),
         ...(values.at === undefined ? {} : at(values.at)),
       });
@@ -455,23 +459,25 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
     }
     case "move": {
       need(1, "the id of what to move");
-      oneOf(values, sub, ["near", "frame", "out", "at"]);
+      oneOf(values, sub, ["near", "below", "frame", "out", "at"]);
       const id = refOf(args[0]!, "a note");
       if (
         values.near === undefined &&
+        values.below === undefined &&
         values.frame === undefined &&
         !values.out &&
         values.at === undefined
       ) {
         throw new Exit(
           EXIT.error,
-          `Say where #${id} goes: --near ID, --frame F, --out or --at X,Y. ${usage(sub)}`,
+          `Say where #${id} goes: --near ID, --below ID, --frame F, --out or --at X,Y. ${usage(sub)}`,
         );
       }
       edits.push({
         op: "move",
         id,
         ...(values.near === undefined ? {} : { near: refOf(values.near, "a note") }),
+        ...(values.below === undefined ? {} : { below: refOf(values.below, "a note") }),
         ...(values.frame === undefined ? {} : { frame: refOf(values.frame, "a frame") }),
         ...(values.out ? { frame: null } : {}),
         ...(values.at === undefined ? {} : at(values.at)),
@@ -497,6 +503,7 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
         op: "frame",
         title: title!,
         ...(ids.length > 0 ? { notes: ids.map((i) => refOf(i, "a note")) } : {}),
+        ...(values.at === undefined ? {} : at(values.at)),
       });
       break;
     }

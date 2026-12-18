@@ -244,6 +244,10 @@ describe("maps", () => {
       expect(next.y).toBeGreaterThanOrEqual(frame.y + 36);
     }
     noOverlaps(map);
+    // Under a note: its left edge, one gap below.
+    const short = map.notes.find((n) => n.id === 3)!;
+    const under = edit([{ op: "move", id: 6, below: 3 }]).map.notes.find((n) => n.id === 6)!;
+    expect([under.x, under.y]).toEqual([short.x, short.y + short.h + 24]);
   });
 
   test("placement is pure: the nearest free spot, clear of notes", () => {

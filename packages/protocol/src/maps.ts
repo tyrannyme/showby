@@ -152,8 +152,8 @@ export const MapFileInput = z.object({
 export type MapFileInput = z.infer<typeof MapFileInput>;
 
 /**
- * One change to a map. Without `x` and `y`, the core places a note beside what it links to or
- * `near` names, or in `frame`, in free space and never on another note.
+ * One change to a map. Without `x` and `y`, the core places a note right of `near`, under
+ * `below`, beside what it links to, or in `frame`, in free space and never on another note.
  */
 export const MapEdit = z.discriminatedUnion("op", [
   z.object({
@@ -163,6 +163,7 @@ export const MapEdit = z.discriminatedUnion("op", [
     file: MapFileInput.optional(),
     frame: MapRef.optional(),
     near: MapRef.optional(),
+    below: MapRef.optional(),
     link: z.array(MapRef).max(20).optional(),
     x: Coord.optional(),
     y: Coord.optional(),
@@ -182,6 +183,7 @@ export const MapEdit = z.discriminatedUnion("op", [
     x: Coord.optional(),
     y: Coord.optional(),
     near: MapRef.optional(),
+    below: MapRef.optional(),
     frame: MapRef.nullable().optional(),
   }),
   z.object({ op: z.literal("link"), ref: Ref, from: MapRef, to: MapRef }),

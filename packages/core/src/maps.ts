@@ -661,15 +661,25 @@ export function createMaps(deps: {
       copy.delete(self);
       return frameBoxes(copy);
     }
-    /** Where to aim: right of `near`, inside the frame's top left, or under everything. */
+    /** The note an edit is to go next to: right of `near`, or under `below`. */
+    function beside(edit: { near?: MapRef; below?: MapRef }) {
+      if (edit.near !== undefined && edit.below !== undefined) {
+        throw new ShowbyError("invalid", "Give near or below, not both.");
+      }
+      const ref = edit.near ?? edit.below;
+      return ref === undefined ? undefined : { item: live(ref, ["note"]), below: !!edit.below };
+    }
+    /** Where to aim: right of or under `near`, inside the frame's top left, or under everything. */
     function aim(
-      near: Item | undefined,
+      near: { item: Item; below: boolean } | undefined,
       frame: number | undefined,
       self?: number,
     ): { x: number; y: number } {
       if (near) {
-        const d = near.data as NoteData;
-        return { x: d.x + d.w + MAPS.gap, y: d.y };
+        const d = near.item.data as NoteData;
+        return near.below
+          ? { x: d.x, y: d.y + d.h + MAPS.gap }
+          : { x: d.x + d.w + MAPS.gap, y: d.y };
       }
       if (frame !== undefined) {
         const box = frameBoxesWithout(self).get(frame)!;
@@ -723,15 +733,13 @@ export function createMaps(deps: {
           const frame = edit.frame === undefined ? undefined : live(edit.frame, ["frame"]).id;
           const linked = (edit.link ?? []).map((ref) => live(ref, ["note"]));
           // Beside the first linked note in the frame named, or in any when none is named.
-          const near =
-            edit.near === undefined
-              ? linked.find(
-                  (l) => frame === undefined || liveFrame(items, l.data as NoteData) === frame,
-                )
-              : live(edit.near, ["note"]);
+          const first = linked.find(
+            (l) => frame === undefined || liveFrame(items, l.data as NoteData) === frame,
+          );
+          const near = beside(edit) ?? (first && { item: first, below: false });
           const f = edit.file === undefined ? undefined : file(edit.file);
           const size = noteSize({ text: edit.text, file: f });
-          const where = frame ?? (near ? liveFrame(items, near.data as NoteData) : undefined);
+          const where = frame ?? (near ? liveFrame(items, near.item.data as NoteData) : undefined);
           const at = bothOrNeither(edit)
             ? { x: edit.x!, y: edit.y! }
             : spot(size, aim(near, where), where, undefined, !near);
@@ -791,14 +799,15 @@ export function createMaps(deps: {
           const item = live(edit.id, ["note", "frame"]);
           unchanged(item);
           const placed = bothOrNeither(edit);
-          if (!placed && edit.near === undefined && edit.frame === undefined) {
+          const near = beside(edit);
+          if (!placed && !near && edit.frame === undefined) {
             throw new ShowbyError(
               "invalid",
-              `Say where #${item.id} goes: a place (x and y), next to a note (near) or a frame.`,
+              `Say where #${item.id} goes: a place (x and y), next to a note (near or below) or a frame.`,
             );
           }
           if (item.kind === "frame") {
-            if (!placed || edit.near !== undefined || edit.frame !== undefined) {
+            if (!placed || near || edit.frame !== undefined) {
               throw new ShowbyError(
                 "invalid",
                 `#${item.id} is a frame: move it to a place (x and y), and its notes go with it.`,
@@ -820,13 +829,12 @@ export function createMaps(deps: {
             return item.id;
           }
           const d = item.data as NoteData;
-          const near = edit.near === undefined ? undefined : live(edit.near, ["note"]);
-          if (near?.id === item.id)
+          if (near?.item.id === item.id)
             throw new ShowbyError("invalid", `#${item.id} cannot go next to itself.`);
           let frame = liveFrame(items, d);
           if (edit.frame !== undefined)
             frame = edit.frame === null ? undefined : live(edit.frame, ["frame"]).id;
-          else if (near) frame = liveFrame(items, near.data as NoteData);
+          else if (near) frame = liveFrame(items, near.item.data as NoteData);
           const at = placed
             ? { x: edit.x!, y: edit.y! }
             : spot(
