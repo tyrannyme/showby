@@ -1,0 +1,172 @@
+// What the map page draws, worked out apart from React so the tests can hold it.
+import type { MapChange, MapFrame, MapNote, MapView } from "@showby/protocol";
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Where the map sits in its room: `x`, `y` in screen pixels, `scale` screen pixels per unit. */
+export interface Place {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+export const SCALES = [0.25, 0.33, 0.5, 0.67, 0.85, 1, 1.25, 1.5, 2];
+const MIN = SCALES[0]!;
+const MAX = SCALES.at(-1)!;
+
+export const clampScale = (scale: number) => Math.min(MAX, Math.max(MIN, scale));
+
+/** The box around every box given, or none. */
+export function around(boxes: Box[]): Box | null {
+  if (boxes.length === 0) return null;
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  const right = Math.max(...boxes.map((b) => b.x + b.w));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.h));
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+/** The whole map in the room with `pad` pixels around it, at most at full size. */
+export function fit(bounds: Box | null, room: { width: number; height: number }, pad = 28): Place {
+  if (!bounds || room.width <= 0 || room.height <= 0) return { x: pad, y: pad, scale: 1 };
+  const scale = clampScale(
+    Math.min(1, (room.width - pad * 2) / bounds.w, (room.height - pad * 2) / bounds.h),
+  );
+  return {
+    x: Math.round((room.width - bounds.w * scale) / 2 - bounds.x * scale),
+    y: Math.round((room.height - bounds.h * scale) / 2 - bounds.y * scale),
+    scale,
+  };
+}
+
+/** Zoom to `scale` keeping the map point under `at` (screen pixels) where it is. */
+export function zoomAt(place: Place, scale: number, at: { x: number; y: number }): Place {
+  const next = clampScale(scale);
+  const k = next / place.scale;
+  return { x: at.x - (at.x - place.x) * k, y: at.y - (at.y - place.y) * k, scale: next };
+}
+
+/** The next zoom step in or out. */
+export function stepScale(scale: number, by: 1 | -1): number {
+  const steps =
+    by > 0 ? SCALES.filter((s) => s > scale + 0.001) : SCALES.filter((s) => s < scale - 0.001);
+  return (by > 0 ? steps[0] : steps.at(-1)) ?? scale;
+}
+
+/** The place that brings `box` into the room, moving as little as it can. */
+export function bringInto(
+  place: Place,
+  box: Box,
+  room: { width: number; height: number },
+  pad = 48,
+): Place {
+  const left = place.x + box.x * place.scale;
+  const top = place.y + box.y * place.scale;
+  const right = left + box.w * place.scale;
+  const bottom = top + box.h * place.scale;
+  const dx =
+    left < pad
+      ? pad - left
+      : right > room.width - pad
+        ? Math.max(pad - left, room.width - pad - right)
+        : 0;
+  const dy =
+    top < pad
+      ? pad - top
+      : bottom > room.height - pad
+        ? Math.max(pad - top, room.height - pad - bottom)
+        : 0;
+  return { ...place, x: place.x + dx, y: place.y + dy };
+}
+
+/** Where a line from the centre of `r` toward `o` leaves `r`, `gap` further out. */
+export function edge(r: Box, o: { x: number; y: number }, gap = 5): { x: number; y: number } {
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  const dx = o.x - cx;
+  const dy = o.y - cy;
+  const t = Math.min(
+    dx ? (r.w / 2 + gap) / Math.abs(dx) : Infinity,
+    dy ? (r.h / 2 + gap) / Math.abs(dy) : Infinity,
+  );
+  return Number.isFinite(t) ? { x: cx + dx * t, y: cy + dy * t } : { x: cx, y: cy };
+}
+
+/** A line between two boxes, from edge to edge, never through either. */
+export function between(a: Box, b: Box) {
+  const ca = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+  const cb = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  const from = edge(a, cb);
+  const to = edge(b, ca);
+  return { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
+}
+
+const reading = (a: Box, b: Box) => (Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y);
+
+/** Notes as one reads the map: frame by frame, then the notes in none; Tab follows this. */
+export function readingOrder(map: Pick<MapView, "notes" | "frames">): MapNote[] {
+  const live = map.notes.filter((n) => !n.removed);
+  const frames = map.frames.filter((f) => !f.removed).toSorted(reading);
+  return [
+    ...frames.flatMap((f) => live.filter((n) => n.frame === f.id).toSorted(reading)),
+    ...live.filter((n) => !frames.some((f) => f.id === n.frame)).toSorted(reading),
+  ];
+}
+
+/** The person is "you"; an agent is its project and lane. */
+export const byWord = (by: string) => (by === "person" ? "you" : by);
+
+/** What a change's line says under its words: who, what kind, where, what it links to. */
+export function changeMeta(change: MapChange, map: MapView): string[] {
+  const note = map.notes.find((n) => n.id === change.item);
+  const frame = map.frames.find((f) => f.id === change.item);
+  const title = (id: number | undefined) =>
+    id === undefined ? "no frame" : (map.frames.find((f) => f.id === id)?.title ?? "no frame");
+  const parts = [byWord(change.by)];
+  if (frame) return [...parts, "frame"];
+  if (!note) return parts;
+  if (note.file) parts.push(note.file.kind);
+  if (change.what === "moved" && change.from)
+    parts.push(`${title(change.from.frame)} → ${title(note.frame)}`);
+  else if (change.what === "removed") parts.push(`was in ${title(note.frame)}`);
+  else if (note.frame !== undefined) parts.push(`in ${title(note.frame)}`);
+  const linked = linkedTo(note.id, map);
+  if (change.what !== "removed" && linked.length > 0)
+    parts.push(`linked to ${linked.map((id) => `#${id}`).join(", ")}`);
+  return parts;
+}
+
+/** The notes a note links to, live ones only. */
+export function linkedTo(id: number, map: Pick<MapView, "notes" | "links">): number[] {
+  const live = new Set(map.notes.filter((n) => !n.removed).map((n) => n.id));
+  return map.links
+    .filter((l) => !l.removed && (l.from === id || l.to === id))
+    .map((l) => (l.from === id ? l.to : l.from))
+    .filter((other) => live.has(other));
+}
+
+/** What an item is called in a line: its words' first line, its file, or a frame's title. */
+export function itemName(item: MapNote | MapFrame | undefined): string {
+  if (!item) return "";
+  if (item.kind === "frame") return item.title;
+  return item.file?.name ?? (item.text ?? "").split("\n")[0]!.replace(/^#+\s*/, "");
+}
+
+/** The frame whose box holds a point, other than `except`, the innermost (smallest) first. */
+export function frameAt(
+  frames: (Box & { id: number })[],
+  at: { x: number; y: number },
+  except?: number,
+) {
+  return frames
+    .filter(
+      (f) =>
+        f.id !== except && at.x >= f.x && at.x <= f.x + f.w && at.y >= f.y && at.y <= f.y + f.h,
+    )
+    .toSorted((a, b) => a.w * a.h - b.w * b.h)[0];
+}

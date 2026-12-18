@@ -282,7 +282,11 @@ export interface SheetRow {
   /** The answer keys are drawn in the accent, as beside the answers. */
   answer?: boolean;
   /** Each press, and the action the page's map gives it: the sheet is checked against these. */
-  presses: { press: KeyPress; inText?: boolean; action: KeyAction["type"] | ViewAction["type"] }[];
+  presses: {
+    press: KeyPress;
+    inText?: boolean;
+    action: KeyAction["type"] | ViewAction["type"] | MapAction["type"];
+  }[];
   /** Taken by the full-size view (viewActionFor) rather than the page's map. */
   view?: boolean;
 }
@@ -442,4 +446,187 @@ export function keySheet(context: SheetContext): SheetGroup[] {
     ],
   });
   return groups;
+}
+
+/** What a key does on a map. The arrows move the selected note, or the map when none is. */
+export type MapAction =
+  | { type: "add" }
+  | { type: "edit" }
+  | { type: "open" }
+  | { type: "play" }
+  | { type: "link" }
+  | { type: "toFrame" }
+  | { type: "frameAround" }
+  | { type: "remove" }
+  | { type: "restore" }
+  | { type: "undo" }
+  | { type: "nextChange" }
+  | { type: "seenAll" }
+  | { type: "tab"; by: 1 | -1 }
+  | { type: "selectNone" }
+  | { type: "nudge"; dx: number; dy: number }
+  | { type: "zoom"; by: 1 | -1 }
+  | { type: "fit" }
+  | { type: "openMap" }
+  | { type: "download" }
+  | { type: "replace" }
+  | { type: "menu" }
+  | { type: "keys" };
+
+export const MAP_KEYS = {
+  add: "a",
+  edit: "e",
+  open: "↵",
+  play: "Space",
+  link: "l",
+  toFrame: "f",
+  frameAround: ["⇧", "f"],
+  paste: ["Ctrl", "v"],
+  remove: "⌫",
+  restore: "u",
+  undo: "z",
+  nextChange: "n",
+  seenAll: ["⇧", "n"],
+  tab: "Tab",
+  selectNone: "Esc",
+  zoomOut: "[",
+  zoomIn: "]",
+  fit: "0",
+  openMap: "o",
+  download: "d",
+  replace: "r",
+} as const;
+
+/** One step of the arrows, in map units; with Shift, five. */
+export const NUDGE = 24;
+
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+const MAP_LETTERS: Record<string, MapAction["type"]> = {
+  a: "add",
+  e: "edit",
+  l: "link",
+  f: "toFrame",
+  u: "restore",
+  z: "undo",
+  n: "nextChange",
+  o: "openMap",
+  d: "download",
+  r: "replace",
+};
+
+export function mapActionFor(pressed: KeyPress, inText: boolean): MapAction | null {
+  if (pressed.ctrlKey || pressed.metaKey || pressed.altKey || inText) return null;
+  const arrow = ARROWS[pressed.key];
+  if (arrow) {
+    const by = pressed.shiftKey ? NUDGE * 5 : NUDGE;
+    return { type: "nudge", dx: arrow[0] * by, dy: arrow[1] * by };
+  }
+  switch (pressed.key) {
+    case "Enter":
+      return { type: "open" };
+    case " ":
+      return { type: "play" };
+    case "Backspace":
+    case "Delete":
+      return { type: "remove" };
+    case "Tab":
+      return { type: "tab", by: pressed.shiftKey ? -1 : 1 };
+    case "Escape":
+      return { type: "selectNone" };
+    case "[":
+      return { type: "zoom", by: -1 };
+    case "]":
+      return { type: "zoom", by: 1 };
+    case "0":
+      return { type: "fit" };
+    case "-":
+      return { type: "menu" };
+    case "?":
+      return { type: "keys" };
+  }
+  const letter =
+    pressed.code?.match(/^Key([A-Z])$/)?.[1]?.toLowerCase() ?? pressed.key.toLowerCase();
+  if (pressed.shiftKey && letter === "f") return { type: "frameAround" };
+  if (pressed.shiftKey && letter === "n") return { type: "seenAll" };
+  if (pressed.shiftKey) return null;
+  const type = MAP_LETTERS[letter];
+  return type ? ({ type } as MapAction) : null;
+}
+
+const k = (key: string, extra: Partial<KeyPress> = {}) => ({ key, ...extra });
+const one = (caps: string[], what: string, presses: [KeyPress, MapAction["type"]][]) =>
+  row(
+    caps,
+    what,
+    presses.map(([p, action]) => ({ press: p, action })),
+  );
+
+/** The map's keys sheet, checked against mapActionFor by the tests. */
+export function mapSheet(): SheetGroup[] {
+  return [
+    {
+      title: "Map",
+      rows: [
+        one([MAP_KEYS.add], "add a note", [[k("a"), "add"]]),
+        one([...MAP_KEYS.paste], "paste a picture or clip", []),
+        one([...MAP_KEYS.frameAround], "frame the selected", [
+          [k("F", { shiftKey: true }), "frameAround"],
+        ]),
+        one([MAP_KEYS.undo], "undo your last change", [[k("z"), "undo"]]),
+        one([MAP_KEYS.openMap], "open a map", [[k("o"), "openMap"]]),
+      ],
+    },
+    {
+      title: "Selected",
+      rows: [
+        one([MAP_KEYS.edit], "edit the words or name", [[k("e"), "edit"]]),
+        one([MAP_KEYS.open], "open full size, or edit", [[k("Enter"), "open"]]),
+        one([MAP_KEYS.play], "play, pause a clip", [[k(" "), "play"]]),
+        one([MAP_KEYS.link], "link to a note", [[k("l"), "link"]]),
+        one([MAP_KEYS.toFrame], "move to a frame", [[k("f"), "toFrame"]]),
+        one(["←↑↓→"], "move it, with ⇧ further", [
+          [k("ArrowLeft"), "nudge"],
+          [k("ArrowDown", { shiftKey: true }), "nudge"],
+        ]),
+        one([MAP_KEYS.remove], "remove", [
+          [k("Backspace"), "remove"],
+          [k("Delete"), "remove"],
+        ]),
+        one([MAP_KEYS.restore], "bring back", [[k("u"), "restore"]]),
+        one([MAP_KEYS.replace], "replace the file", [[k("r"), "replace"]]),
+        one([MAP_KEYS.download], "download", [[k("d"), "download"]]),
+      ],
+    },
+    {
+      title: "Changes",
+      rows: [
+        one([MAP_KEYS.nextChange], "next change", [[k("n"), "nextChange"]]),
+        one([...MAP_KEYS.seenAll], "mark all as seen", [[k("N", { shiftKey: true }), "seenAll"]]),
+      ],
+    },
+    {
+      title: "Move around",
+      rows: [
+        one([MAP_KEYS.tab], "next note, ⇧ previous", [
+          [k("Tab"), "tab"],
+          [k("Tab", { shiftKey: true }), "tab"],
+        ]),
+        one([MAP_KEYS.selectNone], "select none", [[k("Escape"), "selectNone"]]),
+        one(["←↑↓→"], "pan, when none is selected", [[k("ArrowUp"), "nudge"]]),
+        one([MAP_KEYS.zoomOut, MAP_KEYS.zoomIn], "zoom out, in", [
+          [k("["), "zoom"],
+          [k("]"), "zoom"],
+        ]),
+        one([MAP_KEYS.fit], "fit the map", [[k("0"), "fit"]]),
+        one([KEYS.menu], "menu: places, projects", [[k("-"), "menu"]]),
+        one([KEYS.keys], "this sheet", [[k("?", { shiftKey: true }), "keys"]]),
+      ],
+    },
+  ];
 }

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { knownShapes } from "@/lib/ahead";
 import { useDelayed } from "@/lib/use-motion";
 import { PluginViewer } from "@/plugins";
-import { client } from "@/lib/client";
+import { client, fileUrl } from "@/lib/client";
 import { playhead } from "@/lib/format";
 import { KEYS } from "@/lib/keys";
 import type { Transport } from "@/lib/playback";
@@ -148,7 +148,7 @@ export function FileView({
   pageWidth?: number;
 }) {
   const file = ask.files[index]!;
-  const url = client.fileUrl(ask.id, index);
+  const url = fileUrl(ask, index);
   // This view's own key in the transport's set of stalled members.
   const self = useRef({});
   useEffect(() => () => transport.stall(self.current, false), [transport]);

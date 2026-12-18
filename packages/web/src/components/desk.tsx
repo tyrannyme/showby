@@ -4,7 +4,14 @@ import { AskId } from "./ask-id";
 import { Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { playhead, relative } from "@/lib/format";
-import { actionFor, choiceKey, keySheet, KEYS, type SheetContext } from "@/lib/keys";
+import {
+  actionFor,
+  choiceKey,
+  keySheet,
+  KEYS,
+  type SheetContext,
+  type SheetGroup,
+} from "@/lib/keys";
 import { deskColumn, paneGrid } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
 import { lanePath } from "@/lib/projects";
@@ -150,9 +157,12 @@ export function DeskRow({
 export function KeysFoot({
   context,
   instead,
+  groups,
 }: {
   context: SheetContext;
   instead?: React.ReactNode;
+  /** A page with its own keys gives its own sheet. */
+  groups?: SheetGroup[];
 }) {
   const open = useDeckField("keys");
   // Opened or closed with "?" or Esc: at once. With a click: out of its corner.
@@ -221,7 +231,7 @@ export function KeysFoot({
             <span className="ml-auto text-xs text-dim">Esc or ? to close</span>
           </div>
           <div className="grid grid-cols-2 gap-x-6 gap-y-3.5">
-            {keySheet(context).map((group) => (
+            {(groups ?? keySheet(context)).map((group) => (
               <section key={group.title}>
                 <h2 className="mb-1.5 text-[11px] tracking-[0.07em] text-dim uppercase">
                   {group.title}

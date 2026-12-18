@@ -13,6 +13,7 @@ import {
   Film,
   ListVideo,
   Maximize2,
+  Map as MapIcon,
   Megaphone,
   Menu,
   Monitor,
@@ -31,7 +32,15 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { client } from "@/lib/client";
-import { can, changeProjects, describe, keys, queryClient, useProjects } from "@/lib/data";
+import {
+  can,
+  changeProjects,
+  describe,
+  keys,
+  queryClient,
+  useMapList,
+  useProjects,
+} from "@/lib/data";
 import { clearDrafts } from "@/lib/drafts";
 import { clock, playhead, relative, rough } from "@/lib/format";
 import { actionFor } from "@/lib/keys";
@@ -851,6 +860,7 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
     queryFn: async () => (await client.held()).asks,
     enabled: review && !answer,
   });
+  const maps = useMapList(answer || review || watch);
   // An answer given here counts at once, as on the queue page, not when the server has it.
   const given = useGiven();
   const view = queue.data && withoutGone(queue.data, given);
@@ -869,6 +879,10 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
   if (review) add("/review", <Eye />, "Second look", view?.held ?? held.data?.length);
   if (watch) add("/fyi", <Megaphone />, "FYI", view?.fyi);
   if (watch) add("/record", <RotateCcwClock />, "Record");
+  if (answer || review || watch) {
+    const unseen = maps.data?.reduce((sum, m) => sum + m.unseen, 0);
+    add("/maps", <MapIcon />, "Maps", unseen);
+  }
   for (const page of pages) add(`/p/${page.id}`, <FileText />, page.name);
   if (watch || answer || review) add("/settings", <Settings />, "Settings");
   return { places, view, answer, review, watch };

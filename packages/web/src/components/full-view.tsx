@@ -38,7 +38,7 @@ import {
   type Size,
   type Transform,
 } from "@/lib/zoom";
-import { client } from "@/lib/client";
+import { fileUrl } from "@/lib/client";
 import { Key } from "./key";
 import type { StageState } from "./stage";
 import { FileTabs, FileView, fileTitle, TransportBar } from "./take";
@@ -281,7 +281,7 @@ function Room({
   const room = useSize(box);
   // The stage's picture is already loaded: its size is known before this one loads.
   const [sizes, setSizes] = useState<Record<number, Size>>(() => {
-    const origin = stagePicture(client.fileUrl(ask.id, index));
+    const origin = stagePicture(fileUrl(ask, index));
     return origin?.naturalWidth
       ? { [index]: { width: origin.naturalWidth, height: origin.naturalHeight } }
       : {};
@@ -308,7 +308,7 @@ function Room({
   // Opening: from the picture's place on the stage, or the surround fading in around a clip.
   useLayoutEffect(() => {
     if (started.current) return;
-    const url = client.fileUrl(ask.id, index);
+    const url = fileUrl(ask, index);
     const origin = picture ? stagePicture(url) : null;
     const from = origin ? stageRect(origin) : null;
     const mode = viewMotion({ by: openedBy, reduced: reducedMotion(), picture, origin: !!from });
@@ -357,7 +357,7 @@ function Room({
     const capture = () => {
       const by = lastInput();
       const reduced = reducedMotion();
-      const url = client.fileUrl(ask.id, index);
+      const url = fileUrl(ask, index);
       const origin = picture ? stagePicture(url) : null;
       const target = origin ? stageRect(origin) : null;
       const zoomed = !!t && !!image && !isFit(t.scale, room, image);
@@ -567,7 +567,7 @@ function ZoomPicture({
   const { view, setView: onView, closeFull: onClose, transport } = stage;
   const file = stage.ask.files[index]!;
   const clip = file.kind === "clip";
-  const url = client.fileUrl(stage.ask.id, index);
+  const url = fileUrl(stage.ask, index);
   // The take's viewer has usually fetched the clip whole already; this view plays the same bytes.
   const whole = useWholeClip(url, file);
   const own = useRef<HTMLElement>(null);

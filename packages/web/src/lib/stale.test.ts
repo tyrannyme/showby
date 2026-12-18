@@ -17,6 +17,12 @@ describe("refreshing after an event", () => {
     const quiet = refreshFor({ type: "theme.changed" }, true);
     expect(quiet.map((step) => step.key)).not.toContainEqual(keys.badge);
   });
+
+  test("an agent's change to a map refreshes the maps, and no ask", () => {
+    for (const type of ["map.changed", "map.seen"] as const) {
+      expect(refreshFor({ type }, false).map((step) => step.key)).toEqual([keys.maps]);
+    }
+  });
 });
 
 test("one batch refreshes each list and detail once and still defers hidden views", () => {

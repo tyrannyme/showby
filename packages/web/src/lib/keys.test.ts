@@ -5,7 +5,11 @@ import {
   choiceKey,
   choiceName,
   keySheet,
+  mapActionFor,
+  mapSheet,
+  NUDGE,
   ownsKey,
+  type MapAction,
   viewActionFor,
   type KeyAction,
   type KeyContext,
@@ -155,7 +159,10 @@ describe("the keys sheet", () => {
             const got = row.view
               ? viewActionFor(press, { files: context.files, clocked: false, text: true })
               : actionFor(press, { ...context, inText: !!inText });
-            expect(got?.type, `${group.title}: ${row.what} (${press.key})`).toBe(action);
+            expect(
+              got?.type as string | undefined,
+              `${group.title}: ${row.what} (${press.key})`,
+            ).toBe(action as string);
           }
           // What it shows is what is pressed: each key cap names a press.
           expect(row.keys.length).toBeGreaterThan(0);
@@ -245,5 +252,36 @@ describe("a control reached with Tab", () => {
     expect(ownsKey("ArrowLeft", { tag: "BUTTON", role: "tab" })).toBe(true);
     expect(ownsKey("ArrowDown", { tag: "SELECT" })).toBe(true);
     expect(ownsKey("ArrowLeft", { tag: "DIV" })).toBe(false);
+  });
+});
+
+describe("the map's keys", () => {
+  test("every key in the map's sheet does what the sheet says, and no two rows share a press", () => {
+    const seen = new Set<string>();
+    for (const group of mapSheet()) {
+      for (const row of group.rows) {
+        for (const { press, action } of row.presses) {
+          expect(mapActionFor(press, false)?.type).toBe(action as MapAction["type"]);
+          const id = `${press.key}${press.shiftKey ? "+shift" : ""}`;
+          if (action !== "nudge") expect(seen.has(id)).toBe(false);
+          seen.add(id);
+        }
+      }
+    }
+  });
+
+  test("typing, Ctrl and Alt leave the map's keys alone; Shift makes f frame and n mark all seen", () => {
+    expect(mapActionFor({ key: "a" }, true)).toBeNull();
+    expect(mapActionFor({ key: "v", ctrlKey: true }, false)).toBeNull();
+    expect(mapActionFor({ key: "a", altKey: true }, false)).toBeNull();
+    expect(mapActionFor({ key: "F", shiftKey: true, code: "KeyF" }, false)?.type).toBe(
+      "frameAround",
+    );
+    expect(mapActionFor({ key: "A", shiftKey: true, code: "KeyA" }, false)).toBeNull();
+    expect(mapActionFor({ key: "ArrowRight", shiftKey: true }, false)).toEqual({
+      type: "nudge",
+      dx: NUDGE * 5,
+      dy: 0,
+    });
   });
 });

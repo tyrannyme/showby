@@ -71,6 +71,19 @@ const watched = async (input: RequestInfo | URL, init?: RequestInit) => {
 
 export const client: ShowbyClient = createClient({ baseUrl: "", fetch: watched as typeof fetch });
 
+// A map's picture or clip is shown as a one-file ask, served from the map's own address.
+const fileUrls = new WeakMap<object, (index: number) => string>();
+
+/** Where an ask's file is served: its own address, or the one `servedFrom` gave it. */
+export function fileUrl(ask: { id: number }, index: number): string {
+  return fileUrls.get(ask)?.(index) ?? client.fileUrl(ask.id, index);
+}
+
+export function servedFrom<T extends object>(ask: T, url: (index: number) => string): T {
+  fileUrls.set(ask, url);
+  return ask;
+}
+
 const listeners = new Set<(event: ShowbyEvent) => void>();
 let feed: { catchUp: (hint?: number) => Promise<void>; refresh: () => void } | undefined;
 let socket: WebSocket | undefined;

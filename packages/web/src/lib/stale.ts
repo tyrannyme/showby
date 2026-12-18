@@ -22,6 +22,9 @@ export const keys = {
   lastAnswers: ["asks", "last"] as const,
   /** The counts the tab and app icon show: small, so a hidden tab fetches only these. */
   badge: ["badge"] as const,
+  /** Every map: the list, and each map under it. */
+  maps: ["maps"] as const,
+  map: (project: string, name: string) => ["maps", project, name] as const,
   /** The notification log, read only while it is open. */
   pushLog: ["push", "log"] as const,
 };
@@ -34,6 +37,7 @@ export function staleFor(event: Pick<ShowbyEvent, "type" | "askId">): (readonly 
   if (event.type === "plugin.changed") return [keys.plugins];
   if (event.type === "device.paired") return [keys.sessions];
   if (event.type === "empty.changed") return [keys.emptyPage];
+  if (event.type === "map.changed" || event.type === "map.seen") return [keys.maps];
   // Pause and focus decide the window, and every place an ask stands.
   if (
     event.type === "project.paused" ||

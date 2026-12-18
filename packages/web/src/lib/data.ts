@@ -367,3 +367,12 @@ export function describe(error: unknown): { message: string; hint?: string } {
   if (error instanceof Error) return { message: error.message };
   return { message: String(error) };
 }
+
+/** The maps the token may read, newest change first; the menu counts their unseen changes. */
+export function useMapList(enabled = true) {
+  return useQuery({
+    queryKey: keys.maps,
+    queryFn: async () => (await client.listMaps()).maps,
+    enabled,
+  });
+}
