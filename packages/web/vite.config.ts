@@ -88,7 +88,8 @@ const SHARED_CARD = {
 /**
  * Writes /shared.html, the page with the card's title and tags, for a shared link. Both hosts
  * serve it at /shared (Cloudflare's assets find a page's .html; the local host looks for one), so
- * every other page keeps index.html's plain title.
+ * every other page keeps index.html's plain title. Some chat apps take a card's picture only by
+ * its full address, so a build with SHOWBY_ORIGIN set names it there; without, by its path.
  */
 function sharedPage(): Plugin {
   let outDir = "";
@@ -100,6 +101,7 @@ function sharedPage(): Plugin {
     },
     writeBundle() {
       const { title, description } = SHARED_CARD;
+      const image = `${(process.env.SHOWBY_ORIGIN ?? "").replace(/\/+$/, "")}/icons/icon-512.png`;
       const tags = [
         `<title>${title}</title>`,
         `<meta name="description" content="${description}" />`,
@@ -107,14 +109,14 @@ function sharedPage(): Plugin {
         `<meta property="og:site_name" content="Showby" />`,
         `<meta property="og:title" content="${title}" />`,
         `<meta property="og:description" content="${description}" />`,
-        `<meta property="og:image" content="/icons/icon-512.png" />`,
+        `<meta property="og:image" content="${image}" />`,
         `<meta property="og:image:width" content="512" />`,
         `<meta property="og:image:height" content="512" />`,
         `<meta property="og:image:alt" content="Showby" />`,
         `<meta name="twitter:card" content="summary" />`,
         `<meta name="twitter:title" content="${title}" />`,
         `<meta name="twitter:description" content="${description}" />`,
-        `<meta name="twitter:image" content="/icons/icon-512.png" />`,
+        `<meta name="twitter:image" content="${image}" />`,
       ].join("\n    ");
       const index = readFileSync(join(outDir, "index.html"), "utf8");
       if (!index.includes("<title>Showby</title>"))
