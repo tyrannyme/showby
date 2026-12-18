@@ -1178,16 +1178,20 @@ function Num({ n, out }: { n: number; out?: boolean }) {
 function Pair({
   keys: caps,
   onClick,
+  next,
   children,
 }: {
   keys: string[];
   onClick?: () => void;
+  next?: boolean;
   children: React.ReactNode;
 }) {
   const body = (
     <>
       {caps.map((k) => (
-        <Key key={k}>{k}</Key>
+        <Key key={k} next={next}>
+          {k}
+        </Key>
       ))}
       {children}
     </>
@@ -1648,7 +1652,7 @@ function Column({
             })}
           </div>
           <div className="flex gap-[18px] px-5 pt-2.5 text-xs text-dim">
-            <Pair keys={[MAP_KEYS.nextChange]} onClick={() => act({ type: "nextChange" })}>
+            <Pair keys={[MAP_KEYS.nextChange]} next onClick={() => act({ type: "nextChange" })}>
               <span>Next change</span>
             </Pair>
             <Pair keys={[...MAP_KEYS.seenAll]} onClick={() => act({ type: "seenAll" })}>
