@@ -65,10 +65,21 @@ const options = (values: readonly string[]) =>
     </option>
   ));
 
-function historyWords(ask: Ask, type: string, told: string, asked: string): string {
-  return type === "ask.created"
-    ? `${ask.kind === "fyi" ? told : asked} by ${lanePath(ask)}`
-    : type.replace(/^ask\./, "");
+function historyWords(
+  ask: Ask,
+  { type, data }: { type: string; data?: unknown },
+  told: string,
+  asked: string,
+): string {
+  if (type === "ask.created") return `${ask.kind === "fyi" ? told : asked} by ${lanePath(ask)}`;
+  // Sharing names the friend, so the record says whose view came when.
+  const label = (data as { label?: unknown } | undefined)?.label;
+  if (typeof label === "string") {
+    if (type === "ask.shared") return `shared with ${label}`;
+    if (type === "ask.unshared") return `${label}'s link revoked`;
+    if (type === "ask.opinion") return `${label}'s view`;
+  }
+  return type.replace(/^ask\./, "");
 }
 
 function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): string {
@@ -480,7 +491,7 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
                   <li key={entry.seq} className="flex gap-3">
                     <span className="w-20 shrink-0">{relative(entry.at)}</span>
                     <span className="text-foreground">
-                      {historyWords(ask, entry.type, "told", "asked")}
+                      {historyWords(ask, entry, "told", "asked")}
                     </span>
                   </li>
                 ))}
@@ -674,7 +685,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                 {deck ? timeOf(entry.at) : relative(entry.at)}
               </span>
               <span>
-                {historyWords(ask, entry.type, deck ? "Told" : "told", deck ? "Asked" : "asked")}
+                {historyWords(ask, entry, deck ? "Told" : "told", deck ? "Asked" : "asked")}
               </span>
             </li>
           ))}

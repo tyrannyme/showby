@@ -124,6 +124,8 @@ function SharedAsk({
   const transport = useMemo(() => new Transport(), []);
   useEffect(() => () => transport.dispose(), [transport]);
   const [focus, setFocus] = useState(0);
+  // A picture or clip fits its own shape once known, so a wide one leaves no bars on a phone.
+  const [shapes, setShapes] = useState<Record<number, number>>({});
   const clocked = ask.files.some((file) => file.kind === "clip" || file.kind === "sound");
   const until = new Date(shared.expiresAt).toLocaleDateString([], {
     weekday: "long",
@@ -146,7 +148,11 @@ function SharedAsk({
             onPointerDown={() => setFocus(index)}
           >
             <div
-              className={cn("relative w-full overflow-hidden bg-stage", FRAME[file.kind] ?? "h-44")}
+              className={cn(
+                "relative w-full overflow-hidden bg-stage",
+                shapes[index] ? "max-h-[min(62vh,560px)]" : (FRAME[file.kind] ?? "h-44"),
+              )}
+              style={shapes[index] ? { aspectRatio: shapes[index] } : undefined}
             >
               <BuiltinViewer
                 ask={ask}
@@ -155,6 +161,14 @@ function SharedAsk({
                 playback={transport}
                 focused={focus === index}
                 visible
+                onShape={(width, height) =>
+                  width > 0 &&
+                  height > 0 &&
+                  (file.kind === "picture" || file.kind === "clip") &&
+                  setShapes((known) =>
+                    known[index] === width / height ? known : { ...known, [index]: width / height },
+                  )
+                }
               />
             </div>
             {ask.files.length > 1 && (

@@ -1,5 +1,5 @@
 // What the queue page does when the ask in front changes, and what it says about it.
-import type { Ask } from "@showby/protocol";
+import { type Ask, waitsOn } from "@showby/protocol";
 import type { KeyAction } from "./keys.ts";
 
 /** Long enough for keys already on their way to land on nothing. */
@@ -62,12 +62,17 @@ export function answers(action: KeyAction): boolean {
 }
 
 /** What happened to an ask that left the front without the person; null when its new version says it. */
-export function goneWords(ask: Pick<Ask, "id" | "state" | "place">): string | null {
+export function goneWords(
+  ask: Pick<Ask, "id" | "state" | "place" | "snoozedUntil" | "shares">,
+): string | null {
   const id = `#${ask.id}`;
   if (ask.state === "superseded") return null;
   if (ask.state === "withdrawn") return `${id} was withdrawn.`;
   if (ask.state === "answered") return `${id} was answered elsewhere.`;
   if (ask.state !== "open") return `${id} left the queue.`;
+  const friends = waitsOn(ask);
+  if (ask.place === "snoozed" && friends.length > 0)
+    return `${id} waits on ${friends.join(", ")}, and comes back with the first view.`;
   if (ask.place === "snoozed") return `${id} was put back elsewhere.`;
   if (ask.place === "paused") return `${id} is held back by a pause or a focus.`;
   if (ask.place === "queued") return `${id} went back to the queue.`;
