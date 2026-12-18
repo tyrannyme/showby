@@ -441,8 +441,9 @@ function Card({
         if (behind || event.button !== 0) return;
         // The full-size view is a portal: its presses reach here through React, not the card.
         if (!event.currentTarget.contains(event.target as Node)) return;
-        // A click on the clip's or sound's own controls is not a drag.
-        if ((event.target as HTMLElement).closest("audio")) return;
+        // A click on the clip's or sound's own controls, or on a button such as the ask's number,
+        // is not a drag: capturing the pointer would take the click away from it.
+        if ((event.target as HTMLElement).closest("audio, button, a")) return;
         onMedia.current = !!(event.target as HTMLElement).closest("[data-quick-media]");
         start.current = { x: event.clientX, y: event.clientY };
         drag.current = { x: event.clientX, y: event.clientY, t: event.timeStamp, vx: 0, vy: 0 };
