@@ -998,6 +998,15 @@ export function MenuSheet({
               <span className="h-1 w-9 rounded-full bg-dim/60" />
             </div>
           )}
+          {updated && !desk && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mx-5 mb-3 min-h-11 rounded-lg bg-key text-[15px] font-medium text-key-foreground shadow-[0_2px_6px_rgb(0_0_0/0.3)] active:brightness-90"
+            >
+              A new version is ready: reload
+            </button>
+          )}
           {desk && (
             <div className="flex flex-col empty:hidden">
               <PasskeyOffer deck />
@@ -1101,26 +1110,19 @@ export function MenuSheet({
               </Collapsible.Panel>
             </Collapsible.Root>
           )}
-          {updated && !desk && (
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mx-5 mt-2 min-h-11 rounded-lg bg-key text-[15px] font-medium text-key-foreground shadow-[0_2px_6px_rgb(0_0_0/0.3)] active:brightness-90"
-            >
-              A new version is ready: reload
-            </button>
-          )}
-          <div className="mt-1.5 flex items-center justify-between gap-3 border-t border-line px-5 pt-3 text-[13px] text-dim">
-            <span>
+          {/* On a phone the menu opens from the bottom right, so a second tap lands here: on
+              plain words, never on Sign out, which sits at the other end. */}
+          <div className="mt-1.5 flex min-h-11 items-center gap-3 border-t border-line px-5 pt-3 text-[13px] text-dim">
+            {!me.open && (
+              <button type="button" className="min-h-11 shrink-0 text-foreground" onClick={signOut}>
+                Sign out
+              </button>
+            )}
+            <span className="ml-auto min-w-0 truncate text-right">
               {me.open
                 ? "On this machine, no sign-in needed"
                 : `Signed in as ${me.session?.label ?? "this device"}`}
             </span>
-            {!me.open && (
-              <button type="button" className="min-h-11 text-foreground" onClick={signOut}>
-                Sign out
-              </button>
-            )}
           </div>
         </SheetContent>
       </Sheet>
