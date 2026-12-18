@@ -190,6 +190,20 @@ The person may show one ask to a friend and hear what they think, while still an
 - `showby notify` lists, after the devices, the devices in use right now (`listPushDevices` returns them as `looking`, from the host).
 - For testing on one machine, a host given `SHOWBY_PUSH_TEST_TARGET` (an `http://127.0.0.1:<port>` address) sends every push there instead of to the device's push service. Only the hosts read it; no operation can set it. Likewise `SHOWBY_TEST_BEAT_SECONDS` and `SHOWBY_TEST_IDLE_SECONDS` shorten the host's presence limits, and a page built with `VITE_SHOWBY_BEAT_MS` and `VITE_SHOWBY_IDLE_MS` shortens its own.
 
+### Maps
+
+- A map is a canvas a project keeps: notes of Markdown words, pictures and clips, links between any two notes, and frames that group notes under a title. A project has any number of maps, each named once within it and printed `<project>/<map>`. The first edit that names a map makes it; there is no setting up.
+- A map is never an ask. It is not in the queue, has no price, writes no letter, wakes no one and sends no notification.
+- Four operations: `listMaps` and `getMap` take `answer`, `review`, `watch` or `ask`; `editMap` takes `ask` or `answer`; `seeMap` takes `answer`. A token with only `ask` reads and edits the maps of projects its project pattern matches, and edits only as a lane its lane pattern matches; any other map looks as if it did not exist.
+- `editMap` makes a list of edits (add, edit, move, link, unlink, frame, remove, restore, at most 200) in one transaction: all or none. A `ref` names a new item for later edits in the same list.
+- Notes, frames and links of a map share one count of ids, which only grows. Nothing is deleted: removing marks an item removed and restoring brings it back. Every change appends a row to the map's history and a `map.changed` event to the feed.
+- Each item records who added it and who changed it last, and when: `person`, or `<project>/<lane>` for an agent, which sends its lane.
+- An edit names the map's revision it read (`rev`). An edit to something someone else changed after that is refused with `conflict` and a message to read the map again; adding never conflicts.
+- Without a place, the core puts a note in free space, never on another note: right of `near`, under `below`, beside the first note it links to in the same frame, or, given only a frame, right of or below that frame's notes. A frame is the box around its notes, so it grows and shrinks with them. The person's drags are stored as given.
+- A picture or clip is uploaded as a take's file is, checked by its sniffed type, with a poster for a clip, and served from `/api/maps/<map>/<note>` (and `/poster`) under the same protections as a take's file, to whoever may read the map.
+- "Since you looked" is one marker per map for the person, not per device: `seeMap` moves it forward, never back. Changes by agents after it are marked on the map (new, moved, edited, removed) until the person has seen them; the person's own changes are never marked. A moved note shows where it was; a removed one stays a ghost until seen.
+- Limits refuse: 100 maps per project, 2000 items per map (removed ones count), 200 edits per call, 4000 characters of words per note, 80 per title, 60 per map name.
+
 ### Plugins and themes
 
 - A plugin is a manifest (`showby.json`) plus files, uploaded into the record like any other bytes and served from `/plugins/<id>/`. This is the same on both hosts, because no host loads plugin code into the server.
@@ -254,6 +268,9 @@ showby theme check <file> | add <file> | use <id> | preview <id|file> | list | s
 showby backdrop set <file> [--scheme dark|light|both] [--fit cover|contain] [--anchor A]
                 [--pixels crisp|smooth|auto] [--scrim 0..1] | show | clear [--scheme S]
                                                 the empty queue's picture; it only appears when nothing waits
+showby map list | show <map> | add <map> "<words>" | add <map> --file F | edit | move | link
+           | unlink | frame | remove | restore | apply <map> <file.json | ->
+                                                read and change a map; showby map --help says how
 showby open                                     open the page in a browser
 ```
 
@@ -277,6 +294,7 @@ showby open                                     open the page in a browser
 - The lane comes from `--lane`, then `SHOWBY_LANE`, then the branch inside a git checkout, then `main`.
 - Every command prints the pair as `<project>/<lane>`. `pause`, `resume` and `focus` need `answer`; `projects` needs `watch`.
 - With a local server (an `http://127.0.0.1` or `http://localhost` address and no token, which is the default) and nothing listening, a command starts `showby serve` on that port in the background first, so asking works with nothing running.
+- `map` keeps the map's revision each lane last read (`map-reads.json` in the state directory) and sends it with each edit, so an edit to something changed since is refused (exit 2) and the agent reads again. After an edit it warns when frames or notes overlap, which only a place given by hand makes.
 - Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out.
 - State lives in `SHOWBY_HOME`, or the platform's data directory: `~/.local/share/showby`, `~/Library/Application Support/showby`, `%LOCALAPPDATA%\showby`.
 
@@ -305,7 +323,9 @@ Avoid glows, gradient wordmarks, glass cards and pill chips.
 
 On a phone (a touch screen whose short side is under 600 px, or any window under 768 px wide) the page uses the deck layout instead of the desk. The take runs full width at its own shape, and every answer is a row at least 52 px tall at the bottom, under the thumb. There is no top bar: a round menu button in the accent colour at the bottom right, in thumb reach and clear of the home indicator, with the count of waiting quick asks on it (except on Quick, which counts them itself) or a dot when only news waits, as every menu button carries (`useMenuBadge`), opens a sheet from the bottom with the counts, the places as six tiles, and the projects folded into one row. Nothing that changes or ends anything sits where the thumb opened it: Sign out is at the left end of the sheet's foot, so a second tap at the bottom right lands on the words saying who is signed in (or, from Quick's smaller cell, on the projects row), and the "new version" reload sits at the top of the sheet. Where answers sit at the bottom (an ask, a held ask, Quick) the button is a cell of the answer bar instead and the round one stays away, so it never covers an answer; a page that scrolls keeps room at its end so its last row clears the button. A project row is its icon, name and counts in the menu's words; a tap opens Pause, Focus and its icon (the desk keeps Pause and Focus on the row). Nothing sits in a row above the take: the line saying what just happened floats over its top and fades after a few seconds (eight when it offers Undo or Bring back; a warning stays until dismissed), and "1 of 5 ‹ ›" sits on the ask's id row under the take, both arrows at the row's right end, so a thumb landing mid-row taps nothing. A tap on the id (`#12`) copies the number and says so in a small line at the top. The focus sits in a slim line above it. In notes, questions, fyi lines and answers, an http(s) address, or a Markdown link `[words](https://…)`, opens in a new tab; any other text is shown as text, never as HTML.
 
-On the desk, a rail down the left edge holds the places (the queue, the second look, the FYI list, the record, plugin pages and settings) with their counts, so moving around is one click. It shows icons, with names from 1536 px wide (`deskRail`). The menu button at its top, or `-`, opens a sheet from the right with the counts, what is in front and the projects. The deck's menu and the rail list the same places, from `usePlaces`.
+On the desk, a rail down the left edge holds the places (the queue, the second look, the FYI list, the record, the maps, plugin pages and settings) with their counts, so moving around is one click. It shows icons, with names from 1536 px wide (`deskRail`). The menu button at its top, or `-`, opens a sheet from the right with the counts, what is in front and the projects. The deck's menu and the rail list the same places, from `usePlaces`.
+
+The Maps page (`/maps/<project>/<map>`) keeps the same rules. The map is drawn on the stage's black with a faint grid; notes, frames and links are neutral greys; the accent marks only the selection and the key the keyboard presses next. A change's mark hangs above its note and never covers words or media, a picture or clip shows nothing over it, and a clip plays in place with the take's own viewer and transport; Enter opens a picture in the full-size view. Every action has a key, listed in the map's own keys sheet (`mapSheet`, checked against `mapActionFor`); the arrows move the selected note, or the map when none is. The person's changes go through `editMap` like an agent's, with undo as the inverse edits; a change an agent made in between is refused as a conflict and the map is read again. On a phone the map fills the screen, a row names the map and steps through the changes, a card says what the current one is, marks at the edges point to changes out of view, and the bottom bar holds Note, Link, Open and the menu.
 
 ### Playback
 
