@@ -274,6 +274,10 @@ lanes matching "intern/*" are already held for a second look
 
 <p align="center"><img alt="The Second look on the page, 1 of 2 held: two clips side by side, Warm and Cold, and beside them the held ask Pick the lighting for level 3 from game/levels, its choices, and R Release to the queue, E Reword then release, X Return with a reason." src="docs/images/second-look.webp" width="880"></p>
 
+### Asking a friend
+
+Not sure? Press **Ask a friend** (`@`) on the ask in front, type their name, and send them the link. They see the question and its files, nothing else in your queue, and give their view: a pick and a line. The ask steps aside until the first view comes in, or a day passes, and then the view shows under its choices. You still answer; a friend's view never reaches the agent. A link lasts a week and ends when you answer the ask or revoke the link in the same dialog. Sharing needs a Showby your friend can reach: on Cloudflare, or `showby serve --remote`.
+
 ### Several projects
 
 One Showby serves every project you work on. The project comes from the repository, or from `--project` and `SHOWBY_PROJECT`; inside a git worktree it is the repository the worktree belongs to, not the worktree's own folder. Every ask shows its project, and the pace numbers, themes and plugins are shared by all of them.
