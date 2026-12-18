@@ -153,10 +153,12 @@ export function noteSize(note: {
   const perLine = Math.floor((MAPS.noteWidth - 22) / 7.2);
   let lines = 0;
   for (const line of (note.text ?? "").split("\n")) {
+    // A list item is drawn 16 units in.
+    const item = /^\s*([-*+]|\d+\.)\s+/.test(line);
     const words = line
       .replace(/^\s*(#+|[-*+]|\d+\.)\s+/, "")
       .replace(/[*_`[\]]|\(https?:[^)]*\)/g, "");
-    lines += words.trim() ? Math.ceil(words.length / perLine) : 0.4;
+    lines += words.trim() ? Math.ceil(words.length / (item ? perLine - 3 : perLine)) : 0.4;
   }
   return { w: MAPS.noteWidth, h: Math.round(42 + Math.max(1, lines) * 18.5) };
 }
