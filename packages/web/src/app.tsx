@@ -1,6 +1,6 @@
 // The frame: who is signed in, what they may see, the way to move around (the
 // menu on the deck; the rail and the menu on the desk), and the routes.
-import { badgeCount, ShowbyError, type Me } from "@showby/protocol";
+import { badgeCount, SHARED_PATH, ShowbyError, type Me } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCw, WifiOff } from "lucide-react";
 import { Activity, memo, useEffect, useState, useSyncExternalStore } from "react";
@@ -34,7 +34,22 @@ const SettingsPage = lazyView(async () => ({
   default: (await import("@/pages/settings")).SettingsPage,
 }));
 
+/** A friend's page from a shared link: none of the person's app, and no sign-in. */
+const SharedPage = lazyView(() => import("@/pages/shared"));
+
 export function App() {
+  const [path] = useLocation();
+  if (path === SHARED_PATH) {
+    return (
+      <LoadBoundary>
+        <SharedPage />
+      </LoadBoundary>
+    );
+  }
+  return <PersonApp />;
+}
+
+function PersonApp() {
   const me = useMe();
   const signedOut = useSignedOut();
   const [path] = useLocation();

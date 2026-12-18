@@ -1,4 +1,4 @@
-import type { Ask, Me } from "@showby/protocol";
+import { type Ask, type Me, waitsOn } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { AskId } from "./ask-id";
@@ -57,6 +57,7 @@ import {
   useTransportState,
 } from "./take";
 import { Linked } from "./linked";
+import { Opinions } from "./opinions";
 import { Note } from "./note";
 import { Waiting } from "./waiting";
 
@@ -447,12 +448,14 @@ export function Question({
   oneLine,
   along,
   className,
+  children,
 }: {
   ask: Ask;
   oneLine?: boolean;
   /** "‹ 1 of 2 ›", beside the ask's id rather than in a row of its own above the take. */
   along?: React.ReactNode;
   className?: string;
+  children?: React.ReactNode;
 }) {
   return (
     <div className={cn("shrink-0 px-4 pt-2.5 pb-3", className)}>
@@ -475,6 +478,8 @@ export function Question({
         {oneLine ? ask.question : <Linked text={ask.question} />}
       </h1>
       {!oneLine && ask.note && <Note text={ask.note} className="mt-[3px] text-sm leading-[1.4]" />}
+      {!oneLine && <Opinions ask={ask} className="mt-2.5" />}
+      {!oneLine && children}
     </div>
   );
 }
@@ -797,7 +802,11 @@ export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
               <AskId id={ask.id} className="font-mono" />
               <ProjectIcon project={ask.project} size={14} />
               <span className="truncate font-mono">{ask.project}</span>
-              <span className="shrink-0">back {relative(ask.snoozedUntil!)}</span>
+              <span className="shrink-0">
+                {waitsOn(ask).length > 0
+                  ? `waits on ${waitsOn(ask).join(", ")}, back ${relative(ask.snoozedUntil!)} at the latest`
+                  : `back ${relative(ask.snoozedUntil!)}`}
+              </span>
             </span>
           </span>
           <button

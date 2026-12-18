@@ -60,6 +60,7 @@ import {
 } from "@/components/this-device";
 import { FullView } from "@/components/full-view";
 import { PutBack } from "@/components/put-back";
+import { ShareButton, ShareSheet } from "@/components/share";
 import { useArriving, useKeys, useStage } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { followingAsk, warmAhead } from "@/lib/ahead";
@@ -124,6 +125,7 @@ const AHEAD_MS = 300;
 
 /** The events that take an ask out of the queue. */
 const GONE = new Set([
+  "ask.shared",
   "ask.withdrawn",
   "ask.answered",
   "ask.snoozed",
@@ -166,7 +168,11 @@ export function QueuePage() {
   const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue() });
   const [focusId, setFocusId] = useState<number | null>(null);
   const [lastIndex, setLastIndex] = useState(0);
-  const watch = can(useMe().data?.scopes, "watch");
+  const me = useMe().data;
+  const watch = can(me?.scopes, "watch");
+  // No friend can reach the person's own machine, so it offers no sharing.
+  const sharable = me !== undefined && !me.open;
+  const [sharing, setSharing] = useState<Ask | null>(null);
   const [lookup] = useState(() =>
     replacementLookup(
       (id) => client.getAsk({ id }),
@@ -524,6 +530,7 @@ export function QueuePage() {
           quiet={() => performance.now() < quietUntil.current}
           onAnswer={(verdict) => answer(current, verdict)}
           onMove={move}
+          onShare={sharable ? () => setSharing(current) : undefined}
           screen={screen!}
           layout={layout}
           arrivedBy={arrivedBy}
@@ -533,6 +540,7 @@ export function QueuePage() {
       ) : (
         <DeckEmpty screen={screen!} desk={deskTop} />
       )}
+      <ShareSheet ask={sharing} layout={layout} onClose={() => setSharing(null)} />
     </div>
   );
 }
@@ -659,6 +667,7 @@ function AskScreen({
   quiet,
   onAnswer,
   onMove,
+  onShare,
   screen,
   layout,
   arrivedBy,
@@ -676,6 +685,8 @@ function AskScreen({
   quiet: () => boolean;
   onAnswer: (verdict: VerdictInput) => void;
   onMove: (by: number) => void;
+  /** Ask a friend: absent where no friend could reach this Showby. */
+  onShare?: () => void;
   screen: QueueScreen;
   layout: LayoutMode;
   /** How the answer before it was given: after a pointer, its words come up in place. */
@@ -727,6 +738,7 @@ function AskScreen({
     else if (type === "submitText") a.sendText();
     else if (type === "blur") input.current?.blur();
     else if (type === "move") onMove(action.by);
+    else if (type === "share") onShare?.();
   });
 
   const onDuration = (index: number, seconds: number) => {
@@ -863,7 +875,12 @@ function AskScreen({
       </DeskRow>
       {/* While writing, the keys for the line take the foot's place, so nothing above moves. */}
       <KeysFoot
-        context={{ mode: "queue", choices: ask.choices.length, files: ask.files.length }}
+        context={{
+          mode: "queue",
+          choices: ask.choices.length,
+          files: ask.files.length,
+          share: !!onShare,
+        }}
         instead={
           typing ? (
             <span className={cn("flex items-center gap-x-3", tapped && "tap-in")}>
@@ -1074,7 +1091,9 @@ function AskScreen({
           ask={ask}
           oneLine={typing}
           along={<Along edge index={screen.index} count={screen.strip.length} onMove={onMove} />}
-        />
+        >
+          {onShare && <ShareButton ask={ask} onShare={onShare} />}
+        </Question>
         {!typing && (
           <div className="flex flex-col gap-3 px-4 pb-3 empty:hidden">
             <PluginPanels slot="ask.below" ask={ask} />
@@ -1124,7 +1143,9 @@ function AskScreen({
                 </ColumnTop>
                 {top}
                 <div className="arrive min-h-0 flex-1 overflow-y-auto">
-                  <ColumnQuestion ask={ask} id />
+                  <ColumnQuestion ask={ask} id>
+                    {onShare && <ShareButton ask={ask} onShare={onShare} />}
+                  </ColumnQuestion>
                   <div className="flex flex-col gap-3 px-5 pt-3 pb-3 empty:hidden">
                     <PluginPanels slot="ask.below" ask={ask} />
                     <PluginPanels slot="queue.side" />

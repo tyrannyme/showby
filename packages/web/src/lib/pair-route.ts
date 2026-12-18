@@ -17,11 +17,15 @@ export const PAIR_PATH = "/pair";
 /** A secret is base64url; anything else in the fragment is ignored. */
 const SECRET = /^[A-Za-z0-9_-]{16,200}$/;
 
-/** On /pair, clears the address and returns its secret; elsewhere touches nothing. */
-export function takeSecret(location: PairLocation, history: PairHistory): string | null {
-  if (location.pathname !== PAIR_PATH) return null;
+/** On /pair (or `path`, such as a shared link's /shared), clears the address and returns its secret; elsewhere touches nothing. */
+export function takeSecret(
+  location: PairLocation,
+  history: PairHistory,
+  path: string = PAIR_PATH,
+): string | null {
+  if (location.pathname !== path) return null;
   const hash = location.hash;
-  history.replaceState(null, "", PAIR_PATH);
+  history.replaceState(null, "", path);
   const secret = hash.startsWith("#") ? hash.slice(1) : hash;
   return SECRET.test(secret) ? secret : null;
 }

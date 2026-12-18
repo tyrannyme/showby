@@ -56,26 +56,66 @@ export function PutBack({
   const first = useSettings(watch).data?.notNowMinutes ?? DEFAULT_SETTINGS.notNowMinutes;
   const [custom, setCustom] = useState(false);
   const desk = layout === "desk";
-  const column = useColumnWidth();
   const close = () => {
     setCustom(false);
     onClose();
   };
   return (
+    <AnswerSheet
+      open={open}
+      layout={layout}
+      instant={instant}
+      onClose={close}
+      // Esc in the time of one's own goes back to the list.
+      onEscape={custom ? () => setCustom(false) : undefined}
+    >
+      {custom ? (
+        <OwnTime desk={desk} onBack={() => setCustom(false)} onPick={onPick} />
+      ) : (
+        <Presets
+          first={first}
+          sideways={layout === "deck-landscape"}
+          onCustom={() => setCustom(true)}
+          onPick={onPick}
+        />
+      )}
+    </AnswerSheet>
+  );
+}
+
+/** A sheet from the bottom over the answers: under the thumb on a phone, the column's width on the desk. */
+export function AnswerSheet({
+  open,
+  layout,
+  instant,
+  onClose,
+  onEscape,
+  children,
+}: {
+  open: boolean;
+  layout: PutBackLayout;
+  instant: boolean;
+  onClose: () => void;
+  /** Esc does this instead of closing, as going back a step. */
+  onEscape?: () => void;
+  children: React.ReactNode;
+}) {
+  const desk = layout === "desk";
+  const column = useColumnWidth();
+  return (
     <Sheet
       open={open}
       onOpenChange={(next, details) => {
         if (next) return;
-        // Esc in the time of one's own goes back to the list.
-        if (custom && details.reason === "escape-key") setCustom(false);
-        else close();
+        if (onEscape && details.reason === "escape-key") onEscape();
+        else onClose();
       }}
     >
       <SheetContent
         side="bottom"
         showCloseButton={false}
         instant={instant}
-        onDragClose={desk ? undefined : close}
+        onDragClose={desk ? undefined : onClose}
         data-own-keys=""
         style={
           desk
@@ -97,22 +137,13 @@ export function PutBack({
             <span className="h-1 w-9 rounded-full bg-dim/60" />
           </div>
         )}
-        {custom ? (
-          <OwnTime desk={desk} onBack={() => setCustom(false)} onPick={onPick} />
-        ) : (
-          <Presets
-            first={first}
-            sideways={layout === "deck-landscape"}
-            onCustom={() => setCustom(true)}
-            onPick={onPick}
-          />
-        )}
+        {children}
       </SheetContent>
     </Sheet>
   );
 }
 
-function Head({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
+export function Head({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
   return (
     <div className="flex min-h-12 shrink-0 items-center gap-2 px-4">
       {children}
@@ -203,7 +234,7 @@ function Presets({
   );
 }
 
-function HeadKey({ k, children }: { k: string; children: React.ReactNode }) {
+export function HeadKey({ k, children }: { k: string; children: React.ReactNode }) {
   return (
     <span className="flex items-center gap-1.5 pointer-coarse:hidden">
       <Key>{k}</Key>

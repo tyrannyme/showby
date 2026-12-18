@@ -16,6 +16,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
 import { DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
+import { Opinions } from "@/components/opinions";
 import { ColumnQuestion, ColumnTop, DeskFrame, DeskTake, KeysFoot } from "@/components/desk";
 import { ProjectIcon } from "@/components/project-icon";
 import { FullView } from "@/components/full-view";
@@ -619,6 +620,10 @@ function AskRecord({ detail }: { detail: AskDetail }) {
             ))}
           </ol>,
         )}
+      {/* The desk shows them under the question. */}
+      {deck &&
+        ask.opinions &&
+        part("Friends' views", <Opinions ask={ask} heading={false} className="pt-1" />)}
       {!deck &&
         (links(ask).length > 0 || ask.returnReason) &&
         part(
