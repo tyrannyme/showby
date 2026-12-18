@@ -16,7 +16,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
 import { DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
-import { Opinions } from "@/components/opinions";
+import { Opinions, PickedBy } from "@/components/opinions";
 import { ColumnQuestion, ColumnTop, DeskFrame, DeskTake, KeysFoot } from "@/components/desk";
 import { ProjectIcon } from "@/components/project-icon";
 import { FullView } from "@/components/full-view";
@@ -623,6 +623,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                 </span>
                 <span>
                   {choiceName(ask, i)}
+                  <PickedBy ask={ask} choice={i} className="ml-2" />
                   {choice.description && (
                     <span className="block text-[13px] text-dim">{choice.description}</span>
                   )}

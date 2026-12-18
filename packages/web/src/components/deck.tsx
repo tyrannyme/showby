@@ -477,8 +477,8 @@ export function Question({
       >
         {oneLine ? ask.question : <Linked text={ask.question} />}
       </h1>
+      {!oneLine && <Opinions ask={ask} className="mt-2.5 mb-1" />}
       {!oneLine && ask.note && <Note text={ask.note} className="mt-[3px] text-sm leading-[1.4]" />}
-      {!oneLine && <Opinions ask={ask} className="mt-2.5" />}
       {!oneLine && children}
     </div>
   );

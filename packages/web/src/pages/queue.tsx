@@ -51,6 +51,7 @@ import {
 import { Key } from "@/components/key";
 import { Linked } from "@/components/linked";
 import { Note } from "@/components/note";
+import { PickedBy } from "@/components/opinions";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import {
   FirstRun,
@@ -291,7 +292,18 @@ export function QueuePage() {
           setOutsideId((id) => (id === event.askId ? null : id));
         }
         const id = shown.current;
-        const data = event.data as { replacedBy?: unknown; replaced?: unknown } | undefined;
+        const data = event.data as
+          | { replacedBy?: unknown; replaced?: unknown; label?: unknown }
+          | undefined;
+        // A friend's view says so, unless the line offers Undo or warns: those wait to be read.
+        if (event.type === "ask.opinion" && typeof data?.label === "string") {
+          const text = `${data.label} gave their view on #${event.askId}.`;
+          setNotice((was) =>
+            was && (was.undo !== undefined || was.tone === "warn")
+              ? was
+              : { id: ++lines.current, tone: "news", text },
+          );
+        }
         if (event.type === "ask.superseded" && event.askId === id) {
           const by = typeof data?.replacedBy === "number" ? data.replacedBy : undefined;
           void replacedRef.current(id, by).catch(() => {});
@@ -1182,7 +1194,7 @@ function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compa
   return ask.choices.map((choice, index) => {
     const file = ask.files.length > 1 ? choice.file : undefined;
     const shown = file !== undefined && (!desk || stage.layout === "flip") && file === stage.focus;
-    const onScreen = <span className="shrink-0 text-xs text-dim">on screen</span>;
+    const onScreen = <span className="ml-auto shrink-0 text-xs text-dim">on screen</span>;
     return (
       <button
         key={index}
@@ -1221,17 +1233,18 @@ function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compa
             compact || desk ? "text-[15px]" : "text-base",
           )}
         >
-          {choice.description ? (
-            <>
-              {/* Beside the name, so the description keeps the row's width. */}
-              <span className="flex items-baseline justify-between gap-2">
-                {choiceName(ask, index)}
-                {shown && onScreen}
-              </span>
-              <span className="mt-0.5 block text-[13px] text-dim">{choice.description}</span>
-            </>
-          ) : (
-            choiceName(ask, index)
+          {/* Who picked it sits on the name's line, so a view arriving never makes the row taller. */}
+          <span className="flex items-baseline gap-2">
+            <span className="min-w-0">{choiceName(ask, index)}</span>
+            <PickedBy
+              ask={ask}
+              choice={index}
+              className="ml-auto max-w-[60%] min-w-0 shrink-0 self-center text-[13px]"
+            />
+            {choice.description && shown && onScreen}
+          </span>
+          {choice.description && (
+            <span className="mt-0.5 block text-[13px] text-dim">{choice.description}</span>
           )}
         </span>
         {shown && !choice.description && onScreen}

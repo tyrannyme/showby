@@ -91,8 +91,8 @@ export function ColumnQuestion({
       <h1 className="mt-1.5 text-[21px] leading-[1.3] font-medium break-words">
         <Linked text={ask.question} />
       </h1>
+      <Opinions ask={ask} className="mt-3 mb-1" />
       {ask.note && <Note text={ask.note} className="mt-1.5 leading-[1.45]" />}
-      <Opinions ask={ask} className="mt-3" />
       {children}
     </div>
   );
