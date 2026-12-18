@@ -1,7 +1,7 @@
 // Sharing one ask with a friend: the link's rules, the guest's reach, and what an opinion does
 // and does not do.
 import { describe, expect, test } from "bun:test";
-import { type Actor, SHARE } from "@showby/protocol";
+import { type Actor, readShareSecret, SHARE } from "@showby/protocol";
 import { PERSON } from "../src/index.ts";
 import { refusal, rig, type Rig } from "./helpers.ts";
 
@@ -29,7 +29,7 @@ describe("sharing an ask", () => {
   test("a link puts the ask away for a day, and the first opinion brings it back where its age puts it", () => {
     const r = rig();
     const { ask, made, guest } = shared(r);
-    expect(made.url).toStartWith("/shared#");
+    expect(made.url).toMatch(/^\/shared#[2-9a-hjkmnp-z]{4}(-[2-9a-hjkmnp-z]{4}){4}$/);
     expect(made.share.label).toBe("Sam");
     const after = r.core.getAsk(PERSON, { id: ask.id }).ask;
     expect(after.place).toBe("snoozed");
@@ -237,5 +237,20 @@ describe("sharing an ask", () => {
     if ("error" in opened) throw opened.error;
     r.core.giveOpinion(opened.actor, { text: "Fine" });
     expect(r.core.withdraw(agent, { id: ask.id })).not.toHaveProperty("opinions");
+  });
+});
+
+describe("a link's secret", () => {
+  test("opens however a chat app mangled it, and an older link's secret still opens as it was", () => {
+    const r = rig();
+    const { made } = shared(r);
+    const secret = secretOf(made.url);
+    for (const pasted of [secret.toUpperCase(), ` ${secret}.`, secret.replaceAll("-", "")]) {
+      expect("actor" in r.core.openShare(pasted)).toBe(true);
+    }
+    // An older link: 32 base64url characters, case and all, never read as the new shape.
+    const old = "Zk3_x-9QpLmN2vB8tR4wY6uE1oI7aS5d";
+    expect(readShareSecret(old)).toBe(old);
+    expect(readShareSecret("not a secret")).toBe("not a secret");
   });
 });

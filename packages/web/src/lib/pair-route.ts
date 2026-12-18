@@ -3,6 +3,8 @@
 // stays in the address bar, the history or a screenshot; it is kept only in
 // memory, sent only in a POST body, and dropped once sent.
 
+import { readShareSecret, SHARED_PATH } from "@showby/protocol";
+
 export interface PairLocation {
   readonly pathname: string;
   readonly hash: string;
@@ -26,8 +28,18 @@ export function takeSecret(
   if (location.pathname !== path) return null;
   const hash = location.hash;
   history.replaceState(null, "", path);
-  const secret = hash.startsWith("#") ? hash.slice(1) : hash;
+  let secret = hash.startsWith("#") ? hash.slice(1) : hash;
+  // A shared link may come pasted with a space, capitals or a full stop after it.
+  if (path === SHARED_PATH) secret = readShareSecret(decoded(secret));
   return SECRET.test(secret) ? secret : null;
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
 }
 
 /** What the /pair page does once it knows whether this device is signed in. */

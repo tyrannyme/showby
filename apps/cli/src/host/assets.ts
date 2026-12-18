@@ -81,7 +81,8 @@ export function createAssets(source: AssetSource | null) {
     let file = path === "/" ? null : await source(path);
     let name = path;
     if (!file && (path === "/" || isPageRoute(path))) {
-      file = await source("/index.html");
+      // A page with its own head (/shared, for a shared link's preview), as Cloudflare finds it.
+      file = (path === "/" ? null : await source(`${path}.html`)) ?? (await source("/index.html"));
       name = "/index.html";
     }
     if (!file) return null;

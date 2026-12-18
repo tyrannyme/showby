@@ -9,6 +9,7 @@ mkdirSync(join(dir, "assets"));
 writeFileSync(join(dir, "index.html"), "<!doctype html><title>page</title>");
 writeFileSync(join(dir, "assets", "index-B3xk9_aZ.js"), "console.log(1)");
 writeFileSync(join(dir, "favicon.svg"), "<svg/>");
+writeFileSync(join(dir, "shared.html"), "<!doctype html><title>shared</title>");
 writeFileSync(join(tmpdir(), "showby-assets-outside.txt"), "secret");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -24,6 +25,7 @@ describe("page assets", () => {
         "/index.html": join(dir, "index.html"),
         "/assets/index-B3xk9_aZ.js": join(dir, "assets", "index-B3xk9_aZ.js"),
         "/favicon.svg": join(dir, "favicon.svg"),
+        "/shared.html": join(dir, "shared.html"),
       }),
     ],
   ] as const) {
@@ -47,6 +49,10 @@ describe("page assets", () => {
         expect(await response!.text()).toContain("<title>page</title>");
         expect(response!.headers.get("cache-control")).toBe("no-cache");
       }
+      // A page with its own head is served at its own route, as Cloudflare's assets do.
+      const shared = await get(serve, "/shared");
+      expect(await shared!.text()).toContain("<title>shared</title>");
+      expect(shared!.headers.get("cache-control")).toBe("no-cache");
       // Not for the API, plugins, missing files with an extension, or other methods.
       expect(await get(serve, "/api/nothing")).toBeNull();
       expect(await get(serve, "/plugins/x/y")).toBeNull();

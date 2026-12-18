@@ -2,7 +2,7 @@ import { OPERATIONS } from "@showby/protocol";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, defineConfig, type Plugin } from "vite";
@@ -77,11 +77,58 @@ function serviceWorker(): Plugin {
   };
 }
 
+/** The card a chat app shows for a shared link. It fetches /shared without the fragment, so it
+ * reads only this: words for the friend, never anything about the ask. */
+const SHARED_CARD = {
+  title: "Someone wants your view",
+  description:
+    "Someone is showing you something on Showby and asks what you think. Open the link to see it and give your view.",
+};
+
+/**
+ * Writes /shared.html, the page with the card's title and tags, for a shared link. Both hosts
+ * serve it at /shared (Cloudflare's assets find a page's .html; the local host looks for one), so
+ * every other page keeps index.html's plain title.
+ */
+function sharedPage(): Plugin {
+  let outDir = "";
+  return {
+    name: "showby-shared-page",
+    apply: "build",
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    writeBundle() {
+      const { title, description } = SHARED_CARD;
+      const tags = [
+        `<title>${title}</title>`,
+        `<meta name="description" content="${description}" />`,
+        `<meta property="og:type" content="website" />`,
+        `<meta property="og:site_name" content="Showby" />`,
+        `<meta property="og:title" content="${title}" />`,
+        `<meta property="og:description" content="${description}" />`,
+        `<meta property="og:image" content="/icons/icon-512.png" />`,
+        `<meta property="og:image:width" content="512" />`,
+        `<meta property="og:image:height" content="512" />`,
+        `<meta property="og:image:alt" content="Showby" />`,
+        `<meta name="twitter:card" content="summary" />`,
+        `<meta name="twitter:title" content="${title}" />`,
+        `<meta name="twitter:description" content="${description}" />`,
+        `<meta name="twitter:image" content="/icons/icon-512.png" />`,
+      ].join("\n    ");
+      const index = readFileSync(join(outDir, "index.html"), "utf8");
+      if (!index.includes("<title>Showby</title>"))
+        throw new Error("index.html has no title to replace.");
+      writeFileSync(join(outDir, "shared.html"), index.replace("<title>Showby</title>", tags));
+    },
+  };
+}
+
 export default defineConfig({
   base: "/",
   define: { SHOWBY_OPERATION_NAMES: JSON.stringify(Object.keys(OPERATIONS)) },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  plugins: [tailwindcss(), react(), serviceWorker()],
+  plugins: [tailwindcss(), react(), serviceWorker(), sharedPage()],
   server: {
     proxy: {
       "/api": { target: server, ws: true },

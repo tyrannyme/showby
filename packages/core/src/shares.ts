@@ -7,6 +7,8 @@ import {
   type Choice,
   type EventType,
   GUEST_PREFIX,
+  readShareSecret,
+  SHARE_SECRET,
   type Opinion,
   type OpinionInput,
   type Output,
@@ -176,7 +178,7 @@ export function createShares(deps: ShareDeps) {
           hint: `Revoke that link to make a new one, or give another name.`,
         });
       }
-      const secret = base64url(deps.random(24));
+      const secret = shareSecret(deps.random);
       const expiresAt = later(now, SHARE.days * 24 * HOUR_MS);
       const id = sql.all<{ id: number }>(
         `INSERT INTO shares (ask_id, label, secret_hash, parent, created_at, expires_at)
@@ -287,7 +289,7 @@ export function createShares(deps: ShareDeps) {
         const now = deps.now();
         const share = sql.all<ShareRow>(
           "SELECT * FROM shares WHERE secret_hash = ?",
-          sha256Hex(secret),
+          sha256Hex(readShareSecret(secret)),
         )[0];
         const error = whyEnded(share, now);
         if (error) return { error };
@@ -323,4 +325,17 @@ export function createShares(deps: ShareDeps) {
       };
     },
   };
+}
+
+/** A new link's secret (`SHARE_SECRET`). Rejection sampling keeps every character equally likely. */
+function shareSecret(random: (bytes: number) => Uint8Array): string {
+  const { alphabet, groups, group } = SHARE_SECRET;
+  const limit = 256 - (256 % alphabet.length);
+  let chars = "";
+  while (chars.length < groups * group) {
+    for (const byte of random(32)) {
+      if (byte < limit && chars.length < groups * group) chars += alphabet[byte % alphabet.length];
+    }
+  }
+  return chars.match(new RegExp(`.{${group}}`, "g"))!.join("-");
 }

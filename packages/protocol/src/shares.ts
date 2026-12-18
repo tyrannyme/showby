@@ -2,6 +2,7 @@
 // The person still answers; an opinion is never a verdict and never reaches the agent.
 import { z } from "zod";
 import { type Ask, Choice, OpinionChoice, Opinion, ShareLink, TakeFile } from "./model.ts";
+import { CODE_ALPHABET } from "./runtime.ts";
 
 export const SHARE = {
   /** How long a link works, at most. */
@@ -18,6 +19,28 @@ export const SHARE = {
 
 /** The page a link opens: `<origin>/shared#<secret>`. */
 export const SHARED_PATH = "/shared";
+/**
+ * A link's secret: 20 characters of the pairing code's alphabet (no 0, O, 1, I or L), in
+ * lowercase, in groups of four joined by hyphens, such as `k7mq-3xht-9pwd-r4sn-bf2e`. That
+ * is 20 × log2(31), over 99 bits, since nothing limits guesses at /api/guest.
+ */
+export const SHARE_SECRET = { alphabet: CODE_ALPHABET.toLowerCase(), groups: 5, group: 4 } as const;
+
+/**
+ * The secret a link holds, from what reached the page or the server: capitals, spaces, extra
+ * hyphens and stray punctuation, such as a chat app's full stop, do not count. Anything that is
+ * not the 20 characters (an older link's base64url secret) is kept exactly as it came.
+ */
+export function readShareSecret(text: string): string {
+  if (/^[A-Za-z0-9_-]{32}$/.test(text)) return text;
+  const chars = text.toLowerCase().replace(/[^0-9a-z]/g, "");
+  const { alphabet, groups, group } = SHARE_SECRET;
+  if (chars.length !== groups * group || [...chars].some((char) => !alphabet.includes(char))) {
+    return text;
+  }
+  return chars.match(new RegExp(`.{${group}}`, "g"))!.join("-");
+}
+
 /** The guest's cookie. It is sent only to /api, and never counts as signed in. */
 export const GUEST_COOKIE = "showby_guest";
 export const GUEST_PREFIX = "sbg_";

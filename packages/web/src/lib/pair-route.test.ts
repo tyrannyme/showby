@@ -57,6 +57,19 @@ describe("/pair", () => {
     expect(pair.steps).toEqual([]);
   });
 
+  test("a shared link pasted with capitals, spaces or a full stop still gives its secret", () => {
+    const secret = "k7mq-3xht-9pwd-r4sn-bf2e";
+    for (const hash of [
+      `#${secret}`,
+      `#${secret}.`,
+      `#${secret.toUpperCase()}`,
+      `#%20${secret.replaceAll("-", "%20")}%20`,
+    ]) {
+      const page = fake("/shared", hash);
+      expect(takeSecret(page.location, page.history, SHARED_PATH)).toBe(secret);
+    }
+  });
+
   test("a signed-in device keeps the link unspent; a framed page waits for a tap", () => {
     expect(pairStart({ signedIn: true, secret: true, framed: false })).toBe("already");
     expect(pairStart({ signedIn: false, secret: true, framed: false })).toBe("send");
