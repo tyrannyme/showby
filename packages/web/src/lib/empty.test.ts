@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Ask, QueueView, VerdictInput } from "@showby/protocol";
-import { answerRow, answerRows, emptyRoom, firstWords } from "./empty.ts";
+import { answerRow, answerRows, emptyRoom, firstWords, withGiven } from "./empty.ts";
 import { shapeQueue } from "./queue-view.ts";
 
 function ask(id: number, verdict?: VerdictInput, at = "2026-11-28T10:00:00Z"): Ask {
@@ -96,5 +96,27 @@ describe("the empty queue", () => {
     const rows = answerRows(asks.toReversed().toSorted(() => 0));
     expect(rows.map((row) => row.id)).toEqual([11, 10, 9, 8, 7, 6, 5, 4]);
     expect(firstWords("one two")).toBe("one two");
+  });
+});
+
+describe("an answer given here", () => {
+  test("is the newest last answer at once, until the server's list has it", () => {
+    const server = [
+      ask(2, { kind: "choice", choice: 0 }, "2026-11-28T10:05:00Z"),
+      ask(1, { kind: "none" }),
+    ];
+    const given = { ask: ask(3), verdict: { kind: "choice", choice: 1 } as const, at: Date.now() };
+    const rows = answerRows(withGiven(server, [given]));
+    expect(rows.map((row) => [row.id, row.word])).toEqual([
+      [3, "Not yet"],
+      [2, "Yes"],
+      [1, "None of these"],
+    ]);
+    // Once the server has it, its own row stands.
+    const arrived = [ask(3, { kind: "choice", choice: 1 }, "2026-11-28T11:00:00Z"), ...server];
+    expect(withGiven(arrived, [given])).toEqual(arrived);
+    // Put back is not an answer.
+    const back = { ...given, verdict: { kind: "not_now" } as const };
+    expect(answerRows(withGiven(server, [back])).map((row) => row.id)).toEqual([2, 1]);
   });
 });

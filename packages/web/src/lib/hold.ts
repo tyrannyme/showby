@@ -37,15 +37,17 @@ export function createHolds({
   },
 }: HoldsOptions = {}) {
   let held: readonly Held[] = [];
-  /** Asks whose answers have left the page but may still be in the queue it shows. */
-  const sending = new Set<number>();
+  /** Answers that have left the page, whose asks the queue it shows may still hold. */
+  const sending = new Map<number, Held>();
+  let given: readonly Held[] = [];
   let gone: ReadonlySet<number> = new Set();
   let cancel: (() => void) | undefined;
   const listeners = new Set<() => void>();
 
   const change = (next: readonly Held[]) => {
     held = next;
-    gone = new Set([...held.map((each) => each.ask.id), ...sending]);
+    given = [...sending.values(), ...held];
+    gone = new Set(given.map((each) => each.ask.id));
     cancel?.();
     cancel = undefined;
     const first = held[0];
@@ -55,7 +57,7 @@ export function createHolds({
 
   /** In one change the answers go from held to on the way, so their asks never show between. */
   function start(ready: readonly Held[], via: ShowbyClient) {
-    for (const each of ready) sending.add(each.ask.id);
+    for (const each of ready) sending.set(each.ask.id, each);
     change(held.filter((each) => !ready.includes(each)));
     for (const each of ready) {
       const done = () => {
@@ -77,6 +79,10 @@ export function createHolds({
   return {
     get held() {
       return held;
+    },
+    /** The answers given here that the queue may still not show: held, then on the way. */
+    get given() {
+      return given;
     },
     /** The asks answered here that the queue may still show: their answers are held or on the way. */
     get gone() {
@@ -131,6 +137,11 @@ export function releaseHolds() {
 
 export function useHeld(): readonly Held[] {
   return useSyncExternalStore(holds.subscribe, () => holds.held);
+}
+
+/** The answers given here that the page shows as given before the server does. */
+export function useGiven(): readonly Held[] {
+  return useSyncExternalStore(holds.subscribe, () => holds.given);
 }
 
 /** The asks to leave out of what the page shows and counts. */

@@ -94,9 +94,11 @@ export function QuickPage() {
         // Not now keeps the note for when the card comes back.
         if (verdict.kind !== "not_now") dropDraft(ask.id);
         void queryClient.invalidateQueries({ queryKey: keys.quick });
-        // The badge counts Quick from the queue.
-        await queryClient.invalidateQueries({ queryKey: keys.queue });
-        await readAgain(keys.queue);
+        // The badge and the menu count Quick from the queue; the last answers keep it shown.
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: keys.queue }).then(() => readAgain(keys.queue)),
+          queryClient.invalidateQueries({ queryKey: keys.lastAnswers }),
+        ]);
       },
       (error: unknown) => {
         setSent((ids) => ids.filter((id) => id !== ask.id));

@@ -98,7 +98,7 @@ import {
   withoutGone,
   type QueueScreen,
 } from "@/lib/queue-view";
-import { holds, releaseHolds, useGone, useHeld } from "@/lib/hold";
+import { holds, releaseHolds, useGiven, useHeld } from "@/lib/hold";
 import { replacementLookup } from "@/lib/replacements";
 import { lastInput, motionMs, type InputKind } from "@/lib/motion";
 import { useChangedBy, useDelayed, useLine } from "@/lib/use-motion";
@@ -202,9 +202,9 @@ export function QueuePage() {
   // held. It stays gone while the answer is on the way, until the queue is read without it.
   const held = useHeld();
   const heldIds = new Set(held.map((each) => each.ask.id));
-  const gone = useGone();
+  const given = useGiven();
   const screen = queue.data
-    ? shapeQueue(withoutGone(queue.data, gone), focusId, lastIndex, outside)
+    ? shapeQueue(withoutGone(queue.data, given), focusId, lastIndex, outside)
     : null;
   const current = screen?.current ?? null;
 
@@ -385,8 +385,13 @@ export function QueuePage() {
     } finally {
       if (answered) await refreshAnswered(ask.id);
       else await queryClient.invalidateQueries({ queryKey: keys.queue });
-      // One not sent brings its ask back at once, to answer again.
-      if (sent) await readAgain(keys.queue);
+      // One not sent brings its ask back at once, to answer again. One sent stays in the last
+      // answers until they are read with it.
+      if (sent)
+        await Promise.all([
+          readAgain(keys.queue),
+          queryClient.invalidateQueries({ queryKey: keys.lastAnswers }),
+        ]);
     }
   };
   // Sent after this render is gone, so it reads the page as it is then.

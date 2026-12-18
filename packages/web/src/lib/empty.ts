@@ -1,6 +1,6 @@
 // The empty queue, as the page decides it: whether the backdrop may show
 // at all, and the last answers as rows. Pure, so it is tested without a browser.
-import type { Ask } from "@showby/protocol";
+import type { Ask, VerdictInput } from "@showby/protocol";
 import { choiceName } from "./keys.ts";
 import { lanePath } from "./projects.ts";
 import type { QueueScreen } from "./queue-view.ts";
@@ -95,4 +95,23 @@ export function answerRows(asks: readonly Ask[], limit = 8): AnswerRow[] {
     .filter((row): row is AnswerRow => row !== null)
     .toSorted((a, b) => b.at.localeCompare(a.at))
     .slice(0, limit);
+}
+
+/**
+ * The server's last answers with the answers given here that it does not have yet, held or on
+ * the way, so an answer shows the moment it is given. Undo takes one back out.
+ */
+export function withGiven(
+  asks: readonly Ask[],
+  given: readonly { ask: Ask; verdict: VerdictInput; at: number }[],
+): Ask[] {
+  const known = new Set(asks.map((ask) => ask.id));
+  const mine = given
+    .filter((each) => !known.has(each.ask.id))
+    .map(({ ask, verdict, at }): Ask => ({
+      ...ask,
+      state: "answered",
+      verdict: { id: 0, askId: ask.id, at: new Date(at).toISOString(), answer: verdict },
+    }));
+  return [...mine, ...asks];
 }

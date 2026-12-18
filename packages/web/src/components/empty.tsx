@@ -23,7 +23,8 @@ import { Link } from "wouter";
 import { PluginPanels } from "@/plugins";
 import { client } from "@/lib/client";
 import { can, keys, useMe } from "@/lib/data";
-import { answerRows, type AnswerRow } from "@/lib/empty";
+import { answerRows, withGiven, type AnswerRow } from "@/lib/empty";
+import { useGiven } from "@/lib/hold";
 import { relative } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
 import { Thumb } from "./deck";
@@ -388,26 +389,27 @@ export function LastAnswers({ deck }: { deck?: boolean }) {
   const watch = can(me.data?.scopes, "watch");
   const answers = useQuery({
     queryKey: keys.lastAnswers,
-    queryFn: async () => {
-      const asks = (await client.lastAnswers({ limit: 8 })).asks;
-      return answerRows(asks).map((row) => ({ row, ask: asks.find((ask) => ask.id === row.id)! }));
-    },
+    queryFn: async () => (await client.lastAnswers({ limit: 8 })).asks,
     enabled: watch,
   });
+  const given = useGiven();
   if (!watch) return null;
+  const asks = answers.data && withGiven(answers.data, given);
+  const rows =
+    asks && answerRows(asks).map((row) => ({ row, ask: asks.find((ask) => ask.id === row.id)! }));
   return (
     <section aria-label="Your last answers">
       <ListHead>Your last answers</ListHead>
       {answers.isPending && (
         <Waiting className="px-5 pb-3 text-sm text-dim">Reading your answers…</Waiting>
       )}
-      {answers.data?.length === 0 && (
+      {rows?.length === 0 && (
         <p className="px-5 pb-4 text-sm text-dim">
           Nothing answered yet. Your answers will show here.
         </p>
       )}
       <ul className="flex flex-col pb-2">
-        {answers.data?.map(({ row, ask }) => (
+        {rows?.map(({ row, ask }) => (
           <li key={row.id}>
             <Link
               href={`/record/${row.id}`}

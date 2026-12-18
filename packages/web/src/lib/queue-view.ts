@@ -52,14 +52,21 @@ export function eligible(ask: Ask, view: QueueView): boolean {
  * The ask on screen stays while it is in the window; when it leaves, the next
  * in its place takes over. One shown from outside it stays until the person moves on.
  */
-/** The view without the asks answered on the page, whose answers are held or on the way. */
-export function withoutGone(view: QueueView, gone: ReadonlySet<number>): QueueView {
+/**
+ * The view without the asks answered on the page, whose answers are held or on the way: out of
+ * the window, and out of the Quick count.
+ */
+export function withoutGone(view: QueueView, given: readonly { ask: Ask }[]): QueueView {
+  if (given.length === 0) return view;
+  const gone = new Set(given.map((each) => each.ask.id));
   const left = view.window.filter((ask) => gone.has(ask.id));
-  if (left.length === 0) return view;
+  const quick = given.filter((each) => each.ask.kind === "quick").length;
+  if (left.length === 0 && quick === 0) return view;
   return {
     ...view,
     window: view.window.filter((ask) => !gone.has(ask.id)),
     windowPrice: view.windowPrice - left.reduce((sum, ask) => sum + ask.price, 0),
+    quick: Math.max(0, view.quick - quick),
   };
 }
 

@@ -40,7 +40,8 @@ import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
 import { useChangedBy } from "@/lib/use-motion";
 import { focusLabel, lanePath } from "@/lib/projects";
-import { hasClock } from "@/lib/queue-view";
+import { hasClock, withoutGone } from "@/lib/queue-view";
+import { useGiven } from "@/lib/hold";
 import { hasFullView } from "@/lib/zoom";
 import { ProjectIcon, ProjectMark, useProjectIcons } from "./project-icon";
 import { FocusWords, ProjectList } from "./projects";
@@ -835,7 +836,9 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
     queryFn: async () => (await client.held()).asks,
     enabled: review && !answer,
   });
-  const view = queue.data;
+  // An answer given here counts at once, as on the queue page, not when the server has it.
+  const given = useGiven();
+  const view = queue.data && withoutGone(queue.data, given);
   const on = (href: string) => (href === "/" ? location === "/" : location.startsWith(href));
   const places: {
     href: string;
