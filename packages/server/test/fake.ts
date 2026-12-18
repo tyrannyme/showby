@@ -182,6 +182,7 @@ export function fakeCore() {
     },
     pushTargets: () => [],
     pushTarget: () => null,
+    standingViews: () => [],
     recordPush() {},
     nextSnoozeEnd: () => null,
   };

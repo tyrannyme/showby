@@ -1,6 +1,6 @@
 // `decide` runs inside the request and only records what is owed, so nothing is dropped after the
 // response; `deliver` runs from the host's timer and looks at the queue again, so nothing is stale.
-import { type Core, type PushTarget, VAPID_KEY } from "@showby/core";
+import { type Core, type PushTarget, type StandingView, VAPID_KEY } from "@showby/core";
 import {
   type Actor,
   type Ask,
@@ -17,9 +17,17 @@ import { generateVapidKeys, type VapidKeys } from "./vapid.ts";
 export const NOTIFIER: Actor = { scopes: ["answer", "review", "watch"] };
 /** Where the page's own address is kept once a device subscribes from it. */
 export const ORIGIN_KEY = "push.origin";
-const KINDS = ["queue", "held", "quick"] as const;
+// A friend's view is decided first: an ask it brings back into the window is its news, not the queue's.
+const KINDS = ["opinion", "queue", "held", "quick"] as const;
 type Kind = (typeof KINDS)[number];
-const SCOPE_OF: Record<Kind, WatchScope> = { queue: "answer", held: "review", quick: "answer" };
+const SCOPE_OF: Record<Kind, WatchScope> = {
+  opinion: "answer",
+  queue: "answer",
+  held: "review",
+  quick: "answer",
+};
+/** An ask's id, or for a friend's view `<share>@<when it was given>`, so a changed view is new. */
+type Id = number | string;
 const MAX_ATTEMPTS = 5;
 // FCM can answer 410 for a subscription made seconds ago, so a device that never took a
 // message is tried again after these waits before it counts as gone.
@@ -42,7 +50,7 @@ interface Shown {
 }
 
 interface Owed {
-  asks: number[];
+  asks: Id[];
   devices: number[];
   attempt: number;
   at: string;
@@ -50,13 +58,15 @@ interface Owed {
 
 interface KindState {
   /** Asks the person has been told about, or was looking at. */
-  seen: number[];
+  seen: Id[];
   lastAt?: string;
   /** Something new arrived during the gap; decide again at this time. */
   dueAt?: string;
   owed?: Owed;
   /** Asks that arrived while someone was at a page, dropped once it reports input after them. */
-  held?: { id: number; at: string }[];
+  held?: { id: Id; at: string }[];
+  /** The friends' views the last message described, until the person is at a page again. */
+  tray?: Id[];
   /** Kept by an older version; read once as `owed`. */
   retry?: { devices: number[]; attempts: number; at: string };
 }
@@ -98,13 +108,14 @@ export function createNotifier(deps: NotifierDeps) {
     }
   }
 
-  function save(kind: Kind, { seen, lastAt, dueAt, owed, held }: KindState) {
+  function save(kind: Kind, { seen, lastAt, dueAt, owed, held, tray }: KindState) {
     const clean = JSON.stringify({
       seen,
       lastAt,
       dueAt,
       owed,
       held: held?.length ? held : undefined,
+      tray: tray?.length ? tray : undefined,
     });
     // Every change and every tick decides; most change nothing, and need no write.
     if (core.getPrivate(`notify.${kind}`) !== clean) core.setPrivate(`notify.${kind}`, clean);
@@ -126,6 +137,8 @@ export function createNotifier(deps: NotifierDeps) {
 
   /** Answers lowered what a shown notification counts: an update is due once they settle. */
   function owedQuiet(kind: Kind, count: number, now: Date) {
+    // A friend's view is not a count: the page closes it when the person comes back.
+    if (kind === "opinion") return;
     const shown = loadShown(kind);
     if (!shown || count >= shown.count || (shown.dueAt && shown.now === count)) return;
     const since = shown.since ?? now.toISOString();
@@ -168,7 +181,14 @@ export function createNotifier(deps: NotifierDeps) {
       quick: quick.length,
     };
     const badge = (target: PushTarget) => badgeCount(target.scopes, tally) ?? 0;
-    const views: Record<Kind, { ids: number[]; payload: () => Payload }> = {
+    const standing = core.standingViews();
+    /** The views these ids name, oldest first. */
+    const viewsOf = (ids: readonly Id[]) => standing.filter((view) => ids.includes(viewId(view)));
+    const views: Record<Kind, { ids: Id[]; payload: (tray: readonly Id[]) => Payload }> = {
+      opinion: {
+        ids: standing.map(viewId),
+        payload: (tray) => ({ ...iconOf(core, viewsOf(tray)), ...opinionMessage(viewsOf(tray)) }),
+      },
       queue: {
         ids: queue.window.map((ask) => ask.id),
         payload: () => ({
@@ -208,24 +228,39 @@ export function createNotifier(deps: NotifierDeps) {
         }),
       },
     };
-    return { views, badge };
+    return { views, badge, viewsOf };
   }
 
   function decide() {
     const { notify } = core.getSettings(NOTIFIER, undefined);
-    const { views } = look();
+    const { views, viewsOf } = look();
+    // Asks a friend's new view is about: the view says so, so the queue does not say it again.
+    let viewed: number[] = [];
     for (const kind of KINDS) {
       const { ids } = views[kind];
+      // The first look after an update: the views already standing are not news.
+      if (kind === "opinion" && core.getPrivate(`notify.${kind}`) == null) {
+        save(kind, { seen: ids });
+        continue;
+      }
       const state = load(kind);
+      if (kind === "queue") state.seen = [...state.seen, ...viewed];
       const now = deps.now();
       owedQuiet(kind, ids.length, now);
-      const told = (id: number) => ids.includes(id);
+      const told = (id: Id) => ids.includes(id);
       const held = (state.held ?? []).filter((each) => told(each.id));
-      const news = ids.some((id) => !state.seen.includes(id)) || !!state.owed;
+      const unseen = ids.filter((id) => !state.seen.includes(id));
+      const news = unseen.length > 0 || !!state.owed;
+      if (kind === "opinion") viewed = viewsOf(unseen).map((view) => view.askId);
+      // A friend's view counts the views that are new; every other kind, all it would show.
+      const asks =
+        kind === "opinion"
+          ? new Set([...unseen, ...(state.owed?.asks ?? []).filter(told)]).size
+          : ids.length;
 
       // Off: everything there now counts as seen, and nothing owed is sent.
       if (!notify.enabled || (kind === "held" && !notify.held)) {
-        if (news) log({ kind, outcome: "off", asks: ids.length });
+        if (news) log({ kind, outcome: "off", asks });
         save(kind, { seen: ids, lastAt: state.lastAt });
         continue;
       }
@@ -233,7 +268,7 @@ export function createNotifier(deps: NotifierDeps) {
       // Someone is at a page: what arrived is held, in case they were leaving.
       const people = lookersFor(kind);
       if (people.length > 0) {
-        if (news) log({ kind, outcome: "looking", asks: ids.length, viewer: names(people) });
+        if (news) log({ kind, outcome: "looking", asks, viewer: names(people) });
         const fresh = ids.filter((id) => !state.seen.includes(id));
         const owedHere = (state.owed?.asks ?? []).filter(told);
         save(kind, {
@@ -252,20 +287,27 @@ export function createNotifier(deps: NotifierDeps) {
       if (fresh.length > 0 && now.getTime() >= gapEnd) {
         const targets = core.pushTargets(SCOPE_OF[kind]);
         if (targets.length === 0) {
-          log({ kind, outcome: "no_devices", asks: ids.length });
+          log({ kind, outcome: "no_devices", asks });
           save(kind, { seen: ids, lastAt: state.lastAt });
           continue;
         }
         const at = now.toISOString();
-        const asks = [...new Set([...(state.owed?.asks ?? []), ...fresh])];
+        const owing = [...new Set([...(state.owed?.asks ?? []), ...fresh])];
         const devices = targets.map((target) => target.id);
-        save(kind, { seen: ids, lastAt: at, owed: { asks, devices, attempt: 1, at } });
+        save(kind, {
+          seen: ids,
+          lastAt: at,
+          owed: { asks: owing, devices, attempt: 1, at },
+          tray: state.tray,
+        });
         continue;
       }
 
       const dueAt = fresh.length > 0 ? new Date(gapEnd).toISOString() : undefined;
-      if (dueAt && !state.dueAt) log({ kind, outcome: "gap", asks: ids.length, next: dueAt });
-      save(kind, { seen, lastAt: state.lastAt, owed: state.owed, dueAt });
+      if (dueAt && !state.dueAt) log({ kind, outcome: "gap", asks, next: dueAt });
+      // What waited for the gap's end left before it: said once, as a message that had nothing left.
+      if (!dueAt && state.dueAt) log({ kind, outcome: "nothing" });
+      save(kind, { seen, lastAt: state.lastAt, owed: state.owed, dueAt, tray: state.tray });
     }
   }
 
@@ -279,8 +321,11 @@ export function createNotifier(deps: NotifierDeps) {
       const now = deps.now();
       if (!owed || Date.parse(owed.at) > now.getTime()) continue;
       const { ids, payload } = views[kind];
-      const told = (id: number) => ids.includes(id);
-      const base = { kind, asks: ids.length, attempt: owed.attempt };
+      const told = (id: Id) => ids.includes(id);
+      // A friend's view tells what is still on the phone from the last one too, as it is now.
+      const tray = [...new Set([...(state.tray ?? []), ...owed.asks])].filter(told);
+      const asks = kind === "opinion" ? tray.length : ids.length;
+      const base = { kind, asks, attempt: owed.attempt };
 
       const people = lookersFor(kind);
       if (people.length > 0) {
@@ -290,7 +335,7 @@ export function createNotifier(deps: NotifierDeps) {
           owed.asks.filter(told),
           now,
         );
-        save(kind, { ...state, seen: ids, owed: undefined, held });
+        save(kind, { ...state, seen: ids, owed: undefined, held, tray: undefined });
         continue;
       }
       const targets = core.pushTargets(SCOPE_OF[kind]).filter((t) => owed.devices.includes(t.id));
@@ -305,13 +350,13 @@ export function createNotifier(deps: NotifierDeps) {
       const pending = { ...owed, attempt: owed.attempt + 1, at: retryAfter(owed.attempt, 0, now) };
       save(kind, { ...state, owed: last ? undefined : pending });
 
-      const results = await send(kind, targets, payload(), badge, owed.attempt, ids.length, last);
+      const results = await send(kind, targets, payload(tray), badge, owed.attempt, asks, last);
       const retry = results.flatMap(({ target, outcome }) =>
         outcome.kind === "retry" ? [{ target, after: outcome.after ?? 0 }] : [],
       );
       // Those devices now show this count; answers that lower it update it quietly.
       const reached = results.filter((r) => r.outcome.kind === "sent").map((r) => r.target.id);
-      if (reached.length > 0) {
+      if (reached.length > 0 && kind !== "opinion") {
         const before = loadShown(kind);
         saveShown(kind, {
           count: ids.length,
@@ -322,6 +367,7 @@ export function createNotifier(deps: NotifierDeps) {
       const current = load(kind);
       // The message described the window as it is now, so all of it has been told.
       current.seen = [...new Set([...current.seen, ...ids])];
+      if (reached.length > 0 && kind === "opinion") current.tray = tray;
       // A change during the send may have decided on a newer message; that one stands.
       const newer =
         current.owed &&
@@ -444,7 +490,7 @@ export function createNotifier(deps: NotifierDeps) {
     saveShown(kind, { count: ids.length, devices: shown.devices });
     if (targets.length === 0) return;
     const vapid = await keys();
-    const quiet = { ...payload(), quiet: true, count: ids.length };
+    const quiet = { ...payload([]), quiet: true, count: ids.length };
     await Promise.all(
       targets.map(async (target) => {
         const outcome = await sendPush(
@@ -523,9 +569,11 @@ export function createNotifier(deps: NotifierDeps) {
     heard(scopes: readonly WatchScope[], inputAt: Date) {
       for (const kind of KINDS) {
         const state = load(kind);
-        if (!scopes.includes(SCOPE_OF[kind]) || !state.held?.length) continue;
-        const held = state.held.filter((each) => Date.parse(each.at) >= inputAt.getTime());
-        if (held.length !== state.held.length) save(kind, { ...state, held });
+        if (!scopes.includes(SCOPE_OF[kind])) continue;
+        const held = state.held?.filter((each) => Date.parse(each.at) >= inputAt.getTime());
+        // The page closes what the phone shows, so the next view starts a message of its own.
+        if (held?.length !== state.held?.length || state.tray)
+          save(kind, { ...state, held, tray: undefined });
       }
     },
 
@@ -551,7 +599,7 @@ export function createNotifier(deps: NotifierDeps) {
   };
 }
 
-function hold(held: KindState["held"] = [], ids: readonly number[], now: Date) {
+function hold(held: KindState["held"] = [], ids: readonly Id[], now: Date) {
   const added = [...new Set(ids)].filter((id) => !held.some((each) => each.id === id));
   return [...held, ...added.map((id) => ({ id, at: now.toISOString() }))];
 }
@@ -575,20 +623,59 @@ function count(asks: readonly Ask[], one: string, many: string) {
   return named(asks, asks.length === 1 ? `an ask ${one}` : `${asks.length} asks ${many}`);
 }
 
-function named(asks: readonly Ask[], title: string): string {
+function named(asks: readonly { project: string }[], title: string): string {
   const [only, ...others] = new Set(asks.map((ask) => ask.project));
   if (only !== undefined && !others.length && only !== DEFAULT_PROJECT) return `${only}: ${title}`;
   return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
-function iconOf(core: Core, asks: readonly Ask[]): { icon?: string } {
+function iconOf(core: Core, asks: readonly { project: string }[]): { icon?: string } {
   const [only, ...others] = new Set(asks.map((ask) => ask.project));
   const icon = only !== undefined && !others.length && core.projectIconBlob(NOTIFIER, only);
   return icon ? { icon: PATHS.projectIcon(only!, icon.version) } : {};
 }
 
-function clip(text: string): string {
-  return text.length > 160 ? `${text.slice(0, 159)}…` : text;
+function clip(text: string, most = 160): string {
+  return text.length > most ? `${text.slice(0, most - 1)}…` : text;
+}
+
+const viewId = (view: StandingView): Id => `${view.share}@${view.at}`;
+
+/**
+ * "Aris gave their view", with the question and what they said; for several, "Aris and Sam gave
+ * their views", a line each. It opens the newest view's ask.
+ */
+function opinionMessage(views: readonly StandingView[]): Omit<Payload, "icon"> {
+  const newest = views.at(-1);
+  const friends = [...new Set(views.map((view) => view.label))];
+  const oneAsk = views.every((view) => view.askId === newest?.askId);
+  const body = oneAsk
+    ? [
+        clip(newest?.question ?? "", 100),
+        ...views.map((view) => (views.length > 1 ? `${view.label}: ${said(view)}` : said(view))),
+      ]
+    : views.map((view) => `${view.label} on "${clip(view.question, 40)}": ${said(view)}`);
+  return {
+    kind: "opinion",
+    title: named(
+      views,
+      friends.length === 1 ? `${friends[0]} gave their view` : `${list(friends)} gave their views`,
+    ),
+    body: clip(body.join("\n"), 240),
+    url: newest ? `/?ask=${newest.askId}` : "/",
+    tag: "showby-opinion",
+  };
+}
+
+/** "Keep — the old one reads better": the friend's pick and their line. */
+function said(view: StandingView): string {
+  return [view.pick, view.text].filter(Boolean).join(" — ");
+}
+
+function list(words: readonly string[]): string {
+  return words.length <= 1
+    ? (words[0] ?? "")
+    : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 }
 
 function rough(seconds: number): string {

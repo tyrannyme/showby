@@ -105,6 +105,18 @@ describe("the notification log in plain words", () => {
     expect(allOff.detail).toContain("Send notifications");
   });
 
+  test("a friend's view says so, and why one was not sent", () => {
+    const sent = logLine(entry({ kind: "opinion", device: phone, status: 201, asks: 2 }), NOW);
+    expect(sent.detail).toBe("2 friends' views; the push service took it");
+    const late = logLine(entry({ kind: "opinion", outcome: "nothing", asks: 1 }), NOW);
+    expect(late).toMatchObject({
+      headline: "Not sent: the ask was answered or the link ended before it went",
+      detail: "a friend's view; or the ask was taken back",
+    });
+    const off = logLine(entry({ kind: "opinion", outcome: "off", asks: 1 }), NOW);
+    expect(off.headline).toBe("Not sent: notifications are off for every device");
+  });
+
   test("times are local, with the date when not today and the year when not this one", () => {
     expect(localTime(at(9, 5), NOW)).toBe("09:05");
     expect(localTime(at(23, 59, 27), NOW)).toBe("Nov 27, 23:59");

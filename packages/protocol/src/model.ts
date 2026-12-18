@@ -557,7 +557,7 @@ export type Looker = z.infer<typeof Looker>;
 export const PushLogEntry = z.object({
   id: z.number().int(),
   at: z.string(),
-  kind: z.enum(["queue", "held", "quick", "test"]),
+  kind: z.enum(["queue", "held", "quick", "opinion", "test"]),
   outcome: z.enum(["sent", "failed", "looking", "gap", "nothing", "no_devices", "off"]),
   device: z.object({ id: z.number().int(), label: z.string() }).optional(),
   viewer: z.string().optional(),
@@ -566,13 +566,14 @@ export const PushLogEntry = z.object({
   status: z.number().int().optional(),
   error: z.string().optional(),
   ms: z.number().int().optional(),
+  /** How many asks the message was about; for `opinion`, how many friends' views. */
   asks: z.number().int().optional(),
   next: z.string().optional(),
 });
 export type PushLogEntry = z.infer<typeof PushLogEntry>;
 
 export const PushPayload = z.object({
-  kind: z.enum(["queue", "held", "quick", "test"]),
+  kind: z.enum(["queue", "held", "quick", "opinion", "test"]),
   title: z.string(),
   body: z.string(),
   url: z.string(),

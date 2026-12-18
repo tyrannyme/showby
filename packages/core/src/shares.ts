@@ -60,6 +60,19 @@ interface ShareRow {
   opinion_at: string | null;
 }
 
+/** A friend's view as it stands, with what the notifier says about it. */
+export interface StandingView {
+  share: number;
+  askId: number;
+  project: string;
+  question: string;
+  label: string;
+  /** The choice's label, or "None of these". */
+  pick?: string;
+  text?: string;
+  at: string;
+}
+
 interface AskFacts {
   id: number;
   project: string;
@@ -325,6 +338,38 @@ export function createShares(deps: ShareDeps) {
           const { label, choice, text, at } = toOpinion(row);
           const choiceLabel = typeof choice === "number" ? choices[choice]?.label : undefined;
           return present({ label, choice, choiceLabel, text, at });
+        });
+    },
+
+    /** Every view standing now, oldest first: on open asks, through links that still work. */
+    standingViews(): StandingView[] {
+      const rows = sql.all<ShareRow & { project: string; question: string; choices: string }>(
+        `SELECT s.*, a.project, a.question, a.choices FROM shares s JOIN asks a ON a.id = s.ask_id
+         WHERE s.opinion IS NOT NULL AND s.revoked_at IS NULL AND s.expires_at > ? AND a.state = 'open'
+         ORDER BY s.opinion_at, s.id`,
+        deps.now(),
+      );
+      return rows
+        .filter((row) => deps.notThrown(row.parent))
+        .map((row) => {
+          const { share, label, choice, text, at } = toOpinion(row);
+          const choices = JSON.parse(row.choices) as Choice[];
+          const pick =
+            choice === "none"
+              ? "None of these"
+              : typeof choice === "number"
+                ? choices[choice]?.label
+                : undefined;
+          return present({
+            share,
+            askId: row.ask_id,
+            project: row.project,
+            question: row.question,
+            label,
+            pick,
+            text,
+            at,
+          });
         });
     },
 

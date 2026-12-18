@@ -169,6 +169,7 @@ fn log_line(entry: &Value) -> String {
         "queue" => "asks waiting",
         "held" => "held asks",
         "quick" => "quick asks",
+        "opinion" => "friends' views",
         _ => "test",
     };
     let device = &entry["device"];
@@ -210,6 +211,9 @@ fn log_line(entry: &Value) -> String {
             format!("not sent {kind}{tried}: Showby was open and in use on {viewer}")
         }
         "gap" => format!("not yet {kind}: inside the gap since the last one; goes at {next}"),
+        "nothing" if kind == "friends' views" => format!(
+            "not sent {kind}{tried}: the asks were answered or the links ended before it went"
+        ),
         "nothing" => format!(
             "not sent {kind}{tried}: the asks it was about were answered or left before it went"
         ),

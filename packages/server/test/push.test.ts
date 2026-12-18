@@ -1187,3 +1187,193 @@ describe("project icons on notifications", () => {
     }
   });
 });
+
+/** An ask with choices, shared with a friend, and that friend's page. */
+async function shared(r: ReturnType<typeof rig>, label = "Aris", project?: string) {
+  const ask = await sharedAsk(r, project);
+  return { ask, friend: await friendOf(r, ask.id, label) };
+}
+async function sharedAsk(r: ReturnType<typeof rig>, project?: string) {
+  const { ask } = await r.person.ask({
+    project,
+    lane: "main",
+    thing: "logo",
+    question: "Which logo?",
+    files: [],
+    choices: [{ label: "Keep" }, { label: "Redo" }],
+  });
+  await r.settle();
+  return ask;
+}
+async function friendOf(r: ReturnType<typeof rig>, id: number, label: string) {
+  const { url } = await r.person.shareAsk({ id, label });
+  let cookie = "";
+  const send = (async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input as string, init);
+    request.headers.set("Origin", PAGE);
+    if (cookie) request.headers.set("Cookie", cookie);
+    const response = await r.app.fetch(request);
+    const set = response.headers.get("set-cookie");
+    if (set) cookie = set.split(";")[0]!;
+    return response;
+  }) as typeof fetch;
+  const friend = createClient({ baseUrl: PAGE, fetch: send });
+  await friend.openShare(url.slice(url.indexOf("#") + 1));
+  await r.settle();
+  return friend;
+}
+const views = (r: ReturnType<typeof rig>) =>
+  r.service.received.filter((m) => m.payload.kind === "opinion").map((m) => m.payload);
+
+describe("a friend's view", () => {
+  test("it says who and what, opens that ask, and the ask it brings back does not buzz the queue too", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    const { ask, friend } = await shared(r);
+    expect(r.service.to(endpoint).map((m) => m.payload.title)).toEqual(["An ask is waiting"]);
+    // Sharing put the ask away; the view brings it back, long after the queue's gap.
+    r.advance(10);
+    await friend.giveOpinion({ choice: 0, text: "The old one reads better" });
+    await r.settle();
+    r.advance(10);
+    await r.settle();
+    expect(r.service.to(endpoint).map((m) => m.payload)).toEqual([
+      expect.objectContaining({ kind: "queue" }),
+      expect.objectContaining({
+        kind: "opinion",
+        title: "Aris gave their view",
+        body: "Which logo?\nKeep — The old one reads better",
+        url: `/?ask=${ask.id}`,
+        tag: "showby-opinion",
+        waiting: 1,
+      }),
+    ]);
+    expect(r.service.received.at(-1)!.headers.topic).toBe("showby-opinion");
+    expect((await r.person.queue()).window.map((each) => each.id)).toEqual([ask.id]);
+  });
+
+  test("a queue message just sent does not hold it back; a second friend replaces it naming both, and five edits buzz twice", async () => {
+    const r = rig();
+    await r.device();
+    const ask = await sharedAsk(r, "game");
+    const blob = await sha256Hex(new TextEncoder().encode("icon-game"));
+    r.core.registerBlob({ sha256: blob, size: 10, mime: "image/svg+xml" });
+    const icon = (await r.person.setProjectIcon({ project: "game", blob })).icon!.url;
+    const aris = await friendOf(r, ask.id, "Aris");
+    const sam = await friendOf(r, ask.id, "Sam");
+    r.advance(1);
+    await aris.giveOpinion({ choice: 1 });
+    await r.settle();
+    expect(views(r)).toEqual([
+      expect.objectContaining({
+        title: "game: Aris gave their view",
+        body: "Which logo?\nRedo",
+        icon,
+      }),
+    ]);
+    // Inside this kind's gap: Sam's view and Aris's edits wait for its end, then go as one.
+    r.advance(1);
+    await sam.giveOpinion({ text: "Neither, honestly" });
+    for (const text of ["a", "b", "c", "d", "Redo, with more contrast"]) {
+      r.advance(0.5);
+      await aris.giveOpinion({ choice: 1, text });
+      await r.settle();
+    }
+    expect(views(r)).toHaveLength(1);
+    expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:06:00.000Z");
+    r.advance(5);
+    await r.settle();
+    expect(views(r)).toHaveLength(2);
+    expect(views(r)[1]).toMatchObject({
+      title: "game: Sam and Aris gave their views",
+      body: "Which logo?\nSam: Neither, honestly\nAris: Redo — Redo, with more contrast",
+      tag: "showby-opinion",
+    });
+    // Nothing else is owed, and the queue said nothing of its own.
+    r.advance(10);
+    await r.settle();
+    expect(r.service.received.map((m) => m.payload.kind)).toEqual(["queue", "opinion", "opinion"]);
+  });
+
+  test("after the person was at the page, the next view is a message of its own", async () => {
+    const r = rig();
+    await r.device();
+    const ask = await sharedAsk(r);
+    const aris = await friendOf(r, ask.id, "Aris");
+    const sam = await friendOf(r, ask.id, "Sam");
+    await aris.giveOpinion({ text: "Keep it" });
+    await r.settle();
+    r.used(["answer"]);
+    r.advance(6);
+    await sam.giveOpinion({ text: "Redo it" });
+    await r.settle();
+    expect(views(r).map((p) => [p.title, p.body])).toEqual([
+      ["Aris gave their view", "Which logo?\nKeep it"],
+      ["Sam gave their view", "Which logo?\nRedo it"],
+    ]);
+  });
+
+  test("nothing goes while off or looking, and nothing stale: the ask answered or the link ended first", async () => {
+    {
+      // off, then looking, each in the log
+      const r = rig();
+      await r.device();
+      const { friend } = await shared(r);
+      await r.person.putSettings({ notify: { enabled: false, minGapMinutes: 5, held: true } });
+      await friend.giveOpinion({ text: "Off?" });
+      await r.settle();
+      await r.person.putSettings({ notify: { enabled: true, minGapMinutes: 5, held: true } });
+      r.watching.answer = true;
+      r.advance(1);
+      await friend.giveOpinion({ text: "Seen?" });
+      await r.settle();
+      r.watching.answer = false;
+      r.used(["answer"]);
+      r.advance(10);
+      await r.settle();
+      expect(views(r)).toHaveLength(0);
+      const log = (await r.person.pushLog()).entries.filter((e) => e.kind === "opinion");
+      expect(log.map((e) => [e.outcome, e.asks])).toEqual([
+        ["looking", 1],
+        ["off", 1],
+      ]);
+    }
+    {
+      // walking away just as a view lands: it goes once the presence ends
+      const r = rig();
+      await r.device();
+      const { friend } = await shared(r);
+      r.watching.answer = true;
+      r.watching.until = r.clock.at + 75_000;
+      await friend.giveOpinion({ text: "Just as you left" });
+      await r.settle();
+      expect(views(r)).toHaveLength(0);
+      r.clock.at += 75_000;
+      r.watching.answer = false;
+      await r.settle();
+      expect(views(r).map((p) => p.title)).toEqual(["Aris gave their view"]);
+    }
+    for (const end of ["answer", "revoke", "withdraw"] as const) {
+      // inside the gap, then the ask is answered, the link revoked or the ask withdrawn
+      const r = rig();
+      await r.device();
+      const { ask, friend } = await shared(r);
+      await friend.giveOpinion({ text: "First" });
+      await r.settle();
+      r.advance(1);
+      await friend.giveOpinion({ text: "Second" });
+      await r.settle();
+      if (end === "answer") await r.person.answer({ id: ask.id, verdict: { kind: "none" } });
+      if (end === "withdraw") await r.person.withdraw({ id: ask.id });
+      if (end === "revoke") {
+        const link = (await r.person.getAsk({ id: ask.id })).ask.shares![0]!;
+        await r.person.revokeShare({ id: link.id });
+      }
+      r.advance(5);
+      await r.settle();
+      expect(views(r)).toHaveLength(1);
+      const log = (await r.person.pushLog()).entries.filter((e) => e.kind === "opinion");
+      expect(log.map((e) => e.outcome)).toEqual(["nothing", "gap", "sent"]);
+    }
+  });
+});

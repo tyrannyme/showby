@@ -178,7 +178,8 @@ self.addEventListener("notificationclick", (event) => {
         return;
       }
       const focused = await open.focus().catch(() => open);
-      if (new URL(focused.url).pathname === target.pathname) return;
+      const at = new URL(focused.url);
+      if (at.pathname + at.search === target.pathname + target.search) return;
       // The page moves itself (lib/pwa.ts) rather than reloading, so a
       // half-typed answer on another screen is not lost.
       // A Client takes no target origin: it is always this one.

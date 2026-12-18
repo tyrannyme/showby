@@ -13,7 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import {
   Along,
   bringBack,
@@ -92,6 +92,7 @@ import {
 } from "@/lib/front";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import {
+  eligible,
   moveFocus,
   noticeShows,
   replacedWords,
@@ -246,6 +247,26 @@ export function QueuePage() {
     },
     [queue.data, lookup],
   );
+  // A friend's view's notification opens /?ask=<id>: that ask in front when it may be, else its page.
+  const search = useSearch();
+  const [, go] = useLocation();
+  useEffect(() => {
+    const id = Number(new URLSearchParams(search).get("ask"));
+    const view = queue.data;
+    if (!Number.isInteger(id) || id <= 0 || !view) return;
+    go("/", { replace: true });
+    if (view.window.some((ask) => ask.id === id)) return goTo(id);
+    if (!watch) return;
+    client
+      .getAsk({ id })
+      .then((detail) => {
+        if (!eligible(detail.ask, view)) return go(`/record/${id}`);
+        queryClient.setQueryData(keys.ask(id), detail);
+        setOutsideId(id);
+        setFocusId(id);
+      })
+      .catch(() => {});
+  }, [search, queue.data, goTo, watch, go]);
   const wanted = useDeckField("focus");
   useEffect(() => {
     if (wanted === null || !queue.data) return;

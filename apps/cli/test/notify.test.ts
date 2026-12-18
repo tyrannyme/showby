@@ -121,6 +121,26 @@ describe("showby notify log", () => {
         asks: 1,
       },
       {
+        id: 7,
+        at: "2026-11-29T04:15:00.000Z",
+        kind: "opinion",
+        outcome: "nothing",
+        attempt: 2,
+        asks: 1,
+      },
+      {
+        id: 6,
+        at: "2026-11-29T04:14:00.000Z",
+        kind: "opinion",
+        outcome: "sent",
+        device: { id: 1, label: "Phone" },
+        attempt: 1,
+        service: "fcm.googleapis.com",
+        status: 201,
+        ms: 80,
+        asks: 2,
+      },
+      {
         id: 5,
         at: "2026-11-29T04:13:37.000Z",
         kind: "queue",
@@ -162,6 +182,8 @@ describe("showby notify log", () => {
     expect(await h.run(["notify", "log"])).toBe(0);
     expect(h.out().trim().split("\n")).toEqual([
       "2026-11-29 04:16:04Z  sent asks waiting to Phone (#1): fcm.googleapis.com said 201 in 312 ms",
+      "2026-11-29 04:15:00Z  not sent friends' views, try 2: the asks were answered or the links ended before it went",
+      "2026-11-29 04:14:00Z  sent friends' views to Phone (#1): fcm.googleapis.com said 201 in 80 ms",
       "2026-11-29 04:13:37Z  not sent asks waiting, try 3: the asks it was about were answered or left before it went",
       "2026-11-29 04:11:37Z  NOT sent asks waiting to Phone (#1), try 2: fcm.googleapis.com: no answer in 15 s; trying again at 04:13:37Z",
       "2026-11-29 04:09:00Z  not yet asks waiting: inside the gap since the last one; goes at 04:10:00Z",

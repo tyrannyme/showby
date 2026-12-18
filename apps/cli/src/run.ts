@@ -230,8 +230,9 @@ Held lanes change with "showby hold" and "showby unhold"; themes with "showby th
     usage:
       "showby notify [--json]\nshowby notify on|off\nshowby notify held on|off\nshowby notify gap <minutes>\nshowby notify test\nshowby notify log [--json]",
     about: "print or change push notifications, and send a test to every device",
-    details: `Devices turn notifications on from the page. One notification says asks are waiting, and
-another kind tells reviewers about held asks; neither comes while the page is open.
+    details: `Devices turn notifications on from the page. One notification says asks are waiting, another
+tells reviewers about held asks, and a third says a friend gave their view on an ask you shared;
+none comes while the page is open.
 gap is the least time between two of one kind. "on", "off" and "gap" need the "admin" scope.
 log shows the last 200 notifications sent or tried, and why any was not sent; it needs "admin".`,
     run: notify,

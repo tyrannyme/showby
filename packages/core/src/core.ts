@@ -1892,6 +1892,9 @@ export function createCore(deps: CoreDeps) {
       );
     },
 
+    /** Friends' views standing now, for the notifier. */
+    standingViews: shares.standingViews,
+
     pushTarget(endpoint: string) {
       const row = pushRow(endpoint);
       return row ? { ...toPushTarget(row), failed: row.failed_at !== null } : null;

@@ -4,6 +4,7 @@ const KIND: Record<PushLogEntry["kind"], string> = {
   queue: "asks waiting",
   held: "held asks",
   quick: "quick asks",
+  opinion: "friends' views",
   test: "test",
 };
 
@@ -26,7 +27,9 @@ export function logLine(entry: PushLogEntry): string {
     case "gap":
       return `${at}  not yet ${kind}: inside the gap since the last one; goes at ${next}`;
     case "nothing":
-      return `${at}  not sent ${kind}${tried}: the asks it was about were answered or left before it went`;
+      return entry.kind === "opinion"
+        ? `${at}  not sent ${kind}${tried}: the asks were answered or the links ended before it went`
+        : `${at}  not sent ${kind}${tried}: the asks it was about were answered or left before it went`;
     case "no_devices":
       return `${at}  not sent ${kind}: no device is told about these; turn notifications on from the page`;
     case "off":

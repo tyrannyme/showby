@@ -33,6 +33,7 @@ export function localTime(iso: string, now: number = Date.now()): string {
 function about(entry: PushLogEntry): string {
   const n = entry.asks;
   if (entry.kind === "test") return "a test";
+  if (entry.kind === "opinion") return n && n > 1 ? `${n} friends' views` : "a friend's view";
   if (entry.kind === "held") {
     return n && n > 1 ? `${n} asks held for a second look` : "an ask held for a second look";
   }
@@ -100,6 +101,12 @@ export function logLine(
       );
     }
     case "nothing": {
+      if (entry.kind === "opinion") {
+        return line(
+          "Not sent: the ask was answered or the link ended before it went",
+          `${what}${tried}; or the ask was taken back`,
+        );
+      }
       const which = entry.asks && entry.asks > 1 ? "the asks were" : "the ask was";
       return line(
         `Not sent: ${which} answered before it went`,

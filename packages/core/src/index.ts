@@ -15,6 +15,7 @@ export {
 } from "./devices.ts";
 export { ICON_LIMITS, iconType, type IconType } from "./icons.ts";
 export { backdropType, type BackdropType } from "./backdrops.ts";
+export type { StandingView } from "./shares.ts";
 export { mimeFromName, probe, type Probed, type ProbeSource } from "./probe/index.ts";
 export { faststart, type Faststart, type FaststartPlan } from "./probe/faststart.ts";
 export { videoCodec } from "./probe/codecs.ts";
