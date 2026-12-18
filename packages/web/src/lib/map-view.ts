@@ -170,3 +170,28 @@ export function frameAt(
     )
     .toSorted((a, b) => a.w * a.h - b.w * b.h)[0];
 }
+
+const meets = (a: Box, b: Box, gap: number) =>
+  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+
+/** The free spot nearest `target`, 24 units clear of every box, on a 24-unit grid. */
+export function freeSpot(
+  size: { w: number; h: number },
+  target: { x: number; y: number },
+  boxes: Box[],
+) {
+  for (let ring = 0; ring <= 80; ring++) {
+    let best: { x: number; y: number; d: number } | undefined;
+    for (let i = -ring; i <= ring; i++) {
+      for (let j = -ring; j <= ring; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+        const spot = { x: target.x + i * 24, y: target.y + j * 24, ...size };
+        const d = Math.hypot(i, j);
+        if ((!best || d < best.d) && !boxes.some((b) => meets(spot, b, 24)))
+          best = { x: spot.x, y: spot.y, d };
+      }
+    }
+    if (best) return { x: best.x, y: best.y };
+  }
+  return target;
+}

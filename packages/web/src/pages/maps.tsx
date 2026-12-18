@@ -33,6 +33,7 @@ import {
   changeMeta,
   fit,
   frameAt,
+  freeSpot,
   itemName,
   linkedTo,
   readingOrder,
@@ -250,6 +251,14 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
     setPlace(bringInto(place, box, size));
   }
 
+  /** Select what an edit just added, and bring it into view. */
+  function show(done: { ids: number[]; map: MapView } | null) {
+    const added = done && done.map.notes.find((n) => n.id === done.ids[0]);
+    if (!added || !place) return;
+    setSelected(done.ids);
+    setPlace(bringInto(place, { x: added.x, y: added.y, w: added.w, h: added.h }, size));
+  }
+
   function goToChange() {
     const first = changes[0];
     if (!first) {
@@ -267,11 +276,16 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
     select([target.item]);
   }
 
-  // Where the map's middle is, in map units, for what is added with nothing selected.
-  const middle = () => ({
-    x: Math.round((size.width / 2 - view.x) / view.scale - 98),
-    y: Math.round((size.height / 2 - view.y) / view.scale - 40),
-  });
+  // A free spot near the middle of the view, in map units, for what is added with nothing selected.
+  const middle = (w = 196, h = 80, also: Box[] = []) =>
+    freeSpot(
+      { w, h },
+      {
+        x: Math.round((size.width / 2 - view.x) / view.scale - w / 2),
+        y: Math.round((size.height / 2 - view.y) / view.scale - h / 2),
+      },
+      [...notes.map(noteBox), ...frameBoxes, ...also],
+    );
 
   function startAdd() {
     const below = chosen?.kind === "note" && !chosen.removed ? chosen : undefined;
@@ -310,10 +324,7 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
     if (!text) return;
     if (next.kind === "words" && next.id === undefined) {
       const placed = next.below === undefined ? { x: next.x, y: next.y } : { below: next.below };
-      const done = await send([{ op: "add", text, ...placed }], (ids) => [
-        { op: "remove", id: ids[0]! },
-      ]);
-      if (done) setSelected([done.ids[0]!]);
+      show(await send([{ op: "add", text, ...placed }], (ids) => [{ op: "remove", id: ids[0]! }]));
     } else if (next.kind === "words") {
       const was = byId.get(next.id!) as MapNote;
       if (was.text === text) return;
@@ -358,14 +369,22 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
     try {
       const inputs = await Promise.all(files.map(upload));
       const near = chosen?.kind === "note" && !chosen.removed ? chosen.id : undefined;
+      const placed: Box[] = [];
       await send(
-        inputs.map((input, i): MapEdit => ({
-          op: "add",
-          file: input,
-          ...(at ? { x: at.x + i * 264, y: at.y } : near !== undefined ? { near } : middle()),
-        })),
+        inputs.map((input, i): MapEdit => {
+          if (at) return { op: "add", file: input, x: at.x + i * 264, y: at.y };
+          if (near !== undefined) return { op: "add", file: input, near };
+          // As the core sizes it: 240 wide, the picture's shape, and its name under it.
+          const shape = input.width && input.height ? input.height / input.width : 0.5625;
+          const ratio = Math.min(1.5, Math.max(0.3, shape));
+          const w = ratio > 1 ? 196 : 240;
+          const h = Math.round(w * ratio) + 46;
+          const box = { ...middle(w, h, placed), w, h };
+          placed.push(box);
+          return { op: "add", file: input, x: box.x, y: box.y };
+        }),
         (ids) => ids.map((id) => ({ op: "remove", id })),
-      );
+      ).then(show);
     } catch (error) {
       setMessage(describe(error).message);
     }
@@ -397,8 +416,8 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
   function remove() {
     const item = chosen;
     if (!item || item.removed) return;
+    // It stays selected, drawn as a ghost, so u brings it back.
     void send([{ op: "remove", id: item.id }], () => [{ op: "restore", id: item.id }]);
-    setSelected([]);
   }
 
   function restore() {
@@ -566,8 +585,7 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
   // A picture or a clip pasted anywhere on the page goes on the map.
   useEffect(() => {
     const paste = (event: ClipboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("textarea, input")) return;
+      if (event.target instanceof Element && event.target.closest("textarea, input")) return;
       const files = event.clipboardData?.files;
       if (files && files.length > 0) {
         event.preventDefault();
@@ -855,7 +873,7 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
           );
         })}
         {map.notes
-          .filter((n) => !n.removed || changeOf.has(n.id))
+          .filter((n) => !n.removed || changeOf.has(n.id) || selected.includes(n.id))
           .map((n) => (
             <NoteCard
               key={n.id}

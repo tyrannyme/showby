@@ -5,6 +5,7 @@ import {
   bringInto,
   changeMeta,
   fit,
+  freeSpot,
   readingOrder,
   stepScale,
   zoomAt,
@@ -100,4 +101,10 @@ describe("the map page", () => {
       "linked to #2",
     ]);
   });
+});
+
+test("a note added in the middle of the view goes to the nearest free spot", () => {
+  const spot = freeSpot({ w: 196, h: 80 }, { x: 0, y: 0 }, [{ x: -50, y: -50, w: 300, h: 200 }]);
+  expect(spot.x >= 274 || spot.y >= 174 || spot.x + 196 <= -74 || spot.y + 80 <= -74).toBe(true);
+  expect(freeSpot({ w: 196, h: 80 }, { x: 0, y: 0 }, [])).toEqual({ x: 0, y: 0 });
 });
