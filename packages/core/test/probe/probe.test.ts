@@ -433,6 +433,17 @@ describe("ogg", () => {
   });
 });
 
+test("a picture's pixels come from its header", async () => {
+  const png = bytes("\x89PNG\r\n\x1a\n", [0, 0, 0, 13], "IHDR", [0, 0, 5, 0, 0, 0, 2, 208]);
+  expect(await probe(source(png))).toEqual({ mime: "image/png", width: 1280, height: 720 });
+  // A JPEG's frame comes after its other segments.
+  const jpeg = bytes(
+    [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0],
+    [0xff, 0xc0, 0, 11, 8, 1, 0x2c, 2, 0x58, 3, 0],
+  );
+  expect(await probe(source(jpeg))).toEqual({ mime: "image/jpeg", width: 600, height: 300 });
+});
+
 describe("gif", () => {
   const frame = (delay: number) =>
     bytes(
@@ -451,7 +462,7 @@ describe("gif", () => {
       expect(r.mime).toBe("image/gif");
       near(r.duration, 0.4);
     }
-    expect(await probe(source(gif(0)))).toEqual({ mime: "image/gif" });
+    expect(await probe(source(gif(0)))).toEqual({ mime: "image/gif", width: 1, height: 1 });
     {
       const data = gif(50, 50, 50);
       near((await probe(source(data.subarray(0, data.length - 20)))).duration, 1);

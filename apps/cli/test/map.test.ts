@@ -1,0 +1,87 @@
+import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createCore } from "@showby/core";
+import { createClient } from "@showby/protocol";
+import { createApp } from "@showby/server";
+import { diskBlobs } from "../src/host/blobs.ts";
+import { openSql } from "../src/host/sql.ts";
+import { harness, tempDir } from "./helpers.ts";
+
+/** The command line against a real Showby on this machine, in memory. */
+function local() {
+  const dir = tempDir();
+  const core = createCore({ sql: openSql(":memory:"), now: () => new Date() });
+  core.migrate();
+  const app = createApp({
+    core,
+    blobs: diskBlobs(dir),
+    host: "local",
+    version: "test",
+    open: true,
+  });
+  const client = createClient({
+    baseUrl: "http://127.0.0.1:4747",
+    fetch: ((input: string, init?: RequestInit) =>
+      app.fetch(new Request(input, init))) as typeof fetch,
+  });
+  const lane = (name: string) =>
+    harness(client, { env: { SHOWBY_PROJECT: "game", SHOWBY_LANE: name } });
+  return { core, lane };
+}
+
+describe("showby map", () => {
+  test("an agent adds, links, frames and reads a map, as its own lane", async () => {
+    const { lane } = local();
+    const art = lane("art");
+    expect(await art.run(["map", "frame", "boss", "Attacks"])).toBe(0);
+    expect(await art.run(["map", "add", "boss", "Phase 1: a slam", "--frame", "Attacks"])).toBe(0);
+    expect(await art.run(["map", "add", "boss", "Phase 2: a charge", "--link", "#2"])).toBe(0);
+    expect(art.out()).toContain('added note #3 in "Attacks", right of #2, linked to #2');
+    expect(await art.run(["map", "show", "game/boss"])).toBe(0);
+    const shown = art.out().slice(art.out().indexOf("game/boss:"));
+    expect(shown).toContain('Frame #1 "Attacks", 2 notes');
+    expect(shown).toContain("#3   Phase 2: a charge");
+    expect(shown).toContain("by game/art · right of #2 · linked to #2");
+  });
+
+  test("an edit to a note another lane changed since this one read the map is refused, exit 2", async () => {
+    const { lane } = local();
+    const [art, audio] = [lane("art"), lane("audio")];
+    expect(await art.run(["map", "add", "boss", "Drums"])).toBe(0);
+    expect(await art.run(["map", "show", "boss"])).toBe(0);
+    expect(await audio.run(["map", "edit", "boss", "1", "Drums per phase"])).toBe(0);
+    expect(await art.run(["map", "remove", "boss", "1"])).toBe(2);
+    expect(art.err()).toContain("#1 was changed by game/audio after you read the map");
+    // Adding never conflicts; read again, and the edit goes through.
+    expect(await art.run(["map", "add", "boss", "Choir"])).toBe(0);
+    expect(await art.run(["map", "show", "boss"])).toBe(0);
+    expect(await art.run(["map", "remove", "boss", "1"])).toBe(0);
+  });
+
+  test("several edits from a file are one change: all or none", async () => {
+    const { lane, core } = local();
+    const art = lane("art");
+    const file = join(art.ctx.cwd, "edits.json");
+    writeFileSync(
+      file,
+      JSON.stringify([
+        { op: "add", ref: "a", text: "One" },
+        { op: "add", text: "Two", link: ["a"] },
+        { op: "link", from: "a", to: 99 },
+      ]),
+    );
+    expect(await art.run(["map", "apply", "boss", file])).toBe(1);
+    expect(art.err()).toContain("There is no #99 on game/boss.");
+    expect(core.listMaps({ scopes: ["watch"] }, undefined).maps).toEqual([]);
+    writeFileSync(
+      file,
+      JSON.stringify([
+        { op: "add", ref: "a", text: "One" },
+        { op: "add", text: "Two", link: ["a"] },
+      ]),
+    );
+    expect(await art.run(["map", "apply", "boss", file])).toBe(0);
+    expect(art.out()).toContain("added note #2 in no frame");
+  });
+});

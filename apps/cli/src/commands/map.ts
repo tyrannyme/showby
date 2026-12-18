@@ -1,0 +1,513 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import {
+  type MapEdit,
+  MapEdit as MapEditSchema,
+  MapName,
+  type MapNote,
+  type MapRef,
+  type MapView,
+  ShowbyError,
+} from "@showby/protocol";
+import { parse, zodMessage } from "../args.ts";
+import { bitrateWarning, readyClips } from "../clips.ts";
+import { resolveWhere, stateDir, type Where, WHERE_FLAGS } from "../config.ts";
+import { EXIT, Exit, json, line, type Context } from "../context.ts";
+import { count } from "../print.ts";
+import { connect } from "../session.ts";
+import { checkFiles, checkTakes, uploadFiles } from "./ask.ts";
+
+export const MAP_HELP = `A map is a shared canvas in the person's Showby: notes of words (Markdown), pictures and clips,
+links between notes, and frames that group notes under a title. It is never an ask: nothing is
+answered, no one is woken. Edit one when the person tells you to; they see what you changed.`;
+
+export const MAP_USAGE = `showby map list [--json]
+showby map show <map> [--json]
+showby map add <map> "<words>" [--frame F] [--near ID] [--link ID]...
+showby map add <map> --file <picture or clip> [--frame F] [--near ID] [--link ID]...
+showby map edit <map> <id> "<words>" | edit <map> <id> --file <file> | edit <map> <frame id> "<title>"
+showby map move <map> <id> (--near ID | --frame F | --out | --at X,Y)
+showby map link <map> <id> <id>
+showby map unlink <map> <id> <id> | unlink <map> <link id>
+showby map frame <map> "<title>" [<id>...]
+showby map remove <map> <id>...
+showby map restore <map> <id>...
+showby map apply <map> <file.json | ->`;
+
+export const MAP_DETAILS = `<map> is a name, such as boss-fight, in the project (see showby --help), or <project>/<map>.
+The first edit that names a map makes it. Every command takes --project P, --lane L and --json.
+<id> is a note's, frame's or link's number as show prints it (7 or #7); F is a frame's id or title.
+show     prints every frame with its notes, then the notes in no frame, then what was removed.
+         Read the map with show before changing it: an edit to something another agent or the
+         person changed since you last read it is refused (exit 2), and you read it again.
+add      a note of words, or a picture or clip. Without --at, Showby puts it in free space:
+         in --frame, next to --near or the first --link, never on another note.
+--link   links the new note to that note (repeatable).
+edit     replaces a note's words, a frame's title, or with --file a picture's or clip's file.
+move     next to another note (--near, joining its frame), into a frame (--frame), out of its
+         frame (--out), or to a place (--at X,Y, map units; a frame moves with its notes).
+remove   nothing is deleted: restore brings it back. Removing a note hides its links.
+apply    several edits in one go: all are made or none. The file holds a JSON array such as
+         [{"op":"add","ref":"a","text":"Drums per phase","frame":"Music"},
+          {"op":"add","text":"Choir in phase 3","frame":"Music","link":["a"]},
+          {"op":"move","id":8,"frame":"Attacks"}, {"op":"remove","id":12}]
+         ops: add (text or file:{name,blob}, frame, near, link, x, y), edit (id, text or title),
+         move (id, near, frame or null, x, y), link (from, to), unlink (id, or from and to),
+         frame (title, notes), remove (id), restore (id). "ref" names a new item for later edits.
+Words are Markdown: lists, **bold**, \`code\`, links. A note holds at most 4000 characters.`;
+
+const FLAGS = {
+  ...WHERE_FLAGS,
+  json: { type: "boolean" },
+  file: { type: "string" },
+  frame: { type: "string" },
+  near: { type: "string" },
+  link: { type: "string", multiple: true },
+  at: { type: "string" },
+  out: { type: "boolean" },
+} as const;
+
+type Values = ReturnType<typeof parse<typeof FLAGS>>["values"];
+
+const usage = (sub: string) =>
+  `Run "showby map --help" to see how; such as: ${MAP_USAGE.split("\n").find((l) => l.startsWith(`showby map ${sub}`)) ?? MAP_USAGE.split("\n")[0]}`;
+
+function refOf(value: string, what: string): MapRef {
+  const id = /^#?(\d+)$/.exec(value.trim());
+  if (id) return Number(id[1]);
+  if (what === "a frame" && value.trim()) return value.trim();
+  throw new Exit(
+    EXIT.error,
+    `"${value}" is not ${what}'s id. Ids are numbers, as showby map show prints them, such as 7 or #7.`,
+  );
+}
+
+function at(value: string): { x: number; y: number } {
+  const [x, y, rest] = value.split(",").map((part) => Number(part.trim()));
+  if (rest !== undefined || !Number.isFinite(x) || !Number.isFinite(y)) {
+    throw new Exit(
+      EXIT.error,
+      `--at takes a place as X,Y in map units, such as --at 400,120; got "${value}".`,
+    );
+  }
+  return { x: Math.round(x!), y: Math.round(y!) };
+}
+
+/** `<project>/<map>` or a map in the project the checkout gives. */
+function whichMap(
+  ctx: Context,
+  values: Values,
+  name: string | undefined,
+  sub: string,
+): Where & { map: string } {
+  if (!name) throw new Exit(EXIT.error, `showby map ${sub} needs a map's name. ${usage(sub)}`);
+  const slash = name.indexOf("/");
+  const whereNow = resolveWhere(
+    ctx,
+    slash > 0 ? { ...values, project: name.slice(0, slash) } : values,
+  );
+  const map = slash > 0 ? name.slice(slash + 1) : name;
+  if (!MapName.safeParse(map).success) {
+    throw new Exit(
+      EXIT.error,
+      `"${map}" is not a map name: 1 to 60 characters with no "/" or "*".`,
+    );
+  }
+  return { ...whereNow, map: map.trim() };
+}
+
+// The map's rev this lane last read, so an edit to something changed since is refused.
+const READS = "map-reads.json";
+function reads(ctx: Context): Record<string, number> {
+  try {
+    return JSON.parse(readFileSync(join(stateDir(ctx), READS), "utf8")) as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+function remember(ctx: Context, key: string, rev: number) {
+  const all = { ...reads(ctx), [key]: rev };
+  try {
+    mkdirSync(stateDir(ctx), { recursive: true });
+    writeFileSync(join(stateDir(ctx), READS), `${JSON.stringify(all, null, 2)}\n`);
+  } catch {
+    // Without somewhere to keep it, edits are not checked against a read; they still work.
+  }
+}
+
+const by = (who: string) => (who === "person" ? "you" : who);
+const live = (map: MapView) => {
+  const notes = new Map(map.notes.filter((n) => !n.removed).map((n) => [n.id, n]));
+  const frames = new Map(map.frames.filter((f) => !f.removed).map((f) => [f.id, f]));
+  const links = map.links.filter((l) => !l.removed && notes.has(l.from) && notes.has(l.to));
+  return { notes, frames, links };
+};
+
+/** Where a note is, in words: "right of #7", from the nearest note in the same frame. */
+function besideWords(note: MapNote, others: MapNote[]): string | undefined {
+  const cx = (n: MapNote) => n.x + n.w / 2;
+  const cy = (n: MapNote) => n.y + n.h / 2;
+  const near = others
+    .filter((o) => o.id !== note.id && o.frame === note.frame)
+    .sort(
+      (a, b) =>
+        Math.hypot(cx(a) - cx(note), cy(a) - cy(note)) -
+        Math.hypot(cx(b) - cx(note), cy(b) - cy(note)),
+    )[0];
+  if (!near) return undefined;
+  const dx = cx(note) - cx(near);
+  const dy = cy(note) - cy(near);
+  const side =
+    Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right of" : "left of") : dy > 0 ? "below" : "above";
+  return `${side} #${near.id}`;
+}
+
+function noteLines(note: MapNote, map: MapView, all: MapNote[], removed = false): string[] {
+  const { links, frames } = live(map);
+  const linked = links.flatMap((l) =>
+    l.from === note.id ? [l.to] : l.to === note.id ? [l.from] : [],
+  );
+  const head = note.file
+    ? [
+        `${note.file.kind} ${note.file.name}${note.file.duration ? ` (${Math.round(note.file.duration)} s)` : ""}`,
+      ]
+    : (note.text ?? "").split("\n");
+  const id = `#${note.id}`.padEnd(5);
+  const meta = [
+    removed ? `removed by ${by(note.changed.by)}` : `by ${by(note.added.by)}`,
+    removed && note.frame !== undefined ? `was in ${frames.get(note.frame)?.title}` : undefined,
+    removed ? undefined : besideWords(note, all),
+    linked.length > 0 ? `linked to ${linked.map((n) => `#${n}`).join(", ")}` : undefined,
+    `at ${Math.round(note.x)},${Math.round(note.y)}`,
+  ].filter(Boolean);
+  return [
+    `  ${id}${head[0]}`,
+    ...head.slice(1).map((l) => `       ${l}`),
+    `       ${meta.join(" · ")}`,
+  ];
+}
+
+export function printMap(map: MapView): string[] {
+  const { notes, frames, links } = live(map);
+  const all = [...notes.values()];
+  const reading = (a: MapNote, b: MapNote) => (Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y);
+  const out = [
+    `${map.project}/${map.name}: ${count(notes.size, "note")}, ${count(frames.size, "frame")}, ${count(links.length, "link")}`,
+    `"you" is the person. Notes are listed in reading order within each frame.`,
+  ];
+  const order = [...frames.values()].sort((a, b) =>
+    Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y,
+  );
+  for (const frame of order) {
+    const inside = all.filter((n) => n.frame === frame.id).sort(reading);
+    out.push("", `Frame #${frame.id} "${frame.title}", ${count(inside.length, "note")}`);
+    for (const note of inside) out.push(...noteLines(note, map, all));
+  }
+  const loose = all.filter((n) => n.frame === undefined).sort(reading);
+  if (loose.length > 0) {
+    out.push("", "In no frame");
+    for (const note of loose) out.push(...noteLines(note, map, all));
+  }
+  const gone = map.notes.filter((n) => n.removed);
+  const goneFrames = map.frames.filter((f) => f.removed);
+  if (gone.length + goneFrames.length > 0) {
+    out.push("", `Removed (bring back with: showby map restore ${map.project}/${map.name} <id>)`);
+    for (const f of goneFrames) out.push(`  #${f.id}`.padEnd(7) + `frame "${f.title}"`);
+    for (const note of gone) out.push(...noteLines(note, map, all, true));
+  }
+  if (all.length === 0 && frames.size === 0) out.push("", "Nothing on it yet.");
+  return out;
+}
+
+function describe(edit: MapEdit, id: number, map: MapView): string {
+  const note = map.notes.find((n) => n.id === id);
+  const frame = map.frames.find((f) => f.id === id);
+  const inFrame = (n?: MapNote) =>
+    n?.frame === undefined
+      ? "in no frame"
+      : `in "${map.frames.find((f) => f.id === n.frame)?.title}"`;
+  const beside =
+    note &&
+    besideWords(
+      note,
+      map.notes.filter((n) => !n.removed),
+    );
+  const place = [inFrame(note), beside].filter(Boolean).join(", ");
+  switch (edit.op) {
+    case "add":
+      return `added note #${id} ${place}${edit.link?.length ? `, linked to ${edit.link.map((l) => (typeof l === "number" ? `#${l}` : l)).join(", ")}` : ""}`;
+    case "edit":
+      return frame ? `renamed frame #${id} to "${frame.title}"` : `changed note #${id}`;
+    case "move":
+      return frame ? `moved frame #${id} with its notes` : `moved note #${id}, now ${place}`;
+    case "link":
+      return `linked #${map.links.find((l) => l.id === id)?.from} and #${map.links.find((l) => l.id === id)?.to} (link #${id})`;
+    case "unlink":
+      return `removed link #${id}`;
+    case "frame":
+      return `made frame #${id} "${frame?.title}" around ${count(map.notes.filter((n) => n.frame === id).length, "note")}`;
+    case "remove":
+      return `removed #${id}; bring it back with: showby map restore ${map.project}/${map.name} ${id}`;
+    case "restore":
+      return `brought back #${id}`;
+  }
+}
+
+async function files(ctx: Context, client: Parameters<typeof uploadFiles>[0], names: string[]) {
+  const paths = checkFiles(ctx.cwd, names);
+  const probes = await checkTakes(paths);
+  for (const [i, path] of paths.entries()) {
+    const kind = probes[i]!.mime?.split("/")[0];
+    if (kind !== "image" && kind !== "video") {
+      throw new Exit(
+        EXIT.refused,
+        `${basename(path)} is not a picture or a clip, which is all a map shows. Show it in an ask (showby ask), or put its words in a note.`,
+      );
+    }
+    const warning = bitrateWarning(basename(path), Bun.file(path).size, probes[i]!);
+    if (warning) line(ctx.stderr, warning);
+  }
+  const clips = await readyClips(paths, probes, ctx.stderr);
+  const up = await uploadFiles(client, clips.paths, [], ctx.stderr, true).finally(clips.done);
+  return up.map(({ input }, i) => {
+    const { width, height } = probes[i]!;
+    return {
+      name: input.name,
+      blob: input.blob,
+      ...(input.poster ? { poster: input.poster } : {}),
+      ...(width && height ? { width, height } : {}),
+    };
+  });
+}
+
+function oneOf(values: Values, sub: string, names: (keyof Values)[]) {
+  const given = names.filter((n) => values[n] !== undefined);
+  if (given.length > 1) {
+    throw new Exit(
+      EXIT.error,
+      `showby map ${sub} takes one of ${names.map((n) => `--${n}`).join(", ")}, not ${given.map((n) => `--${n}`).join(" and ")}.`,
+    );
+  }
+}
+
+export async function mapCommand(argv: string[], ctx: Context): Promise<number> {
+  const [sub, ...rest] = argv;
+  const { values, positionals } = parse(`map ${sub ?? ""}`.trim(), rest, FLAGS);
+  if (sub === "list") {
+    const project = values.project ? resolveWhere(ctx, values).project : undefined;
+    const { client } = await connect(ctx);
+    const { maps } = await client.listMaps(project ? { project } : undefined);
+    if (values.json) return json(ctx.stdout, { maps });
+    if (maps.length === 0) {
+      line(
+        ctx.stdout,
+        `No maps${project ? ` in ${project}` : ""} yet. The first edit that names one makes it, such as: showby map add plan "First note"`,
+      );
+    }
+    for (const m of maps) {
+      line(
+        ctx.stdout,
+        `${m.project}/${m.name}: ${count(m.notes, "note")}, ${count(m.frames, "frame")}, ${count(m.links, "link")}; last changed by ${by(m.changedBy)} at ${m.changedAt}`,
+      );
+    }
+    return EXIT.done;
+  }
+  const commands = [
+    "show",
+    "add",
+    "edit",
+    "move",
+    "link",
+    "unlink",
+    "frame",
+    "remove",
+    "restore",
+    "apply",
+  ];
+  if (!sub || !commands.includes(sub)) {
+    throw new Exit(
+      EXIT.error,
+      `${sub ? `"${sub}" is not a map command` : "showby map needs a command"}. The commands are list, ${commands.join(", ")}. Run "showby map --help".`,
+    );
+  }
+  const [name, ...args] = positionals;
+  const where = whichMap(ctx, values, name, sub);
+  const place = { project: where.project, map: where.map };
+  const { client, server } = await connect(ctx);
+  const key = `${server.url} ${where.project}/${where.map} ${where.lane}`;
+
+  if (sub === "show") {
+    const map = await client.getMap(place).catch((error: unknown) => {
+      if (error instanceof ShowbyError && error.code === "not_found" && !values.json) {
+        throw new Exit(
+          EXIT.refused,
+          `There is no map ${where.project}/${where.map} yet. Its first edit makes it, such as: showby map add ${where.project}/${where.map} "First note"`,
+        );
+      }
+      throw error;
+    });
+    remember(ctx, key, map.rev);
+    if (values.json) return json(ctx.stdout, map);
+    line(ctx.stdout, ...printMap(map));
+    return EXIT.done;
+  }
+
+  const edits: MapEdit[] = [];
+  const need = (n: number, what: string) => {
+    if (args.length < n)
+      throw new Exit(EXIT.error, `showby map ${sub} needs ${what}. ${usage(sub)}`);
+  };
+  switch (sub) {
+    case "add": {
+      oneOf(values, sub, ["near", "at"]);
+      const [words, ...extra] = args;
+      if (extra.length > 0)
+        throw new Exit(
+          EXIT.error,
+          `Put the note's words in one pair of quotes: showby map add ${name} "${args.join(" ")}"`,
+        );
+      if ((words === undefined) === (values.file === undefined)) {
+        throw new Exit(
+          EXIT.error,
+          words === undefined
+            ? `showby map add needs the note's words, or --file. ${usage(sub)}`
+            : "A note is words or a file, not both. Add the words as a note of their own with --link to the picture.",
+        );
+      }
+      const file =
+        values.file === undefined ? undefined : (await files(ctx, client, [values.file]))[0];
+      edits.push({
+        op: "add",
+        ...(words === undefined ? {} : { text: words }),
+        ...(file ? { file } : {}),
+        ...(values.frame === undefined ? {} : { frame: refOf(values.frame, "a frame") }),
+        ...(values.near === undefined ? {} : { near: refOf(values.near, "a note") }),
+        ...(values.link ? { link: values.link.map((l) => refOf(l, "a note")) } : {}),
+        ...(values.at === undefined ? {} : at(values.at)),
+      });
+      break;
+    }
+    case "edit": {
+      need(1, "the id of what to change");
+      const id = refOf(args[0]!, "a note");
+      if (values.file !== undefined) {
+        const [file] = await files(ctx, client, [values.file]);
+        edits.push({ op: "edit", id, file: file! });
+        break;
+      }
+      need(2, "the new words, in quotes");
+      if (args.length > 2)
+        throw new Exit(
+          EXIT.error,
+          `Put the new words in one pair of quotes: showby map edit ${name} ${args[0]} "${args.slice(1).join(" ")}"`,
+        );
+      const map = await client.getMap(place);
+      const text = args[1]!;
+      const isFrame = map.frames.some((f) => f.id === id);
+      const isFile = map.notes.some((n) => n.id === id && n.file);
+      edits.push(isFrame || isFile ? { op: "edit", id, title: text } : { op: "edit", id, text });
+      break;
+    }
+    case "move": {
+      need(1, "the id of what to move");
+      oneOf(values, sub, ["near", "frame", "out", "at"]);
+      const id = refOf(args[0]!, "a note");
+      if (
+        values.near === undefined &&
+        values.frame === undefined &&
+        !values.out &&
+        values.at === undefined
+      ) {
+        throw new Exit(
+          EXIT.error,
+          `Say where #${id} goes: --near ID, --frame F, --out or --at X,Y. ${usage(sub)}`,
+        );
+      }
+      edits.push({
+        op: "move",
+        id,
+        ...(values.near === undefined ? {} : { near: refOf(values.near, "a note") }),
+        ...(values.frame === undefined ? {} : { frame: refOf(values.frame, "a frame") }),
+        ...(values.out ? { frame: null } : {}),
+        ...(values.at === undefined ? {} : at(values.at)),
+      });
+      break;
+    }
+    case "link":
+      need(2, "two notes' ids");
+      edits.push({ op: "link", from: refOf(args[0]!, "a note"), to: refOf(args[1]!, "a note") });
+      break;
+    case "unlink":
+      need(1, "a link's id, or two notes' ids");
+      edits.push(
+        args.length === 1
+          ? { op: "unlink", id: refOf(args[0]!, "a link") }
+          : { op: "unlink", from: refOf(args[0]!, "a note"), to: refOf(args[1]!, "a note") },
+      );
+      break;
+    case "frame": {
+      need(1, "the frame's title, in quotes");
+      const [title, ...ids] = args;
+      edits.push({
+        op: "frame",
+        title: title!,
+        ...(ids.length > 0 ? { notes: ids.map((i) => refOf(i, "a note")) } : {}),
+      });
+      break;
+    }
+    case "remove":
+    case "restore":
+      need(1, `the id of what to ${sub}`);
+      for (const arg of args) edits.push({ op: sub, id: refOf(arg, "a note") });
+      break;
+    case "apply": {
+      need(1, "a file of edits, or - to read them from stdin");
+      const text =
+        args[0] === "-"
+          ? await new Response(Bun.stdin.stream()).text()
+          : await Bun.file(checkFiles(ctx.cwd, [args[0]!])[0]!).text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch (error) {
+        throw new Exit(
+          EXIT.error,
+          `The edits are not JSON (${(error as Error).message}). Give a JSON array of edits, as "showby map --help" shows.`,
+        );
+      }
+      for (const [i, each] of (Array.isArray(parsed) ? parsed : [parsed]).entries()) {
+        const checked = MapEditSchema.safeParse(each);
+        if (!checked.success) {
+          throw new Exit(
+            EXIT.error,
+            `Edit ${i + 1} does not read: ${zodMessage(checked.error)}. See "showby map --help" for each op's fields.`,
+          );
+        }
+        edits.push(checked.data);
+      }
+      if (edits.length === 0) throw new Exit(EXIT.error, "The file holds no edits.");
+      break;
+    }
+  }
+
+  const read = reads(ctx)[key];
+  const me = `${where.project}/${where.lane}`;
+  const result = await client.editMap({
+    ...place,
+    lane: where.lane,
+    edits,
+    ...(read === undefined ? {} : { rev: read }),
+  });
+  // Still checked against the last read, unless nobody else changed anything since it.
+  const others = Math.max(
+    0,
+    ...[...result.map.notes, ...result.map.frames, ...result.map.links]
+      .filter((i) => i.changed.by !== me)
+      .map((i) => i.changed.rev),
+  );
+  if (read === undefined || others <= read) remember(ctx, key, result.map.rev);
+  if (values.json) return json(ctx.stdout, result);
+  line(ctx.stdout, ...edits.map((edit, i) => describe(edit, result.ids[i]!, result.map)));
+  line(ctx.stdout, `on ${where.project}/${where.map}, as ${me}`);
+  return EXIT.done;
+}

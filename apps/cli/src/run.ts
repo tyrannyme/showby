@@ -14,6 +14,7 @@ import { tryCommand } from "./commands/try.ts";
 import { ICON_ADVICE, projectCommand } from "./commands/icon.ts";
 import { backdrop, BACKDROP_HELP } from "./commands/backdrop.ts";
 import { wake } from "./commands/wake.ts";
+import { MAP_DETAILS, MAP_HELP, MAP_USAGE, mapCommand } from "./commands/map.ts";
 
 interface Command {
   usage: string;
@@ -149,6 +150,13 @@ Files the person attached to the answer go in answer/ inside the same folder.
              a refusal (exit 2). Files with the same bytes are left in place.
 Use it to look at what the person was shown, not whatever now has the same name on disk.`,
     run: files,
+  },
+  map: {
+    lead: MAP_HELP,
+    usage: MAP_USAGE,
+    about: "read and edit a map: a shared canvas of notes, pictures and clips the person sees",
+    details: MAP_DETAILS,
+    run: mapCommand,
   },
   projects: {
     usage: "showby projects [--json]",

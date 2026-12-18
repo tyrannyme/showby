@@ -146,6 +146,38 @@ async function sniff(r: Reader, head: View): Promise<Sniffed> {
   return { kind: "none", start: 0 };
 }
 
+/** A picture's pixels from its header: PNG, GIF, WebP, or a JPEG's frame within the first read. */
+function stillSize(v: View, mime: string | undefined): { width?: number; height?: number } {
+  try {
+    if (mime === "image/png") return { width: v.u32(16), height: v.u32(20) };
+    if (mime === "image/gif") return { width: v.u16(6, true), height: v.u16(8, true) };
+    if (mime === "image/webp") {
+      if (v.is(12, "VP8X")) {
+        const u24 = (o: number) => v.u8(o) | (v.u8(o + 1) << 8) | (v.u8(o + 2) << 16);
+        return { width: u24(24) + 1, height: u24(27) + 1 };
+      }
+      if (v.is(12, "VP8L")) {
+        const bits = v.u32(21, true);
+        return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+      }
+      if (v.is(12, "VP8 "))
+        return { width: v.u16(26, true) & 0x3fff, height: v.u16(28, true) & 0x3fff };
+    }
+    if (mime === "image/jpeg") {
+      for (let o = 2; o + 9 < v.length; o += 2 + v.u16(o + 2)) {
+        const marker = v.u8(o + 1);
+        // Start of frame: any SOFn but DHT (C4), JPG (C8) and DAC (CC).
+        if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+          return { width: v.u16(o + 7), height: v.u16(o + 5) };
+        }
+      }
+    }
+  } catch {
+    // A short or odd header: the size is not known.
+  }
+  return {};
+}
+
 async function duration(r: Reader, head: View, s: Sniffed): Promise<number | undefined> {
   return DURATIONS[s.kind as keyof typeof DURATIONS]?.(r, head, s.start);
 }
@@ -156,7 +188,7 @@ export interface Probed {
   mime?: string;
   duration?: number;
   video?: string;
-  /** The video's display size, where the container says it (MP4 and MOV). */
+  /** The video's display size, where the container says it (MP4 and MOV), or a picture's pixels. */
   width?: number;
   height?: number;
 }
@@ -173,6 +205,7 @@ export async function probe(source: ProbeSource): Promise<Probed> {
     const head = await r.read(0, HEAD);
     const s = await sniff(r, head);
     mime = s.mime;
+    if (s.kind === "still" || s.kind === "gif") size = stillSize(head, mime);
     if (s.kind === "ebml") {
       const m = await matroska(r, head);
       mime = m.mime;
@@ -195,7 +228,7 @@ export async function probe(source: ProbeSource): Promise<Probed> {
   const out: Probed = {};
   if (mime) out.mime = mime;
   if (video) out.video = video;
-  Object.assign(out, size);
+  if (size.width && size.height) Object.assign(out, size);
   if (seconds !== undefined && seconds > 0 && seconds <= MAX_SECONDS) out.duration = seconds;
   return out;
 }
