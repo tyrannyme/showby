@@ -42,16 +42,22 @@ Places are map units: x grows right, y grows down; show prints each one's "at x,
 show     prints every frame with its notes, then the notes in no frame, then what was removed.
          Read the map with show before changing it: an edit to something another agent or the
          person changed since you last read it is refused (exit 2), and you read it again.
-add      a note of words, or a picture or clip. Without --at, Showby puts it in free space:
-         in --frame, next to --near or the first --link, never on another note.
+add      a note of words, or a picture or clip. Without --at, Showby puts it in free space,
+         never on another note: right of --near (or of the first --link in the same frame), or
+         else as close as there is room; with only --frame, right of or below the frame's notes.
+         A frame is the box around its notes: it grows and shrinks to fit them.
+         To put a note in an exact place, such as under another, use --at with the x and y show
+         prints; reading order follows the places, top to bottom, then left to right.
 --link   links the new note to that note (repeatable).
 edit     replaces a note's words, a frame's title, or with --file a picture's or clip's file.
 move     next to another note (--near, joining its frame), into a frame (--frame), out of its
-         frame (--out), or to a place (--at X,Y, map units; a frame moves with its notes).
+         frame (--out), or to a place (--at X,Y, map units; a note keeps its frame, and a frame
+         moves with its notes). After an edit, Showby warns when frames or notes overlap.
 remove   nothing is deleted: restore brings it back. Removing a note hides its links.
 apply    several edits in one go: all are made or none. The file holds a JSON array such as
-         [{"op":"add","ref":"a","text":"Drums per phase","frame":"Music"},
-          {"op":"add","text":"Choir in phase 3","frame":"Music","link":["a"]},
+         [{"op":"frame","ref":"m","title":"Music"},
+          {"op":"add","ref":"a","text":"Drums per phase","frame":"m"},
+          {"op":"add","text":"Choir in phase 3","frame":"m","link":["a"]},
           {"op":"move","id":8,"frame":"Attacks"}, {"op":"remove","id":12}]
          ops: add (text, or file: a picture's or clip's path; frame, near, link, x, y), edit (id, and
          text, title or file),
@@ -227,10 +233,38 @@ export function printMap(map: MapView): string[] {
     for (const note of gone) out.push(...noteLines(note, map, all, true));
   }
   if (all.length === 0 && frames.size === 0) out.push("", "Nothing on it yet.");
+  const warnings = crowded(map);
+  if (warnings.length > 0) out.push("", ...warnings);
   return out;
 }
 
-function describe(edit: MapEdit, id: number, map: MapView): string {
+type Box = { id: number; x: number; y: number; w: number; h: number };
+const meet = (a: Box, b: Box) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Frames or notes that overlap, which a placed note never makes but --at may. */
+export function crowded(map: MapView): string[] {
+  const { notes, frames } = live(map);
+  const out = [
+    ["Frames", [...frames.values()]],
+    ["Notes", [...notes.values()]],
+  ].flatMap(([what, list]) =>
+    (list as Box[]).flatMap((a, i) =>
+      (list as Box[])
+        .slice(i + 1)
+        .filter((b) => meet(a, b))
+        .map((b) => `${what as string} #${a.id} and #${b.id} overlap.`),
+    ),
+  );
+  if (out.length === 0) return [];
+  return [
+    ...out,
+    `Move one of each pair: showby map move ${map.project}/${map.name} <id> --at X,Y (show prints each one's place and size).`,
+  ];
+}
+
+function describe(edit: MapEdit, id: number, map: MapView, refs: Map<string, number>): string {
+  const ref = (r: MapRef) => `#${typeof r === "number" ? r : (refs.get(r) ?? r.replace(/^#/, ""))}`;
   const note = map.notes.find((n) => n.id === id);
   const frame = map.frames.find((f) => f.id === id);
   const inFrame = (n?: MapNote) =>
@@ -246,7 +280,7 @@ function describe(edit: MapEdit, id: number, map: MapView): string {
   const place = [inFrame(note), beside, note && box(note)].filter(Boolean).join(", ");
   switch (edit.op) {
     case "add":
-      return `added note #${id} ${place}${edit.link?.length ? `, linked to ${edit.link.map((l) => (typeof l === "number" ? `#${l}` : l)).join(", ")}` : ""}`;
+      return `added note #${id} ${place}${edit.link?.length ? `, linked to ${edit.link.map(ref).join(", ")}` : ""}`;
     case "edit":
       return frame ? `renamed frame #${id} to "${frame.title}"` : `changed note #${id}`;
     case "move":
@@ -527,7 +561,11 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
   );
   if (read === undefined || others <= read) remember(ctx, key, result.map.rev);
   if (values.json) return json(ctx.stdout, result);
-  line(ctx.stdout, ...edits.map((edit, i) => describe(edit, result.ids[i]!, result.map)));
+  const refs = new Map(
+    edits.flatMap((e, i) => ("ref" in e && e.ref !== undefined ? [[e.ref, result.ids[i]!]] : [])),
+  );
+  line(ctx.stdout, ...edits.map((edit, i) => describe(edit, result.ids[i]!, result.map, refs)));
+  for (const warning of crowded(result.map)) line(ctx.stderr, warning);
   line(ctx.stdout, `on ${where.project}/${where.map}, as ${me}`);
   return EXIT.done;
 }

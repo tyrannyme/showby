@@ -221,6 +221,31 @@ describe("maps", () => {
     noOverlaps({ ...map, frames: [] });
   });
 
+  test("a note put in a frame by name reads on in it, right of or below its notes", () => {
+    const { edit } = setup();
+    let map = edit([
+      { op: "frame", title: "Attacks", x: 0, y: 0 },
+      { op: "add", text: "tall\n".repeat(14), frame: "Attacks", x: 20, y: 36 },
+      { op: "add", text: "short", frame: "Attacks", x: 240, y: 36 },
+      { op: "frame", title: "Music", x: -900, y: 0 },
+      { op: "add", text: "elsewhere", frame: "Music", x: -880, y: 36 },
+    ]).map;
+    const before = map.frames[0]!;
+    // Linked to a note in another frame, it still goes where Attacks reads on.
+    map = edit([
+      { op: "add", text: "next", frame: "Attacks" },
+      { op: "add", text: "stinger", frame: "Attacks", link: [5] },
+    ]).map;
+    const frame = map.frames[0]!;
+    expect([frame.x, frame.y]).toEqual([before.x, before.y]);
+    for (const next of map.notes.slice(-2)) {
+      expect(next.frame).toBe(frame.id);
+      expect(next.x).toBeGreaterThanOrEqual(frame.x + 20);
+      expect(next.y).toBeGreaterThanOrEqual(frame.y + 36);
+    }
+    noOverlaps(map);
+  });
+
   test("placement is pure: the nearest free spot, clear of notes", () => {
     const notes = [{ x: 0, y: 0, w: 196, h: 80 }];
     const spot = placeNote({ w: 196, h: 80 }, { x: 0, y: 0 }, notes, []);

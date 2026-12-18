@@ -187,19 +187,37 @@ export function placeNote(
   notes: Rect[],
   frames: Rect[],
   grow?: Rect,
+  onward = false,
 ): { x: number; y: number } {
-  const step = 24;
   // Frames the frame already meets do not count against it growing, or nothing would fit.
   const apart = grow ? frames.filter((f) => !overlaps(grow, f, 8)) : frames;
+  // Put in a frame by name alone, a note goes right of or below its notes first, as one reads.
   const fits = (x: number, y: number) => {
     const r = { x, y, w: size.w, h: size.h };
     if (notes.some((n) => overlaps(r, n, MAPS.gap))) return false;
     if (!grow) return !frames.some((f) => overlaps(r, f, MAPS.gap));
+    if (onward && (x < grow.x + FRAME_PAD || y < grow.y + FRAME_TOP)) return false;
     const box = union(grow, framed(r));
     return (
       !frames.some((f) => overlaps(framed(r), f, 8)) && !apart.some((f) => overlaps(box, f, 8))
     );
   };
+  return ring(size, target, fits) ?? ((onward = false), ring(size, target, fits)) ?? under();
+  function under() {
+    // Nothing near is free: under everything there always is room.
+    const bottom = Math.max(
+      ...[...notes, ...frames, ...(grow ? [grow] : [])].map((r) => r.y + r.h),
+    );
+    return { x: target.x, y: bottom + MAPS.gap * 2 };
+  }
+}
+
+function ring(
+  size: { w: number; h: number },
+  target: { x: number; y: number },
+  fits: (x: number, y: number) => boolean,
+): { x: number; y: number } | undefined {
+  const step = 24;
   for (let ring = 0; ring <= 120; ring++) {
     let best: { x: number; y: number; d: number } | undefined;
     for (let i = -ring; i <= ring; i++) {
@@ -214,9 +232,7 @@ export function placeNote(
     }
     if (best) return { x: best.x, y: best.y };
   }
-  // Nothing near is free: under everything there always is room.
-  const bottom = Math.max(...[...notes, ...frames, ...(grow ? [grow] : [])].map((r) => r.y + r.h));
-  return { x: target.x, y: bottom + MAPS.gap * 2 };
+  return undefined;
 }
 
 type Emit = (
@@ -628,6 +644,7 @@ export function createMaps(deps: {
       target: { x: number; y: number },
       frame: number | undefined,
       self?: number,
+      onward = false,
     ) {
       const boxes = frameBoxes(items);
       const notes = [...items.values()]
@@ -636,7 +653,7 @@ export function createMaps(deps: {
       const others = [...boxes].filter(([id]) => id !== frame).map(([, box]) => box);
       // Leaving this note out of its frame's box, so the frame does not hold it in place.
       const grow = frame === undefined ? undefined : frameBoxesWithout(self).get(frame);
-      return placeNote(size, target, notes, others, grow);
+      return placeNote(size, target, notes, others, grow, onward);
     }
     function frameBoxesWithout(self?: number) {
       if (self === undefined) return frameBoxes(items);
@@ -705,13 +722,19 @@ export function createMaps(deps: {
           }
           const frame = edit.frame === undefined ? undefined : live(edit.frame, ["frame"]).id;
           const linked = (edit.link ?? []).map((ref) => live(ref, ["note"]));
-          const near = edit.near === undefined ? linked[0] : live(edit.near, ["note"]);
+          // Beside the first linked note in the frame named, or in any when none is named.
+          const near =
+            edit.near === undefined
+              ? linked.find(
+                  (l) => frame === undefined || liveFrame(items, l.data as NoteData) === frame,
+                )
+              : live(edit.near, ["note"]);
           const f = edit.file === undefined ? undefined : file(edit.file);
           const size = noteSize({ text: edit.text, file: f });
           const where = frame ?? (near ? liveFrame(items, near.data as NoteData) : undefined);
           const at = bothOrNeither(edit)
             ? { x: edit.x!, y: edit.y! }
-            : spot(size, aim(near, where), where);
+            : spot(size, aim(near, where), where, undefined, !near);
           const data: NoteData = present({
             ...at,
             ...size,
@@ -806,7 +829,13 @@ export function createMaps(deps: {
           else if (near) frame = liveFrame(items, near.data as NoteData);
           const at = placed
             ? { x: edit.x!, y: edit.y! }
-            : spot(d, near || frame !== undefined ? aim(near, frame, item.id) : d, frame, item.id);
+            : spot(
+                d,
+                near || frame !== undefined ? aim(near, frame, item.id) : d,
+                frame,
+                item.id,
+                !near,
+              );
           const before = present({ x: d.x, y: d.y, frame: liveFrame(items, d) });
           if (before.x === at.x && before.y === at.y && before.frame === frame) return item.id;
           record(item, "move", before, present({ ...at, frame }));
@@ -851,12 +880,20 @@ export function createMaps(deps: {
             const box = notes.map((n) => framed(noteRect(n.data as NoteData))).reduce(union);
             at = { x: box.x, y: box.y };
           } else {
-            const target = aim(undefined, undefined);
             const boxes = [...frameBoxes(items).values()];
             const rects = [...items.values()]
               .filter((i) => i.kind === "note" && !i.removed)
               .map((i) => noteRect(i.data as NoteData));
-            at = placeNote(EMPTY_FRAME, target, [...rects, ...boxes], []);
+            const all = [...rects, ...boxes];
+            // Right of everything, at the top: a new frame has room to grow down.
+            const target =
+              all.length === 0
+                ? { x: 0, y: 0 }
+                : {
+                    x: Math.max(...all.map((r) => r.x + r.w)) + MAPS.gap * 2,
+                    y: Math.min(...all.map((r) => r.y)),
+                  };
+            at = placeNote(EMPTY_FRAME, target, all, []);
           }
           const frame = add("frame", { title: edit.title, ...at }, edit.ref);
           for (const note of notes) {

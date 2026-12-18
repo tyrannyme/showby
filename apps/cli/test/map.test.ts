@@ -84,6 +84,9 @@ describe("showby map", () => {
       ]),
     );
     expect(await art.run(["map", "apply", "boss", file])).toBe(0);
-    expect(art.out()).toContain("added note #2 in no frame");
+    expect(art.out()).toMatch(/added note #2 in no frame.*linked to #1\n/);
+    // A place given by hand may land on another note: Showby says so.
+    expect(await art.run(["map", "move", "boss", "2", "--at", "0,0"])).toBe(0);
+    expect(art.err()).toContain("Notes #1 and #2 overlap.");
   });
 });
