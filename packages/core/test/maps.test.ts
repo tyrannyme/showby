@@ -267,8 +267,10 @@ describe("maps", () => {
       { op: "add", text: "edited" },
       { op: "add", text: "goes" },
     ]);
+    expect(r.core.getMap(PERSON, where).seenAt).toBeUndefined();
     r.core.seeMap(PERSON, where);
     expect(r.core.listMaps(PERSON, undefined).maps[0]!.unseen).toBe(0);
+    expect(r.core.getMap(PERSON, where).seenAt).toBeString();
     const was = r.core.getMap(PERSON, where).notes.find((n) => n.id === 3)!;
     edit([
       { op: "move", id: 3, frame: "Arena" },

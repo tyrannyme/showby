@@ -110,6 +110,8 @@ export const MapView = z.object({
   rev: z.number().int(),
   /** The person's marker: changes after it are not yet seen. */
   seen: z.number().int(),
+  /** When the person last marked changes seen. */
+  seenAt: z.string().optional(),
   notes: z.array(MapNote),
   frames: z.array(MapFrame),
   links: z.array(MapLink),

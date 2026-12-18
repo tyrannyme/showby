@@ -32,6 +32,7 @@ export const MAP_TABLES = [
     next_item INTEGER NOT NULL DEFAULT 1,
     rev INTEGER NOT NULL DEFAULT 0,
     seen INTEGER NOT NULL DEFAULT 0,
+    seen_at TEXT,
     created_at TEXT NOT NULL,
     changed_at TEXT NOT NULL,
     changed_by TEXT NOT NULL,
@@ -120,6 +121,7 @@ interface MapRow {
   next_item: number;
   rev: number;
   seen: number;
+  seen_at: string | null;
   changed_at: string;
   changed_by: string;
 }
@@ -385,6 +387,7 @@ export function createMaps(deps: {
       name: map.name,
       rev: map.rev,
       seen: map.seen,
+      ...(map.seen_at ? { seenAt: map.seen_at } : {}),
       notes,
       frames,
       links,
@@ -991,7 +994,7 @@ export function createMaps(deps: {
       const map = readable(actor, input.project, input.map);
       const seen = Math.max(map.seen, Math.min(input.through ?? map.rev, map.rev));
       if (seen !== map.seen) {
-        sql.run("UPDATE maps SET seen = ? WHERE id = ?", seen, map.id);
+        sql.run("UPDATE maps SET seen = ?, seen_at = ? WHERE id = ?", seen, now, map.id);
         emit("map.seen", now, { project: map.project, data: { map: map.name, seen } });
       }
       return { seen };
