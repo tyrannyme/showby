@@ -248,6 +248,9 @@ describe("maps", () => {
     const short = map.notes.find((n) => n.id === 3)!;
     const under = edit([{ op: "move", id: 6, below: 3 }]).map.notes.find((n) => n.id === 6)!;
     expect([under.x, under.y]).toEqual([short.x, short.y + short.h + 24]);
+    // With no room right under it, still under it: never above.
+    const lower = edit([{ op: "add", text: "lower", below: 3 }]).map.notes.at(-1)!;
+    expect(lower.y).toBeGreaterThanOrEqual(short.y + short.h + 24);
   });
 
   test("placement is pure: the nearest free spot, clear of notes", () => {

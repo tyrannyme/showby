@@ -192,13 +192,15 @@ export function placeNote(
   frames: Rect[],
   grow?: Rect,
   onward = false,
+  /** Never above this: under a note stays under it. */
+  floor = -Infinity,
 ): { x: number; y: number } {
   // Frames the frame already meets do not count against it growing, or nothing would fit.
   const apart = grow ? frames.filter((f) => !overlaps(grow, f, 8)) : frames;
   // Put in a frame by name alone, a note goes right of or below its notes first, as one reads.
   const fits = (x: number, y: number) => {
     const r = { x, y, w: size.w, h: size.h };
-    if (notes.some((n) => overlaps(r, n, MAPS.gap))) return false;
+    if (y < floor || notes.some((n) => overlaps(r, n, MAPS.gap))) return false;
     if (!grow) return !frames.some((f) => overlaps(r, f, MAPS.gap));
     if (onward && (x < grow.x + FRAME_PAD || y < grow.y + FRAME_TOP)) return false;
     const box = union(grow, framed(r));
@@ -650,6 +652,7 @@ export function createMaps(deps: {
       frame: number | undefined,
       self?: number,
       onward = false,
+      floor?: number,
     ) {
       const boxes = frameBoxes(items);
       const notes = [...items.values()]
@@ -658,13 +661,21 @@ export function createMaps(deps: {
       const others = [...boxes].filter(([id]) => id !== frame).map(([, box]) => box);
       // Leaving this note out of its frame's box, so the frame does not hold it in place.
       const grow = frame === undefined ? undefined : frameBoxesWithout(self).get(frame);
-      return placeNote(size, target, notes, others, grow, onward);
+      return placeNote(size, target, notes, others, grow, onward, floor);
     }
     function frameBoxesWithout(self?: number) {
       if (self === undefined) return frameBoxes(items);
       const copy = new Map(items);
       copy.delete(self);
       return frameBoxes(copy);
+    }
+    /** Under a note means below its bottom edge, wherever there is room. */
+    function floorOf(
+      near: { item: Item; below: boolean } | undefined,
+      frame?: number,
+      self?: number,
+    ) {
+      return near?.below ? aim(near, frame, self).y : undefined;
     }
     /** The note an edit is to go next to: right of `near`, or under `below`. */
     function beside(edit: { near?: MapRef; below?: MapRef }) {
@@ -747,7 +758,7 @@ export function createMaps(deps: {
           const where = frame ?? (near ? liveFrame(items, near.item.data as NoteData) : undefined);
           const at = bothOrNeither(edit)
             ? { x: edit.x!, y: edit.y! }
-            : spot(size, aim(near, where), where, undefined, !near);
+            : spot(size, aim(near, where), where, undefined, !near, floorOf(near, where));
           const data: NoteData = present({
             ...at,
             ...size,
@@ -848,6 +859,7 @@ export function createMaps(deps: {
                 frame,
                 item.id,
                 !near,
+                floorOf(near, frame, item.id),
               );
           const before = present({ x: d.x, y: d.y, frame: liveFrame(items, d) });
           if (before.x === at.x && before.y === at.y && before.frame === frame) return item.id;
