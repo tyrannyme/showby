@@ -1,6 +1,6 @@
 {
   "name": "showby",
-  "version": "0.4.52",
+  "version": "0.4.53",
   "private": true,
   "bin": {
     "showby": "./src/main.ts"
