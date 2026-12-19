@@ -101,7 +101,7 @@ pub fn run(args: &Args) -> Result {
             return Ok(());
         }
         config::save(&file(), &defaults)?;
-        println!("{scope} no longer wake anything unless they ask with --wake");
+        println!("{scope} have no default wake now. An ask made in a T3 Code thread still wakes that thread, and --wake names a wake for any ask.");
         return Ok(());
     }
     Err(Exit::error(

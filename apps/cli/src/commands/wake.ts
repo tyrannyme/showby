@@ -95,7 +95,10 @@ export async function wake(argv: string[], ctx: Context): Promise<number> {
     }
     const { [key]: _, ...kept } = defaults;
     save(ctx, kept);
-    line(ctx.stdout, `${scope} no longer wake anything unless they ask with --wake`);
+    line(
+      ctx.stdout,
+      `${scope} have no default wake now. An ask made in a T3 Code thread still wakes that thread, and --wake names a wake for any ask.`,
+    );
     return EXIT.done;
   }
   throw new Exit(

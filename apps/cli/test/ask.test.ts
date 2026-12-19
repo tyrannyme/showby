@@ -347,7 +347,11 @@ describe("ask", () => {
       "test: wake-project\ntest/lane: wake-lane\nA default applies only to asks made outside a T3 Code thread (a script, a terminal); an ask made in one wakes that thread.\n",
     );
     expect(await at().run(["wake", "clear", "--lane", "lane"])).toBe(0);
-    expect(await at().run(["wake", "clear"])).toBe(0);
+    const cleared = at();
+    expect(await cleared.run(["wake", "clear"])).toBe(0);
+    expect(cleared.out()).toBe(
+      "asks from project test have no default wake now. An ask made in a T3 Code thread still wakes that thread, and --wake names a wake for any ask.\n",
+    );
     expect((await woken([])).command).toBeUndefined();
   });
 
@@ -367,8 +371,11 @@ describe("ask", () => {
     // Set by another thread for the project: it no longer catches this thread's asks.
     expect(await at().run(["wake", "set", "wake-project"])).toBe(0);
     const own = await woken([], thread);
+    // Quoted for the shell the waker runs it with: sh, or cmd on Windows.
     expect(own.wake?.command).toBe(
-      "'/opt/t3 code/t3' thread send 'thread-a' 'Showby has an answer for you. Run showby answers and carry on.'",
+      process.platform === "win32"
+        ? '"/opt/t3 code/t3" thread send "thread-a" "Showby has an answer for you. Run showby answers and carry on."'
+        : "'/opt/t3 code/t3' thread send 'thread-a' 'Showby has an answer for you. Run showby answers and carry on.'",
     );
     expect(own.wake?.session).toBe("t3:thread-a");
     expect(own.asker).toBe("t3:thread-a");
