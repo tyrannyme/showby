@@ -11,7 +11,7 @@ import {
   type MapView,
 } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, PanelRightClose, PanelRightOpen, Plus, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Redirect, useLocation } from "wouter";
 import { KeysFoot } from "@/components/desk";
@@ -19,12 +19,13 @@ import { FullView } from "@/components/full-view";
 import { Key, KeyPair } from "@/components/key";
 import { Column } from "@/components/map-column";
 import { EditorBox, NewMap, Picker, type Editor } from "@/components/map-editor";
-import { EdgeMarks } from "@/components/map-marks";
+import { ChangeWords, EdgeMarks, Num } from "@/components/map-marks";
 import { PhoneMap } from "@/components/map-phone";
 import { MapWorld } from "@/components/map-world";
 import { useKeys, useStage, type StageState } from "@/components/stage";
 import { client } from "@/lib/client";
 import { describe, keys, queryClient, useMapList, useProjects } from "@/lib/data";
+import { keep as remember, kept } from "@/lib/data";
 import { relative } from "@/lib/format";
 import { MAP_KEYS, mapActionFor, mapSheet, type MapAction } from "@/lib/keys";
 import { mediaAsk, mediaAskPlaceholder, upload } from "@/lib/map-media";
@@ -34,6 +35,7 @@ import {
   frameAt,
   freeSpot,
   byWord,
+  changeMeta,
   readingOrder,
   stepScale,
   PAD,
@@ -49,6 +51,8 @@ import { useMapLayout } from "@/lib/use-map-layout";
 
 /** The lane at each side of the phone's map where the marks for changes out of view sit. */
 const EDGE = 28;
+/** Kept per device: "open" while the person keeps the desk's changes column open. */
+const COLUMN = "showby.mapColumn";
 const mapHref = (project: string, name: string) =>
   `/maps/${encodeURIComponent(project)}/${encodeURIComponent(name)}`;
 
@@ -320,6 +324,8 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
   const [linking, setLinking] = useState<number | null>(null);
   const [moving, setMoving] = useState<Map<number, { x: number; y: number }>>(new Map());
   const [looked, setLooked] = useState<number | null>(null);
+  // The changes column opens on a second click, and this device remembers it open.
+  const [column, setColumn] = useState(() => kept(COLUMN) === "open");
   const world = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const { message, setMessage, send, see, undo } = useMapEdits(map, () => setMoving(new Map()));
@@ -695,6 +701,10 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         if (!media) return false;
         file.current?.click();
         return true;
+      case "column":
+        remember(COLUMN, column ? null : "open");
+        setColumn(!column);
+        return true;
       case "menu":
       case "rail":
       case "keys":
@@ -956,6 +966,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
     </div>
   );
 
+  const looking = changes.find((c) => c.rev === looked);
   const counts = `${notes.length} notes · ${frames.length} frames · ${map.links.filter((l) => !l.removed).length} links`;
   const full = stage && <FullView stage={stage} />;
 
@@ -1022,9 +1033,41 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
               <span className="font-mono text-foreground">{Math.round(view.scale * 100)}%</span>
               <Key>{MAP_KEYS.zoomIn}</Key>
             </span>
+            <button
+              type="button"
+              onClick={() => act({ type: "column" })}
+              title={`${column ? "Close" : "Open"} the changes (${MAP_KEYS.column})`}
+              aria-label={`${column ? "Close" : "Open"} the changes, ${changes.length} unseen`}
+              aria-expanded={column}
+              className="-mr-1 flex h-[30px] items-center gap-1.5 rounded-sm px-1.5 hover:bg-raised hover:text-foreground"
+            >
+              {changes.length > 0 && <Num n={changes.length} />}
+              {column ? (
+                <PanelRightClose className="size-4" />
+              ) : (
+                <PanelRightOpen className="size-4" />
+              )}
+            </button>
           </div>
         </div>
         {canvas}
+        {!column && looking && (
+          // With the column closed, the change stepped to is named here, as on the phone.
+          <div className="flex h-9 shrink-0 items-center gap-2.5 border-t border-line bg-background px-4 text-[13px] whitespace-nowrap">
+            <Num n={changes.indexOf(looking) + 1} out={looking.what === "removed"} />
+            <span className="min-w-0 truncate">
+              <ChangeWords change={looking} item={byId.get(looking.item)} />
+            </span>
+            <span className="min-w-0 truncate text-xs text-dim">
+              {changeMeta(looking, map).join(" · ")}
+            </span>
+            <span className="ml-auto text-xs text-dim">
+              <KeyPair keys={[MAP_KEYS.nextChange]} next onClick={goToChange}>
+                Next change
+              </KeyPair>
+            </span>
+          </div>
+        )}
         <div className="flex h-9 shrink-0 items-center gap-5 border-t border-line bg-background px-4 text-xs whitespace-nowrap text-dim">
           <KeyPair keys={[MAP_KEYS.add]} onClick={startAdd}>
             Add a note
@@ -1042,15 +1085,17 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
           </span>
         </div>
       </section>
-      <Column
-        map={map}
-        byId={byId}
-        chosen={chosen}
-        next={nextChange}
-        selectChange={pickChange}
-        act={act}
-        stage={stage}
-      />
+      {column && (
+        <Column
+          map={map}
+          byId={byId}
+          chosen={chosen}
+          next={nextChange}
+          selectChange={pickChange}
+          act={act}
+          stage={stage}
+        />
+      )}
       {full}
     </div>
   );

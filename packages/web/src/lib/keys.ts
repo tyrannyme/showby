@@ -480,6 +480,7 @@ export type MapAction =
   | { type: "replace" }
   | { type: "menu" }
   | { type: "rail" }
+  | { type: "column" }
   | { type: "keys" };
 
 export const MAP_KEYS = {
@@ -506,6 +507,7 @@ export const MAP_KEYS = {
   undeleteMap: ["⇧", "U"],
   download: "d",
   replace: "r",
+  column: "}",
 } as const;
 
 /** One step of the arrows, in map units; with Shift, five. */
@@ -560,6 +562,8 @@ export function mapActionFor(pressed: KeyPress, inText: boolean): MapAction | nu
       return { type: "menu" };
     case "{":
       return { type: "rail" };
+    case "}":
+      return { type: "column" };
     case "?":
       return { type: "keys" };
   }
@@ -629,6 +633,7 @@ export function mapSheet(): SheetGroup[] {
       rows: [
         one([MAP_KEYS.nextChange], "next change", [[k("n"), "nextChange"]]),
         one([...MAP_KEYS.seenAll], "mark all as seen", [[k("N", { shiftKey: true }), "seenAll"]]),
+        one([MAP_KEYS.column], "open, close the changes", [[k("}", { shiftKey: true }), "column"]]),
       ],
     },
     {
