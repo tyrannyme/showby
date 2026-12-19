@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createCore } from "@showby/core";
 import { createClient } from "@showby/protocol";
@@ -59,6 +59,36 @@ describe("showby map", () => {
     expect(await art.run(["map", "add", "boss", "Choir"])).toBe(0);
     expect(await art.run(["map", "show", "boss"])).toBe(0);
     expect(await art.run(["map", "remove", "boss", "1"])).toBe(0);
+  });
+
+  test("a read survives a rename, so a stale edit under the new name is still refused", async () => {
+    const { lane } = local();
+    const [art, audio] = [lane("art"), lane("audio")];
+    expect(await art.run(["map", "add", "boss", "Drums"])).toBe(0);
+    expect(await art.run(["map", "show", "boss"])).toBe(0);
+    expect(art.out()).toContain("On the page: http://127.0.0.1:4747/maps/game/boss");
+    expect(await audio.run(["map", "edit", "boss", "1", "Drums per phase"])).toBe(0);
+    expect(await audio.run(["map", "rename", "boss", "boss-fight"])).toBe(0);
+    expect(await art.run(["map", "remove", "boss-fight", "1"])).toBe(2);
+    expect(art.err()).toContain("#1 was changed by game/audio after you read the map");
+  });
+
+  test("an agent saves a map's pictures to open them, and sees their captions", async () => {
+    const { lane } = local();
+    const art = lane("art");
+    const png =
+      "89504e470d0a1a0a0000000d49484452000000020000000108020000007b40e8dd0000000f49444154789c63f8cfc0c0c0f01f00070001ff7e08b1d00000000049454e44ae426082";
+    writeFileSync(join(art.ctx.cwd, "dusk.png"), Buffer.from(png, "hex"));
+    expect(await art.run(["map", "add", "boss", "--file", "dusk.png", "The pit at dusk"])).toBe(0);
+    expect(await art.run(["map", "add", "boss", "Words"])).toBe(0);
+    expect(await art.run(["map", "show", "boss"])).toBe(0);
+    expect(art.out()).toContain("picture dusk.png: The pit at dusk");
+    expect(art.out()).toContain("showby map files game/boss [<id>...]");
+    expect(await art.run(["map", "files", "boss", "2"])).toBe(2);
+    const out = join(art.ctx.cwd, "saved");
+    expect(await art.run(["map", "files", "boss", "--out", "saved"])).toBe(0);
+    expect(art.out()).toContain(`#1: ${join(out, "dusk.png")}`);
+    expect(readFileSync(join(out, "dusk.png")).toString("hex")).toBe(png);
   });
 
   test("several edits from a file are one change: all or none", async () => {

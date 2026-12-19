@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   type MapEdit,
   MapEdit as MapEditSchema,
@@ -16,6 +16,7 @@ import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { count } from "../print.ts";
 import { connect } from "../session.ts";
 import { checkFiles, checkTakes, uploadFiles } from "./ask.ts";
+import { saveExact } from "./asks.ts";
 
 export const MAP_HELP = `A map is a shared canvas in the person's Showby: notes of words (Markdown), pictures and clips,
 links between notes, and frames that group notes under a title. It is never an ask: nothing is
@@ -23,9 +24,11 @@ answered, no one is woken. Edit one when the person tells you to; they see what 
 
 export const MAP_USAGE = `showby map list [--deleted] [--json]
 showby map show <map> [--json]
+showby map files <map> [<id>...] [--out DIR] [--force]
 showby map add <map> "<words>" [--frame F] [--near ID | --below ID] [--link ID]...
-showby map add <map> --file <picture or clip> [--frame F] [--near ID | --below ID] [--link ID]...
-showby map edit <map> <id> "<words>" | edit <map> <id> --file <file> | edit <map> <frame id> "<title>"
+showby map add <map> --file <picture or clip> ["<caption>"] [--width W] [--frame F] [--near ID | --below ID] [--link ID]...
+showby map edit <map> <id> "<words>" | edit <map> <frame id> "<title>"
+showby map edit <map> <picture id> ["<caption>"] [--width W] [--file <file>]
 showby map move <map> <id> (--near ID | --below ID | --frame F | --out | --at X,Y)
 showby map link <map> <id> <id>
 showby map unlink <map> <id> <id> | unlink <map> <link id>
@@ -33,6 +36,7 @@ showby map frame <map> "<title>" [<id>...] [--at X,Y]
 showby map remove <map> <id>...
 showby map restore <map> <id>...
 showby map apply <map> <file.json | ->
+showby map rename <map> <new name>
 showby map delete <map> | undelete <map>`;
 
 export const MAP_DETAILS = `<map> is a name, such as boss-fight, in the project (see showby --help), or <project>/<map>.
@@ -40,9 +44,13 @@ The first edit that names a map makes it. Every command takes --project P, --lan
 <id> is a note's, frame's or link's number as show prints it (7 or #7); notes, frames and links
 share one count. F is a frame's id or title. File paths are from the current folder.
 Places are map units: x grows right, y grows down; show prints each one's "at x,y, w×h".
-show     prints every frame with its notes, then the notes in no frame, then what was removed.
-         Read the map with show before changing it: an edit to something another agent or the
-         person changed since you last read it is refused (exit 2), and you read it again.
+show     prints every frame with its notes, then the notes in no frame, then what was removed,
+         and the map's address on the page, to give the person. Read the map with show before
+         changing it: an edit to something another agent or the person changed since you last
+         read it is refused (exit 2), and you read it again.
+files    saves the map's pictures and clips (or those whose ids are given) exactly as they are,
+         and prints each path, so you can open one the person put there. Without --out they go
+         under Showby's folder; a different file of the same name is never replaced without --force.
 add      a note of words, or a picture or clip. Without --at, Showby puts it in free space,
          never on another note: right of --near, under --below (or right of the first --link
          in the same frame), or as close to that as there is room; with only --frame, right of
@@ -53,13 +61,17 @@ add      a note of words, or a picture or clip. Without --at, Showby puts it in 
          --at X,Y puts a note in an exact place; reading order follows the places, top to bottom,
          then left to right.
 --link   links the new note to that note (repeatable).
-edit     replaces a note's words, a frame's title, or with --file a picture's or clip's file.
+edit     replaces a note's words, a frame's title, or a picture's or clip's caption (one line,
+         at most 140 characters; "" takes it away) or with --file its file.
+--width  a picture's or clip's width in map units, 120 to 960; it keeps its shape. Widths near
+         a column of notes (196, 416, 636) snap to it. A grown picture moves clear of others.
 move     next to another note (--near or --below, joining its frame), into a frame (--frame), out of its
          frame (--out), or to a place (--at X,Y, map units; a note keeps its frame, and a frame
          moves with its notes). After an edit, Showby warns when frames or notes overlap.
 frame    makes a frame around the notes given; with none, an empty one right of everything,
          at the top, or at --at. Each note added to it after makes it grow.
 remove   nothing is deleted: restore brings it back. Removing a note hides its links.
+rename   gives the map a new name, not another map's; its old name still finds it.
 delete   puts the whole map out of the way, losing nothing: it leaves the list, and showing or
          editing it is refused until undelete brings it back. list --deleted lists them.
 apply    several edits in one go: all are made or none. The file holds a JSON array such as
@@ -67,8 +79,8 @@ apply    several edits in one go: all are made or none. The file holds a JSON ar
           {"op":"add","ref":"a","text":"Drums per phase","frame":"m"},
           {"op":"add","text":"Choir in phase 3","frame":"m","link":["a"]},
           {"op":"move","id":8,"frame":"Attacks"}, {"op":"remove","id":12}]
-         ops: add (text, or file: a picture's or clip's path; frame, near or below, link, x, y),
-         edit (id, and text, title or file), move (id, near or below, frame or null, x, y), link (from, to), unlink (id, or from and to),
+         ops: add (text, or file: a picture's or clip's path, caption, w; frame, near or below,
+         link, x, y), edit (id, and text, title, or a picture's caption, w or file), move (id, near or below, frame or null, x, y), link (from, to), unlink (id, or from and to),
          frame (title, notes), remove (id), restore (id). "ref" names a new item so later edits
          in the same file can use it wherever an id goes: link, near, frame and a frame's notes.
 Words are Markdown: lists, **bold**, \`code\`, links. A note holds at most 4000 characters.`;
@@ -84,9 +96,16 @@ const FLAGS = {
   at: { type: "string" },
   out: { type: "boolean" },
   deleted: { type: "boolean" },
+  width: { type: "string" },
 } as const;
 
-type Values = ReturnType<typeof parse<typeof FLAGS>>["values"];
+// files takes --out DIR, where move takes --out alone.
+const FILES_FLAGS = { ...FLAGS, out: { type: "string" }, force: { type: "boolean" } } as const;
+
+type Values = Omit<ReturnType<typeof parse<typeof FLAGS>>["values"], "out"> & {
+  out?: boolean | string;
+  force?: boolean;
+};
 
 const usage = (sub: string) =>
   `Run "showby map --help" to see how; such as: ${MAP_USAGE.split("\n").find((l) => l.startsWith(`showby map ${sub}`)) ?? MAP_USAGE.split("\n")[0]}`;
@@ -112,6 +131,22 @@ function at(value: string): { x: number; y: number } {
   return { x: Math.round(x!), y: Math.round(y!) };
 }
 
+function width(value: string | undefined): { w: number } | Record<string, never> {
+  if (value === undefined) return {};
+  const w = Number(value);
+  if (!Number.isFinite(w) || w <= 0) {
+    throw new Exit(
+      EXIT.error,
+      `--width takes a width in map units, such as --width 416; got "${value}".`,
+    );
+  }
+  return { w };
+}
+
+/** Where the map is on the person's page, to hand them. */
+const address = (server: string, project: string, map: string) =>
+  `${server.replace(/\/$/, "")}/maps/${encodeURIComponent(project)}/${encodeURIComponent(map)}`;
+
 /** `<project>/<map>` or a map in the project the checkout gives. */
 function whichMap(
   ctx: Context,
@@ -135,7 +170,8 @@ function whichMap(
   return { ...whereNow, map: map.trim() };
 }
 
-// The map's rev this lane last read, so an edit to something changed since is refused.
+// The map's rev this lane last read, so an edit to something changed since is refused. It is kept
+// by name and by the map's id, so a read survives the map being renamed.
 const READS = "map-reads.json";
 function reads(ctx: Context): Record<string, number> {
   try {
@@ -191,7 +227,7 @@ function noteLines(note: MapNote, map: MapView, all: MapNote[], removed = false)
   );
   const head = note.file
     ? [
-        `${note.file.kind} ${note.file.name}${note.file.duration ? ` (${Math.round(note.file.duration)} s)` : ""}`,
+        `${note.file.kind} ${note.file.name}${note.file.duration ? ` (${Math.round(note.file.duration)} s)` : ""}${note.caption ? `: ${note.caption}` : ""}`,
       ]
     : (note.text ?? "").split("\n");
   const id = `#${note.id}`.padEnd(5);
@@ -242,6 +278,12 @@ export function printMap(map: MapView): string[] {
     for (const note of gone) out.push(...noteLines(note, map, all, true));
   }
   if (all.length === 0 && frames.size === 0) out.push("", "Nothing on it yet.");
+  if (all.some((n) => n.file)) {
+    out.push(
+      "",
+      `To open its pictures and clips, save them: showby map files ${map.project}/${map.name} [<id>...]`,
+    );
+  }
   const warnings = crowded(map);
   if (warnings.length > 0) out.push("", ...warnings);
   return out;
@@ -346,7 +388,11 @@ function oneOf(values: Values, sub: string, names: (keyof Values)[]) {
 
 export async function mapCommand(argv: string[], ctx: Context): Promise<number> {
   const [sub, ...rest] = argv;
-  const { values, positionals } = parse(`map ${sub ?? ""}`.trim(), rest, FLAGS);
+  const { values, positionals } = parse(
+    `map ${sub ?? ""}`.trim(),
+    rest,
+    sub === "files" ? FILES_FLAGS : FLAGS,
+  ) as { values: Values; positionals: string[] };
   if (sub === "list") {
     const project = values.project ? resolveWhere(ctx, values).project : undefined;
     const { client } = await connect(ctx);
@@ -366,9 +412,13 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
       return EXIT.done;
     }
     if (maps.length === 0) {
+      const gone = (await client.listMaps({ ...(project ? { project } : {}), deleted: true })).maps
+        .length;
       line(
         ctx.stdout,
-        `No maps${project ? ` in ${project}` : ""} yet. The first edit that names one makes it, such as: showby map add plan "First note"`,
+        gone > 0
+          ? `No maps${project ? ` in ${project}` : ""} but ${count(gone, "deleted one")}; list them with: showby map list --deleted`
+          : `No maps${project ? ` in ${project}` : ""} yet. The first edit that names one makes it, such as: showby map add plan "First note"`,
       );
     }
     for (const m of maps) {
@@ -381,6 +431,7 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
   }
   const commands = [
     "show",
+    "files",
     "add",
     "edit",
     "move",
@@ -390,6 +441,7 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
     "remove",
     "restore",
     "apply",
+    "rename",
     "delete",
     "undelete",
   ];
@@ -404,6 +456,72 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
   const place = { project: where.project, map: where.map };
   const { client, server } = await connect(ctx);
   const key = `${server.url} ${where.project}/${where.map} ${where.lane}`;
+  const byId = (id: number) => `${server.url} map ${id} ${where.lane}`;
+  const url = (map: string) => address(server.url, where.project, map);
+
+  if (sub === "rename") {
+    const [to, ...extra] = args;
+    if (to === undefined || extra.length > 0 || !MapName.safeParse(to).success) {
+      throw new Exit(
+        EXIT.error,
+        `showby map rename needs one new name: 1 to 60 characters with no "/" or "*". ${usage(sub)}`,
+      );
+    }
+    const map = await client.renameMap({ ...place, lane: where.lane, to: to.trim() });
+    if (values.json) return json(ctx.stdout, { ...map, url: url(map.name) });
+    line(
+      ctx.stdout,
+      `Renamed ${where.project}/${where.map} to ${map.project}/${map.name}; the old name still finds it.`,
+      `at ${url(map.name)}`,
+    );
+    return EXIT.done;
+  }
+
+  if (sub === "files") {
+    const map = await client.getMap(place);
+    const named = `${map.project}/${map.name}`;
+    const media = args.length
+      ? args.map((arg) => {
+          const id = refOf(arg, "a picture's");
+          const note = map.notes.find((n) => n.id === id);
+          if (!note?.file) {
+            throw new Exit(
+              EXIT.refused,
+              `#${id} on ${named} is not a picture or clip. Read the map to see what is there: showby map show ${named}`,
+            );
+          }
+          return note;
+        })
+      : map.notes.filter((n) => n.file && !n.removed);
+    if (media.length === 0) {
+      throw new Exit(
+        EXIT.refused,
+        `${named} has no pictures or clips; its notes' words are all there is (showby map show ${named}).`,
+      );
+    }
+    const dir =
+      typeof values.out === "string"
+        ? resolve(ctx.cwd, values.out)
+        : join(stateDir(ctx), "files", `map-${map.id}`);
+    const paths = await saveExact(
+      dir,
+      media.map((n) => ({ ...n.file!, read: () => client.readMapFile(map.id, n.id) })),
+      values.force,
+      `the file on ${named}`,
+    );
+    const saved = media.map((n, i) => ({
+      id: n.id,
+      path: paths[i]!,
+      name: n.file!.name,
+      kind: n.file!.kind,
+      blob: n.file!.blob,
+      ...(n.caption ? { caption: n.caption } : {}),
+    }));
+    if (values.json) return json(ctx.stdout, { map: named, dir, files: saved });
+    line(ctx.stdout, `saved ${count(saved.length, "file")} of map ${named} as they are:`);
+    for (const file of saved) line(ctx.stdout, `  #${file.id}: ${file.path}`);
+    return EXIT.done;
+  }
 
   if (sub === "delete" || sub === "undelete") {
     const deleting = sub === "delete";
@@ -431,8 +549,9 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
       throw error;
     });
     remember(ctx, key, map.rev);
-    if (values.json) return json(ctx.stdout, map);
-    line(ctx.stdout, ...printMap(map));
+    remember(ctx, byId(map.id), map.rev);
+    if (values.json) return json(ctx.stdout, { ...map, url: url(map.name) });
+    line(ctx.stdout, ...printMap(map), "", `On the page: ${url(map.name)}`);
     return EXIT.done;
   }
 
@@ -450,20 +569,22 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
           EXIT.error,
           `Put the note's words in one pair of quotes: showby map add ${name} "${args.join(" ")}"`,
         );
-      if ((words === undefined) === (values.file === undefined)) {
+      if (words === undefined && values.file === undefined) {
         throw new Exit(
           EXIT.error,
-          words === undefined
-            ? `showby map add needs the note's words, or --file. ${usage(sub)}`
-            : "A note is words or a file, not both. Add the words as a note of their own with --link to the picture.",
+          `showby map add needs the note's words, or --file. ${usage(sub)}`,
         );
+      }
+      if (values.width !== undefined && values.file === undefined) {
+        throw new Exit(EXIT.error, "Only a picture or clip has a width; a note of words is 196.");
       }
       const file =
         values.file === undefined ? undefined : (await files(ctx, client, [values.file]))[0];
       edits.push({
         op: "add",
-        ...(words === undefined ? {} : { text: words }),
-        ...(file ? { file } : {}),
+        // With a file, the words are its caption.
+        ...(words === undefined ? {} : file ? { caption: words } : { text: words }),
+        ...(file ? { file, ...width(values.width) } : {}),
         ...(values.frame === undefined ? {} : { frame: refOf(values.frame, "a frame") }),
         ...(values.near === undefined ? {} : { near: refOf(values.near, "a note") }),
         ...(values.below === undefined ? {} : { below: refOf(values.below, "a note") }),
@@ -475,22 +596,27 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
     case "edit": {
       need(1, "the id of what to change");
       const id = refOf(args[0]!, "a note");
-      if (values.file !== undefined) {
-        const [file] = await files(ctx, client, [values.file]);
-        edits.push({ op: "edit", id, file: file! });
-        break;
-      }
-      need(2, "the new words, in quotes");
       if (args.length > 2)
         throw new Exit(
           EXIT.error,
           `Put the new words in one pair of quotes: showby map edit ${name} ${args[0]} "${args.slice(1).join(" ")}"`,
         );
-      const map = await client.getMap(place);
-      const text = args[1]!;
-      const isFrame = map.frames.some((f) => f.id === id);
-      const isFile = map.notes.some((n) => n.id === id && n.file);
-      edits.push(isFrame || isFile ? { op: "edit", id, title: text } : { op: "edit", id, text });
+      const text = args[1];
+      const media = values.file !== undefined || values.width !== undefined;
+      const map = media ? undefined : await client.getMap(place);
+      if (map) need(2, "the new words, in quotes");
+      const file =
+        values.file === undefined ? undefined : (await files(ctx, client, [values.file]))[0];
+      if (media || map?.notes.some((n) => n.id === id && n.file)) {
+        edits.push({
+          op: "edit",
+          id,
+          ...(text === undefined ? {} : { caption: text }),
+          ...(file ? { file } : {}),
+          ...width(values.width),
+        });
+      } else if (map?.frames.some((f) => f.id === id)) edits.push({ op: "edit", id, title: text! });
+      else edits.push({ op: "edit", id, text: text! });
       break;
     }
     case "move": {
@@ -587,7 +713,14 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
     }
   }
 
-  const read = reads(ctx)[key];
+  const saved = reads(ctx);
+  // Read under its old name before a rename, the read is found by the map's id.
+  const read =
+    saved[key] ??
+    (await client
+      .getMap(place)
+      .then((m) => saved[byId(m.id)])
+      .catch(() => undefined));
   const me = `${where.project}/${where.lane}`;
   const result = await client.editMap({
     ...place,
@@ -602,13 +735,16 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
       .filter((i) => i.changed.by !== me)
       .map((i) => i.changed.rev),
   );
-  if (read === undefined || others <= read) remember(ctx, key, result.map.rev);
-  if (values.json) return json(ctx.stdout, result);
+  if (read === undefined || others <= read) {
+    remember(ctx, key, result.map.rev);
+    remember(ctx, byId(result.map.id), result.map.rev);
+  }
+  if (values.json) return json(ctx.stdout, { ...result, url: url(result.map.name) });
   const refs = new Map(
     edits.flatMap((e, i) => ("ref" in e && e.ref !== undefined ? [[e.ref, result.ids[i]!]] : [])),
   );
   line(ctx.stdout, ...edits.map((edit, i) => describe(edit, result.ids[i]!, result.map, refs)));
   for (const warning of crowded(result.map)) line(ctx.stderr, warning);
-  line(ctx.stdout, `on ${where.project}/${where.map}, as ${me}`);
+  line(ctx.stdout, `on ${where.project}/${result.map.name}, as ${me}: ${url(result.map.name)}`);
   return EXIT.done;
 }

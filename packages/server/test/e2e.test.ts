@@ -245,4 +245,10 @@ test("a map note's picture and a clip's still are served as a take's are, to who
   // Another project's agent, and a picture with no still, find nothing.
   expect((await get(url, other)).status).toBe(404);
   expect((await get(person.mapFileUrl(map.id, 1, true), PERSON_TOKEN)).status).toBe(404);
+  // An agent with ask and watch, as showby map files reads them, gets the bytes as they are.
+  const { secret } = await person.createToken({ name: "w", scopes: ["ask", "watch"] });
+  const watcher = createClient({ baseUrl: ORIGIN, token: secret, fetch: appFetch(app) });
+  const bytes = await (await watcher.readMapFile(map.id, 1)).arrayBuffer();
+  expect(new Uint8Array(bytes)).toEqual(png);
+  expect((await agent.readMapFile(map.id, 9).catch((error) => error)).code).toBe("not_found");
 });

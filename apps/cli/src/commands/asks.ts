@@ -125,32 +125,18 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
   const dir = values.out
     ? resolve(ctx.cwd, values.out)
     : join(stateDir(ctx), "files", String(ask.id));
-  const names = savedNames(ask.files.map((file) => file.name));
-  const existing = new Set<string>();
-  if (!values.force) {
-    for (const file of ask.files) {
-      const path = join(dir, names[file.index]!);
-      if (!existsSync(path)) continue;
-      if (!(await sameBytes(path, file.blob))) {
-        throw new Exit(
-          EXIT.refused,
-          `${path} already exists and differs from the file ask ${ask.id} sent, so nothing was saved. Choose an empty folder with --out, or add --force to replace it.`,
-        );
-      }
-      existing.add(path);
-    }
-  }
-  mkdirSync(dir, { recursive: true });
-  const saved: { index: number; path: string; blob: string; kind: string }[] = [];
-  for (const file of ask.files) {
-    const path = join(dir, names[file.index]!);
-    if (!existing.has(path)) {
-      const response = await client.readFile(ask.id, file.index);
-      if (values.force) await Bun.write(path, response);
-      else await saveNew(path, response, file.blob);
-    }
-    saved.push({ index: file.index, path, blob: file.blob, kind: file.kind });
-  }
+  const paths = await saveExact(
+    dir,
+    ask.files.map((file) => ({ ...file, read: () => client.readFile(ask.id, file.index) })),
+    values.force,
+    `the file ask ${ask.id} sent`,
+  );
+  const saved = ask.files.map((file, i) => ({
+    index: file.index,
+    path: paths[i]!,
+    blob: file.blob,
+    kind: file.kind,
+  }));
   const answer = await saveAttachments(ctx, client, ask.id, ask.verdict, join(dir, "answer"));
   if (values.json) {
     return json(ctx.stdout, {
@@ -174,6 +160,42 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
     }
   }
   return answer.every((file) => file.path) ? EXIT.done : EXIT.error;
+}
+
+/**
+ * Saves files exactly as they were sent into `dir`, under their names, and says where. A file
+ * already there with the same bytes is kept; a different one is never replaced without `force`.
+ */
+export async function saveExact(
+  dir: string,
+  files: { name: string; blob: string; read: () => Promise<Response> }[],
+  force: boolean | undefined,
+  from: string,
+): Promise<string[]> {
+  const paths = savedNames(files.map((file) => file.name)).map((name) => join(dir, name));
+  const existing = new Set<string>();
+  if (!force) {
+    for (const [i, file] of files.entries()) {
+      const path = paths[i]!;
+      if (!existsSync(path)) continue;
+      if (!(await sameBytes(path, file.blob))) {
+        throw new Exit(
+          EXIT.refused,
+          `${path} already exists and differs from ${from}, so nothing was saved. Choose an empty folder with --out, or add --force to replace it.`,
+        );
+      }
+      existing.add(path);
+    }
+  }
+  mkdirSync(dir, { recursive: true });
+  for (const [i, file] of files.entries()) {
+    const path = paths[i]!;
+    if (existing.has(path)) continue;
+    const response = await file.read();
+    if (force) await Bun.write(path, response);
+    else await saveNew(path, response, file.blob);
+  }
+  return paths;
 }
 
 /**
