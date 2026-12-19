@@ -4,13 +4,15 @@ import { join, resolve } from "node:path";
 import { type Ask, type Letter, ShowbyError } from "@showby/protocol";
 import { saveLogin, tokenFor } from "../src/config.ts";
 import { askingSession } from "../src/waker/asker.ts";
-import { liveUrl, runWaker, type LiveSocket } from "../src/waker/run.ts";
+import { liveUrl, RING_AGAIN_MS, runWaker, type LiveSocket } from "../src/waker/run.ts";
 import {
   addWake,
   listFinished,
   listWaiting,
   lockWaker,
   rememberReader,
+  rungFor,
+  setRung,
   setHoldWake,
   setLooked,
   splitLane,
@@ -1262,13 +1264,40 @@ describe("waker", () => {
       expect(w.rings).toHaveLength(1);
       // showby answers listed the held asks too: now the next one rings.
       await Bun.sleep(2);
-      setLooked(stateDir, SERVER, "t3:x");
+      setLooked(stateDir, SERVER, "t3:x", new Date().toISOString());
       s.hold(2171);
       await w.run();
       expect(w.rings).toEqual([
         { session: "t3:x", asks: [2133] },
         { session: "t3:x", asks: [2171] },
       ]);
+    });
+
+    test("a ring delivered but never read silences the thread only for 15 minutes", async () => {
+      const stateDir = tempDir();
+      const s = showby();
+      for (const id of [1, 2, 3, 4]) asked(stateDir, id, "t3:x");
+      const w = waker(stateDir, s.client);
+      s.answer(1);
+      await w.run();
+      // The turn the ring started was interrupted: nothing is read. Within 15 minutes, silent.
+      const back = (ms: number) => {
+        const rung = rungFor(stateDir, SERVER, "t3:x");
+        setRung(stateDir, SERVER, "t3:x", { ...rung, at: ago(ms) });
+      };
+      back(RING_AGAIN_MS - 60_000);
+      s.answer(2);
+      await w.run();
+      expect(w.rings.map((r) => r.asks)).toEqual([[1]]);
+      // Silence did not move the last ring's time; 16 minutes after it, something new rings.
+      back(RING_AGAIN_MS + 60_000);
+      s.answer(3);
+      await w.run();
+      expect(w.rings.map((r) => r.asks)).toEqual([[1], [3]]);
+      // And that ring starts the 15 minutes again.
+      s.answer(4);
+      await w.run();
+      expect(w.rings.map((r) => r.asks)).toEqual([[1], [3]]);
     });
 
     test("a held ask released or returned by other means is read, without showby answers", async () => {

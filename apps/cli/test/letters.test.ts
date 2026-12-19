@@ -35,7 +35,6 @@ describe("answers", () => {
     expect(await c.h.run(["answers", "--json"])).toBe(0);
     expect(c.acked()).toEqual({ ids: [9] });
     expect(JSON.parse(c.h.out())).toMatchObject({
-      leftForOtherSessions: [7, 8, 10],
       leftFor: [
         { askId: 7, session: "t3:thread-a" },
         { askId: 8, session: "t3:thread-b" },
@@ -128,11 +127,16 @@ describe("answers", () => {
       makeAsk({ id: 2158, state: "held", project: "crew", lane: "b" }),
       makeAsk({ id: 2160, state: "held", project: "other", lane: "a" }),
     ];
+    let heldReadAt = "";
     const read = (env: Record<string, string>) => {
       const client = fakeClient({
         inbox: () => ({ letters: [makeLetter({ id: 1, askId: 7 })] }),
         ack: (input: { ids: number[] }) => ({ acked: input.ids.length }),
-        held: () => ({ asks: held }),
+        held: async () => {
+          await Bun.sleep(5);
+          heldReadAt = new Date().toISOString();
+          return { asks: held };
+        },
       });
       const h = harness(client, { env: { SHOWBY_HOME: home, ...env } });
       return { h, client };
@@ -147,7 +151,8 @@ describe("answers", () => {
     expect(out).toContain("showby release 2158");
     expect(out).not.toContain("2160");
     expect(out.indexOf("ask 7: ")).toBeLessThan(out.indexOf("held for your second look"));
-    expect(lookedAt(home, DEFAULT_SERVER, "t3:thread-a")).toBeString();
+    // The time it looked is taken before the held asks are read, so one held meanwhile is unseen.
+    expect(lookedAt(home, DEFAULT_SERVER, "t3:thread-a")! < heldReadAt).toBe(true);
 
     const json = read({ T3CODE_THREAD_ID: "thread-a" });
     expect(await json.h.run(["answers", "--json"])).toBe(0);

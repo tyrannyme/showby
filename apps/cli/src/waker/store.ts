@@ -191,24 +191,30 @@ export interface RungAsk {
 const rungPath = (stateDir: string, server: string, session: string, what: "json" | "looked") =>
   join(wakesDir(stateDir), "rung", `${digest(server)}-${digest(session)}.${what}`);
 
-/** The asks a session's doorbell covers. Only the waker writes them. */
-export function rungFor(stateDir: string, server: string, session: string): RungAsk[] {
+/** When a session's doorbell last rang, and the asks it covers until the session reads them. */
+export interface Rung {
+  at?: string;
+  asks: RungAsk[];
+}
+
+/** Only the waker writes it. */
+export function rungFor(stateDir: string, server: string, session: string): Rung {
   return attempt(
-    () => JSON.parse(readFileSync(rungPath(stateDir, server, session, "json"), "utf8")),
-    [],
+    () => JSON.parse(readFileSync(rungPath(stateDir, server, session, "json"), "utf8")) as Rung,
+    { asks: [] },
   );
 }
 
-export function setRung(stateDir: string, server: string, session: string, asks: RungAsk[]) {
+export function setRung(stateDir: string, server: string, session: string, rung: Rung) {
   mkdirSync(join(wakesDir(stateDir), "rung"), { recursive: true });
-  writeAtomic(rungPath(stateDir, server, session, "json"), asks);
+  writeAtomic(rungPath(stateDir, server, session, "json"), rung);
 }
 
 /** `showby answers` listed the session's held asks then: those it was rung for before are read.
  * A file of its own, so it never races the waker's. */
-export function setLooked(stateDir: string, server: string, session: string): void {
+export function setLooked(stateDir: string, server: string, session: string, at: string): void {
   mkdirSync(join(wakesDir(stateDir), "rung"), { recursive: true });
-  writeAtomic(rungPath(stateDir, server, session, "looked"), new Date().toISOString());
+  writeAtomic(rungPath(stateDir, server, session, "looked"), at);
 }
 
 export function lookedAt(stateDir: string, server: string, session: string): string | undefined {

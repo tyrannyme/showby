@@ -96,11 +96,11 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
     }
   }
   const clientOf = (letter: Letter) => by.get(letter.id) ?? client;
+  // Taken before the held asks are read, so one held while this runs is not counted as seen.
+  const looking = new Date().toISOString();
   const held = session ? await heldFor(ctx, client, stateDir, server.url, session) : undefined;
   const extra = {
-    ...(left.length > 0
-      ? { leftForOtherSessions: left.map((each) => each.askId), leftFor: left }
-      : {}),
+    ...(left.length > 0 ? { leftFor: left } : {}),
     ...(held ? { held } : {}),
   };
   if (!values.json && letters.length === 0)
@@ -133,7 +133,7 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
         letters.filter((letter) => by.get(letter.id) === reader),
       );
   // Listed, the held asks its doorbell covered are read; later ones ring it again.
-  if (session && held && !values.peek) setLooked(stateDir, server.url, session);
+  if (session && held && !values.peek) setLooked(stateDir, server.url, session, looking);
   return EXIT.done;
 }
 

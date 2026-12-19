@@ -68,6 +68,12 @@ const MAX_BACKOFF_MS = 60_000;
 /** Seconds each inbox request may hold when long-polling. */
 const POLL_SECONDS = 25;
 const QUIET_MS = 30_000;
+/**
+ * A session rung for something it has not read is rung again for something new only this long
+ * after its last ring, so a ring it missed (an interrupted turn, a ring taken as the answer to a
+ * question) never silences it for good. Nothing rings without something new.
+ */
+export const RING_AGAIN_MS = 15 * 60_000;
 const MAX_WAIT_MS = 120_000;
 
 export async function runWaker(options: WakerOptions): Promise<WakerResult> {
@@ -90,7 +96,7 @@ class Waker {
   private readonly links = new Map<string, Link>();
   /** Keys being run right now, so the scan does not start them twice. */
   private readonly running = new Set<string>();
-  /** Doorbell batches being rung right now: a session is rung by one at a time. */
+  /** Sessions being rung right now: a session is rung by one batch at a time. */
   private readonly ringing = new Set<string>();
   /** Wakes started and not yet settled; each runs on its own, so a slow one holds up no other. */
   private readonly inflight = new Set<Promise<void>>();
@@ -201,9 +207,10 @@ class Waker {
       const key = batchKey(stored.wake);
       batches.set(key, [...(batches.get(key) ?? []), stored]);
     }
-    for (const [key, batch] of batches) {
-      if (this.ringing.has(key)) continue;
-      if (flush || this.ripe(batch)) this.start(batch, key);
+    for (const batch of batches.values()) {
+      const bell = bellOf(batch[0]!.wake);
+      if (bell && this.ringing.has(bell)) continue;
+      if (flush || this.ripe(batch)) this.start(batch, bell);
     }
   }
 
@@ -231,8 +238,7 @@ class Waker {
   }
 
   /** Runs the batch without waiting for it, so a slow one holds up no other. */
-  private start(batch: Stored[], key: string): void {
-    const bell = batch[0]?.wake.doorbell ? key : undefined;
+  private start(batch: Stored[], bell: string | undefined): void {
     if (bell) this.ringing.add(bell);
     for (const stored of batch) this.running.add(stored.key);
     const run: Promise<void> = this.handle(batch)
@@ -265,15 +271,18 @@ class Waker {
   }
 
   /**
-   * A session rung for something it has not read yet is not rung again: these wait with it, and
-   * `showby answers` prints them all when it looks. A ring that failed never counted.
+   * A session rung, less than RING_AGAIN_MS ago, for something it has not read yet is not rung
+   * again: these wait with it, and `showby answers` prints them all when it looks. A ring that
+   * failed never counted.
    */
   private async silence(claims: Claim[], session: string): Promise<boolean> {
     const first = claims[0]?.wake as Wake;
-    const unread = await this.unread(first.server, session, first.token);
+    const rung = rungFor(this.o.stateDir, first.server, session);
+    const unread = await this.unread(first.server, session, rung.asks, rung.at, first.token);
     if (unread.length === 0) return false;
     const wakes = claims.map((held) => held.wake);
-    setRung(this.o.stateDir, first.server, session, covered(unread, wakes));
+    // The time of the last ring stays: silence never extends it.
+    setRung(this.o.stateDir, first.server, session, { at: rung.at, asks: covered(unread, wakes) });
     const now = new Date().toISOString();
     for (const held of claims) {
       held.wake.silent = true;
@@ -290,11 +299,16 @@ class Waker {
   /**
    * What a session was rung for and has not read, as Showby says now: an ask still held that
    * `showby answers` has not listed there since, or an answer to its own ask not yet read. When
-   * Showby cannot say, it rings.
+   * Showby cannot say, or the last ring was RING_AGAIN_MS ago or more, it rings.
    */
-  private async unread(server: string, session: string, token?: string): Promise<RungAsk[]> {
-    const rung = rungFor(this.o.stateDir, server, session);
-    if (rung.length === 0) return [];
+  private async unread(
+    server: string,
+    session: string,
+    rung: RungAsk[],
+    at: string | undefined,
+    token?: string,
+  ): Promise<RungAsk[]> {
+    if (rung.length === 0 || !at || Date.now() - Date.parse(at) >= RING_AGAIN_MS) return [];
     // A wake without a token of its own is read with the waker's, as its inbox is.
     const client = this.o.clientFor(server, token ?? this.o.tokenFor?.(server));
     const looked = lookedAt(this.o.stateDir, server, session) ?? "";
@@ -345,7 +359,11 @@ class Waker {
         this.result.ran++;
       }
       // Rung: nothing it was rung for before was unread, so the ring covers these alone.
-      if (bell) setRung(this.o.stateDir, first.server, bell, covered([], wakes));
+      if (bell)
+        setRung(this.o.stateDir, first.server, bell, {
+          at: new Date().toISOString(),
+          asks: covered([], wakes),
+        });
       this.say(`woke ${what}`);
       return;
     }
@@ -376,6 +394,11 @@ class Waker {
         `the wake for ${what} exited with ${code}; trying again in ${Math.round(delay / 1000)}s (${attempts} of ${max})`,
       );
   }
+}
+
+/** A doorbell's session, by server: what one ring at a time is kept for. */
+function bellOf(wake: Wake): string | undefined {
+  return wake.doorbell && wake.session ? JSON.stringify([wake.server, wake.session]) : undefined;
 }
 
 /** What a ring covers: the asks still unread, and these, once each. */

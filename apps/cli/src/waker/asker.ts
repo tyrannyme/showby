@@ -10,21 +10,61 @@ export interface Session {
   wake?: string;
 }
 
+const SPACE = " \t\n\r\f\v";
+/** Outside quotes, these make a command more than one plain call. */
+const SPECIAL = "'\"`;&|<>()$\\";
+
 /**
- * The T3 Code thread a wake command sends to, when it names exactly one: `t3 thread send <id> …`,
- * as Showby builds it or an agent writes it, with the id bare or quoted. An id still holding a
- * variable, such as `$T3CODE_THREAD_ID`, is not known for certain, so it names none.
+ * The words of a command that is one plain call: each bare, in single quotes (with '\'' for a
+ * quote, as Showby writes one for sh) or in double quotes. Undefined for anything else: two
+ * commands, a pipe, a redirect, a variable outside quotes.
+ */
+function plainWords(command: string): string[] | undefined {
+  const words: string[] = [];
+  let i = 0;
+  const space = (at: number) => at < command.length && SPACE.includes(command[at]!);
+  for (;;) {
+    while (space(i)) i++;
+    if (i >= command.length) return words;
+    let word = "";
+    if (command[i] === "'") {
+      for (;;) {
+        const end = command.indexOf("'", i + 1);
+        if (end < 0) return undefined;
+        word += command.slice(i + 1, end);
+        if (!command.startsWith("'\\''", end)) {
+          i = end + 1;
+          break;
+        }
+        word += "'";
+        i = end + 3;
+      }
+    } else if (command[i] === '"') {
+      const end = command.indexOf('"', i + 1);
+      if (end < 0) return undefined;
+      word = command.slice(i + 1, end);
+      i = end + 1;
+    } else {
+      const start = i;
+      for (; i < command.length && !space(i); i++)
+        if (SPECIAL.includes(command[i]!)) return undefined;
+      word = command.slice(start, i);
+    }
+    if (i < command.length && !space(i)) return undefined;
+    words.push(word);
+  }
+}
+
+/**
+ * The T3 Code thread a wake rings, when the whole wake is one `<t3> thread send <id> <message>`, as
+ * Showby builds it or an agent writes it. A wake that does anything else names none, and runs as
+ * any command. Nor does an id that is a flag, or still holds a variable such as $T3CODE_THREAD_ID.
  */
 export function threadOf(command: string): string | undefined {
-  // A single-quoted id may hold '\'' for a quote, as Showby quotes one for sh.
-  const sends = command.matchAll(
-    /\bthread\s+send\s+(?:'((?:[^']|'\\'')*)'|"([^"]*)"|([^\s'";&|]+))/g,
-  );
-  const ids = new Set(
-    [...sends].map((m) => (m[1]?.replaceAll("'\\''", "'") ?? m[2] ?? m[3] ?? "").trim()),
-  );
-  const [id] = ids;
-  return ids.size === 1 && id && !/[$%`]/.test(id) ? id : undefined;
+  const words = plainWords(command);
+  if (!words || words.length < 5 || words[1] !== "thread" || words[2] !== "send") return undefined;
+  const id = words[3]!.trim();
+  return id && !id.startsWith("-") && !/[$%`]/.test(id) ? id : undefined;
 }
 
 /** A word for `sh -c`, or for `cmd /c` on Windows. */

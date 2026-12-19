@@ -432,11 +432,20 @@ describe("ask", () => {
       const own = askingSession({ T3CODE_THREAD_ID: "it's", T3CODE_CLI_PATH: "/bin/t3" }, platform);
       expect(threadOf(own?.wake as string)).toBe("it's");
     }
+    expect(threadOf('ntfy publish x "thread send failed"')).toBeUndefined();
+    expect(threadOf("t3   thread\tsend   'a b'  \"hi there\" more")).toBe("a b");
+    expect(threadOf("t3 thread send parent --wait hi")).toBe("parent");
     // A wake that names no one thread for certain leaves the answer with the thread that asked.
     for (const wake of [
       "./notify.sh",
       '/bin/t3 thread send "$T3CODE_THREAD_ID" hi',
       "t3 thread send a x; t3 thread send b y",
+      // Doing anything else besides, it is a command of its own, run every time, whole.
+      '[ "$SHOWBY_CHOICE" = Merge ] && gh pr merge 12; t3 thread send parent hi',
+      "t3 thread send parent hi | tee log",
+      // A flag is not a thread.
+      "t3 thread send --wait parent hi",
+      "/bin/t3 thread send parent",
     ]) {
       const own = await asked(wake);
       expect(own.reader).toBe("t3:child");
