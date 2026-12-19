@@ -792,13 +792,14 @@ export async function bringBack(id: number) {
   setDeck({ focus: id });
 }
 
+// The sheet opens over the page, so the menu goes first.
+function share(ask: Ask) {
+  setDeck({ menu: false });
+  openShare(ask);
+}
+
 export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
   const asks = useSnoozed();
-  // The sheet opens over the page, so the menu goes first.
-  const share = (ask: Ask) => {
-    setDeck({ menu: false });
-    openShare(ask);
-  };
   const [busy, setBusy] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   return (
