@@ -1116,10 +1116,10 @@ pub fn run(argv: &[String]) -> Result {
     let saved = reads();
     // Read under its old name before a rename, the read is found by the map's id.
     let mut read = saved[&key].clone();
-    if read.is_null() {
-        if let Ok(view) = client.post("getMap", place.clone()) {
-            read = saved[&by_id(&view["id"])].clone();
-        }
+    if read.is_null()
+        && let Ok(view) = client.post("getMap", place.clone())
+    {
+        read = saved[&by_id(&view["id"])].clone();
     }
     let me = format!("{project}/{lane}");
     let mut input = place;
