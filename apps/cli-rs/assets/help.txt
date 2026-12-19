@@ -100,10 +100,10 @@ Usage:
                  SHOWBY_URL, SHOWBY_CHOICE (the chosen label, or empty), SHOWBY_NOTE (the words) and
                  SHOWBY_LETTER (JSON).
                  Answers close together to one session run the same command once, for all.
-                 A wake that sends to a T3 Code thread (t3 thread send <id>), as the one Showby
-                 builds in a thread, rings that thread once while it has anything unread, not
-                 again until it has read, and that thread reads the answer. Any other command
-                 runs for every batch.
+                 A wake that is one whole t3 thread send <id> <message>, as the one Showby
+                 builds in a thread, rings that thread once while it has anything unread, and at
+                 most once more every 15 minutes when something new arrives, and that thread
+                 reads the answer. Any other command runs for every batch.
 --no-wake        ask without the default wake
 --wait           then wait for the answer, like: showby wait --ask <id>
 Files are needed unless the ask names its choices: a decision in words, such as

@@ -50,7 +50,7 @@ Codex:
 
 T3 Code:
 
-> If you have nothing left to do, stop instead: an ask you make in this thread wakes this thread when it is answered, with no flag (in a delegated thread, it wakes that thread itself), so pass `--wake` only to run something else. When you are woken, run `showby answers` and do what it says: it prints this thread's answers whole and only its own, from every lane it asked in, then any asks held for this thread's second look, each with the command to release or return it. An ask whose `--wake` sends to another thread, such as your parent's, is read by that thread. You are woken once while anything is unread, not once per answer, so read it all each time.
+> If you have nothing left to do, stop instead: an ask you make in this thread wakes this thread when it is answered, with no flag (in a delegated thread, it wakes that thread itself), so pass `--wake` only to run something else. When you are woken, run `showby answers` and do what it says: it prints this thread's answers whole and only its own, from every lane it asked in, then any asks held for this thread's second look, each with the command to release or return it. An ask whose `--wake` is one `t3 thread send` to another thread, such as your parent's (copy its id exactly as `T3CODE_THREAD_ID` gives it there), is read by that thread. You are woken once while anything is unread, and at most once more every 15 minutes when something new arrives, not once per answer, so read it all each time.
 
 ## Step 3: the first ask
 
