@@ -816,59 +816,66 @@ export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
       {asks.isError && <li className="px-5 py-3 text-dim">{describe(asks.error).message}</li>}
       {asks.data?.length === 0 && <li className="px-5 py-3 text-dim">Nothing is put back.</li>}
       {problem && <li className="px-5 py-2 text-sm text-danger">{problem}</li>}
-      {asks.data?.map((ask) => (
-        <li
-          key={ask.id}
-          className="flex min-h-14 items-center gap-3 border-t border-line pr-2 pl-5"
-          // A shared ask's links, from its row: "@" with the row's button in focus, as in the queue.
-          onKeyDown={(event) => {
-            if (event.key !== KEYS.share || !ask.shares) return;
-            event.preventDefault();
-            share(ask);
-          }}
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[15px]">{ask.question}</span>
-            <span className="flex items-center gap-1.5 text-xs text-dim">
-              <AskId id={ask.id} className="font-mono" />
-              <ProjectIcon project={ask.project} size={14} />
-              <span className="truncate font-mono">{ask.project}</span>
-              <span className="shrink-0">back {relative(ask.snoozedUntil!)}</span>
-            </span>
-          </span>
-          {ask.shares && (
-            <button
-              type="button"
-              aria-label={`Links to #${ask.id}`}
-              title={`Links to #${ask.id} (${KEYS.share})`}
-              className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-dim hover:text-foreground"
-              onClick={() => share(ask)}
-            >
-              <UserRound className="size-4" />
-              Links
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={busy !== null}
-            className="min-h-11 shrink-0 rounded-lg border border-line bg-raised px-3 text-sm disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
-            onClick={async () => {
-              setBusy(ask.id);
-              setProblem(null);
-              try {
-                await bringBack(ask.id);
-                onDone?.(ask.id);
-              } catch (error) {
-                setProblem(describe(error).message);
-              } finally {
-                setBusy(null);
-              }
+      {asks.data?.map((ask) => {
+        // An agent's snooze names its lane, so the person knows it was not their own "not now".
+        const agent = ask.snoozedBy === "agent";
+        return (
+          <li
+            key={ask.id}
+            className="flex min-h-14 items-center gap-3 border-t border-line pr-2 pl-5"
+            // A shared ask's links, from its row: "@" with the row's button in focus, as in the queue.
+            onKeyDown={(event) => {
+              if (event.key !== KEYS.share || !ask.shares) return;
+              event.preventDefault();
+              share(ask);
             }}
           >
-            Bring back
-          </button>
-        </li>
-      ))}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px]">{ask.question}</span>
+              <span className="flex items-center gap-1.5 text-xs text-dim">
+                <AskId id={ask.id} className="font-mono" />
+                <ProjectIcon project={ask.project} size={14} />
+                <span className="truncate font-mono">{agent ? lanePath(ask) : ask.project}</span>
+                <span className="shrink-0">back {relative(ask.snoozedUntil!)}</span>
+              </span>
+              {agent && (
+                <span className="block text-xs text-dim">Put back by an agent, not you</span>
+              )}
+            </span>
+            {ask.shares && (
+              <button
+                type="button"
+                aria-label={`Links to #${ask.id}`}
+                title={`Links to #${ask.id} (${KEYS.share})`}
+                className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-dim hover:text-foreground"
+                onClick={() => share(ask)}
+              >
+                <UserRound className="size-4" />
+                Links
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy !== null}
+              className="min-h-11 shrink-0 rounded-lg border border-line bg-raised px-3 text-sm disabled:cursor-progress disabled:border-dashed disabled:opacity-40"
+              onClick={async () => {
+                setBusy(ask.id);
+                setProblem(null);
+                try {
+                  await bringBack(ask.id);
+                  onDone?.(ask.id);
+                } catch (error) {
+                  setProblem(describe(error).message);
+                } finally {
+                  setBusy(null);
+                }
+              }}
+            >
+              Bring back
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }

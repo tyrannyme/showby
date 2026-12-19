@@ -4,6 +4,7 @@ import {
   type Ask,
   type FriendView,
   hallWords,
+  snoozeWords,
   type Letter,
   pickLabels,
   quoted,
@@ -39,7 +40,7 @@ function placeWords(ask: Ask): string {
   const words: Record<string, string> = {
     window: ask.kind === "quick" ? "on the person's quick page" : "in front of the person now",
     queued: "waiting for room in the window",
-    snoozed: `put back until ${ask.snoozedUntil ?? "later"}`,
+    snoozed: `put back until ${ask.snoozedUntil ?? "later"}${ask.snoozedBy === "agent" ? " by an agent" : ask.snoozedBy === "person" ? " by the person" : ""}`,
     paused: `waiting while project ${ask.project} is paused or another project has the focus`,
   };
   return Object.hasOwn(words, ask.place ?? "") ? words[ask.place!]! : String(ask.place);
@@ -203,5 +204,5 @@ const SHARING: Record<string, string> = {
 };
 
 export function historyWords(type: string, data?: unknown): string {
-  return SHARING[type] ?? hallWords(type, data) ?? type;
+  return SHARING[type] ?? hallWords(type, data) ?? snoozeWords(type, data) ?? type;
 }

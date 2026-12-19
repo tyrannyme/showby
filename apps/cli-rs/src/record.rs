@@ -35,8 +35,13 @@ pub fn state(a: &Value) -> String {
         "window" => "in front of the person now".into(),
         "queued" => "waiting for room in the window".into(),
         "snoozed" => format!(
-            "put back until {}",
-            a["snoozedUntil"].as_str().unwrap_or("later")
+            "put back until {}{}",
+            a["snoozedUntil"].as_str().unwrap_or("later"),
+            match text(&a["snoozedBy"]) {
+                "agent" => " by an agent",
+                "person" => " by the person",
+                _ => "",
+            }
         ),
         "paused" => format!(
             "waiting while project {} is paused or another project has the focus",
@@ -249,8 +254,17 @@ fn show(detail: &Value) {
 }
 
 /// Sharing in the record, in words that name no friend and show no view.
-fn history_words<'a>(kind: &'a Value, data: &Value) -> &'a str {
-    match text(kind) {
+fn history_words(kind: &Value, data: &Value) -> String {
+    let until = data["until"]
+        .as_str()
+        .map_or(String::new(), |until| format!(" until {until}"));
+    let by = text(&data["by"]);
+    String::from(match text(kind) {
+        "ask.snoozed" if by == "agent" => return format!("put back by an agent{until}"),
+        "ask.snoozed" => return format!("put back by the person{until}"),
+        "ask.unsnoozed" if by == "agent" => "brought back by an agent",
+        "ask.unsnoozed" if by == "person" => "brought back by the person",
+        "ask.unsnoozed" => "came back by itself",
         "ask.shared" => "the person asked a friend for their view",
         "ask.unshared" => "a friend's link ended",
         "ask.opinion" => "a friend gave their view",
@@ -264,7 +278,7 @@ fn history_words<'a>(kind: &'a Value, data: &Value) -> &'a str {
             _ => "hall of fame changed",
         },
         other => other,
-    }
+    })
 }
 
 fn names(files: &[&str]) -> Vec<String> {

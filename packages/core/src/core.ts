@@ -1,5 +1,6 @@
 import {
   DEFAULT_SETTINGS,
+  DEFAULT_PROJECT,
   NOT_NOW_MAX_MINUTES,
   OPERATIONS,
   type OperationScope,
@@ -86,6 +87,8 @@ interface AskRow {
   created_at: string;
   queued_at: string;
   snoozed_until: string | null;
+  /** 'agent' when an agent put it back; NULL for the person. Read only while snoozed_until holds. */
+  snoozed_by: string | null;
   replaces: number | null;
   replaced_by: number | null;
   return_reason: string | null;
@@ -227,6 +230,31 @@ function addMinutes(iso: string, minutes: number): string {
     ? Math.min(Math.max(minutes, 1), NOT_NOW_MAX_MINUTES)
     : NOT_NOW_MAX_MINUTES;
   return new Date(Date.parse(iso) + bounded * 60_000).toISOString();
+}
+
+function snoozedBy(row: AskRow): "agent" | "person" | null {
+  if (row.snoozed_until === null) return null;
+  return row.snoozed_by === "agent" ? "agent" : "person";
+}
+
+/** An agent's snooze: a time to come back, after now and at most a year ahead, as ISO in UTC. */
+function snoozeTime(time: { until?: string; minutes?: number }, now: string): string {
+  if (time.until !== undefined && time.minutes !== undefined) {
+    throw new ShowbyError("invalid", "Give a time to come back or a number of minutes, not both.");
+  }
+  const at = time.until ?? new Date(Date.parse(now) + time.minutes! * 60_000).toISOString();
+  const until = new Date(at).toISOString();
+  if (until <= now) {
+    throw new ShowbyError("invalid", `${at} has already passed, so nothing was put back.`, {
+      hint: "Give a time still to come, such as --until 18:30 or --for 2h.",
+    });
+  }
+  if (Date.parse(until) - Date.parse(now) > NOT_NOW_MAX_MINUTES * 60_000) {
+    throw new ShowbyError("invalid", `${at} is more than a year away, so nothing was put back.`, {
+      hint: "Put it back for at most a year.",
+    });
+  }
+  return until;
 }
 
 function requireScope(actor: Actor, scope: OperationScope, name: string) {
@@ -632,6 +660,7 @@ export function createCore(deps: CoreDeps) {
       thing,
       place: state === "open" ? (view.places.get(id) ?? "queued") : null,
       snoozedUntil: row.snoozed_until,
+      snoozedBy: snoozedBy(row),
       replaces,
       replacedBy: row.replaced_by,
       returnReason: row.return_reason,
@@ -702,7 +731,7 @@ export function createCore(deps: CoreDeps) {
     );
     for (const row of due) {
       sql.run(
-        "UPDATE asks SET snoozed_until = NULL, queued_at = ? WHERE id = ?",
+        "UPDATE asks SET snoozed_until = NULL, snoozed_by = NULL, queued_at = ? WHERE id = ?",
         row.snoozed_until,
         row.id,
       );
@@ -835,6 +864,52 @@ export function createCore(deps: CoreDeps) {
     return input.poster!;
   }
 
+  /**
+   * The asks an agent puts back or brings back: those named, each unanswered and within the
+   * token's lanes, or the lane's unanswered asks (with `snoozedOnly`, those put back).
+   * Anything else refuses the whole call, so nothing changes by half.
+   */
+  function snoozeTargets(
+    actor: Actor,
+    input: { ids?: number[]; project?: string; lane?: string },
+    doing: string,
+    snoozedOnly = false,
+  ): AskRow[] {
+    if (input.ids === undefined) {
+      const place = { project: input.project ?? DEFAULT_PROJECT, lane: input.lane! };
+      requireLane(actor, place);
+      const rows = sql.all<AskRow>(
+        `SELECT * FROM asks WHERE project = ? AND lane = ? AND ${UNANSWERED} AND kind != 'fyi'${snoozedOnly ? " AND snoozed_until IS NOT NULL" : ""} ORDER BY id`,
+        place.project,
+        place.lane,
+      );
+      if (rows.length === 0) {
+        const pair = `${place.project}/${place.lane}`;
+        throw new ShowbyError(
+          "conflict",
+          `Lane ${pair} has no ${snoozedOnly ? "asks put back" : "unanswered asks"}, so nothing was ${doing}.`,
+          {
+            hint: `See the lane's asks with: showby status --project ${place.project} --lane ${place.lane}`,
+          },
+        );
+      }
+      return rows;
+    }
+    return [...new Set(input.ids)].map((id) => {
+      const row = get<AskRow>("SELECT * FROM asks WHERE id = ?", id);
+      // An ask outside the token's lanes is answered as if it did not exist.
+      if (!row || !canSeeLane(actor, row)) throw noSuchAsk(id);
+      if (row.kind === "fyi") {
+        throw new ShowbyError(
+          "conflict",
+          `Ask ${id} is an fyi: it never enters the window, so it cannot be ${doing}.`,
+        );
+      }
+      if (row.state !== "held") refuseUnlessOpen(row, doing);
+      return row;
+    });
+  }
+
   /** The lane's asks in `states`, and those a new one with the same thing, or named by `after`, replaces. */
   function inLane(input: Parsed<"ask">, states: string) {
     const rows = sql.all<AskRow>(
@@ -857,7 +932,13 @@ export function createCore(deps: CoreDeps) {
   function create(
     input: Parsed<"ask">,
     files: TakeFile[],
-    made: { state: AskState; price: number; choices: Choice[]; snoozedUntil: string | null },
+    made: {
+      state: AskState;
+      price: number;
+      choices: Choice[];
+      snoozedUntil: string | null;
+      snoozedBy?: "agent" | null;
+    },
     replaced: AskRow[],
     warnings: string[],
     now: string,
@@ -869,8 +950,8 @@ export function createCore(deps: CoreDeps) {
     );
     const replaces = replaced[0]?.id ?? null;
     const id = sql.all<{ id: number }>(
-      `INSERT INTO asks (kind, project, lane, question, note, thing, choices, multi, state, price, created_at, queued_at, snoozed_until, replaces)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO asks (kind, project, lane, question, note, thing, choices, multi, state, price, created_at, queued_at, snoozed_until, snoozed_by, replaces)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       input.kind,
       input.project,
       input.lane,
@@ -884,6 +965,7 @@ export function createCore(deps: CoreDeps) {
       now,
       now,
       made.snoozedUntil,
+      made.snoozedBy ?? null,
       replaces,
     )[0]!.id;
     for (const f of files) {
@@ -937,6 +1019,9 @@ export function createCore(deps: CoreDeps) {
       throw new ShowbyError("invalid", "An fyi has no note and no choices: it is only a line.", {
         hint: "To ask the person something, use showby ask.",
       });
+    }
+    if (input.snoozeUntil !== undefined || input.snoozeMinutes !== undefined) {
+      throw new ShowbyError("invalid", "An fyi never enters the window, so it cannot be put back.");
     }
     if (files.length > FYI_MAX_FILES) {
       throw new ShowbyError(
@@ -1195,16 +1280,25 @@ export function createCore(deps: CoreDeps) {
       const held = settings.heldLanes.some((p) =>
         matchesPattern(p, `${input.project}/${input.lane}`),
       );
-      // A replacement keeps the "not now" given to what it replaces.
-      const snoozes = replaced
-        .map((r) => r.snoozed_until)
-        .filter((s): s is string => s !== null && s > now)
-        .toSorted();
+      // A replacement keeps the "not now" given to what it replaces, and who gave it; an ask made
+      // already put back waits until its own time, or the later of the two.
+      const kept = replaced.find((r) => r.snoozed_until !== null && r.snoozed_until > now);
+      const own =
+        input.snoozeUntil === undefined && input.snoozeMinutes === undefined
+          ? undefined
+          : snoozeTime({ until: input.snoozeUntil, minutes: input.snoozeMinutes }, now);
+      const snooze =
+        own !== undefined && (kept === undefined || own > kept.snoozed_until!)
+          ? { snoozedUntil: own, snoozedBy: "agent" as const }
+          : {
+              snoozedUntil: kept?.snoozed_until ?? null,
+              snoozedBy: kept?.snoozed_by === "agent" ? ("agent" as const) : null,
+            };
       // Words alone cost what a picture does: a moment to read.
       const price =
         files.length === 0 ? settings.price.picture : files.reduce((sum, f) => sum + f.price, 0);
       const state = held ? "held" : "open";
-      const made = { state, price, choices, snoozedUntil: snoozes.at(-1) ?? null } as const;
+      const made = { state, price, choices, ...snooze } as const;
       return create(input, files, made, replaced, warnings, now);
     },
 
@@ -1317,8 +1411,8 @@ export function createCore(deps: CoreDeps) {
       const verdict = input.verdict;
       if (verdict.kind === "not_now") {
         const until = addMinutes(now, verdict.minutes ?? loadSettings().notNowMinutes);
-        sql.run("UPDATE asks SET snoozed_until = ? WHERE id = ?", until, row.id);
-        emitAsk("ask.snoozed", now, row.id, row, { until });
+        sql.run("UPDATE asks SET snoozed_until = ?, snoozed_by = NULL WHERE id = ?", until, row.id);
+        emitAsk("ask.snoozed", now, row.id, row, { until, by: "person" });
         return askById(row.id, now);
       }
       const choiceLabel = checkVerdict(row, verdict);
@@ -1333,7 +1427,7 @@ export function createCore(deps: CoreDeps) {
         views.length > 0 ? JSON.stringify(views) : null,
       )[0]!.id;
       sql.run(
-        "UPDATE asks SET state = 'answered', verdict_id = ?, snoozed_until = NULL WHERE id = ?",
+        "UPDATE asks SET state = 'answered', verdict_id = ?, snoozed_until = NULL, snoozed_by = NULL WHERE id = ?",
         verdictId,
         row.id,
       );
@@ -1348,9 +1442,62 @@ export function createCore(deps: CoreDeps) {
       if (row.snoozed_until === null) {
         throw new ShowbyError("conflict", `Ask ${row.id} is not snoozed.`);
       }
-      sql.run("UPDATE asks SET snoozed_until = NULL, queued_at = ? WHERE id = ?", now, row.id);
+      sql.run(
+        "UPDATE asks SET snoozed_until = NULL, snoozed_by = NULL, queued_at = ? WHERE id = ?",
+        now,
+        row.id,
+      );
       emitAsk("ask.unsnoozed", now, row.id, row, { by: "person" });
       return askById(row.id, now);
+    },
+
+    snoozeAsks(actor, input, now) {
+      const until = snoozeTime(input, now);
+      const asks: Ask[] = [];
+      const left: { ask: Ask; why: string }[] = [];
+      for (const row of snoozeTargets(actor, input, "put back")) {
+        const persons = row.snoozed_until !== null && row.snoozed_by !== "agent";
+        // The person's own snooze is theirs: an agent may only make it later.
+        if (persons && row.snoozed_until! >= until) {
+          const why = `the person put it back until ${row.snoozed_until} themselves, which is later, so it stays theirs`;
+          left.push({ ask: askById(row.id, now), why });
+          continue;
+        }
+        sql.run(
+          "UPDATE asks SET snoozed_until = ?, snoozed_by = ? WHERE id = ?",
+          until,
+          persons ? null : "agent",
+          row.id,
+        );
+        emitAsk("ask.snoozed", now, row.id, row, { until, by: "agent" });
+        asks.push(askById(row.id, now));
+      }
+      return { asks, left };
+    },
+
+    unsnoozeAsks(actor, input, now) {
+      const asks: Ask[] = [];
+      const left: { ask: Ask; why: string }[] = [];
+      for (const row of snoozeTargets(actor, input, "brought back", true)) {
+        const why =
+          row.snoozed_until === null
+            ? "it is not put back"
+            : row.snoozed_by !== "agent"
+              ? "the person put it back themselves; only they bring it back early"
+              : undefined;
+        if (why) {
+          left.push({ ask: askById(row.id, now), why });
+          continue;
+        }
+        sql.run(
+          "UPDATE asks SET snoozed_until = NULL, snoozed_by = NULL, queued_at = ? WHERE id = ?",
+          now,
+          row.id,
+        );
+        emitAsk("ask.unsnoozed", now, row.id, row, { by: "agent" });
+        asks.push(askById(row.id, now));
+      }
+      return { asks, left };
     },
 
     setDuration(_actor, input, now) {

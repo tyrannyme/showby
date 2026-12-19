@@ -500,6 +500,17 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     if cmd == "ask" && !quick {
         advice(q, &choices, args.get("note"));
     }
+    let snooze = if cmd == "ask" && (args.has("snooze-until") || args.has("snooze-for")) {
+        Some(crate::snooze::time(
+            "ask",
+            args.get("snooze-until"),
+            args.get("snooze-for"),
+            ("--snooze-until", "--snooze-for"),
+            chrono::Local::now(),
+        )?)
+    } else {
+        None
+    };
     if cmd == "ask" && args.has("wake") && args.has("no-wake") {
         return Err(Exit::error("Give --wake COMMAND or --no-wake, not both."));
     }
@@ -557,6 +568,13 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     if multi {
         input["multi"] = json!(true);
     }
+    if let Some(time) = &snooze {
+        for (key, name) in [("until", "snoozeUntil"), ("minutes", "snoozeMinutes")] {
+            if let Some(value) = time.get(key) {
+                input[name] = value.clone();
+            }
+        }
+    }
     let mut result = client.post("ask", input).map_err(|e| {
         // A Showby from before quick asks refuses the kind it does not know.
         if quick && e.kind == "invalid" && e.message.contains("kind") {
@@ -578,6 +596,8 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
         Some("an fyi")
     } else if multi && created["multi"] != true {
         Some("an ask with several picks")
+    } else if snooze.is_some() && created["snoozedUntil"].is_null() {
+        Some("an ask made put back")
     } else {
         None
     };

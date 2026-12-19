@@ -68,12 +68,14 @@ export function answers(action: KeyAction): boolean {
 }
 
 /** What happened to an ask that left the front without the person; null when its new version says it. */
-export function goneWords(ask: Pick<Ask, "id" | "state" | "place">): string | null {
+export function goneWords(ask: Pick<Ask, "id" | "state" | "place" | "snoozedBy">): string | null {
   const id = `#${ask.id}`;
   if (ask.state === "superseded") return null;
   if (ask.state === "withdrawn") return `${id} was withdrawn.`;
   if (ask.state === "answered") return `${id} was answered elsewhere.`;
   if (ask.state !== "open") return `${id} left the queue.`;
+  if (ask.place === "snoozed" && ask.snoozedBy === "agent")
+    return `${id} was put back by its agent.`;
   if (ask.place === "snoozed") return `${id} was put back elsewhere.`;
   if (ask.place === "paused") return `${id} is held back by a pause or a focus.`;
   if (ask.place === "queued") return `${id} went back to the queue.`;

@@ -25,6 +25,7 @@ import { refuseSilence } from "../silence.ts";
 import { maybeHintIcon } from "./icon.ts";
 import { finishWait } from "./letters.ts";
 import { defaultWake } from "./wake.ts";
+import { snoozeTime } from "../when.ts";
 
 /** SHA-256 of a file, read as a stream so large clips never sit in memory. */
 export async function sha256File(path: string): Promise<string> {
@@ -195,6 +196,8 @@ export interface AskRequest {
   after?: number;
   /** Ask even though it repeats a recent ask. */
   again?: boolean;
+  /** Made already put back: until then, or for these minutes. */
+  snooze?: { until: string } | { minutes: number };
   wake?: string;
   /** Where the wake came from when the ask did not name one. */
   wakeFrom?: string;
@@ -241,6 +244,8 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   if (request.again) input.again = true;
   if (request.choices.length > 0) input.choices = request.choices;
   if (request.multi) input.multi = true;
+  if (request.snooze && "until" in request.snooze) input.snoozeUntil = request.snooze.until;
+  if (request.snooze && "minutes" in request.snooze) input.snoozeMinutes = request.snooze.minutes;
 
   // The wake command is kept out of `input` on purpose: it never leaves this machine.
   const result = await client.ask(input).catch((error: unknown) => {
@@ -266,7 +271,9 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
       ? "an fyi"
       : input.multi && !created.multi
         ? "an ask with several picks"
-        : undefined;
+        : request.snooze && !created.snoozedUntil
+          ? "an ask made put back"
+          : undefined;
   if (tooOld) {
     const withdrawn = await client.withdraw({ id: created.id }).catch(() => undefined);
     const reason = `The Showby at ${server.url} is too old to take ${tooOld}.`;
@@ -394,6 +401,8 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     quick: { type: "boolean" },
     multi: { type: "boolean" },
     again: { type: "boolean" },
+    "snooze-until": { type: "string" },
+    "snooze-for": { type: "string" },
     wake: { type: "string" },
     "no-wake": { type: "boolean" },
     wait: { type: "boolean" },
@@ -455,6 +464,11 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
       line(ctx.stderr, `warning: ${warning}`);
   }
 
+  const quiet = { until: values["snooze-until"], for: values["snooze-for"] };
+  const snooze =
+    quiet.until === undefined && quiet.for === undefined
+      ? undefined
+      : snoozeTime("ask", quiet, new Date(), { until: "--snooze-until", for: "--snooze-for" });
   if (values.wake !== undefined && values["no-wake"]) {
     throw new Exit(EXIT.error, "Give --wake COMMAND or --no-wake, not both.");
   }
@@ -474,6 +488,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     thing: values.thing,
     after,
     again: values.again ?? false,
+    ...(snooze ? { snooze } : {}),
     wake: values.wake ?? fallback?.command,
     wakeFrom: fallback?.from,
     session: session?.id,

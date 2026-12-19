@@ -70,6 +70,9 @@ describe("the words", () => {
     expect(goneWords({ id: 17, state: "open", place: "snoozed" })).toBe(
       "#17 was put back elsewhere.",
     );
+    expect(goneWords({ id: 17, state: "open", place: "snoozed", snoozedBy: "agent" })).toBe(
+      "#17 was put back by its agent.",
+    );
     expect(goneWords({ id: 17, state: "open", place: "paused" })).toBe(
       "#17 is held back by a pause or a focus.",
     );

@@ -10,6 +10,8 @@ Commands:
   answers   print the answers not yet read, then mark them read
   wait      wait for an answer, then print it and mark it read
   withdraw  take an unanswered ask or unseen fyi back
+  snooze    put asks back until a time: they leave the person's window and come back by themselves
+  unsnooze  bring back now the asks an agent put back with showby snooze
   status    list the lane's unanswered asks and where they stand
   show      show one ask and its history
   files     save an ask's files exactly as they were sent, to open them
@@ -67,7 +69,8 @@ Show the person files and ask one question about them.
 Usage:
   showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]
              [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]
-             [--multi] [--quick] [--again] [--wake COMMAND | --no-wake] [--wait] [--json]
+             [--multi] [--quick] [--again] [--snooze-until TIME | --snooze-for WHILE]
+             [--wake COMMAND | --no-wake] [--wait] [--json]
 
 --project P      the project; see the end of showby --help for where it comes from otherwise
 --lane L         the lane within the project
@@ -98,6 +101,10 @@ Usage:
 --again          ask even though it repeats a recent ask. Without it, an ask that shows a file
                  already in an ask of the project still waiting, or answered or made in the last
                  hour, is refused: never send the same files twice; replace with --after ID.
+--snooze-until TIME, --snooze-for WHILE
+                 make the ask already put back, as showby snooze does: it waits out of the
+                 window until then and comes back by itself. For a lane the person cannot judge
+                 yet, such as sounds until 18:30. TIME and WHILE as for showby snooze.
 --wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the
                  server. Without it, the ask takes SHOWBY_WAKE, then in a T3 Code thread that
                  thread, then the default from showby wake, if any.
@@ -188,6 +195,38 @@ Take an unanswered ask or unseen fyi back.
 
 Usage:
   showby withdraw <id>
+
+### snooze
+Put asks back until a time: they leave the person's window and come back by themselves.
+
+Usage:
+  showby snooze <id>... --until TIME | --for WHILE [--json]
+  showby snooze --lane L [--project P] --until TIME | --for WHILE [--json]
+  showby snooze --mine --until TIME | --for WHILE [--json]
+
+When the person says they cannot look or listen until later, snooze the asks instead of
+withdrawing them and asking again. They wait out of the window, as after the person's own
+"not now", and come back by themselves at that time, keeping their place, answers and wakes.
+The person sees them under Put back, marked as put back by an agent, and can bring them back.
+--until TIME   when they come back, in this machine's local time: 18:30, 6:30pm, tomorrow 09:00, 2026-12-24 09:00, or a full ISO time such as 2026-12-24T09:00:00Z.
+               A clock time already past today means tomorrow.
+--for WHILE    or how long from now: 20m, 2h, 1h30m or 1d. At most a year.
+--lane L       every unanswered ask of lane L (with --project P, or the project found as for ask)
+--mine         every unanswered ask of this checkout's own lane, found as for ask
+Quick asks and held asks are put back too. An ask the person put back for longer stays theirs.
+To ask something new while the lane is quiet: showby ask ... --snooze-until TIME
+Bring them back sooner with showby unsnooze. Exits 2 when nothing was put back.
+
+### unsnooze
+Bring back now the asks an agent put back with showby snooze.
+
+Usage:
+  showby unsnooze <id>... [--json]
+  showby unsnooze --lane L [--project P] [--json]
+  showby unsnooze --mine [--json]
+
+They join the back of the queue at once. An ask the person put back themselves stays put
+back: only the person brings it back early. Exits 2 when nothing was brought back.
 
 ### status
 List the lane's unanswered asks and where they stand.
@@ -485,7 +524,7 @@ Usage:
   showby token list [--json]
   showby token revoke <id>
 
-Scopes: ask (ask, read and wait for answers, withdraw), review (held asks), answer (the queue),
+Scopes: ask (ask, read and wait for answers, withdraw, snooze), review (held asks), answer (the queue),
 watch (read every project's asks and the settings; needed by status and to clear stale wakes),
 admin (settings, tokens, plugins, themes). An agent usually gets --scope ask --project NAME.
 --project limits asking, answers and withdrawing to projects matching PATTERN (* matches anything).

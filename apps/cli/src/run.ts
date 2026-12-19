@@ -16,6 +16,8 @@ import { backdrop, BACKDROP_HELP } from "./commands/backdrop.ts";
 import { wake } from "./commands/wake.ts";
 import { fame, FAME_DETAILS, FAME_USAGE } from "./commands/fame.ts";
 import { MAP_DETAILS, MAP_HELP, MAP_USAGE, mapCommand } from "./commands/map.ts";
+import { snooze, unsnooze } from "./commands/snooze.ts";
+import { FOR_FORMS, UNTIL_FORMS } from "./when.ts";
 
 interface Command {
   usage: string;
@@ -41,7 +43,7 @@ address, or if tailscale serve forwards to it.
   },
   ask: {
     usage:
-      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]\n           [--multi] [--quick] [--again] [--wake COMMAND | --no-wake] [--wait] [--json]',
+      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]\n           [--multi] [--quick] [--again] [--snooze-until TIME | --snooze-for WHILE]\n           [--wake COMMAND | --no-wake] [--wait] [--json]',
     about: "show the person files and ask one question about them",
     details: `--project P      the project; see the end of showby --help for where it comes from otherwise
 --lane L         the lane within the project
@@ -72,6 +74,10 @@ address, or if tailscale serve forwards to it.
 --again          ask even though it repeats a recent ask. Without it, an ask that shows a file
                  already in an ask of the project still waiting, or answered or made in the last
                  hour, is refused: never send the same files twice; replace with --after ID.
+--snooze-until TIME, --snooze-for WHILE
+                 make the ask already put back, as showby snooze does: it waits out of the
+                 window until then and comes back by itself. For a lane the person cannot judge
+                 yet, such as sounds until 18:30. TIME and WHILE as for showby snooze.
 --wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the
                  server. Without it, the ask takes SHOWBY_WAKE, then in a T3 Code thread that
                  thread, then the default from showby wake, if any.
@@ -152,6 +158,32 @@ with the commands to release or return it.`,
     usage: "showby withdraw <id>",
     about: "take an unanswered ask or unseen fyi back",
     run: withdraw,
+  },
+  snooze: {
+    usage:
+      "showby snooze <id>... --until TIME | --for WHILE [--json]\nshowby snooze --lane L [--project P] --until TIME | --for WHILE [--json]\nshowby snooze --mine --until TIME | --for WHILE [--json]",
+    about: "put asks back until a time: they leave the person's window and come back by themselves",
+    details: `When the person says they cannot look or listen until later, snooze the asks instead of
+withdrawing them and asking again. They wait out of the window, as after the person's own
+"not now", and come back by themselves at that time, keeping their place, answers and wakes.
+The person sees them under Put back, marked as put back by an agent, and can bring them back.
+--until TIME   when they come back, in this machine's local time: ${UNTIL_FORMS}.
+               A clock time already past today means tomorrow.
+--for WHILE    or how long from now: ${FOR_FORMS}. At most a year.
+--lane L       every unanswered ask of lane L (with --project P, or the project found as for ask)
+--mine         every unanswered ask of this checkout's own lane, found as for ask
+Quick asks and held asks are put back too. An ask the person put back for longer stays theirs.
+To ask something new while the lane is quiet: showby ask ... --snooze-until TIME
+Bring them back sooner with showby unsnooze. Exits 2 when nothing was put back.`,
+    run: snooze,
+  },
+  unsnooze: {
+    usage:
+      "showby unsnooze <id>... [--json]\nshowby unsnooze --lane L [--project P] [--json]\nshowby unsnooze --mine [--json]",
+    about: "bring back now the asks an agent put back with showby snooze",
+    details: `They join the back of the queue at once. An ask the person put back themselves stays put
+back: only the person brings it back early. Exits 2 when nothing was brought back.`,
+    run: unsnooze,
   },
   status: {
     usage: "showby status [--project P] [--lane L] [--json]",
@@ -319,7 +351,7 @@ a phone rarely needs it, and a stolen phone is worse with it.
     usage:
       "showby token new <name> --scope S... [--project PATTERN] [--lane PATTERN] [--json]\nshowby token list [--json]\nshowby token revoke <id>",
     about: "make, list and revoke tokens",
-    details: `Scopes: ask (ask, read and wait for answers, withdraw), review (held asks), answer (the queue),
+    details: `Scopes: ask (ask, read and wait for answers, withdraw, snooze), review (held asks), answer (the queue),
 watch (read every project's asks and the settings; needed by status and to clear stale wakes),
 admin (settings, tokens, plugins, themes). An agent usually gets --scope ask --project NAME.
 --project limits asking, answers and withdrawing to projects matching PATTERN (* matches anything).

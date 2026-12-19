@@ -1,4 +1,11 @@
-import { AskState, hallWords, type Ask, type AskDetail, type Verdict } from "@showby/protocol";
+import {
+  AskState,
+  hallWords,
+  snoozeWords,
+  type Ask,
+  type AskDetail,
+  type Verdict,
+} from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -74,7 +81,7 @@ function historyWords(
   asked: string,
 ): string {
   if (type === "ask.created") return `${ask.kind === "fyi" ? told : asked} by ${lanePath(ask)}`;
-  const hall = hallWords(type, data);
+  const hall = hallWords(type, data) ?? snoozeWords(type, data, timeOf);
   if (hall) return hall;
   // Sharing names the friend, so the record says whose view came when.
   const label = (data as { label?: unknown } | undefined)?.label;

@@ -56,6 +56,7 @@ import {
   MapView,
 } from "./maps.ts";
 import { HallEntry, HallInput, PutInHallInput, WriteHowInput } from "./hall.ts";
+import { SnoozeInput, SnoozeResult, UnsnoozeInput } from "./snooze.ts";
 
 const Id = z.object({ id: z.number().int() });
 const None = z.object({}).optional();
@@ -104,6 +105,10 @@ export const OPERATIONS = {
     }),
     z.object({ letters: z.array(Letter) }),
   ),
+  /** An agent puts asks back until a time, as "not now" does; the person's own snooze stays theirs. */
+  snoozeAsks: op("ask", SnoozeInput, SnoozeResult),
+  /** An agent brings back early the asks an agent put back; the person's `unsnooze` brings back any. */
+  unsnoozeAsks: op("ask", UnsnoozeInput, SnoozeResult),
   ack: op(
     "ask",
     z.object({ ids: z.array(z.number().int()) }),

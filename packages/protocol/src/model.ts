@@ -248,6 +248,8 @@ export const Ask = z.object({
   createdAt: z.string(),
   queuedAt: z.string(),
   snoozedUntil: z.string().optional(),
+  /** Who put it back while `snoozedUntil` holds: the person ("not now") or an agent (`snoozeAsks`). */
+  snoozedBy: z.enum(["person", "agent"]).optional(),
   replaces: z.number().int().optional(),
   replacedBy: z.number().int().optional(),
   returnReason: z.string().optional(),
@@ -287,6 +289,10 @@ export const AskInput = z.object({
   files: z.array(FileInput).max(26),
   /** Ask even though it repeats a recent ask: the same file, or a quick ask of the same shape. */
   again: z.boolean().optional(),
+  /** Make it already put back until then, as an agent's snooze: it waits out of the window. */
+  snoozeUntil: z.iso.datetime({ offset: true }).optional(),
+  /** Or for this many minutes from now; not with snoozeUntil. */
+  snoozeMinutes: z.number().positive().max(NOT_NOW_MAX_MINUTES).optional(),
 });
 export type AskInput = z.infer<typeof AskInput>;
 

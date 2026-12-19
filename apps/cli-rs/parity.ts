@@ -850,6 +850,7 @@ async function suite() {
   await parts();
   await media();
   await maps();
+  await snoozes();
   // A ready wake waits for its batch: 30 seconds without another answer, unless it is a retry.
   // The first three start as retries, so they run at once; the last waits out the quiet.
   for (const mode of ["socket", "poll", "change-server", "quiet"] as const) {
@@ -864,6 +865,112 @@ async function suite() {
       console.error("waker", mode, error);
     }
   }
+}
+// Snoozing: asks made on the fresh server first, then put back and brought back by both clients.
+const call = async (operation: string, input: unknown) => {
+  const response = await app.fetch(
+    new Request(url + "/api/" + operation, {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+  const result = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(result));
+  return result;
+};
+async function snoozes() {
+  const asks = async () => {
+    const make = (lane: string, thing: string) =>
+      call("ask", {
+        project: "test",
+        lane,
+        question: thing + "?",
+        files: [],
+        thing,
+        choices: [{ label: "Y" }],
+      });
+    await make("sound", "drum");
+    await make("sound", "choir");
+    await make("art", "logo");
+    // The person put the choir back themselves, for longer than any agent asks.
+    await call("answer", { id: 2, verdict: { kind: "not_now", minutes: 600 } });
+  };
+  await check(["snooze", "1", "#3", "--for", "1h30m"], { setup: asks });
+  await check(["snooze", "--lane", "sound", "--for", "20m"], { setup: asks });
+  await check(["snooze", "--lane", "sound", "--project", "test", "--for", "2d", "--json"], {
+    setup: asks,
+  });
+  await check(["snooze", "--mine", "--for", "1h"], { code: 2 });
+  await check(["snooze", "2", "--for", "1h"], { setup: asks, code: 2 });
+  await check(["snooze", "9", "--for", "1h"], { setup: asks, code: 1 });
+  await check(["unsnooze", "--lane", "sound"], {
+    setup: async () => {
+      await asks();
+      await call("snoozeAsks", { ids: [1], minutes: 30 });
+    },
+  });
+  await check(["unsnooze", "2", "--json"], { setup: asks, code: 2 });
+  await check(["show", "2"], { setup: asks });
+  await check(["status", "--lane", "sound"], { setup: asks });
+  await check([
+    "ask",
+    "Loud?",
+    "--choice",
+    "Y",
+    "--thing",
+    "t",
+    "--snooze-for",
+    "45m",
+    "--no-wake",
+  ]);
+  await check(["ask", "Loud?", "--choice", "Y", "--snooze-until", "23:59", "--no-wake"], {
+    code: 2,
+    reply: respond({
+      ask: { ask, replaced: [], warnings: [] },
+      withdraw: { ...ask, state: "withdrawn" },
+    }),
+  });
+  await check(["snooze", "4", "--until", "6:30pm"], {
+    reply: respond({
+      snoozeAsks: {
+        asks: [{ ...ask, snoozedUntil: "2031-03-04T05:06:00.000Z", snoozedBy: "person" }],
+        left: [],
+      },
+    }),
+  });
+  await check(["unsnooze", "4"], {
+    code: 2,
+    reply: respond({
+      unsnoozeAsks: fault("not_found", 'There is no operation called "unsnoozeAsks".', 404),
+    }),
+  });
+  for (const argv of [
+    ["snooze", "--for", "1h"],
+    ["snooze", "4"],
+    ["snooze", "4", "--lane", "x", "--for", "1h"],
+    ["snooze", "--mine", "--lane", "x", "--for", "1h"],
+    ["snooze", "--lane", " ", "--for", "1h"],
+    ["snooze", "x4", "--for", "1h"],
+    ["snooze", "4", "--for", "soon"],
+    ["snooze", "4", "--for", "0m"],
+    ["snooze", "4", "--for", "1h", "--until", "18:00"],
+    ["snooze", "4", "--until", "25:00"],
+    ["snooze", "4", "--until", "2001-01-01 09:00"],
+    ["snooze", "4", "--until", "2099-01-01T00:00:00Z"],
+    ["snooze", "4", "--until", "2026-02-30 09:00"],
+    ["unsnooze"],
+    ["ask", "Q", "--choice", "Y", "--snooze-for", "1h", "--snooze-until", "18:00"],
+    ["ask", "Q", "--choice", "Y", "--snooze-until", "later"],
+  ])
+    await check(argv, {
+      code:
+        argv.includes("2001-01-01 09:00") ||
+        argv.includes("2099-01-01T00:00:00Z") ||
+        argv.includes("0m")
+          ? 2
+          : 1,
+    });
 }
 // Maps are edited on the fresh server before each case, as the person and as another agent.
 const mapCall = async (operation: string, input: Record<string, unknown>) => {

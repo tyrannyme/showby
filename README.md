@@ -180,6 +180,20 @@ Name what the ask is about with --thing NAME: asking again about the same thing 
 
 `showby status` lists the lane's unanswered asks, `showby show <id>` one ask and its history, `showby files <id>` saves its files exactly as they were sent (so a reviewer opens what you saw, not whatever now has that name on disk), and `showby withdraw <id>` takes one back. The pace numbers are settings: `showby settings` prints them, and `showby settings set windowSeconds 900` or `showby settings set laneLimit 6` changes one.
 
+### Not until later
+
+When the person says they cannot judge something yet (no sounds until 18:30, back tomorrow), put the asks back instead of withdrawing them and sending them again. They leave the person's window and come back by themselves at that time, as after the person's own "not now", with their place, answers and wakes kept:
+
+```console
+$ showby snooze --lane sound --until 18:30
+ask 12 in my-game/sound is put back until 18:30 today, and comes back by itself then: Which drum loop?
+ask 14 in my-game/sound is put back until 18:30 today, and comes back by itself then: Is the choir too loud?
+To bring them back sooner: showby unsnooze 12 14
+$ showby ask "Which rain?" rain-a.ogg rain-b.ogg --options --thing rain --snooze-until 18:30
+```
+
+`showby snooze <id>…` puts back only those asks, `--for 2h` gives a while in place of a time, and `--mine` takes the checkout's own lane; a whole lane is put back only when named. `--snooze-until` on `ask` makes a new ask already put back, so a lane can keep working while the person is away. The person sees them under Put back, marked as put back by an agent, with the lane, and can bring any back. `showby unsnooze` brings back what an agent put back; an ask the person put back themselves stays theirs, and an agent's snooze never shortens theirs.
+
 ### Getting the answer
 
 `showby answers` prints every answer not yet read and marks them read; `--peek` leaves them unread. `showby wait` blocks until one comes:

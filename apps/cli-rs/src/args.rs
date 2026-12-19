@@ -84,7 +84,7 @@ impl Args {
         };
         let (strings, switches) = match cmd {
             "ask" => (
-                "project lane thing after choice label about note wake",
+                "project lane thing after choice label about note snooze-until snooze-for wake",
                 "options quick multi again no-wake wait json",
             ),
             "fyi" => ("project lane thing after label", "json"),
@@ -93,6 +93,8 @@ impl Args {
             "wait" => ("project lane ask timeout", "json"),
             "status" | "show" => ("project lane", "json"),
             "withdraw" => ("project lane", ""),
+            "snooze" => ("project lane until for", "mine json"),
+            "unsnooze" => ("project lane", "mine json"),
             "release" => ("project lane question", ""),
             "return" => ("project lane reason", ""),
             "files" => ("project lane out", "force json"),
@@ -200,7 +202,7 @@ pub fn numeric(s: &str) -> Option<f64> {
     s.parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
-fn integer(s: &str) -> Option<i64> {
+pub fn integer(s: &str) -> Option<i64> {
     numeric(s)
         .filter(|n| n.fract() == 0.0 && n.abs() < i64::MAX as f64)
         .map(|n| n as i64)

@@ -250,6 +250,8 @@ const MIGRATIONS: Step[][] = [
   HALL_TABLES,
   // An ask the person may answer with any number of its choices.
   [`ALTER TABLE asks ADD COLUMN multi INTEGER NOT NULL DEFAULT 0`],
+  // Who put an ask back while snoozed_until holds: 'agent', or NULL for the person.
+  [`ALTER TABLE asks ADD COLUMN snoozed_by TEXT`],
 ];
 
 /** The schema version this code expects. */

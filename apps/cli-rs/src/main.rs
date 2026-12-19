@@ -15,6 +15,7 @@ mod qr;
 mod record;
 mod schema;
 mod settings;
+mod snooze;
 mod theme;
 mod wake;
 
@@ -167,6 +168,7 @@ fn run(name: &str, argv: &[String]) -> Result {
         "wake" => wake::defaults(&args),
         "projects" | "project" | "pause" | "resume" | "focus" => projects::run(name, &args),
         "hold" | "unhold" | "settings" => settings::run(name, &args),
+        "snooze" | "unsnooze" => snooze::run(name, &args),
         _ => record::run(name, &args),
     }
 }
