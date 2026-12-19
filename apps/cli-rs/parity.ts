@@ -1600,7 +1600,8 @@ async function wakes() {
     },
   });
   // A batch never holds two sessions' answers, and SHOWBY_ASKS keeps one line per ask.
-  const told = 'printf "%s\\n--\\n" "$SHOWBY_ASKS" >> asks';
+  // Each batch writes its own file: the two batches run at once, and appends to one file can mix.
+  const told = 'printf "%s" "$SHOWBY_ASKS" > "asks-$SHOWBY_ASK"';
   const words = "First line\nsecond line\r\nthird line";
   await check(once, {
     setup() {
@@ -1627,7 +1628,11 @@ async function wakes() {
               { ...letter, id: 3, askId: 9, kind: "return", reason: words, verdict: undefined },
             ],
           }),
-    after: () => readFileSync(join(cwd, "asks"), "utf8").split("\n--\n").toSorted(),
+    after: () =>
+      readdirSync(cwd)
+        .filter((name) => name.startsWith("asks-"))
+        .toSorted()
+        .map((name) => [name, readFileSync(join(cwd, name), "utf8")]),
   });
   await check(once, { lock: true });
   await check(once, {
