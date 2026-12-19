@@ -1,5 +1,12 @@
 // Human text for asks and letters. Machine output is the protocol's JSON as-is.
-import type { AnswerFile, Ask, FriendView, Letter, VerdictInput } from "@showby/protocol";
+import {
+  type AnswerFile,
+  type Ask,
+  type FriendView,
+  hallWords,
+  type Letter,
+  type VerdictInput,
+} from "@showby/protocol";
 
 export function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`;
@@ -186,6 +193,6 @@ const SHARING: Record<string, string> = {
   "ask.opinion_removed": "a friend took back their view",
 };
 
-export function historyWords(type: string): string {
-  return SHARING[type] ?? type;
+export function historyWords(type: string, data?: unknown): string {
+  return SHARING[type] ?? hallWords(type, data) ?? type;
 }

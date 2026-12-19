@@ -168,15 +168,18 @@ function Card({ entry, wide }: { entry: HallEntry; wide: boolean }) {
         <span className="sr-only">Open ask {ask.id}</span>
       </Link>
       <header className="pointer-events-none relative min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] text-dim">
+        <div className="flex min-w-0 items-center gap-2.5 text-[13px] text-dim">
           <span className="font-mono text-foreground">#{ask.id}</span>
           <span className="flex min-w-0 items-center gap-1.5">
             <ProjectIcon project={ask.project} size={16} />
             <span className="truncate font-mono">{lanePath(ask)}</span>
           </span>
-          <span>· in since {dayOf(entry.since)}</span>
-          <span className="ml-auto">{shows(ask)}</span>
+          <span className="hidden shrink-0 sm:inline">· in since {dayOf(entry.since)}</span>
+          <span className="ml-auto hidden shrink-0 sm:inline">{shows(ask)}</span>
         </div>
+        <p className="mt-0.5 text-[13px] text-dim sm:hidden">
+          in since {dayOf(entry.since)} · {shows(ask)}
+        </p>
         <h2 className="mt-1.5 text-[21px] leading-[1.3] font-medium break-words">{ask.question}</h2>
       </header>
       <Files ask={ask} wide={wide} />

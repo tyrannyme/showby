@@ -199,13 +199,13 @@ export function wanted(entry: HallEntry) {
 
 export function noticeWords(entries: HallEntry[], at: Where): string {
   return entries
-    .map((entry) => {
-      const why = entry.why ? `, saying: ${JSON.stringify(entry.why)}` : "";
-      return [
-        `ask ${entry.ask.id} is in the hall of fame: the person marked it as a model of a good ask${why}.`,
+    .map((entry) =>
+      [
+        `ask ${entry.ask.id} is in the hall of fame: the person marked it as a model of a good ask.`,
+        ...(entry.why ? [`  why: ${entry.why}`] : []),
         `  Write how you made it, in a few lines another agent can copy (the method, not the story),`,
         `  from lane ${where(at)}: showby fame how ${entry.ask.id} "<how you made it>"`,
-      ].join("\n");
-    })
+      ].join("\n"),
+    )
     .join("\n\n");
 }

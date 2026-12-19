@@ -156,10 +156,16 @@ export function createHall<A>(deps: {
         const fits =
           (actor.project === undefined || matchesPattern(actor.project, ask.project)) &&
           (actor.lane === undefined || matchesPattern(actor.lane, ask.lane));
-        if (project !== ask.project || input.lane !== ask.lane || !fits) {
+        if (project !== ask.project || input.lane !== ask.lane) {
           throw new ShowbyError(
             "forbidden",
             `Only the lane that made ask ${ask.id}, ${maker}, may write how it was made; this is ${project}/${input.lane}.`,
+          );
+        }
+        if (!fits) {
+          throw new ShowbyError(
+            "forbidden",
+            `Only the lane that made ask ${ask.id}, ${maker}, may write how it was made, and this token may not use that lane.`,
           );
         }
       }

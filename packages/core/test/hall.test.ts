@@ -131,9 +131,9 @@ describe("the hall of fame", () => {
     );
     expect(other.code).toBe("forbidden");
     expect(other.message).toContain("game/art");
-    expect(
-      refusal(() => r.core.writeHow(OTHER_AGENT, { id: ask.id, ...lane, how: "Mine" })).code,
-    ).toBe("forbidden");
+    const kept = refusal(() => r.core.writeHow(OTHER_AGENT, { id: ask.id, ...lane, how: "Mine" }));
+    expect(kept.code).toBe("forbidden");
+    expect(kept.message).toContain("this token may not use that lane");
     // Naming no lane writes nothing, and only the person clears that way.
     expect(refusal(() => r.core.writeHow(PERSON, { id: ask.id, how: "Mine" })).code).toBe(
       "invalid",

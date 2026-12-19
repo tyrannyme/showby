@@ -23,6 +23,22 @@ export const HallHow = z
     `How it was made is a few lines of at most ${HALL.howMax} characters: the method, not the story.`,
   );
 
+/** What each `hall.changed` event's `change` means, in the record's words. */
+export const HALL_CHANGES: Record<string, string> = {
+  in: "put in the hall of fame",
+  why: "why it is a model changed",
+  out: "taken out of the hall of fame",
+  how: "how it was made, written by its lane",
+  "how cleared": "how it was made, cleared",
+};
+
+/** The words for an ask's history entry when it is a hall of fame change. */
+export function hallWords(type: string, data: unknown): string | undefined {
+  if (type !== "hall.changed") return undefined;
+  const change = (data as { change?: unknown } | undefined)?.change;
+  return (typeof change === "string" && HALL_CHANGES[change]) || "hall of fame changed";
+}
+
 export const HallEntry = HallMark.extend({ ask: Ask });
 export type HallEntry = z.infer<typeof HallEntry>;
 

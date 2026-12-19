@@ -86,7 +86,7 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
   if (detail.takes.length > 1) line(ctx.stdout, `  takes: ${detail.takes.join(" → ")}`);
   line(ctx.stdout, "  history:");
   for (const entry of detail.history) {
-    line(ctx.stdout, `    ${entry.at}  ${historyWords(entry.type)}`);
+    line(ctx.stdout, `    ${entry.at}  ${historyWords(entry.type, entry.data)}`);
   }
   const attached = attachedFiles(detail.ask.verdict?.answer).length > 0;
   if (detail.ask.files.length > 0 || attached) {
