@@ -23,7 +23,22 @@ export const MAPS = {
   framePad: 20,
   /** Room in a frame above its notes: the title's row, then the row for a top note's change mark. */
   frameTop: 56,
+  /** A picture's or clip's caption, in characters. */
+  captionMax: 140,
+  /** The narrowest and widest a picture or clip may be made. */
+  mediaMin: 120,
+  mediaMax: 960,
 } as const;
+
+/** Widths a picture or clip snaps to, so it lines up with columns of notes: one, two or three notes wide. */
+const SNAPS = [MAPS.noteWidth, MAPS.mediaWidth, 416, 504, 636, 768];
+
+/** A picture's or clip's width as asked, kept within the limits and snapped to a column's width when near one. */
+export function mediaWidth(w: number): number {
+  const kept = Math.round(Math.min(MAPS.mediaMax, Math.max(MAPS.mediaMin, w)));
+  const snap = SNAPS.find((s) => Math.abs(s - kept) <= 12);
+  return snap ?? kept;
+}
 
 /** 1 to 60 characters with no "/" and no "*", printed `<project>/<map>`. */
 export const MapName = z
@@ -67,6 +82,8 @@ export const MapNote = ItemBase.extend({
   /** Markdown, for a note of words. */
   text: z.string().optional(),
   file: MapFile.optional(),
+  /** A picture's or clip's line of words, shown under it. */
+  caption: z.string().optional(),
   frame: z.number().int().optional(),
 });
 export type MapNote = z.infer<typeof MapNote>;
@@ -148,6 +165,10 @@ const Ref = z.string().trim().min(1).max(40).optional();
 const Coord = z.number().finite().min(-1e6).max(1e6);
 const Words = z.string().trim().min(1).max(MAPS.wordsMax);
 const Title = z.string().trim().min(1).max(MAPS.titleMax);
+/** Empty takes the caption away. */
+const Caption = z.string().trim().max(MAPS.captionMax);
+/** A picture's or clip's width in map units; its height follows its shape. */
+const Width = z.number().finite().positive().max(1e5);
 
 export const MapFileInput = z.object({
   name: z.string().trim().min(1).max(200),
@@ -169,6 +190,8 @@ export const MapEdit = z.discriminatedUnion("op", [
     ref: Ref,
     text: Words.optional(),
     file: MapFileInput.optional(),
+    caption: Caption.optional(),
+    w: Width.optional(),
     frame: MapRef.optional(),
     near: MapRef.optional(),
     below: MapRef.optional(),
@@ -176,13 +199,15 @@ export const MapEdit = z.discriminatedUnion("op", [
     x: Coord.optional(),
     y: Coord.optional(),
   }),
-  /** A note's words, a frame's title, or a note's picture or clip. */
+  /** A note's words, a frame's title, or a note's picture or clip, its file's name (title), caption or width. */
   z.object({
     op: z.literal("edit"),
     id: MapRef,
     text: Words.optional(),
     title: Title.optional(),
     file: MapFileInput.optional(),
+    caption: Caption.optional(),
+    w: Width.optional(),
   }),
   /** A note to a place, beside another, or into a frame (`frame: null` takes it out); a frame with its notes. */
   z.object({
@@ -220,6 +245,9 @@ export const MapPlace = z.object({ project: ProjectName, map: MapName });
 
 /** Deleting a map, or bringing it back, by the agent whose lane it names, or else the person. */
 export const DeleteMapInput = MapPlace.extend({ lane: LaneName.optional() });
+
+/** A new name for a map, not another map's in the project, deleted ones included. */
+export const RenameMapInput = DeleteMapInput.extend({ to: MapName });
 
 export const EditMapInput = MapPlace.extend({
   /** The map's `rev` when the editor read it. Without it, nothing is checked. */

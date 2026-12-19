@@ -49,6 +49,7 @@ import { GUEST, GuestInput, OpinionInput, ShareLabel, ShareMade, Shared } from "
 import {
   DeleteMapInput,
   EditMapInput,
+  RenameMapInput,
   EditMapResult,
   MapPlace,
   MapSummary,
@@ -235,6 +236,8 @@ export const OPERATIONS = {
   /** A deleted map keeps everything and is out of the way until `undeleteMap` brings it back. */
   deleteMap: op(["ask", "answer"], DeleteMapInput, MapSummary),
   undeleteMap: op(["ask", "answer"], DeleteMapInput, MapSummary),
+  /** The map answers to its old name too, until another map takes it. */
+  renameMap: op(["ask", "answer"], RenameMapInput, MapSummary),
   /** The person has looked at the map's changes up to `through`, or all of them. */
   seeMap: op(
     "answer",
@@ -345,6 +348,7 @@ export type ShowbyClient = {
   readFile(askId: number, index: number): Promise<Response>;
   /** A map note's picture or clip, or with `poster` a clip's still. */
   mapFileUrl(mapId: number, noteId: number, poster?: boolean): string;
+  readMapFile(mapId: number, noteId: number): Promise<Response>;
   /** A file the person attached to an answer, by the answer's verdict id and the file's place. */
   answerFileUrl(verdictId: number, index: number): string;
   readAnswerFile(verdictId: number, index: number): Promise<Response>;

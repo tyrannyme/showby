@@ -408,6 +408,83 @@ describe("maps", () => {
     expect(core.getMap(PERSON, { project: "game", map: "boss" }).notes[0]!.text).toBe("pit");
   });
 
+  test("a renamed map keeps everything, answers to its old name, and never takes another map's name", () => {
+    const { r, edit } = setup();
+    const where = { project: "game", map: "boss" };
+    edit([{ op: "add", text: "pit" }]);
+    const read = r.core.getMap(AGENT, where).rev;
+    r.core.editMap(PERSON, { project: "game", map: "music", edits: [{ op: "add", text: "x" }] });
+    r.core.editMap(PERSON, { project: "game", map: "old", edits: [{ op: "add", text: "x" }] });
+    r.core.deleteMap(PERSON, { project: "game", map: "old" });
+
+    // Another map's name, alive or deleted, is refused and says which.
+    const live = refusal(() => r.core.renameMap(PERSON, { ...where, to: "music" }));
+    expect([live.code, live.message]).toEqual([
+      "conflict",
+      "game already has a map called music, so game/boss was not renamed.",
+    ]);
+    const gone = refusal(() => r.core.renameMap(PERSON, { ...where, to: "old" }));
+    expect(gone.message).toContain("deleted map");
+    expect(gone.hint).toContain("showby map undelete game/old");
+    expect(refusal(() => r.core.renameMap(WATCHER, { ...where, to: "x" })).code).toBe("forbidden");
+    expect(refusal(() => r.core.renameMap(OTHER, { ...where, lane: "x", to: "x" })).code).toBe(
+      "not_found",
+    );
+
+    const renamed = r.core.renameMap(AGENT, { ...where, lane: "art", to: "boss-fight" });
+    expect(renamed).toMatchObject({ name: "boss-fight", notes: 1, changedBy: "game/art" });
+    expect(r.core.listMaps(PERSON, undefined).maps.map((m) => m.name)).not.toContain("boss");
+    // The old name finds the map, so an agent that read it edits it, checked against its read.
+    expect(r.core.getMap(WATCHER, where).name).toBe("boss-fight");
+    const { map } = edit([{ op: "add", text: "spikes" }], AGENT, { rev: read });
+    expect([map.name, map.notes.length]).toEqual(["boss-fight", 2]);
+    expect(r.sql.all("SELECT id FROM maps WHERE project = 'game'")).toHaveLength(3);
+    expect(r.sql.all("SELECT * FROM events WHERE type = 'map.changed'").at(-2)).toMatchObject({
+      data: JSON.stringify({ map: "boss-fight", from: "boss", rev: renamed.rev, by: "game/art" }),
+    });
+    // A name taken back by a rename is that map's again.
+    r.core.renameMap(PERSON, { project: "game", map: "music", to: "boss" });
+    expect(r.core.getMap(PERSON, where).notes.map((n) => n.text)).toEqual(["x"]);
+    expect(r.core.getMap(PERSON, { project: "game", map: "boss-fight" }).notes).toHaveLength(2);
+  });
+
+  test("a picture's caption and width are kept, and an agent's resize keeps notes apart", () => {
+    const { r, edit } = setup();
+    const shot = r.file("shot.png", { blobMime: "image/png" });
+    const file = { name: "shot.png", blob: shot.blob, width: 1600, height: 900 };
+    expect(refusal(() => edit([{ op: "add", text: "x", caption: "no" }])).code).toBe("invalid");
+    const { map } = edit([
+      { op: "add", file, caption: "The pit at dusk", w: 410 },
+      { op: "add", text: "right of it", near: 1 },
+    ]);
+    // 410 snaps to two notes' width.
+    expect(map.notes[0]).toMatchObject({ caption: "The pit at dusk", w: 416, h: 234 + 46 });
+    noOverlaps(map);
+
+    // Growing it by command moves it clear of its neighbour; the person's stays where it is.
+    const grown = edit([{ op: "edit", id: 1, w: 636 }]).map;
+    expect(grown.notes[0]!.w).toBe(636);
+    noOverlaps(grown);
+    const by = (actor: Actor, w: number) =>
+      r.core.editMap(actor, { project: "game", map: "boss", edits: [{ op: "edit", id: 1, w }] }).map
+        .notes[0]!;
+    const before = grown.notes[0]!;
+    expect(by(PERSON, 5000)).toMatchObject({ w: 960, x: before.x, y: before.y });
+    expect(by(PERSON, 10).w).toBe(120);
+
+    // A new file keeps the chosen width and the caption; an empty caption takes it away.
+    const other = r.file("other.png", { blobMime: "image/png" });
+    const swapped = edit([
+      { op: "edit", id: 1, file: { name: "other.png", blob: other.blob, width: 100, height: 100 } },
+    ]).map.notes[0]!;
+    expect(swapped).toMatchObject({ w: 120, caption: "The pit at dusk" });
+    const bare = edit([{ op: "edit", id: 1, caption: "" }]).map.notes[0]!;
+    expect(bare.caption).toBeUndefined();
+    expect(r.core.getMap(PERSON, { project: "game", map: "boss" }).notes[0]!.file!.name).toBe(
+      "other.png",
+    );
+  });
+
   test("limits refuse", () => {
     const { r } = setup();
     for (let i = 0; i < 100; i++) {

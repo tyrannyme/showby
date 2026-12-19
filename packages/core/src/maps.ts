@@ -17,6 +17,7 @@ import {
   type MapRef,
   type MapSummary,
   type MapView,
+  mediaWidth,
   POSTER_MAX_BYTES,
   POSTER_TYPES,
   ShowbyError,
@@ -85,13 +86,14 @@ type NoteData = {
   h: number;
   text?: string;
   file?: MapFile;
+  caption?: string;
   frame?: number;
 };
 type FrameData = { title: string; x: number; y: number };
 type LinkData = { from: number; to: number };
 type Data = NoteData | FrameData | LinkData;
 type Kind = "note" | "frame" | "link";
-type What = "add" | "edit" | "move" | "shift" | "remove" | "restore";
+type What = "add" | "edit" | "move" | "shift" | "remove" | "restore" | "rename";
 
 interface Item {
   id: number;
@@ -135,10 +137,15 @@ interface ChangeRow {
   before: string | null;
 }
 
-/** A note's box: words are 196 wide and as tall as their lines are likely to be; a picture or clip keeps its shape. */
+/**
+ * A note's box: words are 196 wide and as tall as their lines are likely to be; a picture or clip
+ * keeps its shape at the width given, with its caption's lines under it.
+ */
 export function noteSize(note: {
   text?: string;
   file?: Pick<MapFile, "kind" | "width" | "height">;
+  caption?: string;
+  w?: number;
 }): {
   w: number;
   h: number;
@@ -147,8 +154,11 @@ export function noteSize(note: {
     const { width, height, kind } = note.file;
     const ratio = width && height ? Math.min(1.5, Math.max(0.3, height / width)) : 0.5625;
     // A tall picture is as narrow as a note of words, so it does not tower.
-    const w = ratio > 1 ? MAPS.noteWidth : MAPS.mediaWidth;
-    return { w, h: Math.round(w * ratio) + 46 + (kind === "clip" ? 26 : 0) };
+    const w =
+      note.w !== undefined ? mediaWidth(note.w) : ratio > 1 ? MAPS.noteWidth : MAPS.mediaWidth;
+    // At 11.5 px a character is about 6 units wide; counting 6.6 errs toward a taller box.
+    const lines = note.caption ? Math.ceil(note.caption.length / Math.floor((w - 22) / 6.6)) : 1;
+    return { w, h: Math.round(w * ratio) + 46 + (lines - 1) * 17 + (kind === "clip" ? 26 : 0) };
   }
   // At 13 px a character is about 6.5 units wide; counting 7.2 errs toward a taller box.
   const perLine = Math.floor((MAPS.noteWidth - 22) / 7.2);
@@ -285,6 +295,19 @@ export function createMaps(deps: {
 
   function mapRow(project: string, name: string): MapRow | undefined {
     return sql.all<MapRow>("SELECT * FROM maps WHERE project = ? AND name = ?", project, name)[0];
+  }
+
+  /** The map by its name, or by a name it had, while no other map has taken that name. */
+  function resolve(project: string, name: string): MapRow | undefined {
+    return (
+      mapRow(project, name) ??
+      sql.all<MapRow>(
+        `SELECT m.* FROM map_changes c JOIN maps m ON m.id = c.map_id
+         WHERE c.what = 'rename' AND m.project = ? AND c.before = ? ORDER BY c.rev DESC LIMIT 1`,
+        project,
+        JSON.stringify(name),
+      )[0]
+    );
   }
 
   function loadItems(mapId: number): Map<number, Item> {
@@ -446,7 +469,7 @@ export function createMaps(deps: {
   }
 
   function readable(actor: Actor, project: string, name: string): MapRow {
-    const map = mapRow(project, name);
+    const map = resolve(project, name);
     if (!map || !mayRead(actor, project)) throw noSuchMap(project, name);
     if (map.deleted_at) throw deleted(map);
     return map;
@@ -488,7 +511,7 @@ export function createMaps(deps: {
     const { project } = input;
     if (!mayEdit(actor, project)) throw noSuchMap(project, input.map);
     const by = editor(actor, project, input.lane);
-    let map = mapRow(project, input.map);
+    let map = resolve(project, input.map);
     if (map?.deleted_at) throw deleted(map);
     if (!map) {
       const count = sql.all<{ n: number }>(
@@ -728,6 +751,11 @@ export function createMaps(deps: {
         y: Math.max(...all.map((r) => r.y + r.h)) + MAPS.gap * 2,
       };
     }
+    function mediaOnly() {
+      return new ShowbyError("invalid", "Only a picture or clip has a caption or a width.", {
+        hint: "Change a note's words with text; a note of words is always 196 wide.",
+      });
+    }
     function bothOrNeither(edit: { x?: number; y?: number }) {
       if ((edit.x === undefined) !== (edit.y === undefined)) {
         throw new ShowbyError("invalid", "A place needs both x and y.", {
@@ -771,7 +799,9 @@ export function createMaps(deps: {
           );
           const near = beside(edit) ?? (first && { item: first, below: false });
           const f = edit.file === undefined ? undefined : file(edit.file);
-          const size = noteSize({ text: edit.text, file: f });
+          if (!f && (edit.caption !== undefined || edit.w !== undefined)) throw mediaOnly();
+          const caption = edit.caption || undefined;
+          const size = noteSize({ text: edit.text, file: f, caption, w: edit.w });
           const where = frame ?? (near ? liveFrame(items, near.item.data as NoteData) : undefined);
           const at = bothOrNeither(edit)
             ? { x: edit.x!, y: edit.y! }
@@ -781,6 +811,7 @@ export function createMaps(deps: {
             ...size,
             text: edit.text,
             file: f,
+            caption,
             frame: where,
           });
           const note = add("note", data, edit.ref);
@@ -806,19 +837,31 @@ export function createMaps(deps: {
             if (edit.text !== undefined) {
               throw new ShowbyError(
                 "invalid",
-                `#${item.id} is a ${d.file.kind}: give it another file, or a new name (title).`,
+                `#${item.id} is a ${d.file.kind}: give it a caption, another file, a width or a new file name (title).`,
                 {
-                  hint: "Put words beside it in a note of their own, linked to it.",
+                  hint: "Put more words beside it in a note of their own, linked to it.",
                 },
               );
             }
             const f = edit.file ? file(edit.file) : { ...d.file, name: edit.title ?? d.file.name };
-            if (JSON.stringify(f) !== JSON.stringify(d.file)) {
-              record(item, "edit", { file: d.file }, { file: f });
-              Object.assign(d, { file: f, ...noteSize({ file: f }), x: d.x, y: d.y });
+            const caption = edit.caption === undefined ? d.caption : edit.caption || undefined;
+            // A width someone chose stays with a new file and a new caption.
+            const chosen = d.w === noteSize({ file: d.file }).w ? undefined : d.w;
+            const size = noteSize({ file: f, caption, w: edit.w ?? chosen });
+            const was = { file: d.file, caption: d.caption, w: d.w, h: d.h, x: d.x, y: d.y };
+            const after = { file: f, caption, ...size, x: d.x, y: d.y };
+            // An agent's picture that grew onto another moves to the nearest free spot; the
+            // person's stays where they put it, as their drags do.
+            if (by !== PERSON_BY && (size.w !== d.w || size.h !== d.h))
+              Object.assign(after, spot(size, d, liveFrame(items, d), item.id));
+            if (JSON.stringify(present(after)) !== JSON.stringify(present(was))) {
+              record(item, "edit", present(was), present(after));
+              Object.assign(d, after);
+              if (caption === undefined) delete d.caption;
             }
             return item.id;
           }
+          if (edit.caption !== undefined || edit.w !== undefined) throw mediaOnly();
           if (edit.text === undefined || edit.file !== undefined || edit.title !== undefined) {
             throw new ShowbyError("invalid", `#${item.id} is a note of words: change them (text).`);
           }
@@ -1011,7 +1054,7 @@ export function createMaps(deps: {
   /** Deleting changes nothing on the map, so bringing it back gives it back whole. */
   function setDeleted(actor: Actor, input: Place, now: string, deleting: boolean): MapSummary {
     const { project } = input;
-    const map = mapRow(project, input.map);
+    const map = resolve(project, input.map);
     if (!map || !mayEdit(actor, project)) throw noSuchMap(project, input.map);
     const by = editor(actor, project, input.lane);
     if (!!map.deleted_at !== deleting) {
@@ -1031,6 +1074,55 @@ export function createMaps(deps: {
     return summary(map);
   }
 
+  /** A new name, kept in the map's history, so the old one still finds the map. */
+  function renameMap(actor: Actor, input: Place & { to: string }, now: string): MapSummary {
+    const { project, to } = input;
+    const map = resolve(project, input.map);
+    if (!map || !mayEdit(actor, project)) throw noSuchMap(project, input.map);
+    const by = editor(actor, project, input.lane);
+    if (map.deleted_at) throw deleted(map);
+    if (to === map.name) return summary(map);
+    const taken = mapRow(project, to);
+    if (taken?.deleted_at) {
+      throw new ShowbyError(
+        "conflict",
+        `${project}/${to} is the name of a deleted map, so ${project}/${map.name} was not renamed.`,
+        {
+          hint: `Choose another name, or bring that map back with: showby map undelete ${project}/${to}`,
+        },
+      );
+    }
+    if (taken) {
+      throw new ShowbyError(
+        "conflict",
+        `${project} already has a map called ${to}, so ${project}/${map.name} was not renamed.`,
+        { hint: `Choose another name; read that map with: showby map show ${project}/${to}` },
+      );
+    }
+    const rev = sql.all<{ rev: number }>(
+      "INSERT INTO map_changes (map_id, item, at, by, what, before, after) VALUES (?, 0, ?, ?, 'rename', ?, ?) RETURNING rev",
+      map.id,
+      now,
+      by,
+      JSON.stringify(map.name),
+      JSON.stringify(to),
+    )[0]!.rev;
+    sql.run(
+      "UPDATE maps SET name = ?, rev = ?, changed_at = ?, changed_by = ? WHERE id = ?",
+      to,
+      rev,
+      now,
+      by,
+      map.id,
+    );
+    emit("map.changed", now, {
+      project,
+      lane: input.lane,
+      data: { map: to, from: map.name, rev, by },
+    });
+    return summary({ ...map, name: to, rev, changed_at: now, changed_by: by });
+  }
+
   const handlers = {
     listMaps(actor: Actor, input: { project?: string; deleted?: boolean } | undefined) {
       const rows = sql.all<MapRow>(
@@ -1047,6 +1139,7 @@ export function createMaps(deps: {
     editMap,
     deleteMap: (actor: Actor, input: Place, now: string) => setDeleted(actor, input, now, true),
     undeleteMap: (actor: Actor, input: Place, now: string) => setDeleted(actor, input, now, false),
+    renameMap,
     seeMap(actor: Actor, input: { project: string; map: string; through?: number }, now: string) {
       const map = readable(actor, input.project, input.map);
       const seen = Math.max(map.seen, Math.min(input.through ?? map.rev, map.rev));

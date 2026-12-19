@@ -138,6 +138,12 @@ export function createClient(options: ClientOptions): ShowbyClient {
     mapFileUrl: (mapId, noteId, poster) =>
       `${base}${(poster ? PATHS.mapPoster : PATHS.mapFile)(mapId, noteId)}`,
 
+    async readMapFile(mapId, noteId) {
+      const response = await request(PATHS.mapFile(mapId, noteId));
+      if (!response.ok) throw errorFrom(response, await bodyOf(response));
+      return response;
+    },
+
     async readFile(askId, index) {
       const response = await request(PATHS.file(askId, index));
       if (!response.ok) throw errorFrom(response, await bodyOf(response));
