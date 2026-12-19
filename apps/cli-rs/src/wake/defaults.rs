@@ -1,5 +1,6 @@
-// Default wakes: a command every ask from a project, or one lane, carries without --wake. They
-// live on this machine, in default-wakes.json, like every wake command.
+// Default wakes: a command an ask from a project, or one lane, carries without --wake when it is
+// made outside a session Showby can wake by itself. They live on this machine, in
+// default-wakes.json, like every wake command.
 use crate::{Args, Exit, Result, Value, config, js_trim, json, output, pair, text};
 use std::path::PathBuf;
 
@@ -12,11 +13,16 @@ fn read() -> Value {
     config::load(&file()).unwrap_or_else(|| json!({}))
 }
 
-/// The wake an ask carries when it names none: SHOWBY_WAKE, then its lane's default, then its
-/// project's. Returns the command and where it came from.
-pub fn default_for(at: &Value) -> Option<(String, String)> {
+/// The wake an ask carries when it names none: SHOWBY_WAKE, then the session it was made in,
+/// then its lane's default, then its project's. Returns the command and where it came from.
+pub fn default_for(at: &Value, session: Option<&super::Session>) -> Option<(String, String)> {
     if let Some(command) = config::var("SHOWBY_WAKE") {
         return Some((command, "SHOWBY_WAKE".into()));
+    }
+    if let Some(session) = session
+        && let Some(wake) = &session.wake
+    {
+        return Some((wake.clone(), format!("this {}", session.name)));
     }
     let defaults = read();
     for key in [pair(at), text(&at["project"]).to_owned()] {
@@ -27,6 +33,8 @@ pub fn default_for(at: &Value) -> Option<(String, String)> {
     }
     None
 }
+
+const OUTSIDE: &str = "A default applies only to asks made outside a T3 Code thread (a script, a terminal); an ask made in one wakes that thread.";
 
 pub fn run(args: &Args) -> Result {
     let mut defaults = read();
@@ -44,8 +52,12 @@ pub fn run(args: &Args) -> Result {
         if keys.is_empty() {
             println!("no default wakes; set one with: showby wake set \"<command>\"");
         }
+        let any = !keys.is_empty();
         for key in keys {
             println!("{key}: {}", text(&defaults[key]));
+        }
+        if any {
+            println!("{OUTSIDE}");
         }
         return Ok(());
     };
@@ -58,9 +70,9 @@ pub fn run(args: &Args) -> Result {
         format!("{project}/{lane}")
     };
     let scope = if key == project {
-        format!("every ask from project {project}")
+        format!("asks from project {project}")
     } else {
-        format!("every ask from lane {key}")
+        format!("asks from lane {key}")
     };
     let command = words.get(1);
     if !defaults.is_object() {
@@ -74,8 +86,13 @@ pub fn run(args: &Args) -> Result {
         map.insert(key, json!(command));
         config::save(&file(), &defaults)?;
         println!(
-            "{scope} now wakes: {command}\n  --wake on an ask still wins, and --no-wake asks without one."
+            "{scope} now wake: {command}\n  --wake on an ask still wins, and --no-wake asks without one.\n  {OUTSIDE}"
         );
+        if thread_send(command) {
+            println!(
+                "This wakes one T3 Code thread. An ask made in a T3 Code thread wakes that thread instead, so asks from other threads no longer use this default, and nothing needs to pass their answers on."
+            );
+        }
         return Ok(());
     }
     if action == "clear" && command.is_none() {
@@ -84,10 +101,18 @@ pub fn run(args: &Args) -> Result {
             return Ok(());
         }
         config::save(&file(), &defaults)?;
-        println!("{scope} no longer wakes anything unless it asks with --wake");
+        println!("{scope} no longer wake anything unless they ask with --wake");
         return Ok(());
     }
     Err(Exit::error(
         r#"showby wake takes set "<command>" or clear, such as: showby wake set "./after-review.sh" --project my-game"#,
     ))
+}
+
+/// Whether the command says `thread send` as words, as the reference's /\bthread send\b/ finds.
+fn thread_send(command: &str) -> bool {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    command.match_indices("thread send").any(|(i, m)| {
+        !word(command[..i].chars().next_back()) && !word(command[i + m.len()..].chars().next())
+    })
 }

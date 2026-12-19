@@ -1,11 +1,14 @@
 // Only the lock holder changes wake files. Network workers report events back
 // to this loop, and each command runs as an independent child.
+mod asker;
 mod commands;
 mod defaults;
 mod live;
 mod store;
 
+pub use asker::{Session, session};
 pub use defaults::{default_for, run as defaults};
+pub use store::{asker_of, remember_asker};
 
 use crate::{Exit, Result, Value, api::Client, config, count, json, letters, list, pair, text};
 use commands::Commands;
@@ -51,7 +54,7 @@ pub fn holds_for(server: &str) -> Vec<Value> {
         .collect()
 }
 
-pub fn add(client: &Client, ask: &Value, command: &str) -> Result<PathBuf> {
+pub fn add(client: &Client, ask: &Value, command: &str, session: Option<&str>) -> Result<PathBuf> {
     let mut wake = json!({
         "server": client.url,
         "project": ask["project"],
@@ -61,6 +64,9 @@ pub fn add(client: &Client, ask: &Value, command: &str) -> Result<PathBuf> {
         "cwd": std::env::current_dir()?,
         "createdAt": config::date(config::now()),
     });
+    if let Some(session) = session {
+        wake["session"] = json!(session);
+    }
     if client.token.is_some() && client.token == config::var("SHOWBY_TOKEN") {
         wake["token"] = json!(client.token);
     }

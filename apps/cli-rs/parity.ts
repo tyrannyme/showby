@@ -1385,6 +1385,53 @@ async function wakes() {
       setup,
       after: storedWake,
     });
+  // An ask made in a T3 Code thread wakes that thread before any default, and remembers its asker.
+  const thread = { T3CODE_THREAD_ID: "thread-a", T3CODE_CLI_PATH: "/opt/t3 code/t3" };
+  const asker = () => {
+    const path = join(home, "wakes/askers", wakeKey(url, 7));
+    return existsSync(path) ? readFileSync(path, "utf8") : null;
+  };
+  for (const [args, extra] of [
+    [[], thread],
+    [["--json"], thread],
+    [["--wake", "echo mine"], thread],
+    [["--no-wake"], thread],
+    [[], { ...thread, SHOWBY_WAKE: "echo from-env" }],
+    [[], { T3CODE_THREAD_ID: " it's ", T3CODE_CLI_PATH: "t3" }],
+    [[], { T3CODE_THREAD_ID: "thread-a" }],
+    [[], { CLAUDE_CODE_SESSION_ID: "s-1" }],
+    [[], { CODEX_THREAD_ID: "c-1", T3CODE_THREAD_ID: "  " }],
+  ] as const)
+    await check(["ask", "Q", "--choice", "Y", ...args], {
+      lock: true,
+      env: extra,
+      setup: defaults({ test: "echo project" }),
+      after: () => [storedWake(), asker()],
+    });
+  // In a session, answers reads only its own answers and those whose asker is not known.
+  const askers = () => {
+    mkdirSync(join(home, "wakes/askers"), { recursive: true });
+    for (const [id, who] of [
+      [7, "t3:thread-a"],
+      [8, "t3:thread-b"],
+      [10, "t3:thread-b"],
+    ] as const)
+      writeFileSync(join(home, "wakes/askers", wakeKey(url, id)), JSON.stringify(who));
+  };
+  const four = [7, 8, 9, 10].map((id) => ({ ...letter, id, askId: id }));
+  for (const [args, extra, letters] of [
+    [[], { T3CODE_THREAD_ID: "thread-a" }, four],
+    [["--json"], { T3CODE_THREAD_ID: "thread-a" }, four],
+    [[], { T3CODE_THREAD_ID: "thread-c" }, four],
+    [["--peek"], { T3CODE_THREAD_ID: "thread-c" }, [four[1]]],
+    [["--json"], { T3CODE_THREAD_ID: "thread-b" }, [four[1]]],
+    [[], {}, four],
+  ] as const)
+    await check(["answers", ...args], {
+      env: extra,
+      setup: askers,
+      reply: respond({ inbox: { letters }, ack: { acked: 1 } }),
+    });
   await check(["ask", "Q", "--choice", "Y", "--wake", "x", "--no-wake"], { code: 1 });
   // --again asks though the ask repeats one; the server refuses a repeat without it.
   await check(["ask", "Q", "--choice", "Y", "--again", "--no-wake"]);
@@ -1433,6 +1480,36 @@ async function wakes() {
       assert(!JSON.stringify(state).includes(token));
       return state;
     },
+  });
+  // A batch never holds two sessions' answers, and SHOWBY_ASKS keeps one line per ask.
+  const told = 'printf "%s\\n--\\n" "$SHOWBY_ASKS" >> asks';
+  const words = "First line\nsecond line\r\nthird line";
+  await check(once, {
+    setup() {
+      for (const [id, session] of [
+        [7, "t3:a"],
+        [8, "t3:a"],
+        [9, "t3:b"],
+      ] as const)
+        addWake(home, { ...wake(id), command: told, session });
+    },
+    reply: (path, q) =>
+      path.endsWith("getAsk")
+        ? json({ ask: { ...ask, id: q.id } })
+        : json({
+            letters: [
+              letter,
+              {
+                ...letter,
+                id: 2,
+                askId: 8,
+                choiceLabel: undefined,
+                verdict: { id: 2, askId: 8, at: "", answer: { kind: "text", text: words } },
+              },
+              { ...letter, id: 3, askId: 9, kind: "return", reason: words, verdict: undefined },
+            ],
+          }),
+    after: () => readFileSync(join(cwd, "asks"), "utf8").split("\n--\n").toSorted(),
   });
   await check(once, { lock: true });
   await check(once, {

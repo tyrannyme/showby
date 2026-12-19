@@ -14,6 +14,20 @@ pub fn key(url: &str, id: i64) -> String {
     format!("{}-{id}", &digest_bytes(url.as_bytes())[..12])
 }
 
+fn asker_path(server: &str, id: i64) -> PathBuf {
+    dir().join("askers").join(key(server, id))
+}
+
+/// Remembers the session that made an ask, with or without a wake.
+pub fn remember_asker(server: &str, id: i64, session: &str) -> Result {
+    config::save(&asker_path(server, id), &json!(session))
+}
+
+/// The session that made an ask on this machine, if one is known.
+pub fn asker_of(server: &str, id: i64) -> Option<String> {
+    config::load(&asker_path(server, id)).and_then(|v| v.as_str().map(String::from))
+}
+
 /// A held ask's wake is keyed apart from the wake of the agent that asked.
 pub fn key_of(wake: &Value) -> String {
     let key = key(

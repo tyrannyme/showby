@@ -73,7 +73,8 @@ fn batch_key(w: &Value) -> String {
         w["command"],
         w["cwd"],
         w["token"].as_str().unwrap_or_default(),
-        !w["held"].is_null()
+        !w["held"].is_null(),
+        w["session"].as_str().unwrap_or_default()
     ])
     .to_string()
 }
@@ -112,7 +113,8 @@ fn line_of(w: &Value) -> String {
     if letter.is_null() {
         return at;
     }
-    let note = note_of(letter);
+    // A line break in the words is written as \n, so each ask stays on one line.
+    let note = note_of(letter).replace("\r\n", "\\n").replace('\n', "\\n");
     if letter["kind"] == "return" {
         let saying = if note.is_empty() {
             String::new()

@@ -1,6 +1,6 @@
 use crate::{
     Args, Exit, Result, Value, api::Client, args::numeric, config, count, json, list, output, pair,
-    record, text,
+    record, text, wake,
 };
 use std::{
     io::{self, Write},
@@ -242,7 +242,36 @@ pub fn read(cmd: &str, args: &Args) -> Result {
         let at = config::location(args)?;
         let client = Client::connect()?;
         let inbox = client.post("inbox", at.clone())?;
-        return deliver(&client, args, &at, letters(inbox)?, json!({}), false);
+        // In a session, an answer to an ask another session made on this machine is left for it.
+        let session = wake::session().map(|s| s.id);
+        let (mine, others): (Vec<Value>, Vec<Value>) =
+            letters(inbox)?.into_iter().partition(|letter| {
+                let id = letter["askId"].as_i64().unwrap_or(0);
+                session.as_ref().is_none_or(|me| {
+                    wake::asker_of(&client.url, id).is_none_or(|asker| &asker == me)
+                })
+            });
+        let left: Vec<Value> = others.iter().map(|l| l["askId"].clone()).collect();
+        let extra = if left.is_empty() {
+            json!({})
+        } else {
+            json!({"leftForOtherSessions": left})
+        };
+        deliver(&client, args, &at, mine, extra, false)?;
+        if !args.has("json") && !left.is_empty() {
+            let (asks, them) = if left.len() == 1 {
+                ("ask", "it")
+            } else {
+                ("asks", "them")
+            };
+            let ids: Vec<String> = left.iter().map(Value::to_string).collect();
+            println!(
+                "Left {} unread ({asks} {}): another session asked {them}, and reads {them} itself.",
+                count(left.len(), "answer"),
+                ids.join(", ")
+            );
+        }
+        return Ok(());
     }
     let id = args.optional_id("ask", "an ask id")?;
     let timeout = args

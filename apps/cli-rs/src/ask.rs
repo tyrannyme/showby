@@ -494,8 +494,9 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
         return Err(Exit::error("Give --wake COMMAND or --no-wake, not both."));
     }
     let mut input = config::location(args)?;
+    let session = if cmd == "ask" { wake::session() } else { None };
     let fallback = if cmd == "ask" && !args.has("wake") && !args.has("no-wake") {
-        wake::default_for(&input)
+        wake::default_for(&input, session.as_ref())
     } else {
         None
     };
@@ -576,8 +577,12 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
         .or_else(|| fallback.as_ref().map(|(command, _)| command.clone()))
         .filter(|s| !s.is_empty());
     let from = fallback.as_ref().map(|(_, from)| from.as_str());
+    let asker = session.as_ref().map(|s| s.id.as_str());
+    if let Some(asker) = asker {
+        wake::remember_asker(&client.url, created["id"].as_i64().unwrap_or(0), asker)?;
+    }
     let wake = command
-        .map(|cmd| wake::add(&client, created, &cmd))
+        .map(|cmd| wake::add(&client, created, &cmd, asker))
         .transpose()?;
     if !args.has("json") {
         println!("{}\n  lane: {}", record::state(created), pair(created));
