@@ -26,12 +26,30 @@ pub fn admin(cmd: &str, err: Exit) -> Exit {
     ))
 }
 
+/// Like an ask's wake, a hold's stays on this machine, and keeps the token of the agent that set it.
+fn hold_wake(client: &Client, pattern: &str, command: Option<&str>) -> Result {
+    if let Some(command) = command {
+        let path = crate::wake::set_hold(client, pattern, command)?;
+        println!(
+            "  wake: runs for each ask held here, including any held now ({})",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 fn hold(cmd: &str, args: &Args) -> Result {
     let pattern = args.first().trim();
     if pattern.is_empty() {
         return Err(Exit::error(format!(
             "showby {cmd} needs a pattern of <project>/<lane>, such as: showby {cmd} \"intern/*\" for every lane of the project intern"
         )));
+    }
+    let wake = args.get("wake").filter(|w| !crate::js_trim(w).is_empty());
+    if args.has("wake") && wake.is_none() {
+        return Err(Exit::error(
+            "--wake needs the command to run when one of these asks is held.",
+        ));
     }
     if cmd == "hold" && !pattern.contains('/') && !pattern.chars().all(|c| c == '*') {
         return Err(Exit::error(format!(
@@ -47,7 +65,7 @@ fn hold(cmd: &str, args: &Args) -> Result {
     if cmd == "hold" {
         if held.contains(&pattern) {
             println!("lanes matching \"{pattern}\" are already held for a second look");
-            return Ok(());
+            return hold_wake(&client, pattern, wake);
         }
         held.push(pattern);
     } else {
@@ -73,10 +91,13 @@ fn hold(cmd: &str, args: &Args) -> Result {
         println!(
             "holding lanes matching \"{pattern}\": their new asks wait for a second look in \"showby held\""
         );
-    } else {
-        println!(
-            "no longer holding lanes matching \"{pattern}\"; asks already held stay held until released or returned"
-        );
+        return hold_wake(&client, pattern, wake);
+    }
+    println!(
+        "no longer holding lanes matching \"{pattern}\"; asks already held stay held until released or returned"
+    );
+    if crate::wake::remove_hold(&client.url, pattern) {
+        println!("  its wake is removed");
     }
     Ok(())
 }

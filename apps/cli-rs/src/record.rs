@@ -57,53 +57,54 @@ pub fn labels(a: &Value) -> String {
         .join(", ")
 }
 
-fn status(args: &Args) -> Result {
-    let at = config::location(args)?;
-    let name = pair(&at);
-    let client = Client::connect()?;
+/// Every ask of the lane in one state, page by page.
+fn all(client: &Client, at: &Value, state: &str) -> Result<Vec<Value>> {
     let mut query = at.clone();
+    query["state"] = json!(state);
     query["limit"] = json!(200);
-    let mut waiting = vec![];
-    let mut unseen = 0;
+    let mut asks = vec![];
     loop {
-        let page = match client.post("listAsks", query.clone()) {
-            Err(err)
-                if err.kind == "forbidden"
-                    && err.message.contains("watch")
-                    && query["before"].is_null() =>
-            {
-                let n = list(&client.post("inbox", at)?["letters"]).len();
-                let unread = if n == 0 {
-                    String::new()
-                } else {
-                    format!(
-                        "\n{} for lane {name} not read yet; showby answers prints {}.",
-                        count(n, "answer"),
-                        if n == 1 { "it" } else { "them" }
-                    )
-                };
-                return Err(Exit::refused(format!(
-                    "This token may ask and read answers, but showby status also needs the \"watch\" scope to list asks.{unread}\nTo use showby status, ask for a token made with --scope ask --scope watch."
-                )));
-            }
-            other => other?,
-        };
-        for a in list(&page["asks"]) {
-            match text(&a["state"]) {
-                "held" | "open" => waiting.push(a.clone()),
-                "unseen" => unseen += 1,
-                _ => (),
-            }
-        }
-        let Some(next) = page["next"].as_i64().filter(|&id| id > 0) else {
-            break;
+        let page = client.post("listAsks", query.clone())?;
+        asks.extend(list(&page["asks"]).iter().cloned());
+        let Some(next) = page["next"].as_i64().filter(|&id| id != 0) else {
+            return Ok(asks);
         };
         if query["before"].as_i64().is_some_and(|old| old <= next) {
             return Err(Exit::error("Showby repeated a page of asks."));
         }
         query["before"] = json!(next);
     }
-    waiting.reverse();
+}
+
+fn status(args: &Args) -> Result {
+    let at = config::location(args)?;
+    let name = pair(&at);
+    let client = Client::connect()?;
+    // Only the asks that are still waiting, by state, so the lane's history is never read.
+    let open = match all(&client, &at, "open") {
+        // An ask-only token may read its answers but not list asks.
+        Err(err) if err.kind == "forbidden" && err.message.contains("watch") => {
+            let n = list(&client.post("inbox", at)?["letters"]).len();
+            let unread = if n == 0 {
+                String::new()
+            } else {
+                format!(
+                    "\n{} for lane {name} not read yet; showby answers prints {}.",
+                    count(n, "answer"),
+                    if n == 1 { "it" } else { "them" }
+                )
+            };
+            return Err(Exit::refused(format!(
+                "This token may ask and read answers, but showby status also needs the \"watch\" scope to list asks.{unread}\nTo use showby status, ask for a token made with --scope ask --scope watch."
+            )));
+        }
+        other => other?,
+    };
+    let held = all(&client, &at, "held")?;
+    let unseen = all(&client, &at, "unseen")?.len();
+    // Oldest first.
+    let mut waiting = [open, held].concat();
+    waiting.sort_by_key(|a| a["id"].as_i64().unwrap_or(0));
     if args.has("json") {
         let mut summary = at;
         summary["asks"] = Value::Array(waiting);
@@ -190,8 +191,11 @@ fn show(detail: &Value) {
             _ => String::new(),
         };
         println!("  verdict: {}{line}", letters::verdict(answer, label));
-        for (index, file) in list(&answer["files"]).iter().enumerate() {
+        for (index, file) in letters::attached_files(answer).iter().enumerate() {
             println!("  attached {index}: {}", letters::attached(file));
+        }
+        for line in letters::view_lines(&a["verdict"]["views"]) {
+            println!("{line}");
         }
     }
     let takes = list(&detail["takes"]);
@@ -209,7 +213,7 @@ fn show(detail: &Value) {
     for entry in list(&detail["history"]) {
         println!("    {}  {}", text(&entry["at"]), text(&entry["type"]));
     }
-    let attached = !list(&a["verdict"]["answer"]["files"]).is_empty();
+    let attached = !letters::attached_files(&a["verdict"]["answer"]).is_empty();
     if !list(&a["files"]).is_empty() || attached {
         let what = if attached {
             "files sent and attached"
@@ -258,7 +262,7 @@ fn files(client: &Client, args: &Args, a: &Value) -> Result {
         .as_i64()
         .ok_or_else(|| Exit::error("Showby returned an invalid ask."))?;
     let files = list(&a["files"]);
-    let attached = !list(&a["verdict"]["answer"]["files"]).is_empty();
+    let attached = !letters::attached_files(&a["verdict"]["answer"]).is_empty();
     if files.is_empty() && !attached {
         return Err(Exit::refused(format!(
             "Ask {id} has no files; its words are all there is."
@@ -366,7 +370,7 @@ pub fn save_attachments(
     verdict: &Value,
     dir: Option<std::path::PathBuf>,
 ) -> Vec<Value> {
-    let files = list(&verdict["answer"]["files"]);
+    let files = letters::attached_files(&verdict["answer"]);
     let Some(verdict_id) = verdict["id"].as_i64().filter(|_| !files.is_empty()) else {
         return vec![];
     };
@@ -422,11 +426,13 @@ fn held(args: &Args) -> Result {
     let asks = client.empty("held")?;
     let settings = client.empty("getSettings").unwrap_or_default();
     let patterns = &settings["heldLanes"];
+    let wakes = crate::wake::holds_for(&client.url);
     if args.has("json") {
         let mut v = json!({});
         if patterns.is_array() {
             v["heldLanes"] = patterns.clone();
         }
+        v["holdWakes"] = json!(wakes);
         v["asks"] = asks["asks"].clone();
         return output(&v);
     }
@@ -440,6 +446,9 @@ fn held(args: &Args) -> Result {
             );
         }
     }
+    for hold in &wakes {
+        println!("  \"{}\" wakes: {}", text(&hold["pattern"]), text(&hold["command"]));
+    }
     if list(&asks["asks"]).is_empty() {
         println!("nothing is waiting for a second look");
     }
@@ -447,8 +456,9 @@ fn held(args: &Args) -> Result {
         let place = ask["place"]
             .as_str()
             .map_or(String::new(), |p| format!(" {p}"));
+        let kind = if ask["kind"] == "fyi" { "fyi " } else { "" };
         println!(
-            "{:>5}  {}{place}  {}  {}",
+            "{:>5}  {kind}{}{place}  {}  {}",
             ask["id"].to_string(),
             text(&ask["state"]),
             pair(ask),

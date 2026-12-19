@@ -3,6 +3,7 @@ import { VERSION } from "../cli/src/commands/local.ts";
 import assert from "node:assert/strict";
 import {
   chmodSync,
+  readdirSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -211,6 +212,9 @@ async function run(cli: string[], args: string[], s: Scenario) {
       assert.equal(proc.signalCode, null, "command timed out or crashed");
       // The two reads in each of these commands run concurrently.
       const trace = [...requests];
+      // status reads the held asks and the unseen fyis together.
+      if (args[0] === "status")
+        trace.sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
       if (args[0] === "devices" || args[0] === "notify") {
         const last = trace.at(-1);
         const previous = trace.at(-2);
@@ -453,6 +457,78 @@ async function suite() {
       reply: respond({ held: { asks: [makeAsk({ state: "held", place: undefined })] } }),
     });
   }
+  // Only the waiting asks are read, by state, page by page.
+  const byState: Reply = (path, q) => {
+    if (!path.endsWith("listAsks")) return undefined;
+    if (q.state === "open")
+      return json(
+        q.before
+          ? { asks: [makeAsk({ id: 2, kind: "quick", place: "window" })] }
+          : { asks: [ask, makeAsk({ id: 5, place: "snoozed", snoozedUntil: "soon" })], next: 3 },
+      );
+    if (q.state === "held") return json({ asks: [makeAsk({ id: 6, state: "held" })] });
+    return json({ asks: [makeAsk({ id: 4, kind: "fyi", state: "unseen" })] });
+  };
+  for (const flags of [[], ["--json"]]) await check(["status", ...flags], { reply: byState });
+  await check(["status"], {
+    reply: (path) => (path.endsWith("listAsks") ? json({ asks: [] }) : undefined),
+  });
+  await check(["status"], {
+    code: 2,
+    reply: respond({ listAsks: fault("forbidden", "Requires watch."), inbox: { letters: [] } }),
+  });
+  await check(["status"], { code: 2, reply: respond({ listAsks: fault("forbidden", "No.") }) });
+  // Friends' views and attached files print under an answer, never as it.
+  const file = { name: "notes.txt", kind: "page", size: 2048, blob: hash(Buffer.from("x")) };
+  const views = [
+    { label: "Aris", choice: 1, choiceLabel: "Not yet", text: "Too dark" },
+    { label: "Bo", choice: "none" },
+    { label: "Cy", text: 'Say "why"' },
+    { label: "Di", choice: 0 },
+    { label: "Ed" },
+  ];
+  const viewed = [
+    { ...letter, verdict: { ...letter.verdict, views } },
+    {
+      ...letter,
+      id: 2,
+      askId: 8,
+      verdict: { ...letter.verdict, id: 2, answer: { kind: "not_now", files: [file] } },
+    },
+    {
+      ...letter,
+      id: 3,
+      askId: 9,
+      verdict: { ...letter.verdict, id: 3, answer: { kind: "text", text: "", files: [file] } },
+    },
+  ];
+  for (const flags of [["--peek"], ["--json", "--peek"]])
+    await check(["answers", ...flags], {
+      reply: (path) => {
+        if (path === "/api/inbox") return json({ letters: viewed });
+        if (path.startsWith("/api/answers/")) return new Response("x");
+      },
+      after: () => existsSync(join(home, "files/9/answer/notes.txt")),
+    });
+  for (const answer of [
+    { kind: "choice", choice: 0, text: "Go", files: [file] },
+    { kind: "not_now", files: [file] },
+    { kind: "custom", control: "rate", value: { stars: [1, 2] } },
+  ])
+    await check(["show", "7"], {
+      reply: respond({
+        getAsk: {
+          ask: {
+            ...ask,
+            choices: [{ label: "A", description: "The first" }, { label: "B" }],
+            files: [{ name: "a.mp4", index: 0, kind: "clip", price: 9, blob: "x", duration: 2.0005 }],
+            verdict: { ...letter.verdict, answer, views },
+          },
+          history: [],
+          takes: [7],
+        },
+      }),
+    });
   await check(["status"], {
     code: 2,
     reply: respond({
@@ -526,6 +602,43 @@ async function suite() {
   await check(["settings", "set", "notNowMinutes", "900000"], { code: 1 });
   await check(["hold", "test/*"]);
   await check(["hold", "bad"], { code: 1 });
+  // A hold's wake runs for each ask the pattern holds; it is listed and removed with the hold.
+  const holds = () => {
+    const dir = join(home, "wakes/holds");
+    if (!existsSync(dir)) return null;
+    return readdirSync(dir).map((name) => {
+      const { createdAt, ...data } = JSON.parse(readFileSync(join(dir, name), "utf8"));
+      assert(Number.isFinite(Date.parse(createdAt)));
+      return [name, data, statSync(join(dir, name)).mode & 0o777];
+    });
+  };
+  await check(["hold", "test/*", "--wake", "echo held"], { lock: true, after: holds });
+  await check(["hold", "test/*", "--wake", "echo held"], {
+    lock: true,
+    env: { SHOWBY_URL: undefined },
+    setup: () => {
+      writeFileSync(join(home, "login.json"), JSON.stringify({ url, token }));
+    },
+    reply: respond({ getSettings: { heldLanes: ["test/*"] } }),
+    after: holds,
+  });
+  for (const args of [["--wake", "  "], ["--wake="]])
+    await check(["hold", "bad", ...args], { code: 1 });
+  const held = async () => {
+    const { setHoldWake } = await import("../cli/src/waker/store.ts");
+    setHoldWake(home, { server: url, pattern: "test/*", command: "echo held", cwd, createdAt: now().toISOString() });
+    setHoldWake(home, { server: url + "/x", pattern: "other/*", command: "echo other", cwd, createdAt: now().toISOString() });
+  };
+  await check(["unhold", "test/*"], {
+    setup: held,
+    reply: respond({ getSettings: { heldLanes: ["test/*"] } }),
+    after: holds,
+  });
+  for (const flags of [[], ["--json"]])
+    await check(["held", ...flags], {
+      setup: held,
+      reply: respond({ held: { asks: [makeAsk({ state: "held", place: undefined })] } }),
+    });
   await check(["unhold", "test/*"], { reply: respond({ getSettings: { heldLanes: ["test/*"] } }) });
   await check(["unhold", "unknown/*"], { code: 1 });
   await check(["projects"]);

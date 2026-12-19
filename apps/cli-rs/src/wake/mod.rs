@@ -20,6 +20,37 @@ use store::{Claim, Stored};
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
+/// Sets the wake run for each ask the pattern holds, and starts a waker if none runs.
+pub fn set_hold(client: &Client, pattern: &str, command: &str) -> Result<PathBuf> {
+    let mut hold = json!({
+        "server": client.url,
+        "pattern": pattern,
+        "command": command,
+        "cwd": std::env::current_dir()?,
+        "createdAt": config::date(config::now()),
+    });
+    if client.token.is_some() && client.token == config::var("SHOWBY_TOKEN") {
+        hold["token"] = json!(client.token);
+    }
+    let path = store::hold_path(&client.url, pattern);
+    config::save(&path, &hold)?;
+    commands::background()?;
+    Ok(path)
+}
+
+pub fn remove_hold(server: &str, pattern: &str) -> bool {
+    std::fs::remove_file(store::hold_path(server, pattern)).is_ok()
+}
+
+/// The patterns and commands of the hold wakes for a server.
+pub fn holds_for(server: &str) -> Vec<Value> {
+    store::holds()
+        .into_iter()
+        .filter(|h| h["server"] == server)
+        .map(|h| json!({"pattern": h["pattern"], "command": h["command"]}))
+        .collect()
+}
+
 pub fn add(client: &Client, ask: &Value, command: &str) -> Result<PathBuf> {
     let mut wake = json!({
         "server": client.url,

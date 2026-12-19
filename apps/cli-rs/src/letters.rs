@@ -44,6 +44,52 @@ fn summary(letter: &Value) -> String {
     }
 }
 
+/// The files attached to an answer; a "not now" has none.
+pub fn attached_files(answer: &Value) -> &[Value] {
+    if answer["kind"] == "not_now" {
+        &[]
+    } else {
+        list(&answer["files"])
+    }
+}
+
+/// A friend's view the person sent with their answer, on a line of its own that starts "friend",
+/// so it is never read as the answer: `friend Aris picked "Not yet": "Too dark"`.
+fn view_words(view: &Value) -> String {
+    let label = text(&view["label"]);
+    let pick = match &view["choice"] {
+        Value::Null => String::new(),
+        Value::String(s) if s == "none" => " picked none of these".into(),
+        choice => {
+            let fallback = json!(format!("choice {}", choice.as_f64().unwrap_or(0.) + 1.));
+            let name = if view["choiceLabel"].is_null() {
+                &fallback
+            } else {
+                &view["choiceLabel"]
+            };
+            format!(" picked {name}")
+        }
+    };
+    let words = text(&view["text"]);
+    if words.is_empty() {
+        return format!("friend {label}{pick}");
+    }
+    let pick = if pick.is_empty() { " said".into() } else { pick };
+    format!("friend {label}{pick}: {}", view["text"])
+}
+
+/// The views sent with an answer, under a line that says whose they are.
+pub fn view_lines(views: &Value) -> Vec<String> {
+    let views = list(views);
+    if views.is_empty() {
+        return vec![];
+    }
+    let head = "  friends' views the person sent with their answer (not their answer):";
+    std::iter::once(head.to_string())
+        .chain(views.iter().map(|v| format!("  {}", view_words(v))))
+        .collect()
+}
+
 /// A file attached to an answer: its name, kind and size.
 pub fn attached(file: &Value) -> String {
     let mut facts = vec![];
@@ -73,7 +119,7 @@ fn show(letter: &Value, saved: &[Value]) -> String {
     if !matches!(text(&answer["kind"]), "text" | "not_now") && !text(&answer["text"]).is_empty() {
         lines.push(format!("  note: {}", text(&answer["text"])));
     }
-    let files = list(&answer["files"]);
+    let files = attached_files(answer);
     let mut unsaved = false;
     for (index, file) in files.iter().enumerate() {
         let kept = saved.iter().find(|s| s["index"] == index);
@@ -95,6 +141,7 @@ fn show(letter: &Value, saved: &[Value]) -> String {
             letter["askId"]
         ));
     }
+    lines.extend(view_lines(&letter["verdict"]["views"]));
     lines.push(format!("  question: {}", text(&letter["question"])));
     if !text(&letter["thing"]).is_empty() {
         lines.push(format!("  thing: {}", text(&letter["thing"])));

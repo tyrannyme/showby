@@ -42,16 +42,31 @@ pub fn lock() -> Result<Option<File>> {
     Ok(Some(file))
 }
 
+/// The JSON files in a folder, in the order the system lists them, as the reference reads them.
 fn entries(path: &Path) -> Vec<String> {
-    let mut names = fs::read_dir(path)
+    fs::read_dir(path)
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|s| s.ends_with(".json"))
-        .collect::<Vec<_>>();
-    names.sort();
-    names
+        .collect()
+}
+
+pub fn hold_path(server: &str, pattern: &str) -> PathBuf {
+    let digest = |s: &str| digest_bytes(s.as_bytes())[..12].to_string();
+    dir()
+        .join("holds")
+        .join(format!("{}-{}.json", digest(server), digest(pattern)))
+}
+
+/// Every hold's wake, each a setting that makes a wake for each ask its pattern holds.
+pub fn holds() -> Vec<Value> {
+    let root = dir().join("holds");
+    entries(&root)
+        .iter()
+        .filter_map(|name| config::load(&root.join(name)))
+        .collect()
 }
 
 pub fn recover() -> Result {
@@ -60,7 +75,7 @@ pub fn recover() -> Result {
         if let Some((pid, file)) = name.split_once('~')
             && pid.parse::<u32>().is_ok()
         {
-            fs::rename(running.join(&name), dir().join(file))?;
+            let _ = fs::rename(running.join(&name), dir().join(file));
         }
     }
     Ok(())
