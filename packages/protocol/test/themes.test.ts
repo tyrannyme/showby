@@ -40,8 +40,8 @@ describe("the token list", () => {
     Object.entries(plainRoot).filter(([, value]) => !value.startsWith("var(")),
   );
   delete shared["deck-bottom"];
-  const room = { ...shared, ...declared(css, (s) => s.includes('[data-scheme="dark"]')) };
-  const paper = { ...shared, ...declared(css, (s) => s.includes('[data-scheme="light"]')) };
+  const room = { ...shared, ...declared(css, (s) => s.endsWith(':root[data-scheme="dark"]')) };
+  const paper = { ...shared, ...declared(css, (s) => s.endsWith(':root[data-scheme="light"]')) };
 
   test("the token list is the one styles.css and the page use, each with its values, kind and purpose", () => {
     {

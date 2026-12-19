@@ -270,7 +270,7 @@ export function printMap(map: MapView): string[] {
     const inside = all.filter((n) => n.frame === frame.id).sort(reading);
     out.push(
       "",
-      `Frame #${frame.id} "${frame.title}", ${frame.color}, ${count(inside.length, "note")} · ${box(frame)}`,
+      `Frame #${frame.id} "${frame.title}"${frame.color ? `, ${frame.color}` : ""}, ${count(inside.length, "note")} · ${box(frame)}`,
     );
     for (const note of inside) out.push(...noteLines(note, map, all));
   }
@@ -368,7 +368,7 @@ function describe(edit: MapEdit, id: number, map: MapView, refs: Map<string, num
     case "unlink":
       return `removed link #${id}`;
     case "frame":
-      return `made frame #${id} "${frame?.title}", ${frame?.color}, around ${count(map.notes.filter((n) => n.frame === id).length, "note")}`;
+      return `made frame #${id} "${frame?.title}"${frame?.color ? `, ${frame.color}` : ""}, around ${count(map.notes.filter((n) => n.frame === id).length, "note")}`;
     case "remove":
       return `removed #${id}; bring it back with: showby map restore ${map.project}/${map.name} ${id}`;
     case "restore":
