@@ -24,6 +24,7 @@ import {
   RotateCcwClock,
   Settings,
   Smartphone,
+  UserRound,
   X,
   Zap,
 } from "lucide-react";
@@ -43,7 +44,7 @@ import {
 } from "@/lib/data";
 import { clearDrafts } from "@/lib/drafts";
 import { clock, playhead, relative, rough } from "@/lib/format";
-import { actionFor } from "@/lib/keys";
+import { actionFor, KEYS } from "@/lib/keys";
 import { menuRows, stageHeight } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
@@ -54,6 +55,7 @@ import { useGiven } from "@/lib/hold";
 import { hasFullView } from "@/lib/zoom";
 import { ProjectIcon, ProjectMark, useProjectIcons } from "./project-icon";
 import { FocusWords, ProjectList } from "./projects";
+import { openShare } from "./share";
 import { shared, useKeys, type StageState } from "./stage";
 import { FirstRun, PasskeyOffer, useOfferWaiting } from "./this-device";
 import {
@@ -489,7 +491,8 @@ export function Question({
       >
         {oneLine ? ask.question : <Linked text={ask.question} />}
       </h1>
-      {!oneLine && <Opinions ask={ask} passOn={passOn} className="mt-2.5 mb-1" />}
+      {/* Kept while typing: the person answers with the views, and their box, in sight. */}
+      <Opinions ask={ask} passOn={passOn} className="mt-2.5 mb-1" />
       {!oneLine && ask.note && <Note text={ask.note} className="mt-[3px] text-sm leading-[1.4]" />}
       {!oneLine && children}
     </div>
@@ -791,6 +794,11 @@ export async function bringBack(id: number) {
 
 export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
   const asks = useSnoozed();
+  // The sheet opens over the page, so the menu goes first.
+  const share = (ask: Ask) => {
+    setDeck({ menu: false });
+    openShare(ask);
+  };
   const [busy, setBusy] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   return (
@@ -807,6 +815,12 @@ export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
         <li
           key={ask.id}
           className="flex min-h-14 items-center gap-3 border-t border-line pr-2 pl-5"
+          // A shared ask's links, from its row: "@" with the row's button in focus, as in the queue.
+          onKeyDown={(event) => {
+            if (event.key !== KEYS.share || !ask.shares) return;
+            event.preventDefault();
+            share(ask);
+          }}
         >
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px]">{ask.question}</span>
@@ -824,6 +838,18 @@ export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
               </span>
             )}
           </span>
+          {ask.shares && (
+            <button
+              type="button"
+              aria-label={`Links to #${ask.id}`}
+              title={`Links to #${ask.id} (${KEYS.share})`}
+              className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-dim hover:text-foreground"
+              onClick={() => share(ask)}
+            >
+              <UserRound className="size-4" />
+              Links
+            </button>
+          )}
           <button
             type="button"
             disabled={busy !== null}
