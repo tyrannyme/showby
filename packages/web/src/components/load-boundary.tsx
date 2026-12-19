@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useState, type FunctionComponent, type ReactNode } from "react";
 import { describe } from "@/lib/data";
+import { whereItStopped } from "@/lib/where";
 import { Plain } from "./screens";
 import { Button } from "./ui/button";
 
@@ -31,12 +32,16 @@ interface BoundaryProps {
   file?: string;
   /** A new value clears the error, as moving to another address does. */
   reset?: unknown;
+  /** The ask on screen, read when the screen stops, before it is taken down. */
+  front?: () => number | null;
   children: ReactNode;
 }
 
 interface BoundaryState {
   error: unknown;
   reset: unknown;
+  /** Where it stopped, in words to pass on. */
+  where?: string;
 }
 
 /** Retry just this file or route. A missing file from an older build may
@@ -46,6 +51,17 @@ export class LoadBoundary extends Component<BoundaryProps, BoundaryState> {
 
   static getDerivedStateFromError(error: unknown) {
     return { error };
+  }
+
+  // Read before the screen is taken down, while the ask on it is still known.
+  override componentDidCatch() {
+    const where = whereItStopped({
+      path: location.pathname,
+      front: this.props.front?.() ?? null,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+    if (where !== this.state.where) this.setState({ where });
   }
 
   // In render, not componentDidUpdate: a page kept hidden renders without its
@@ -79,6 +95,7 @@ export class LoadBoundary extends Component<BoundaryProps, BoundaryState> {
     return (
       <Plain title="This screen stopped working">
         <p className="text-dim">{describe(this.state.error).message}</p>
+        {this.state.where && <p className="text-xs text-dim">{this.state.where}</p>}
         {actions}
       </Plain>
     );

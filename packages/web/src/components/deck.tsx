@@ -85,6 +85,8 @@ const deckState = shared({
 export const setDeck = (next: Partial<ReturnType<typeof deckState.get>>) =>
   deckState.set({ ...deckState.get(), ...next });
 export const useDeckField = deckState.useField;
+/** The ask on screen in the queue right now, for a screen that stopped working to name. */
+export const onScreenNow = () => deckState.get().onScreen;
 
 function IconButton({
   label,

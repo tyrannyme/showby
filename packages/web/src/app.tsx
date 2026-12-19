@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RotateCw, WifiOff } from "lucide-react";
 import { Activity, memo, useEffect, useState, useSyncExternalStore } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
-import { MenuSheet, Panel, PlainTop } from "@/components/deck";
+import { MenuSheet, onScreenNow, Panel, PlainTop } from "@/components/deck";
 import { lazyView, LoadBoundary } from "@/components/load-boundary";
 import { Rail } from "@/components/rail";
 import { ShareSheet } from "@/components/share";
@@ -284,14 +284,14 @@ function Signed({ me }: { me: Me }) {
         ([kept, at]) =>
           allowed[kept as Kept] && (
             <Activity key={kept} mode={kept === current ? "visible" : "hidden"}>
-              <LoadBoundary reset={path}>
+              <LoadBoundary reset={path} front={onScreenNow}>
                 <KeptPage slot={kept as Kept} at={at} />
               </LoadBoundary>
             </Activity>
           ),
       )}
       {current === null && (
-        <LoadBoundary reset={path}>
+        <LoadBoundary reset={path} front={onScreenNow}>
           <Switch>
             {watch && (
               <Route path="/record/:id">
