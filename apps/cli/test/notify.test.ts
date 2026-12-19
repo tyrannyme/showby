@@ -192,6 +192,20 @@ describe("showby notify log", () => {
     ]);
   });
 
+  test("a kind from a newer server reads as the server named it", async () => {
+    const entry = { id: 1, at: "2026-11-29T04:07:00.000Z", outcome: "no_devices", asks: 1 };
+    const entries = [
+      { ...entry, kind: "digest" },
+      { ...entry, kind: "constructor" },
+    ] as unknown as PushLogEntry[];
+    const h = harness(fakeClient({ pushLog: () => ({ entries }) }));
+    expect(await h.run(["notify", "log"])).toBe(0);
+    expect(h.out().trim().split("\n")).toEqual([
+      "2026-11-29 04:07:00Z  not sent digest: no device is told about these; turn notifications on from the page",
+      "2026-11-29 04:07:00Z  not sent constructor: no device is told about these; turn notifications on from the page",
+    ]);
+  });
+
   test("changing notifications or reading the log without admin is refused in plain words", async () => {
     const forbidden = () => {
       throw new ShowbyError("forbidden", "needs admin");

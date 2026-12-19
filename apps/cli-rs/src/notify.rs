@@ -165,14 +165,14 @@ fn log_line(entry: &Value) -> String {
     if let Some((whole, _)) = at.split_once('.') {
         at = format!("{whole}Z");
     }
+    // A kind from a newer server reads as the server named it.
     let kind = match text(&entry["kind"]) {
-        "queue" => "asks waiting",
-        "held" => "held asks",
-        "quick" => "quick asks",
-        "opinion" => "friends' views",
-        "test" => "test",
-        // The CLI looks the kind up in a table, so one it does not know reads "undefined".
-        _ => "undefined",
+        "queue" => "asks waiting".into(),
+        "held" => "held asks".into(),
+        "quick" => "quick asks".into(),
+        "opinion" => "friends' views".into(),
+        "test" => "test".into(),
+        _ => crate::js(&entry["kind"]),
     };
     let device = &entry["device"];
     let to = if device.is_null() {

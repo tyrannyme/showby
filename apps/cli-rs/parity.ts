@@ -2066,6 +2066,8 @@ async function notifications() {
     { ...entry, kind: "opinion", outcome: "sent", status: 201 },
     { ...entry, kind: "opinion", outcome: "failed", attempt: 1, error: "Gone" },
     { ...entry, kind: "other", outcome: "sent" },
+    { ...entry, kind: "constructor", outcome: "nothing" },
+    { ...entry, kind: undefined, outcome: "gap" },
   ];
   await check(["notify"]);
   for (const flags of [[], ["--json"]]) {

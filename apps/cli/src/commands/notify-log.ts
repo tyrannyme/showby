@@ -11,7 +11,8 @@ const KIND: Record<PushLogEntry["kind"], string> = {
 /** One plain line for a log entry, such as "04:16:04  sent  asks waiting to Phone (#1), try 1: fcm.googleapis.com said 201 in 312 ms". */
 export function logLine(entry: PushLogEntry): string {
   const at = entry.at.replace("T", " ").replace(/\.\d+Z$/, "Z");
-  const kind = KIND[entry.kind];
+  // A kind from a newer server reads as the server named it.
+  const kind = Object.hasOwn(KIND, entry.kind) ? KIND[entry.kind] : String(entry.kind);
   const to = entry.device ? ` to ${entry.device.label || "a device"} (#${entry.device.id})` : "";
   const tried = entry.attempt !== undefined && entry.attempt > 1 ? `, try ${entry.attempt}` : "";
   const next = entry.next ? `${entry.next.slice(11, 19)}Z` : "";
