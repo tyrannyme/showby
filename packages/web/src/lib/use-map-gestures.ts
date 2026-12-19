@@ -1,5 +1,13 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from "react";
-import { wheelPixels, wheelZoom, zoomAt, type Box, type Place } from "./map-view";
+import {
+  wheelPixels,
+  wheelRun,
+  wheelZoom,
+  zoomAt,
+  type Box,
+  type Place,
+  type WheelRun,
+} from "./map-view";
 
 type Point = { x: number; y: number };
 export type Mover = { id: number; x: number; y: number };
@@ -35,8 +43,9 @@ type Gesture =
   | { kind: "pinch"; d: number; cx: number; cy: number; from: Place };
 
 /**
- * Pointers on the map's room: a drag on the empty map pans it, two fingers pinch it, and the wheel
- * pans it or, with Ctrl or a touchpad's pinch, zooms where the pointer is. The map moves by
+ * Pointers on the map's room: a drag on the empty map pans it, two fingers pinch it, a mouse's
+ * wheel or a touchpad's pinch zooms where the pointer is, and a touchpad's scroll or Shift and the
+ * wheel pans it (`wheelRun`). The map moves by
  * `place.show` while a gesture runs and `place.settle` ends it. A press on an item asks
  * `grab`, which says what moves with it and from where; the drag shows in `setMoving` and ends in
  * `drop`. With Shift, a drag on the empty map draws a box (`boxed`, in map units, `done` at the
@@ -77,6 +86,7 @@ export function useMapGestures({
   // The press that may become a long press, and its timer. The timer calls the latest `held`.
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; type: string } & Point>(null);
   const fired = useRef(false);
+  const run = useRef<WheelRun | null>(null);
   const latest = useRef(held);
   latest.current = held;
   const view = () => place.now() ?? { x: 0, y: 0, scale: 1 };
@@ -93,7 +103,8 @@ export function useMapGestures({
       event.preventDefault();
       const rect = element.getBoundingClientRect();
       const at = view();
-      if (event.ctrlKey || event.metaKey) {
+      run.current = wheelRun(event, run.current, event.timeStamp);
+      if (run.current.zoom) {
         const scale = at.scale * wheelZoom(event);
         const zoomed = zoomAt(at, scale, {
           x: event.clientX - rect.left,
@@ -102,6 +113,8 @@ export function useMapGestures({
         place.show(zoomed, true);
       } else {
         const by = wheelPixels(event);
+        // Shift turns the wheel sideways where the browser has not already.
+        if (event.shiftKey && !by.x) [by.x, by.y] = [by.y, 0];
         place.show({ ...at, x: at.x - by.x, y: at.y - by.y }, true);
       }
     };

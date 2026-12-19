@@ -686,6 +686,9 @@ export function mapSheet(): SheetGroup[] {
         one(["⇧", "drag"], "select several", []),
         one(["right click"], "what can be done to it; on the empty map, a note there", []),
         one(["←↑↓→"], "pan, with none selected", [[k("ArrowUp"), "nudge"]]),
+        one(["drag"], "pan the map; on a touchpad, two fingers", []),
+        one(["wheel"], "zoom where the pointer is; on a touchpad, pinch", []),
+        one(["⇧", "wheel"], "pan sideways", []),
         one([MAP_KEYS.zoomOut, MAP_KEYS.zoomIn], "zoom out, in", [
           [k("["), "zoom"],
           [k("]"), "zoom"],

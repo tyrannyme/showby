@@ -145,6 +145,31 @@ export function wheelPixels(event: Wheel) {
 export const wheelZoom = (event: Wheel) =>
   Math.exp(-Math.max(-12, Math.min(12, wheelPixels(event).y)) * 0.01);
 
+/** A run of wheel events: what it was judged to be, and when its last event came. */
+export type WheelRun = { zoom: boolean; at: number };
+
+/** A pause this long in the wheel ends a run, so the next event is judged afresh. */
+export const WHEEL_RUN_MS = 200;
+
+/**
+ * Whether a wheel event zooms or pans. Ctrl (a touchpad's pinch sends it too) always zooms and
+ * Shift always pans. Otherwise a run of events keeps the judgement of its first: a touchpad's
+ * two-finger scroll, which starts small or with sideways movement, pans; anything else, such as a
+ * mouse's notch (in lines, or 50 px or more straight up or down), zooms.
+ */
+export function wheelRun(
+  event: Wheel & { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
+  run: WheelRun | null,
+  now: number,
+): WheelRun {
+  if (event.ctrlKey || event.metaKey) return { zoom: true, at: now };
+  if (event.shiftKey) return { zoom: false, at: now };
+  if (run && now - run.at < WHEEL_RUN_MS) return { zoom: run.zoom, at: now };
+  const { deltaX, deltaY, deltaMode } = event;
+  const touchpad = deltaMode === 0 && (deltaX !== 0 || Math.abs(deltaY) < 50);
+  return { zoom: !touchpad, at: now };
+}
+
 /**
  * The place `t` of the way (0 to 1) from `from` to `to`: the scale changes evenly to the eye and
  * the point at `mid` (screen pixels) moves straight, so a zoom about the middle keeps it still.

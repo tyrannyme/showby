@@ -12,6 +12,8 @@ import {
   spread,
   stepScale,
   wheelPixels,
+  wheelRun,
+  WHEEL_RUN_MS,
   wheelZoom,
   zoomAt,
 } from "./map-view.ts";
@@ -97,6 +99,39 @@ describe("the map page", () => {
     expect(notch(100)).toBeCloseTo(1 / notch(-100));
     expect(notch(-4)).toBeCloseTo(Math.exp(0.04));
     expect(wheelPixels({ deltaX: 1, deltaY: 3, deltaMode: 1 })).toEqual({ x: 16, y: 48 });
+  });
+
+  test("a mouse's wheel zooms; a touchpad's scroll pans and its pinch zooms", () => {
+    const wheel = (deltaY: number, more = {}) => ({
+      deltaX: 0,
+      deltaY,
+      deltaMode: 0,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      ...more,
+    });
+    const zooms = (deltaY: number, more = {}) => wheelRun(wheel(deltaY, more), null, 0).zoom;
+    expect(zooms(100)).toBe(true);
+    expect(zooms(-120)).toBe(true);
+    expect(zooms(53)).toBe(true);
+    expect(zooms(-53.33)).toBe(true);
+    expect(zooms(3, { deltaMode: 1 })).toBe(true);
+    expect(zooms(2.5, { deltaX: 1.25 })).toBe(false);
+    expect(zooms(60, { deltaX: 4 })).toBe(false);
+    expect(zooms(-1.5, { ctrlKey: true })).toBe(true);
+    expect(zooms(100, { shiftKey: true })).toBe(false);
+    // A run keeps its first judgement: a touchpad's scroll that speeds up still pans, until a pause.
+    let run = wheelRun(wheel(4), null, 0);
+    for (const [deltaY, now] of [
+      [12, 16],
+      [40.5, 32],
+      [90, 48],
+      [120, 64],
+    ] as const)
+      run = wheelRun(wheel(deltaY), run, now);
+    expect(run.zoom).toBe(false);
+    expect(wheelRun(wheel(100), run, 64 + WHEEL_RUN_MS).zoom).toBe(true);
   });
 
   test("a glide keeps the middle still while it zooms, and ends where it goes", () => {

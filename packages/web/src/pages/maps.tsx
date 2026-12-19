@@ -1421,7 +1421,7 @@ function Loaded({
               type="button"
               ref={reading}
               onClick={() => act({ type: "fit" })}
-              title={`Zoom out ${MAP_KEYS.zoomOut}, in ${MAP_KEYS.zoomIn}; fit the map ${MAP_KEYS.fit}`}
+              title={`Zoom with the wheel, or out ${MAP_KEYS.zoomOut} and in ${MAP_KEYS.zoomIn}; fit the map ${MAP_KEYS.fit}`}
               className="flex h-[30px] items-center rounded-sm px-2 font-mono text-xs hover:bg-raised hover:text-foreground"
             >
               {`${Math.round(view.scale * 100)}%`}
