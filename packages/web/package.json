@@ -10,6 +10,7 @@
     "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/sw",
     "icons": "bun scripts/icons.ts",
     "sample": "bun scripts/sample.ts",
+    "sweep": "bun scripts/fold-sweep.ts",
     "test": "bun test src",
     "shadcn": "shadcn"
   },

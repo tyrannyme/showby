@@ -10,5 +10,5 @@
     "paths": { "@/*": ["./src/*"] }
   },
   "include": ["src", "scripts", "vite.config.ts"],
-  "exclude": ["src/sw/sw.ts", "scripts/sample.ts"]
+  "exclude": ["src/sw/sw.ts", "scripts/sample.ts", "scripts/fold-sweep.ts"]
 }

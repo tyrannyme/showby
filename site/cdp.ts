@@ -21,8 +21,8 @@ export type Page = Awaited<ReturnType<Awaited<ReturnType<typeof launch>>["open"]
 const PHONE_AGENT =
   "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
-/** Starts headless Chrome with a fresh profile. */
-export async function launch() {
+/** Starts headless Chrome with a fresh profile; with `scrollbars`, they take room as on a desk. */
+export async function launch({ scrollbars = false } = {}) {
   const path = ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"]
     .map((name) => Bun.which(name))
     .find(Boolean);
@@ -36,7 +36,7 @@ export async function launch() {
       `--user-data-dir=${profile}`,
       "--no-first-run",
       "--no-default-browser-check",
-      "--hide-scrollbars",
+      ...(scrollbars ? [] : ["--hide-scrollbars"]),
       "--mute-audio",
       "--autoplay-policy=no-user-gesture-required",
       "--font-render-hinting=none",
