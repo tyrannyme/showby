@@ -1,5 +1,7 @@
+import { MapName, type MapSummary } from "@showby/protocol";
 import { useEffect, useRef, useState } from "react";
 import { Key } from "@/components/key";
+import { byWord } from "@/lib/map-view";
 
 export type Editor =
   | { kind: "words"; id?: number; text: string; x: number; y: number; w: number; below?: number }
@@ -75,10 +77,16 @@ export function Picker({
   title,
   options,
   onClose,
+  keys,
+  foot,
 }: {
   title: string;
-  options: { label: string; meta?: string; act: () => void }[];
+  /** An option with a `heading` starts a group of its own under it. */
+  options: { label: string; meta?: string; heading?: string; act: () => void }[];
   onClose: () => void;
+  /** Letters that act in the picker besides the numbers. */
+  keys?: Record<string, () => void>;
+  foot?: React.ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current?.focus(), []);
@@ -98,6 +106,11 @@ export function Picker({
           event.preventDefault();
           onClose();
         }
+        if (event.target instanceof HTMLInputElement) return;
+        if (keys?.[event.key]) {
+          event.preventDefault();
+          keys[event.key]!();
+        }
         const index = Number(event.key) - 1;
         if (index >= 0 && index < Math.min(options.length, 9)) {
           event.preventDefault();
@@ -107,19 +120,110 @@ export function Picker({
       className="absolute top-3 left-1/2 z-20 w-[min(360px,calc(100%-24px))] -translate-x-1/2 rounded-md border border-line bg-raised p-1.5 text-[14px] shadow-[0_8px_24px_rgba(0,0,0,0.45)] outline-none"
     >
       <p className="px-2.5 pt-1 pb-2 text-xs text-dim">{title}</p>
-      {options.length === 0 && <p className="px-2.5 pb-2 text-dim">Nothing to choose.</p>}
-      {options.map((o, i) => (
+      {options.length === 0 && !foot && <p className="px-2.5 pb-2 text-dim">Nothing to choose.</p>}
+      {options.map((o, i) => [
+        o.heading && (
+          <p
+            key={o.heading}
+            className="mt-1 border-t border-line px-2.5 pt-2.5 pb-1 text-xs text-dim"
+          >
+            {o.heading}
+          </p>
+        ),
         <button
-          key={o.label}
+          key={`${o.heading ?? ""}${o.label}`}
           type="button"
           onClick={o.act}
           className="flex min-h-10 w-full items-center gap-2.5 rounded-sm px-2.5 text-left hover:bg-line pointer-coarse:min-h-[52px]"
         >
           {i < 9 && <Key>{i + 1}</Key>}
           <span className="min-w-0 flex-1 truncate">{o.label}</span>
-          {o.meta && <span className="font-mono text-xs text-dim">{o.meta}</span>}
-        </button>
-      ))}
+          {o.meta && <span className="shrink-0 font-mono text-xs text-dim">{o.meta}</span>}
+        </button>,
+      ])}
+      {foot && <div className={options.length ? "mt-1 border-t border-line pt-1" : ""}>{foot}</div>}
     </div>
+  );
+}
+
+/**
+ * A name for a new map in `project`, checked as it is typed. A new name opens the empty map,
+ * which the first note makes; a map's name opens it, and a deleted map's offers it back.
+ */
+export function NewMap({
+  project,
+  maps,
+  deleted,
+  onOpen,
+  onBringBack,
+}: {
+  project: string;
+  maps: MapSummary[];
+  deleted: MapSummary[];
+  onOpen: (name: string) => void;
+  onBringBack: (map: MapSummary) => void;
+}) {
+  const [text, setText] = useState("");
+  const name = text.trim();
+  const named = `${project}/${name}`;
+  const valid = MapName.safeParse(name);
+  const same = (m: MapSummary) => m.project === project && m.name === name;
+  const open = maps.find(same);
+  const gone = deleted.find(same);
+  const [say, verb, go] = !name
+    ? ["The first note you add makes the map.", null, null]
+    : !valid.success
+      ? [
+          name.length > 60
+            ? "A map name is at most 60 characters."
+            : (valid.error.issues[0]?.message ?? "That name cannot be a map's."),
+          null,
+          null,
+        ]
+      : open
+        ? [`${named} is already a map.`, "Open it", () => onOpen(name)]
+        : gone
+          ? [
+              `${named} was deleted by ${byWord(gone.deleted!.by)}.`,
+              "Bring it back",
+              () => onBringBack(gone),
+            ]
+          : ["The first note you add makes the map.", "Make it", () => onOpen(name)];
+  return (
+    <form
+      className="px-1 py-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        go?.();
+      }}
+    >
+      <div className="flex min-h-10 items-center gap-1 rounded-sm border border-line bg-surface pr-1 pl-2.5 focus-within:border-key pointer-coarse:min-h-[52px]">
+        <span className="shrink-0 font-mono text-dim">{project}/</span>
+        <input
+          autoFocus
+          aria-label={`The new map's name in ${project}`}
+          placeholder="name"
+          enterKeyHint="go"
+          autoCapitalize="off"
+          autoComplete="off"
+          spellCheck={false}
+          value={text}
+          onChange={(event) => setText(event.currentTarget.value)}
+          className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim"
+        />
+        {verb && (
+          <button
+            type="submit"
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs hover:bg-line"
+          >
+            <Key>↵</Key>
+            {verb}
+          </button>
+        )}
+      </div>
+      <p className="px-1.5 pt-1.5 pb-0.5 text-xs text-dim" aria-live="polite">
+        {say}
+      </p>
+    </form>
   );
 }

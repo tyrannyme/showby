@@ -243,6 +243,8 @@ const MIGRATIONS: Step[][] = [
   [`ALTER TABLE verdicts ADD COLUMN views TEXT`],
   // Maps: a shared canvas of notes, links and frames, every change a row.
   MAP_TABLES,
+  // A deleted map keeps everything; these say who deleted it and when, until it is brought back.
+  [`ALTER TABLE maps ADD COLUMN deleted_at TEXT`, `ALTER TABLE maps ADD COLUMN deleted_by TEXT`],
 ];
 
 /** The schema version this code expects. */

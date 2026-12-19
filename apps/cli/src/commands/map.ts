@@ -21,7 +21,7 @@ export const MAP_HELP = `A map is a shared canvas in the person's Showby: notes 
 links between notes, and frames that group notes under a title. It is never an ask: nothing is
 answered, no one is woken. Edit one when the person tells you to; they see what you changed.`;
 
-export const MAP_USAGE = `showby map list [--json]
+export const MAP_USAGE = `showby map list [--deleted] [--json]
 showby map show <map> [--json]
 showby map add <map> "<words>" [--frame F] [--near ID | --below ID] [--link ID]...
 showby map add <map> --file <picture or clip> [--frame F] [--near ID | --below ID] [--link ID]...
@@ -32,7 +32,8 @@ showby map unlink <map> <id> <id> | unlink <map> <link id>
 showby map frame <map> "<title>" [<id>...] [--at X,Y]
 showby map remove <map> <id>...
 showby map restore <map> <id>...
-showby map apply <map> <file.json | ->`;
+showby map apply <map> <file.json | ->
+showby map delete <map> | undelete <map>`;
 
 export const MAP_DETAILS = `<map> is a name, such as boss-fight, in the project (see showby --help), or <project>/<map>.
 The first edit that names a map makes it. Every command takes --project P, --lane L and --json.
@@ -59,6 +60,8 @@ move     next to another note (--near or --below, joining its frame), into a fra
 frame    makes a frame around the notes given; with none, an empty one right of everything,
          at the top, or at --at. Each note added to it after makes it grow.
 remove   nothing is deleted: restore brings it back. Removing a note hides its links.
+delete   puts the whole map out of the way, losing nothing: it leaves the list, and showing or
+         editing it is refused until undelete brings it back. list --deleted lists them.
 apply    several edits in one go: all are made or none. The file holds a JSON array such as
          [{"op":"frame","ref":"m","title":"Music"},
           {"op":"add","ref":"a","text":"Drums per phase","frame":"m"},
@@ -80,6 +83,7 @@ const FLAGS = {
   link: { type: "string", multiple: true },
   at: { type: "string" },
   out: { type: "boolean" },
+  deleted: { type: "boolean" },
 } as const;
 
 type Values = ReturnType<typeof parse<typeof FLAGS>>["values"];
@@ -346,8 +350,21 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
   if (sub === "list") {
     const project = values.project ? resolveWhere(ctx, values).project : undefined;
     const { client } = await connect(ctx);
-    const { maps } = await client.listMaps(project ? { project } : undefined);
+    const { maps } = await client.listMaps({
+      ...(project ? { project } : {}),
+      ...(values.deleted ? { deleted: true } : {}),
+    });
     if (values.json) return json(ctx.stdout, { maps });
+    if (values.deleted) {
+      if (maps.length === 0) line(ctx.stdout, `No deleted maps${project ? ` in ${project}` : ""}.`);
+      for (const m of maps) {
+        line(
+          ctx.stdout,
+          `${m.project}/${m.name}: ${count(m.notes, "note")}; deleted by ${by(m.deleted!.by)} at ${m.deleted!.at}; bring it back with: showby map undelete ${m.project}/${m.name}`,
+        );
+      }
+      return EXIT.done;
+    }
     if (maps.length === 0) {
       line(
         ctx.stdout,
@@ -373,6 +390,8 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
     "remove",
     "restore",
     "apply",
+    "delete",
+    "undelete",
   ];
   if (!sub || !commands.includes(sub)) {
     throw new Exit(
@@ -385,6 +404,21 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
   const place = { project: where.project, map: where.map };
   const { client, server } = await connect(ctx);
   const key = `${server.url} ${where.project}/${where.map} ${where.lane}`;
+
+  if (sub === "delete" || sub === "undelete") {
+    const deleting = sub === "delete";
+    const input = { ...place, lane: where.lane };
+    const map = await (deleting ? client.deleteMap(input) : client.undeleteMap(input));
+    if (values.json) return json(ctx.stdout, map);
+    const named = `${where.project}/${where.map}`;
+    line(
+      ctx.stdout,
+      deleting
+        ? `Deleted ${named}, losing nothing; bring it back with: showby map undelete ${named}`
+        : `Brought back ${named} with its ${count(map.notes, "note")}; delete it again with: showby map delete ${named}`,
+    );
+    return EXIT.done;
+  }
 
   if (sub === "show") {
     const map = await client.getMap(place).catch((error: unknown) => {

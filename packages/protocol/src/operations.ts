@@ -46,7 +46,14 @@ import {
 } from "./devices.ts";
 import { EmptyPage, EmptyWordsInput, SetBackdropInput } from "./backdrop-schema.ts";
 import { GUEST, OpinionInput, ShareLabel, ShareMade, Shared } from "./shares.ts";
-import { EditMapInput, EditMapResult, MapPlace, MapSummary, MapView } from "./maps.ts";
+import {
+  DeleteMapInput,
+  EditMapInput,
+  EditMapResult,
+  MapPlace,
+  MapSummary,
+  MapView,
+} from "./maps.ts";
 
 const Id = z.object({ id: z.number().int() });
 const None = z.object({}).optional();
@@ -218,11 +225,15 @@ export const OPERATIONS = {
   // Maps: a shared canvas, never an ask (maps.ts). An agent's edit names its lane.
   listMaps: op(
     MAP_READERS,
-    z.object({ project: ProjectName.optional() }).optional(),
+    /** With `deleted`, only the deleted maps, which are otherwise left out. */
+    z.object({ project: ProjectName.optional(), deleted: z.boolean().optional() }).optional(),
     z.object({ maps: z.array(MapSummary) }),
   ),
   getMap: op(MAP_READERS, MapPlace, MapView),
   editMap: op(["ask", "answer"], EditMapInput, EditMapResult),
+  /** A deleted map keeps everything and is out of the way until `undeleteMap` brings it back. */
+  deleteMap: op(["ask", "answer"], DeleteMapInput, MapSummary),
+  undeleteMap: op(["ask", "answer"], DeleteMapInput, MapSummary),
   /** The person has looked at the map's changes up to `through`, or all of them. */
   seeMap: op(
     "answer",

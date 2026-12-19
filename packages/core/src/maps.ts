@@ -1,6 +1,6 @@
 // Maps: notes, links and frames on a free canvas, edited by the person and by agents. Nothing is
-// deleted: removing changes an item's state, and every change is a row in map_changes, the map's
-// history, whose number (`rev`) only grows.
+// deleted: removing changes an item's state, deleting a map only puts it out of the way, and every
+// change is a row in map_changes, the map's history, whose number (`rev`) only grows.
 import {
   type Actor,
   type BlobRecord,
@@ -123,6 +123,8 @@ interface MapRow {
   seen_at: string | null;
   changed_at: string;
   changed_by: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
 }
 interface ChangeRow {
   rev: number;
@@ -266,6 +268,19 @@ export function createMaps(deps: {
     return new ShowbyError("not_found", `There is no map ${project}/${name}.`, {
       hint: `A map exists from its first edit. List the project's maps with: showby map list --project ${project}`,
     });
+  }
+
+  /** A deleted map is refused by name, so its name stays its own until it is brought back. */
+  function deleted(map: MapRow) {
+    const who = map.deleted_by === PERSON_BY ? "the person" : map.deleted_by;
+    const at = `${map.deleted_at!.slice(0, 16).replace("T", " ")} UTC`;
+    return new ShowbyError(
+      "conflict",
+      `The map ${map.project}/${map.name} was deleted by ${who} at ${at}. Nothing on it was lost.`,
+      {
+        hint: `Bring it back with: showby map undelete ${map.project}/${map.name} (on the Maps page: o, under Deleted).`,
+      },
+    );
   }
 
   function mapRow(project: string, name: string): MapRow | undefined {
@@ -426,12 +441,14 @@ export function createMaps(deps: {
       unseen: unseen(map),
       changedAt: map.changed_at,
       changedBy: map.changed_by,
+      ...(map.deleted_at ? { deleted: { by: map.deleted_by!, at: map.deleted_at } } : {}),
     };
   }
 
   function readable(actor: Actor, project: string, name: string): MapRow {
     const map = mapRow(project, name);
     if (!map || !mayRead(actor, project)) throw noSuchMap(project, name);
+    if (map.deleted_at) throw deleted(map);
     return map;
   }
 
@@ -472,6 +489,7 @@ export function createMaps(deps: {
     if (!mayEdit(actor, project)) throw noSuchMap(project, input.map);
     const by = editor(actor, project, input.lane);
     let map = mapRow(project, input.map);
+    if (map?.deleted_at) throw deleted(map);
     if (!map) {
       const count = sql.all<{ n: number }>(
         "SELECT COUNT(*) AS n FROM maps WHERE project = ?",
@@ -480,7 +498,7 @@ export function createMaps(deps: {
       if (count >= MAPS.perProject) {
         throw new ShowbyError(
           "invalid",
-          `${project} already has ${MAPS.perProject} maps, the most a project may have.`,
+          `${project} already has ${MAPS.perProject} maps, deleted ones included, the most a project may have.`,
           {
             hint: `Add to one of them instead; list them with: showby map list --project ${project}`,
           },
@@ -989,20 +1007,46 @@ export function createMaps(deps: {
     return { map: view(m, items), ids };
   }
 
+  type Place = { project: string; map: string; lane?: string };
+  /** Deleting changes nothing on the map, so bringing it back gives it back whole. */
+  function setDeleted(actor: Actor, input: Place, now: string, deleting: boolean): MapSummary {
+    const { project } = input;
+    const map = mapRow(project, input.map);
+    if (!map || !mayEdit(actor, project)) throw noSuchMap(project, input.map);
+    const by = editor(actor, project, input.lane);
+    if (!!map.deleted_at !== deleting) {
+      Object.assign(map, { deleted_at: deleting ? now : null, deleted_by: deleting ? by : null });
+      sql.run(
+        "UPDATE maps SET deleted_at = ?, deleted_by = ? WHERE id = ?",
+        map.deleted_at,
+        map.deleted_by,
+        map.id,
+      );
+      emit("map.changed", now, {
+        project,
+        lane: input.lane,
+        data: { map: map.name, rev: map.rev, by, deleted: deleting },
+      });
+    }
+    return summary(map);
+  }
+
   const handlers = {
-    listMaps(actor: Actor, input: { project?: string } | undefined) {
-      const rows = input?.project
-        ? sql.all<MapRow>(
-            "SELECT * FROM maps WHERE project = ? ORDER BY changed_at DESC",
-            input.project,
-          )
-        : sql.all<MapRow>("SELECT * FROM maps ORDER BY changed_at DESC");
+    listMaps(actor: Actor, input: { project?: string; deleted?: boolean } | undefined) {
+      const rows = sql.all<MapRow>(
+        `SELECT * FROM maps WHERE deleted_at IS ${input?.deleted ? "NOT " : ""}NULL AND (? IS NULL OR project = ?)
+         ORDER BY ${input?.deleted ? "deleted_at" : "changed_at"} DESC`,
+        input?.project ?? null,
+        input?.project ?? null,
+      );
       return { maps: rows.filter((row) => mayRead(actor, row.project)).map(summary) };
     },
     getMap(actor: Actor, input: { project: string; map: string }) {
       return view(readable(actor, input.project, input.map));
     },
     editMap,
+    deleteMap: (actor: Actor, input: Place, now: string) => setDeleted(actor, input, now, true),
+    undeleteMap: (actor: Actor, input: Place, now: string) => setDeleted(actor, input, now, false),
     seeMap(actor: Actor, input: { project: string; map: string; through?: number }, now: string) {
       const map = readable(actor, input.project, input.map);
       const seen = Math.max(map.seen, Math.min(input.through ?? map.rev, map.rev));
@@ -1019,7 +1063,7 @@ export function createMaps(deps: {
     /** A map note's picture or clip, or its poster, for a caller who may read the map. */
     mapFile(actor: Actor, mapId: number, itemId: number, poster: boolean) {
       const map = sql.all<MapRow>("SELECT * FROM maps WHERE id = ?", mapId)[0];
-      if (!map || !mayRead(actor, map.project)) return null;
+      if (!map || map.deleted_at || !mayRead(actor, map.project)) return null;
       const row = sql.all<ItemRow>(
         "SELECT * FROM map_items WHERE map_id = ? AND id = ? AND kind = 'note'",
         mapId,

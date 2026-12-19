@@ -25,6 +25,8 @@ export const keys = {
   /** Every map: the list, and each map under it. */
   maps: ["maps"] as const,
   map: (project: string, name: string) => ["maps", project, name] as const,
+  /** The deleted maps, under `maps` so a map event refreshes them too. */
+  deletedMaps: ["maps", { deleted: true }] as const,
   /** The notification log, read only while it is open. */
   pushLog: ["push", "log"] as const,
 };

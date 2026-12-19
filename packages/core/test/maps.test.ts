@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { type Actor, type MapEdit, type MapView, type TokenInput } from "@showby/protocol";
-import { PERSON } from "../src/index.ts";
+import { createCore, migrate, PERSON, SCHEMA_VERSION } from "../src/index.ts";
 import { placeNote } from "../src/maps.ts";
-import { refusal, rig, type Rig } from "./helpers.ts";
+import { memorySql, refusal, rig, type Rig } from "./helpers.ts";
 
 let AGENT: Actor;
 let WATCHER: Actor;
@@ -332,6 +332,80 @@ describe("maps", () => {
     });
     expect(r.core.mapFileBlob(AGENT, map.id, 1, true)).toMatchObject({ blob: poster.blob });
     expect(r.core.mapFileBlob(OTHER, map.id, 1, false)).toBeNull();
+  });
+
+  test("a deleted map is out of the way, keeps everything, and comes back whole", () => {
+    const { r, edit } = setup();
+    const where = { project: "game", map: "boss" };
+    const clip = r.file("beam.mp4", { blobMime: "video/mp4", blobDuration: 6 });
+    const { map } = edit([
+      { op: "add", text: "pit", ref: "p" },
+      { op: "add", file: { name: "beam.mp4", blob: clip.blob }, link: ["p"] },
+    ]);
+    r.core.editMap(PERSON, { project: "game", map: "music", edits: [{ op: "add", text: "x" }] });
+    const before = r.core.getMap(PERSON, where);
+    const names = (deleted?: boolean) =>
+      r.core.listMaps(PERSON, { deleted }).maps.map((m) => m.name);
+
+    // An agent deletes it as its lane; it leaves the list and the unseen count, and so its files.
+    expect(r.core.deleteMap(AGENT, { ...where, lane: "art" }).deleted).toEqual({
+      by: "game/art",
+      at: r.now(),
+    });
+    expect(names()).toEqual(["music"]);
+    expect(r.core.listMaps(PERSON, { deleted: true }).maps).toMatchObject([
+      { name: "boss", unseen: 2, deleted: { by: "game/art" } },
+    ]);
+    expect(r.core.mapFileBlob(PERSON, map.id, 2, false)).toBeNull();
+
+    // By name it is refused, saying who deleted it and how to bring it back; an edit makes no new map.
+    for (const fn of [
+      () => r.core.getMap(WATCHER, where),
+      () => r.core.seeMap(PERSON, where),
+      () => edit([{ op: "add", text: "new" }]),
+    ]) {
+      const no = refusal(fn);
+      expect(no.code).toBe("conflict");
+      expect(no.message).toContain("deleted by game/art");
+      expect(no.hint).toContain("showby map undelete game/boss");
+    }
+    expect(r.sql.all("SELECT id FROM maps WHERE name = 'boss'")).toHaveLength(1);
+    expect(r.sql.all("SELECT * FROM events WHERE type = 'map.changed'")).toHaveLength(3);
+
+    // Only those who may edit it may delete it or bring it back; the person may.
+    expect(refusal(() => r.core.undeleteMap(WATCHER, where)).code).toBe("forbidden");
+    expect(refusal(() => r.core.undeleteMap(OTHER, { ...where, lane: "x" })).code).toBe(
+      "not_found",
+    );
+    expect(r.core.undeleteMap(PERSON, where).deleted).toBeUndefined();
+    expect(r.core.getMap(PERSON, where)).toEqual(before);
+    expect(names().sort()).toEqual(["boss", "music"]);
+    expect(names(true)).toEqual([]);
+    expect(r.core.listMaps(PERSON, undefined).maps.find((m) => m.name === "boss")!.unseen).toBe(2);
+    expect(r.core.mapFileBlob(PERSON, map.id, 2, false)).toMatchObject({ blob: clip.blob });
+    // Twice is once: nothing more is recorded.
+    r.core.undeleteMap(PERSON, where);
+    expect(r.sql.all("SELECT * FROM events WHERE type = 'map.changed'")).toHaveLength(4);
+    expect(refusal(() => r.core.deleteMap(PERSON, { project: "game", map: "none" })).code).toBe(
+      "not_found",
+    );
+  });
+
+  test("a database from before deleting keeps its maps, and they can be deleted", () => {
+    const sql = memorySql();
+    migrate(sql, SCHEMA_VERSION - 1);
+    const old = createCore({ sql, now: () => new Date("2026-12-01T00:00:00.000Z") });
+    old.editMap(PERSON, { project: "game", map: "boss", edits: [{ op: "add", text: "pit" }] });
+    const core = createCore({ sql, now: () => new Date("2026-12-02T00:00:00.000Z") });
+    core.migrate();
+    expect(core.listMaps(PERSON, undefined).maps).toMatchObject([{ name: "boss", notes: 1 }]);
+    core.deleteMap(PERSON, { project: "game", map: "boss" });
+    expect(core.listMaps(PERSON, { deleted: true }).maps[0]!.deleted).toEqual({
+      by: "person",
+      at: "2026-12-02T00:00:00.000Z",
+    });
+    core.undeleteMap(PERSON, { project: "game", map: "boss" });
+    expect(core.getMap(PERSON, { project: "game", map: "boss" }).notes[0]!.text).toBe("pit");
   });
 
   test("limits refuse", () => {

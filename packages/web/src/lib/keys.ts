@@ -468,6 +468,8 @@ export type MapAction =
   | { type: "zoom"; by: 1 | -1 }
   | { type: "fit" }
   | { type: "openMap" }
+  | { type: "deleteMap" }
+  | { type: "undeleteMap" }
   | { type: "download" }
   | { type: "replace" }
   | { type: "menu" }
@@ -493,6 +495,8 @@ export const MAP_KEYS = {
   zoomIn: "]",
   fit: "0",
   openMap: "o",
+  deleteMap: ["⇧", "⌫"],
+  undeleteMap: ["⇧", "U"],
   download: "d",
   replace: "r",
 } as const;
@@ -534,7 +538,7 @@ export function mapActionFor(pressed: KeyPress, inText: boolean): MapAction | nu
       return { type: "play" };
     case "Backspace":
     case "Delete":
-      return { type: "remove" };
+      return { type: pressed.shiftKey ? "deleteMap" : "remove" };
     case "Tab":
       return { type: "tab", by: pressed.shiftKey ? -1 : 1 };
     case "Escape":
@@ -554,6 +558,7 @@ export function mapActionFor(pressed: KeyPress, inText: boolean): MapAction | nu
     pressed.code?.match(/^Key([A-Z])$/)?.[1]?.toLowerCase() ?? pressed.key.toLowerCase();
   if (pressed.shiftKey && letter === "f") return { type: "frameAround" };
   if (pressed.shiftKey && letter === "n") return { type: "seenAll" };
+  if (pressed.shiftKey && letter === "u") return { type: "undeleteMap" };
   if (pressed.shiftKey) return null;
   const type = MAP_LETTERS[letter];
   return type ? ({ type } as MapAction) : null;
@@ -579,7 +584,14 @@ export function mapSheet(): SheetGroup[] {
           [k("F", { shiftKey: true }), "frameAround"],
         ]),
         one([MAP_KEYS.undo], "undo your last change", [[k("z"), "undo"]]),
-        one([MAP_KEYS.openMap], "open a map", [[k("o"), "openMap"]]),
+        one([MAP_KEYS.openMap], "open or make a map", [[k("o"), "openMap"]]),
+        one([...MAP_KEYS.deleteMap], "delete this map", [
+          [k("Backspace", { shiftKey: true }), "deleteMap"],
+          [k("Delete", { shiftKey: true }), "deleteMap"],
+        ]),
+        one([...MAP_KEYS.undeleteMap], "bring back the map", [
+          [k("U", { shiftKey: true }), "undeleteMap"],
+        ]),
       ],
     },
     {

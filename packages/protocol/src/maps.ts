@@ -135,6 +135,8 @@ export const MapSummary = z.object({
   unseen: z.number().int(),
   changedAt: z.string(),
   changedBy: MapBy,
+  /** Who deleted the map and when; only `listMaps` with `deleted` lists such a map. */
+  deleted: z.object({ by: MapBy, at: z.string() }).optional(),
 });
 export type MapSummary = z.infer<typeof MapSummary>;
 
@@ -215,6 +217,9 @@ export const MapEdit = z.discriminatedUnion("op", [
 export type MapEdit = z.infer<typeof MapEdit>;
 
 export const MapPlace = z.object({ project: ProjectName, map: MapName });
+
+/** Deleting a map, or bringing it back, by the agent whose lane it names, or else the person. */
+export const DeleteMapInput = MapPlace.extend({ lane: LaneName.optional() });
 
 export const EditMapInput = MapPlace.extend({
   /** The map's `rev` when the editor read it. Without it, nothing is checked. */

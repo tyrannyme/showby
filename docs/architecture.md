@@ -194,15 +194,17 @@ The person may show one ask to a friend and hear what they think, while still an
 
 - A map is a canvas a project keeps: notes of Markdown words, pictures and clips, links between any two notes, and frames that group notes under a title. A project has any number of maps, each named once within it and printed `<project>/<map>`. The first edit that names a map makes it; there is no setting up.
 - A map is never an ask. It is not in the queue, has no price, writes no letter, wakes no one and sends no notification.
-- Four operations: `listMaps` and `getMap` take `answer`, `review`, `watch` or `ask`; `editMap` takes `ask` or `answer`; `seeMap` takes `answer`. A token with only `ask` reads and edits the maps of projects its project pattern matches, and edits only as a lane its lane pattern matches; any other map looks as if it did not exist.
+- Six operations: `listMaps` and `getMap` take `answer`, `review`, `watch` or `ask`; `editMap`, `deleteMap` and `undeleteMap` take `ask` or `answer`; `seeMap` takes `answer`. A token with only `ask` reads and edits the maps of projects its project pattern matches, and edits only as a lane its lane pattern matches; any other map looks as if it did not exist.
 - `editMap` makes a list of edits (add, edit, move, link, unlink, frame, remove, restore, at most 200) in one transaction: all or none. A `ref` names a new item for later edits in the same list.
 - Notes, frames and links of a map share one count of ids, which only grows. Nothing is deleted: removing marks an item removed and restoring brings it back. Every change appends a row to the map's history and a `map.changed` event to the feed.
+- Deleting a map loses nothing: `deleteMap` records who deleted it and when, and `undeleteMap` brings it back whole, with its notes, files and unseen changes. They are a pair of operations, not an edit, because an edit changes items on a map that is in use, an `apply` file must not carry a delete, and an edit naming a deleted map is refused. A deleted map leaves `listMaps` (and so the page's lists and the unseen count) unless it asks for `deleted`; reading, editing or marking it seen by name is refused (`conflict`) saying who deleted it and how to bring it back, so its name is never taken by a new map; its files are not served. Both send `map.changed`, so open pages follow. On the page, `⇧⌫`, or Delete in the map picker (`o`, or the map's name on a phone), deletes the open map with no question and goes to another of the project's; the status line says so and offers `⇧U` to bring it back. The picker lists deleted maps under their own heading with who deleted them, and choosing one brings it back and opens it.
+- The person makes a map from the page by naming it: `n` in the map picker (New map), or Make a map on the "No maps yet." page, which first asks for one of the projects Showby knows. The name is checked as it is typed against `MapName`; a map's name opens that map, and a deleted map's offers it back. A new name opens an empty canvas that stores nothing: as everywhere, the first note added makes the map. Any address naming a map that does not exist shows that empty canvas too.
 - Each item records who added it and who changed it last, and when: `person`, or `<project>/<lane>` for an agent, which sends its lane.
 - An edit names the map's revision it read (`rev`). An edit to something someone else changed after that is refused with `conflict` and a message to read the map again; adding never conflicts.
 - Without a place, the core puts a note in free space, never on another note: right of `near`, under `below`, beside the first note it links to in the same frame, or, given only a frame, right of or below that frame's notes. A frame is the box around its notes, with room above them for its title and, under it, a top note's change mark (`MAPS.frameTop`), so it grows and shrinks with them. The person's drags are stored as given.
 - A picture or clip is uploaded as a take's file is, checked by its sniffed type, with a poster for a clip, and served from `/api/maps/<map>/<note>` (and `/poster`) under the same protections as a take's file, to whoever may read the map.
 - "Since you looked" is one marker per map for the person, not per device: `seeMap` moves it forward, never back. Changes by agents after it are marked on the map (new, moved, edited, removed) until the person has seen them; the person's own changes are never marked. A moved note shows where it was; a removed one stays a ghost until seen.
-- Limits refuse: 100 maps per project, 2000 items per map (removed ones count), 200 edits per call, 4000 characters of words per note, 80 per title, 60 per map name.
+- Limits refuse: 100 maps per project (deleted ones count), 2000 items per map (removed ones count), 200 edits per call, 4000 characters of words per note, 80 per title, 60 per map name.
 
 ### Plugins and themes
 
@@ -270,6 +272,7 @@ showby backdrop set <file> [--scheme dark|light|both] [--fit cover|contain] [--a
                                                 the empty queue's picture; it only appears when nothing waits
 showby map list | show <map> | add <map> "<words>" | add <map> --file F | edit | move | link
            | unlink | frame | remove | restore | apply <map> <file.json | ->
+           | delete <map> | undelete <map> | list --deleted
                                                 read and change a map; showby map --help says how
 showby open                                     open the page in a browser
 ```

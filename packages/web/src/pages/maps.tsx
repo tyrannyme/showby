@@ -1,29 +1,31 @@
 // The Maps page: a project's canvas of notes, pictures and clips, edited by the person and by
 // agents. What agents changed since the person looked stays marked until they have seen it.
-import type {
-  Ask,
-  MapChange,
-  MapEdit,
-  MapFrame,
-  MapNote,
-  MapSummary,
-  MapView,
+import {
+  ShowbyError,
+  type Ask,
+  type MapChange,
+  type MapEdit,
+  type MapFrame,
+  type MapNote,
+  type MapSummary,
+  type MapView,
 } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Redirect, useLocation } from "wouter";
 import { KeysFoot } from "@/components/desk";
 import { FullView } from "@/components/full-view";
 import { Key, KeyPair } from "@/components/key";
 import { Column } from "@/components/map-column";
-import { EditorBox, Picker, type Editor } from "@/components/map-editor";
+import { EditorBox, NewMap, Picker, type Editor } from "@/components/map-editor";
 import { EdgeMarks } from "@/components/map-marks";
 import { PhoneMap } from "@/components/map-phone";
 import { MapWorld } from "@/components/map-world";
 import { useKeys, useStage, type StageState } from "@/components/stage";
 import { client } from "@/lib/client";
-import { describe, keys, useMapList } from "@/lib/data";
+import { describe, keys, queryClient, useMapList, useProjects } from "@/lib/data";
+import { relative } from "@/lib/format";
 import { MAP_KEYS, mapActionFor, mapSheet, type MapAction } from "@/lib/keys";
 import { mediaAsk, mediaAskPlaceholder, upload } from "@/lib/map-media";
 import {
@@ -31,6 +33,7 @@ import {
   fit,
   frameAt,
   freeSpot,
+  byWord,
   readingOrder,
   stepScale,
   PAD,
@@ -49,35 +52,248 @@ const EDGE = 28;
 const mapHref = (project: string, name: string) =>
   `/maps/${encodeURIComponent(project)}/${encodeURIComponent(name)}`;
 
+/** A map not made yet: its first note makes it. */
+const blankMap = (project: string, name: string): MapView => ({
+  id: 0,
+  project,
+  name,
+  rev: 0,
+  seen: 0,
+  notes: [],
+  frames: [],
+  links: [],
+  changes: [],
+});
+
+/** A row at the foot of a picker, under its choices. */
+const footRow =
+  "flex min-h-10 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-dim hover:bg-line hover:text-foreground pointer-coarse:min-h-[52px] [&>svg]:size-4";
+
+/** Deleting and bringing back a map, from wherever the page is; what was deleted stays reachable. */
+export type Deleting = {
+  deleted: MapSummary[];
+  notice: React.ReactNode;
+  remove: () => void;
+  bringBack: (map?: MapSummary) => void;
+};
+
 export function MapsPage({ project, name }: { project?: string; name?: string }) {
   const list = useMapList();
+  const deleted = useQuery({
+    queryKey: keys.deletedMaps,
+    queryFn: async () => (await client.listMaps({ deleted: true })).maps,
+  });
+  const [location, navigate] = useLocation();
+  // The map deleted last, and the page it left the person on, where the line offers it back.
+  const [gone, setGone] = useState<{ map: MapSummary; on: string } | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const here =
+    project && name
+      ? deleted.data?.find((m) => m.project === project && m.name === name)
+      : undefined;
+
+  /** On to another map, of the same project when it has one, saying what was deleted. */
+  function leave(map: MapSummary) {
+    const others = (list.data ?? []).filter((m) => m.id !== map.id);
+    const to = others.find((m) => m.project === map.project) ?? others[0];
+    const on = to ? mapHref(to.project, to.name) : "/maps";
+    setGone({ map, on });
+    setSaid(null);
+    navigate(on, { replace: true });
+  }
+  // The open map was deleted, here or elsewhere.
+  useEffect(() => {
+    if (here) leave(here);
+  }, [here?.id]);
+
+  async function remove() {
+    if (!project || !name) return;
+    try {
+      const map = await client.deleteMap({ project, map: name });
+      leave(map);
+      void queryClient.invalidateQueries({ queryKey: keys.maps });
+    } catch (error) {
+      setSaid(describe(error).message);
+    }
+  }
+
+  async function bringBack(map = gone?.map) {
+    if (!map) return;
+    try {
+      await client.undeleteMap({ project: map.project, map: map.name });
+      setGone(null);
+      // Both lists anew first, so the map is not still taken for deleted when it opens.
+      await queryClient.invalidateQueries({ queryKey: keys.maps });
+      navigate(mapHref(map.project, map.name));
+    } catch (error) {
+      setSaid(describe(error).message);
+    }
+  }
+
+  // Only while it is still deleted: it may have been brought back elsewhere.
+  const shown =
+    gone &&
+    decodeURI(location) === decodeURI(gone.on) &&
+    deleted.data?.some((m) => m.id === gone.map.id)
+      ? gone.map
+      : undefined;
+  const notice = said ?? (shown && <GoneLine map={shown} bringBack={() => void bringBack()} />);
+  const deleting: Deleting = {
+    deleted: deleted.data ?? [],
+    notice,
+    remove: () => void remove(),
+    bringBack: (map) => void bringBack(map),
+  };
+
+  // With no map yet, the person picks a project, then names the map.
+  const [making, setMaking] = useState<string | true | null>(null);
+  const projects = useProjects(!project || !name);
+  const projectNames = projects.data?.map((p) => p.name) ?? [];
+
+  // Where no map is open, ⇧U still brings back the one just deleted, and n makes one.
+  useKeys((event, inText) => {
+    if ((project && name) || making !== null || inText) return;
+    if (event.key === "n" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      setMaking(true);
+      return;
+    }
+    if (mapActionFor(event, inText)?.type !== "undeleteMap") return;
+    event.preventDefault();
+    void bringBack();
+  });
+
+  // Until leave() has moved on from a deleted map.
+  if (here) return <div className="flex-1 bg-stage" />;
   if (!project || !name) {
     if (list.isPending) return null;
     const first = list.data?.find((m) => m.unseen > 0) ?? list.data?.[0];
     if (first) return <Redirect to={mapHref(first.project, first.name)} replace />;
     return (
-      <div className="flex flex-1 flex-col justify-center gap-3 bg-stage px-8 text-[15px]">
+      <div className="relative flex flex-1 flex-col justify-center gap-3 bg-stage px-8 text-[15px]">
         <p className="text-xl font-medium">No maps yet.</p>
         <p className="max-w-[52ch] leading-normal text-dim">
           A map is a canvas of notes, pictures and clips for a project. Tell an agent to put
           something on one, such as "put the boss ideas on a map called boss-fight": it uses{" "}
-          <code className="font-mono text-[13px]">showby map</code>, and the map shows here.
+          <code className="font-mono text-[13px]">showby map</code>, and the map shows here. Or make
+          one yourself:
         </p>
+        <span className="text-sm">
+          <KeyPair keys={["n"]} onClick={() => setMaking(true)}>
+            <span className="underline decoration-dim underline-offset-2">Make a map</span>
+          </KeyPair>
+        </span>
+        {deleting.deleted.length > 0 && (
+          <div className="mt-2 flex max-w-[52ch] flex-col gap-1">
+            <p className="text-xs text-dim">Deleted</p>
+            {deleting.deleted.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => deleting.bringBack(m)}
+                className="flex min-h-10 items-center gap-2.5 rounded-sm text-left hover:text-foreground"
+              >
+                <span className="min-w-0 flex-1 truncate">{`${m.project}/${m.name}`}</span>
+                <span className="shrink-0 font-mono text-xs text-dim">Bring back</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {notice && <Status>{notice}</Status>}
+        {making === true && (
+          <Picker
+            title="Make a map in which project?"
+            options={(projectNames.length ? projectNames : ["default"]).map((p) => ({
+              label: p,
+              act: () => setMaking(p),
+            }))}
+            onClose={() => setMaking(null)}
+          />
+        )}
+        {typeof making === "string" && (
+          <Picker
+            title={`Make a map in ${making}`}
+            options={[]}
+            onClose={() => setMaking(null)}
+            foot={
+              <NewMap
+                project={making}
+                maps={[]}
+                deleted={deleting.deleted}
+                onOpen={(n) => {
+                  setMaking(null);
+                  navigate(mapHref(making, n));
+                }}
+                onBringBack={(m) => {
+                  setMaking(null);
+                  deleting.bringBack(m);
+                }}
+              />
+            }
+          />
+        )}
       </div>
     );
   }
   return (
-    <MapScreen key={`${project}/${name}`} project={project} name={name} maps={list.data ?? []} />
+    <MapScreen
+      key={`${project}/${name}`}
+      project={project}
+      name={name}
+      maps={list.data ?? []}
+      deleting={deleting}
+    />
   );
 }
 
-function MapScreen({ project, name, maps }: { project: string; name: string; maps: MapSummary[] }) {
+/** "You deleted game/boss. ⇧U Bring it back" */
+function GoneLine({ map, bringBack }: { map: MapSummary; bringBack: () => void }) {
+  const by = map.deleted && byWord(map.deleted.by);
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span>
+        {by === "you" ? "You" : by} deleted{" "}
+        <span className="font-mono">{`${map.project}/${map.name}`}</span>. Nothing on it is lost.
+      </span>
+      <KeyPair keys={[...MAP_KEYS.undeleteMap]} onClick={bringBack}>
+        <span className="underline decoration-dim underline-offset-2">Bring it back</span>
+      </KeyPair>
+    </span>
+  );
+}
+
+/** The line saying what just happened, at the bottom left of the map. */
+function Status({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      role="status"
+      className="absolute bottom-3 left-3 max-w-[min(640px,calc(100%-24px))] rounded-md border border-line bg-raised px-3 py-2 text-[13px] leading-snug"
+    >
+      {children}
+    </div>
+  );
+}
+
+function MapScreen({
+  project,
+  name,
+  maps,
+  deleting,
+}: {
+  project: string;
+  name: string;
+  maps: MapSummary[];
+  deleting: Deleting;
+}) {
   const query = useQuery({
     queryKey: keys.map(project, name),
     queryFn: () => client.getMap({ project, map: name }),
     retry: false,
   });
   if (query.isPending) return <div className="flex-1 bg-stage" />;
+  if (query.error instanceof ShowbyError && query.error.code === "not_found") {
+    return <Loaded map={blankMap(project, name)} maps={maps} deleting={deleting} />;
+  }
   if (query.isError) {
     return (
       <div className="flex flex-1 flex-col justify-center gap-3 bg-stage px-8 text-[15px]">
@@ -89,10 +305,10 @@ function MapScreen({ project, name, maps }: { project: string; name: string; map
       </div>
     );
   }
-  return <Loaded map={query.data} maps={maps} />;
+  return <Loaded map={query.data} maps={maps} deleting={deleting} />;
 }
 
-function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
+function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; deleting: Deleting }) {
   const deck = useDeck();
   const [, navigate] = useLocation();
   const room = useRef<HTMLDivElement>(null);
@@ -100,7 +316,7 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
   const [place, setPlace] = useState<Place | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [picker, setPicker] = useState<"frame" | "map" | null>(null);
+  const [picker, setPicker] = useState<"frame" | "map" | "new" | null>(null);
   const [linking, setLinking] = useState<number | null>(null);
   const [moving, setMoving] = useState<Map<number, { x: number; y: number }>>(new Map());
   const [looked, setLooked] = useState<number | null>(null);
@@ -464,6 +680,13 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
       case "openMap":
         setPicker("map");
         return true;
+      case "deleteMap":
+        if (map.rev === 0) return false;
+        deleting.remove();
+        return true;
+      case "undeleteMap":
+        deleting.bringBack();
+        return true;
       case "download":
         if (!media) return false;
         window.location.assign(client.mapFileUrl(map.id, media.id));
@@ -605,39 +828,118 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
           onPick={pickChange}
         />
       )}
-      {(message || linking !== null) && (
-        <p
-          role="status"
-          className="absolute bottom-3 left-3 max-w-[min(640px,calc(100%-24px))] rounded-md border border-line bg-raised px-3 py-2 text-[13px] leading-snug"
-        >
+      {(message || linking !== null || deleting.notice || map.rev === 0) && (
+        <Status>
           {linking !== null
             ? deck
               ? `Tap the note to link #${linking} to.`
               : `Link #${linking} to: click a note, or Tab to it and press ↵. Esc stops.`
-            : message}
-        </p>
+            : (message ??
+              deleting.notice ?? (
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>
+                    <span className="font-mono">{`${map.project}/${map.name}`}</span> is empty. The
+                    first note you add makes the map.
+                  </span>
+                  {!deck && (
+                    <KeyPair keys={[MAP_KEYS.add]} onClick={startAdd}>
+                      Add a note
+                    </KeyPair>
+                  )}
+                </span>
+              ))}
+        </Status>
       )}
       {picker && (
         <Picker
-          title={picker === "frame" ? `Move #${primary} to` : "Open a map"}
-          options={
+          title={
             picker === "frame"
-              ? [
-                  ...frames.map((f) => ({ label: f.title, act: () => moveTo(f.id) })),
-                  ...(chosen?.kind === "note" && chosen.frame !== undefined
-                    ? [{ label: "Out of its frame", act: () => moveTo(null) }]
-                    : []),
-                ]
-              : maps.map((m) => ({
-                  label: `${m.project}/${m.name}`,
-                  meta: m.unseen ? `${m.unseen} new` : undefined,
-                  act: () => {
-                    setPicker(null);
-                    navigate(mapHref(m.project, m.name));
-                  },
-                }))
+              ? `Move #${primary} to`
+              : picker === "new"
+                ? `Make a map in ${map.project}`
+                : "Open a map"
+          }
+          keys={picker === "map" ? { n: () => setPicker("new") } : undefined}
+          options={
+            picker === "new"
+              ? []
+              : picker === "frame"
+                ? [
+                    ...frames.map((f) => ({ label: f.title, act: () => moveTo(f.id) })),
+                    ...(chosen?.kind === "note" && chosen.frame !== undefined
+                      ? [{ label: "Out of its frame", act: () => moveTo(null) }]
+                      : []),
+                  ]
+                : [
+                    ...maps.map((m) => ({
+                      label: `${m.project}/${m.name}`,
+                      meta: m.unseen ? `${m.unseen} new` : undefined,
+                      act: () => {
+                        setPicker(null);
+                        navigate(mapHref(m.project, m.name));
+                      },
+                    })),
+                    ...deleting.deleted.map((m, i) => ({
+                      heading: i === 0 ? "Deleted: choose one to bring it back" : undefined,
+                      label: `${m.project}/${m.name}`,
+                      meta: m.deleted && `${byWord(m.deleted.by)}, ${relative(m.deleted.at)}`,
+                      act: () => {
+                        setPicker(null);
+                        deleting.bringBack(m);
+                      },
+                    })),
+                  ]
           }
           onClose={() => setPicker(null)}
+          foot={
+            picker === "new" ? (
+              <NewMap
+                project={map.project}
+                maps={maps}
+                deleted={deleting.deleted}
+                onOpen={(n) => {
+                  setPicker(null);
+                  navigate(mapHref(map.project, n));
+                }}
+                onBringBack={(m) => {
+                  setPicker(null);
+                  deleting.bringBack(m);
+                }}
+              />
+            ) : (
+              picker === "map" && (
+                <>
+                  <button type="button" onClick={() => setPicker("new")} className={footRow}>
+                    <Plus />
+                    <span className="min-w-0 flex-1 truncate">
+                      New map in <span className="font-mono">{map.project}</span>
+                    </span>
+                    <Key>n</Key>
+                  </button>
+                  {map.rev > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPicker(null);
+                        deleting.remove();
+                      }}
+                      className={footRow}
+                    >
+                      <Trash2 />
+                      <span className="min-w-0 flex-1 truncate">
+                        Delete <span className="font-mono">{`${map.project}/${map.name}`}</span>
+                      </span>
+                      <span className="flex gap-1">
+                        {MAP_KEYS.deleteMap.map((k) => (
+                          <Key key={k}>{k}</Key>
+                        ))}
+                      </span>
+                    </button>
+                  )}
+                </>
+              )
+            )
+          }
         />
       )}
       <input
@@ -704,7 +1006,14 @@ function Loaded({ map, maps }: { map: MapView; maps: MapSummary[] }) {
             <ChevronDown className="size-3.5 text-dim" />
           </button>
           <Key>{MAP_KEYS.openMap}</Key>
-          <span className="text-xs text-dim">Open a map</span>
+          <span className="text-xs text-dim">Open or make a map</span>
+          {map.rev > 0 && (
+            <span className="ml-2.5 text-xs text-dim">
+              <KeyPair keys={[...MAP_KEYS.deleteMap]} onClick={deleting.remove}>
+                Delete it
+              </KeyPair>
+            </span>
+          )}
           <div className="ml-auto flex items-center gap-[18px] text-xs text-dim">
             <span className="font-mono">{counts}</span>
             <span className="flex items-center gap-1.5">
