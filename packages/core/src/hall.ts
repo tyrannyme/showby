@@ -1,6 +1,7 @@
 // The hall of fame: answered asks the person marked as models of a good ask. Every signed-in
 // caller reads it, whatever projects its token keeps to; only the person puts an ask in or takes
-// it out; only the lane that made an ask writes how it made it, and the person may clear that.
+// it out; only the lane that made an ask writes how it made it, and the person may write, replace or
+// clear it too, naming that lane.
 import {
   type Actor,
   type Ask,
@@ -160,7 +161,8 @@ export function createHall(deps: {
       return { out: true };
     },
 
-    /** The maker lane writes, replaces or clears how it made the ask; the person may clear it. */
+    /** The maker lane writes, replaces or clears how it made the ask; so may the person, naming that
+     * lane, or clear it naming none. */
     writeHow(actor: Actor, input: Input<"writeHow">, now: string): Output<"writeHow"> {
       const ask = askRow(input.id);
       const found = row(ask.id);
@@ -173,7 +175,7 @@ export function createHall(deps: {
             "invalid",
             `Only the lane that made ask ${ask.id}, ${maker}, writes how it was made.`,
             {
-              hint: `Run it from that lane, or name it: --project ${ask.project} --lane ${ask.lane}`,
+              hint: `Run it from that lane, or name it: --project ${ask.project} --lane ${ask.lane}. The person may write, replace or clear it too, naming that lane.`,
             },
           );
         }

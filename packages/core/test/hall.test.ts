@@ -194,8 +194,11 @@ describe("the hall of fame", () => {
     expect(kept.code).toBe("forbidden");
     expect(kept.message).toContain("this token may not use that lane");
     // Naming no lane writes nothing, and only the person clears that way.
-    expect(refusal(() => r.core.writeHow(PERSON, { id: ask.id, how: "Mine" })).code).toBe(
-      "invalid",
+    const unnamed = refusal(() => r.core.writeHow(PERSON, { id: ask.id, how: "Mine" }));
+    expect(unnamed.code).toBe("invalid");
+    // The hint says the person may write it too, naming the maker's lane.
+    expect(unnamed.hint).toContain(
+      "--project game --lane art. The person may write, replace or clear it too",
     );
     expect(refusal(() => r.core.writeHow(AGENT, { id: ask.id, how: "" })).code).toBe("invalid");
     expect(r.core.writeHow(PERSON, { id: ask.id, how: "" }).how).toBeUndefined();
