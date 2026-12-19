@@ -22,30 +22,44 @@ export function moveOpen(open: number, by: number, count: number): number {
   return Math.max(0, Math.min(count - 1, open + by));
 }
 
-/** Whether the column unfolds, with what every choice in full needed and at what width. */
+/**
+ * Whether the column unfolds, with what every choice in full needed and at what width, and how
+ * often it went back to full in this room (the ask and the window's size).
+ */
 export interface Fit {
   unfold: boolean;
   needed: number;
   width: number;
+  room: string;
+  backs: number;
 }
 
-export const FULL: Fit = { unfold: false, needed: 0, width: 0 };
+export const FULL: Fit = { unfold: false, needed: 0, width: 0, room: "", backs: 0 };
+
+/** How often the column may go back to full in one room before it stays unfolded. */
+export const MOST_BACKS = 2;
 
 /**
  * The next fit, from the box the choices are drawn in (its scroll height, its height and its
- * width). Choices with descriptions unfold when drawn in full they overflow the box, and go
- * back to full once the box holds what they needed. A new width wraps the words anew, so it
- * measures again from full. The same fit comes back when nothing changes.
+ * width) and the room it is in. Choices with descriptions unfold when drawn in full they overflow
+ * the box, and go back to full once the box holds what they needed. A new width wraps the words
+ * anew, so it measures again from full. The same fit comes back when nothing changes. Should a
+ * measurement still flip between the two, the column goes back to full at most `MOST_BACKS`
+ * times in one room and then stays unfolded until the ask or the window's size changes.
  */
 export function nextFit(
   fit: Fit,
-  box: { scroll: number; client: number; width: number },
+  box: { scroll: number; client: number; width: number; room?: string },
   described: boolean,
 ): Fit {
-  if (!described) return fit.unfold ? { ...FULL, width: box.width } : fit;
+  const room = box.room ?? fit.room;
+  if (room !== fit.room) fit = { ...fit, room, backs: 0 };
+  if (!described) return fit.unfold ? { ...FULL, width: box.width, room } : fit;
   if (fit.unfold && box.width === fit.width && box.client < fit.needed) return fit;
-  if (fit.unfold) return { ...FULL, width: box.width };
-  if (box.scroll > box.client + 1) return { unfold: true, needed: box.scroll, width: box.width };
+  if (fit.unfold && fit.backs >= MOST_BACKS) return fit;
+  if (fit.unfold) return { ...FULL, width: box.width, room, backs: fit.backs + 1 };
+  if (box.scroll > box.client + 1)
+    return { ...fit, unfold: true, needed: box.scroll, width: box.width };
   return fit.width === box.width ? fit : { ...fit, width: box.width };
 }
 

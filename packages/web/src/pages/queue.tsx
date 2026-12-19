@@ -1318,7 +1318,9 @@ function useFold(
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
-    setFit((current) => nextFit(current, measure(element), described));
+    // The room: a new ask or a new window size may go back to full again.
+    const room = `${ask.id} ${window.innerWidth}x${window.innerHeight}`;
+    setFit((current) => nextFit(current, { ...measure(element), room }, described));
   });
   // The open choice follows the file the stage shows; ↑ and ↓ move it without the stage.
   const [open, setOpen] = useState(() => openFor(ask, stage.focus, 0));

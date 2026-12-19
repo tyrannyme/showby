@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { FULL, measure, moveOpen, nextFit, openFor, ownFile, SETTLE_MS, settled } from "./unfold";
+import {
+  FULL,
+  measure,
+  MOST_BACKS,
+  moveOpen,
+  nextFit,
+  openFor,
+  ownFile,
+  SETTLE_MS,
+  settled,
+} from "./unfold";
 
 const pictures = {
   choices: [{ file: 0 }, { file: 1 }, { file: 2 }],
@@ -37,21 +47,21 @@ describe("when the column unfolds", () => {
 
   test("described choices that overflow unfold, and stay unfolded until the room holds them", () => {
     const fit = nextFit({ ...FULL, width: 380 }, box(1300, 900), true);
-    expect(fit).toEqual({ unfold: true, needed: 1300, width: 380 });
+    expect(fit).toEqual({ ...FULL, unfold: true, needed: 1300, width: 380 });
     expect(nextFit(fit, box(900, 900), true)).toBe(fit);
     expect(nextFit(fit, box(1300, 1300), true).unfold).toBe(false);
   });
 
   test("choices without descriptions never unfold", () => {
     expect(nextFit(FULL, box(1300, 900), false).unfold).toBe(false);
-    expect(nextFit({ unfold: true, needed: 1300, width: 380 }, box(900, 900), false).unfold).toBe(
-      false,
-    );
+    expect(
+      nextFit({ ...FULL, unfold: true, needed: 1300, width: 380 }, box(900, 900), false).unfold,
+    ).toBe(false);
   });
 
   test("a new width measures again from full", () => {
     const fit = nextFit({ ...FULL, width: 380 }, box(1300, 900), true);
-    expect(nextFit(fit, box(900, 900, 420), true)).toEqual({ ...FULL, width: 420 });
+    expect(nextFit(fit, box(900, 900, 420), true)).toEqual({ ...FULL, width: 420, backs: 1 });
   });
 
   test("a scrollbar that comes and goes with the overflow settles, never flips forever", () => {
@@ -71,6 +81,37 @@ describe("when the column unfolds", () => {
     }
     expect(fit.unfold).toBe(true);
     expect(seen.length).toBeLessThan(4);
+  });
+});
+
+describe("a fit that would flip forever", () => {
+  // The width inside a scrollbar, as before: full overflows and is 10 narrower, folded fits.
+  const flipping = (fit: { unfold: boolean }, room: string) => ({
+    scroll: fit.unfold ? 700 : 900,
+    client: 800,
+    width: fit.unfold ? 500 : 490,
+    room,
+  });
+  const settle = (fit: typeof FULL, room: string) => {
+    for (let draw = 0; draw < 50; draw++) {
+      const next = nextFit(fit, flipping(fit, room), true);
+      if (next === fit) return { fit, draws: draw };
+      fit = next;
+    }
+    return { fit, draws: Infinity };
+  };
+
+  test("stays unfolded after going back to full twice in one room", () => {
+    const { fit, draws } = settle(FULL, "2248 1920x880");
+    expect(fit.unfold).toBe(true);
+    expect(fit.backs).toBe(MOST_BACKS);
+    expect(draws).toBeLessThan(10);
+  });
+
+  test("measures afresh from full in a new room", () => {
+    const { fit } = settle(FULL, "2248 1920x880");
+    const next = nextFit(fit, flipping(fit, "2248 1920x900"), true);
+    expect(next).toMatchObject({ unfold: false, backs: 1, room: "2248 1920x900" });
   });
 });
 
