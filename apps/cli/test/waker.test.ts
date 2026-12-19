@@ -490,7 +490,7 @@ describe("waker", () => {
       "thread",
       "send",
       "thread-a",
-      "Showby has an answer for you. Run showby answers and carry on.",
+      "Showby has something for you. Run showby answers and do what it says.",
     ]);
   });
 

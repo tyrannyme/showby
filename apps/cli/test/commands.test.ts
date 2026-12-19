@@ -95,8 +95,11 @@ describe("hold, unhold and held", () => {
     expect(listHoldWakes(home)).toMatchObject([
       {
         pattern: "intern/*",
+        // Quoted for the shell the waker runs it with: sh, or cmd on Windows.
         command:
-          "'/bin/t3' thread send 'thread-a' 'Showby has something for you. Run showby answers and do what it says.'",
+          process.platform === "win32"
+            ? '"/bin/t3" thread send "thread-a" "Showby has something for you. Run showby answers and do what it says."'
+            : "'/bin/t3' thread send 'thread-a' 'Showby has something for you. Run showby answers and do what it says.'",
         session: "t3:thread-a",
         doorbell: true,
       },
