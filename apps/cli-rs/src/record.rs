@@ -404,7 +404,7 @@ pub fn save_attachments(
                     .and_then(|()| {
                         client
                             .download_answer(verdict_id, index)
-                            .map_err(|e| e.message)
+                            .map_err(|e| e.server_message.unwrap_or(e.message))
                     })
                     .and_then(|mut body| {
                         let mut out = File::create(&path).map_err(|e| e.to_string())?;

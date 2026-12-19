@@ -125,8 +125,12 @@ impl At {
     }
 }
 
+/// What the server said, without the hint the CLI adds when it ends a command.
 fn first_line(e: &Exit) -> &str {
-    e.message.lines().next().unwrap_or_default()
+    match &e.server_message {
+        Some(said) => said,
+        None => e.message.lines().next().unwrap_or_default(),
+    }
 }
 
 fn refused(e: &Exit) -> bool {

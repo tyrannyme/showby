@@ -266,7 +266,7 @@ async function suite() {
   for (const name of readFileSync(join(import.meta.dir, "assets/help.txt"), "utf8").matchAll(
     /^### (\w+)$/gm,
   ))
-    await check([name[1]!, "-h"]);
+    for (const args of [[name[1]!, "-h"], [name[1]!, "--help"], ["help", name[1]!]]) await check(args);
   for (const args of [
     ["unknown"],
     ["ask"],
@@ -511,6 +511,42 @@ async function suite() {
         if (path.startsWith("/api/answers/")) return new Response("x");
       },
       after: () => existsSync(join(home, "files/9/answer/notes.txt")),
+    });
+  // An error the client does not recognise says only its status.
+  for (const error of [
+    { code: "forbidden", hint: "A hint." },
+    { message: "No code.", hint: "A hint.", replacedBy: 3 },
+    { code: 7, message: "Odd code." },
+    { code: "made_up", message: "Unknown.", hint: "A hint." },
+  ])
+    for (const status of [403, 418, 503])
+      await check(["show", "7"], {
+        reply: respond({ getAsk: Response.json({ error }, { status }) }),
+        code: status === 403 ? 2 : 1,
+      });
+  // The files attached to an answer are saved where the agent reads them, or said to be missing.
+  const downloaded = () => {
+    const dir = join(home, "files");
+    return existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).toSorted() : [];
+  };
+  const download = (ok: boolean) => (path: string) => {
+    if (path === "/api/inbox") return json({ letters: viewed });
+    if (path === "/api/ack") return json(ack);
+    if (path.startsWith("/api/answers/") || path.startsWith("/api/files/"))
+      return ok ? new Response("x") : fault("not_found", "Gone.", 404);
+  };
+  for (const ok of [true, false]) {
+    await check(["answers"], { reply: download(ok), after: downloaded });
+    await check(["wait", "--json"], { reply: download(ok), after: downloaded });
+  }
+  for (const flags of [[], ["--json"], ["--out", "here"]])
+    await check(["files", "9", ...flags], {
+      reply: (path) => {
+        if (path === "/api/getAsk")
+          return json({ ask: { ...ask, id: 9, verdict: viewed[2]!.verdict }, history: [], takes: [] });
+        if (path.startsWith("/api/answers/") || path.startsWith("/api/files/")) return new Response("x");
+      },
+      after: () => [downloaded(), existsSync(join(cwd, "here")) ? readdirSync(join(cwd, "here"), { recursive: true }).map(String).toSorted() : null],
     });
   for (const answer of [
     { kind: "choice", choice: 0, text: "Go", files: [file] },

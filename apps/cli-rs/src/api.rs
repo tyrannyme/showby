@@ -201,6 +201,12 @@ impl Client {
     }
 
     fn failure(&self, status: u16, error: &Value) -> Exit {
+        // Without both a code and a message, the error says only its status, as the client's does.
+        let error = if error["code"].is_string() && error["message"].is_string() {
+            error
+        } else {
+            &Value::Null
+        };
         let kinds = [
             "invalid",
             "unauthorized",
@@ -231,10 +237,11 @@ impl Client {
             "invalid" | "not_found" | "internal" | "unreachable" => 1,
             _ => 2,
         };
-        let mut message = error["message"]
+        let raw = error["message"]
             .as_str()
             .map(String::from)
             .unwrap_or_else(|| format!("Showby refused the request (status {status}, {kind})."));
+        let mut message = raw.clone();
         if let Some(id) = error["replacedBy"].as_i64() {
             message.push_str(&format!("\nIt was replaced by ask {id}."));
         }
@@ -263,7 +270,7 @@ impl Client {
             code,
             kind,
             message,
-            server_message: error["message"].as_str().map(String::from),
+            server_message: Some(raw),
         }
     }
 
