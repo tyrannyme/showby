@@ -26,7 +26,7 @@ export const MAP_USAGE = `showby map list [--deleted] [--json]
 showby map show <map> [--json]
 showby map files <map> [<id>...] [--out DIR] [--force]
 showby map add <map> "<words>" [--frame F] [--near ID | --below ID] [--link ID]...
-showby map add <map> --file <picture or clip> ["<caption>"] [--width W] [--frame F] [--near ID | --below ID] [--link ID]...
+showby map add <map> --file <picture or clip> ["<caption>"] [--width W] [and the flags above]
 showby map edit <map> <id> "<words>" | edit <map> <frame id> "<title>"
 showby map edit <map> <picture id> ["<caption>"] [--width W] [--file <file>]
 showby map move <map> <id> (--near ID | --below ID | --frame F | --out | --at X,Y)
@@ -80,7 +80,8 @@ apply    several edits in one go: all are made or none. The file holds a JSON ar
           {"op":"add","text":"Choir in phase 3","frame":"m","link":["a"]},
           {"op":"move","id":8,"frame":"Attacks"}, {"op":"remove","id":12}]
          ops: add (text, or file: a picture's or clip's path, caption, w; frame, near or below,
-         link, x, y), edit (id, and text, title, or a picture's caption, w or file), move (id, near or below, frame or null, x, y), link (from, to), unlink (id, or from and to),
+         link, x, y), edit (id, and text, title, or a picture's caption, w or file), move (id,
+         near or below, frame or null, x, y), link (from, to), unlink (id, or from and to),
          frame (title, notes), remove (id), restore (id). "ref" names a new item so later edits
          in the same file can use it wherever an id goes: link, near, frame and a frame's notes.
 Words are Markdown: lists, **bold**, \`code\`, links. A note holds at most 4000 characters.`;
@@ -131,7 +132,7 @@ function at(value: string): { x: number; y: number } {
   return { x: Math.round(x!), y: Math.round(y!) };
 }
 
-function width(value: string | undefined): { w: number } | Record<string, never> {
+function widthOf(value: string | undefined): { w: number } | Record<string, never> {
   if (value === undefined) return {};
   const w = Number(value);
   if (!Number.isFinite(w) || w <= 0) {
@@ -333,7 +334,17 @@ function describe(edit: MapEdit, id: number, map: MapView, refs: Map<string, num
     case "add":
       return `added note #${id} ${place}${edit.link?.length ? `, linked to ${edit.link.map(ref).join(", ")}` : ""}`;
     case "edit":
-      return frame ? `renamed frame #${id} to "${frame.title}"` : `changed note #${id}`;
+      if (frame) return `renamed frame #${id} to "${frame.title}"`;
+      return (
+        [
+          edit.file && `gave #${id} a new file`,
+          edit.caption !== undefined &&
+            (edit.caption ? `captioned #${id} "${edit.caption}"` : `took #${id}'s caption away`),
+          edit.w !== undefined && `made #${id} ${note?.w} wide, now ${place}`,
+        ]
+          .filter(Boolean)
+          .join("; ") || `changed note #${id}`
+      );
     case "move":
       return frame ? `moved frame #${id} with its notes` : `moved note #${id}, now ${place}`;
     case "link":
@@ -417,7 +428,7 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
       line(
         ctx.stdout,
         gone > 0
-          ? `No maps${project ? ` in ${project}` : ""} but ${count(gone, "deleted one")}; list them with: showby map list --deleted`
+          ? `No maps${project ? ` in ${project}` : ""}, but ${count(gone, "deleted one")}; list them with: showby map list --deleted`
           : `No maps${project ? ` in ${project}` : ""} yet. The first edit that names one makes it, such as: showby map add plan "First note"`,
       );
     }
@@ -551,6 +562,7 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
     remember(ctx, key, map.rev);
     remember(ctx, byId(map.id), map.rev);
     if (values.json) return json(ctx.stdout, { ...map, url: url(map.name) });
+    if (map.name !== where.map) line(ctx.stdout, `${where.map} is now called ${map.name}.`);
     line(ctx.stdout, ...printMap(map), "", `On the page: ${url(map.name)}`);
     return EXIT.done;
   }
@@ -584,7 +596,7 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
         op: "add",
         // With a file, the words are its caption.
         ...(words === undefined ? {} : file ? { caption: words } : { text: words }),
-        ...(file ? { file, ...width(values.width) } : {}),
+        ...(file ? { file, ...widthOf(values.width) } : {}),
         ...(values.frame === undefined ? {} : { frame: refOf(values.frame, "a frame") }),
         ...(values.near === undefined ? {} : { near: refOf(values.near, "a note") }),
         ...(values.below === undefined ? {} : { below: refOf(values.below, "a note") }),
@@ -613,7 +625,7 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
           id,
           ...(text === undefined ? {} : { caption: text }),
           ...(file ? { file } : {}),
-          ...width(values.width),
+          ...widthOf(values.width),
         });
       } else if (map?.frames.some((f) => f.id === id)) edits.push({ op: "edit", id, title: text! });
       else edits.push({ op: "edit", id, text: text! });

@@ -168,14 +168,14 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
  */
 export async function saveExact(
   dir: string,
-  files: { name: string; blob: string; read: () => Promise<Response> }[],
+  list: { name: string; blob: string; read: () => Promise<Response> }[],
   force: boolean | undefined,
   from: string,
 ): Promise<string[]> {
-  const paths = savedNames(files.map((file) => file.name)).map((name) => join(dir, name));
+  const paths = savedNames(list.map((file) => file.name)).map((name) => join(dir, name));
   const existing = new Set<string>();
   if (!force) {
-    for (const [i, file] of files.entries()) {
+    for (const [i, file] of list.entries()) {
       const path = paths[i]!;
       if (!existsSync(path)) continue;
       if (!(await sameBytes(path, file.blob))) {
@@ -188,7 +188,7 @@ export async function saveExact(
     }
   }
   mkdirSync(dir, { recursive: true });
-  for (const [i, file] of files.entries()) {
+  for (const [i, file] of list.entries()) {
     const path = paths[i]!;
     if (existing.has(path)) continue;
     const response = await file.read();
