@@ -6,6 +6,7 @@ import { matchesPattern } from "@showby/core";
 import { PATHS, type Letter, quoted, type ShowbyClient } from "@showby/protocol";
 import { selectedUrl } from "../config.ts";
 import type { Out } from "../context.ts";
+import { doorbellOf, questionCheck, questionOpen, sessionName } from "./asker.ts";
 import {
   addWake,
   readerOf,
@@ -54,6 +55,8 @@ export interface WakerOptions {
   quietMs?: number;
   /** ...or this long after its first answer, whichever comes first. */
   maxWaitMs?: number;
+  /** How long a doorbell waits before asking again whether its thread's question is answered. */
+  questionMs?: number;
 }
 
 export interface WakerResult {
@@ -75,6 +78,16 @@ const QUIET_MS = 30_000;
  */
 export const RING_AGAIN_MS = 15 * 60_000;
 const MAX_WAIT_MS = 120_000;
+/**
+ * T3 Code takes a message sent to a thread that waits on a question as the answer, so a doorbell
+ * asks first and waits while one is open, asking again this often: as long as a batch waits for
+ * its answers to stop coming, and cheap, since a check is one short `thread show`.
+ */
+const QUESTION_MS = 30_000;
+/** How long T3 Code has to say; past it, the doorbell rings as it would without asking. */
+const QUESTION_CHECK_MS = 5000;
+/** Why a doorbell waits, in its record. */
+export const OPEN_QUESTION = "the thread's open question";
 
 export async function runWaker(options: WakerOptions): Promise<WakerResult> {
   const waker = new Waker(options);
@@ -200,12 +213,20 @@ class Waker {
    * wait together, and run as one batch once the answers stop coming; `--once` runs them all now. */
   private runDue(flush = false): void {
     const batches = new Map<string, Stored[]>();
-    for (const stored of listWaiting(this.o.stateDir)) {
-      const { letter, held } = stored.wake;
-      if (!letter && held === undefined) continue;
-      if (this.running.has(stored.key) || dueIn(stored.wake) > 0) continue;
+    const ready = listWaiting(this.o.stateDir).filter(
+      ({ key, wake }) => (wake.letter || wake.held !== undefined) && !this.running.has(key),
+    );
+    // `--once` asks again about an open question at once; a retry after a failure still waits.
+    const due = (wake: Wake) => dueIn(wake) <= 0 || (flush && wake.waitingFor !== undefined);
+    for (const stored of ready) {
+      if (!due(stored.wake)) continue;
       const key = batchKey(stored.wake);
       batches.set(key, [...(batches.get(key) ?? []), stored]);
+    }
+    // Answers waiting on the same open question go with any that is due, so one check covers them.
+    for (const stored of ready) {
+      const batch = batches.get(batchKey(stored.wake));
+      if (batch && stored.wake.waitingFor !== undefined && !due(stored.wake)) batch.push(stored);
     }
     for (const batch of batches.values()) {
       const bell = bellOf(batch[0]!.wake);
@@ -258,7 +279,7 @@ class Waker {
     for (const stored of batch) {
       const held = claim(this.o.stateDir, stored.key);
       if (!held) continue; // another waker has it
-      if (dueIn(held.wake) > 0) {
+      if (dueIn(held.wake) > 0 && held.wake.waitingFor === undefined) {
         // Another waker ran it and failed since we listed it; its retry waits.
         settle(this.o.stateDir, held, "waiting");
         continue;
@@ -335,12 +356,41 @@ class Waker {
     }
   }
 
+  /** True while the doorbell's thread waits on a question; when T3 Code cannot say, it rings. */
+  private async asking(door: { cli: string; thread: string }, cwd: string): Promise<boolean> {
+    const open = await askingNow(door, cwd, this.o.env);
+    if (open === undefined)
+      this.say(
+        `could not tell whether ${sessionName(`t3:${door.thread}`)} has an open question, so it rings`,
+      );
+    return open === true;
+  }
+
+  /** Not rung, and not counted as rung: the batch waits and asks again at its next check. */
+  private waitForQuestion(claims: Claim[], door: { thread: string }): void {
+    const fresh = claims.some((held) => held.wake.waitingFor === undefined);
+    const ms = this.o.questionMs ?? QUESTION_MS;
+    const nextAt = new Date(Date.now() + ms).toISOString();
+    for (const held of claims) {
+      held.wake.waitingFor = OPEN_QUESTION;
+      held.wake.nextAt = nextAt;
+      settle(this.o.stateDir, held, "waiting");
+    }
+    if (fresh)
+      this.say(
+        `did not ring yet for ${asksOf(claims.map((held) => held.wake))}: waiting for the open question in ${sessionName(`t3:${door.thread}`)} to be answered, since a message sent now would answer it. Checking again every ${Math.round(ms / 1000)}s.`,
+      );
+  }
+
   private async runClaimed(claims: Claim[]): Promise<void> {
     const wakes = claims.map((held) => held.wake);
     const first = wakes[0] as Wake;
     const what = `${first.held === undefined ? "" : "the holder of "}${asksOf(wakes)}`;
     const bell = first.doorbell ? first.session : undefined;
     if (bell && (await this.silence(claims, bell))) return;
+    const door = doorbellOf(first.command);
+    if (door && (await this.asking(door, first.cwd))) return this.waitForQuestion(claims, door);
+    for (const held of claims) delete held.wake.waitingFor;
     const exec = this.o.exec ?? ((batch: Wake[]) => shellExec(batch, this.o.env));
     let code: number;
     try {
@@ -394,6 +444,43 @@ class Waker {
         `the wake for ${what} exited with ${code}; trying again in ${Math.round(delay / 1000)}s (${attempts} of ${max})`,
       );
   }
+}
+
+/**
+ * Whether the T3 Code thread a doorbell rings waits on a question now. Undefined when T3 Code
+ * cannot say: an older CLI, an error, output it does not understand, or no answer in time.
+ */
+function askingNow(
+  door: { cli: string; thread: string },
+  cwd: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<boolean | undefined> {
+  const [file, ...args] = shellArgv(questionCheck(door), process.platform, env);
+  return new Promise((resolve) => {
+    let output = "";
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(file as string, args, {
+        cwd,
+        env,
+        stdio: ["ignore", "pipe", "ignore"],
+        windowsVerbatimArguments: process.platform === "win32",
+        windowsHide: true,
+      });
+    } catch {
+      return resolve(undefined);
+    }
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve(undefined);
+    }, QUESTION_CHECK_MS);
+    child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+    child.once("error", () => (clearTimeout(timer), resolve(undefined)));
+    child.once("close", (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 ? questionOpen(output) : undefined);
+    });
+  });
 }
 
 /** A doorbell's session, by server: what one ring at a time is kept for. */

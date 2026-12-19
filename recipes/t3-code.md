@@ -1,6 +1,6 @@
 # T3 Code
 
-Checked with T3 Code (`t3` v0.1.16-nightly.20261211.6068) and Showby 0.4.20 on Linux, 2026-12-13. The wake Showby builds by itself (section 2) was checked on 2026-12-19 against `t3` v0.1.17-nightly.20261219.6451's help and this machine's wake records, and run against a stand-in `t3` that records what it is sent, not a real thread. Ringing once while anything is unread was checked on 2026-12-19 the same way, with a scratch server, both clients and a stand-in `t3`, not a real thread.
+Checked with T3 Code (`t3` v0.1.16-nightly.20261211.6068) and Showby 0.4.20 on Linux, 2026-12-13. The wake Showby builds by itself (section 2) was checked on 2026-12-19 against `t3` v0.1.17-nightly.20261219.6451's help and this machine's wake records, and run against a stand-in `t3` that records what it is sent, not a real thread. Ringing once while anything is unread was checked on 2026-12-19 the same way, with a scratch server, both clients and a stand-in `t3`, not a real thread. Waiting while a thread has a question open was checked on 2026-12-19 against `t3 thread show --json`'s output for a real thread (its `pendingRequestCount`), and run with a stand-in `t3` that reports an open question, then none.
 
 ## 1. Paste this into the agent's instructions
 
@@ -25,7 +25,7 @@ The agent passes no `--wake`. When `showby ask` runs in a T3 Code thread, Showby
 
 `t3 thread send` never interrupts: a busy thread gets the message as its next turn. So there is no guard, and the wake goes on every ask, not only the last one before stopping.
 
-One case to know: a thread waiting on a question it asked the person takes the message as the answer (`t3 thread send --help`), and Showby does not look for such a question before it rings. So do not leave a question open in the thread while an ask waits in Showby; if a ring lands as an answer anyway, answer the thread's question again and tell it to run `showby answers`.
+A thread waiting on a question it asked the person would take the message as the answer (`t3 thread send --help`), so before it rings, Showby asks `t3 thread show <thread> --json` whether a question is open and waits until it is answered, checking every 30 seconds; if `t3` cannot say, it rings.
 
 ## A default wake
 

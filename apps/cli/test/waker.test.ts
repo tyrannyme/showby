@@ -1,10 +1,24 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { type Ask, type Letter, ShowbyError } from "@showby/protocol";
 import { saveLogin, tokenFor } from "../src/config.ts";
 import { askingSession, sessionName } from "../src/waker/asker.ts";
-import { liveUrl, RING_AGAIN_MS, runWaker, type LiveSocket } from "../src/waker/run.ts";
+import {
+  liveUrl,
+  OPEN_QUESTION,
+  RING_AGAIN_MS,
+  runWaker,
+  type LiveSocket,
+} from "../src/waker/run.ts";
 import {
   addWake,
   listFinished,
@@ -67,6 +81,52 @@ function inboxWith(letters: Letter[]) {
 }
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+/**
+ * A stand-in for the T3 Code CLI, in a folder with a space. `thread show` says what its state
+ * file holds: a question open, none, a failure or nonsense; `thread send` writes what it got.
+ */
+function fakeT3() {
+  const folder = join(tempDir(), "t3 code");
+  mkdirSync(folder);
+  const file = (name: string) => join(folder, name);
+  writeFileSync(
+    file("t3.ts"),
+    `import { appendFileSync, readFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const at = (name) => ${JSON.stringify(folder)} + "/" + name;
+if (args[1] === "send") appendFileSync(at("sent.jsonl"), JSON.stringify(args) + "\\n");
+else if (args[1] === "show") {
+  appendFileSync(at("shows"), args.join(" ") + "\\n");
+  const state = readFileSync(at("state"), "utf8").trim();
+  if (state === "fail") process.exit(1);
+  if (state === "nonsense") console.log("Thread is lovely today");
+  else console.log(JSON.stringify({ thread: { threadId: args[2], pendingRequestCount: state === "open" ? 1 : 0 }, messages: [] }));
+}
+`,
+  );
+  const windows = process.platform === "win32";
+  const cli = file(windows ? "t3.cmd" : "t3");
+  writeFileSync(
+    cli,
+    windows
+      ? `@"${process.execPath}" "%~dp0t3.ts" %*\r\n`
+      : `#!/bin/sh\nexec '${process.execPath}' '${file("t3.ts")}' "$@"\n`,
+  );
+  if (!windows) chmodSync(cli, 0o755);
+  const lines = (name: string) =>
+    existsSync(file(name))
+      ? readFileSync(file(name), "utf8").trim().split("\n").filter(Boolean)
+      : [];
+  return {
+    bell: askingSession({ T3CODE_THREAD_ID: "thread-a", T3CODE_CLI_PATH: cli })?.wake as string,
+    set: (state: "open" | "none" | "fail" | "nonsense") => writeFileSync(file("state"), state),
+    sent: () => lines("sent.jsonl").map((line) => JSON.parse(line) as string[]),
+    shows: () => lines("shows"),
+  };
+}
+const lettersFor = (...ids: number[]) =>
+  inboxWith(ids.map((id) => makeLetter({ id, askId: id, project: "p", lane: "l" })));
 
 describe("waker", () => {
   test("a session's key is said with the id its tool gives", () => {
@@ -1436,6 +1496,154 @@ describe("waker", () => {
       s.answer(2);
       await w.run();
       expect(w.rings.map((r) => r.asks)).toEqual([[1], [2]]);
+    });
+  });
+
+  describe("a T3 Code thread with a question open", () => {
+    const session = "t3:thread-a";
+    function answered(stateDir: string, command: string, askId: number) {
+      rememberReader(stateDir, SERVER, { id: askId, project: "p", lane: "l" }, session);
+      addWake(stateDir, wake({ askId, project: "p", lane: "l", command, session, doorbell: true }));
+    }
+
+    test("an answer waits while the question is open, and rings once when it is answered", async () => {
+      const stateDir = tempDir();
+      const t3 = fakeT3();
+      t3.set("open");
+      const out: string[] = [];
+      const log = { write: (text: string) => void out.push(text) };
+      const run = (client: ReturnType<typeof lettersFor>) =>
+        runWaker({ stateDir, clientFor: () => client, once: true, log });
+      answered(stateDir, t3.bell, 1);
+      let result = await run(lettersFor(1));
+      expect(t3.sent()).toEqual([]);
+      expect(result).toMatchObject({ ran: 0, failed: 0 });
+      const [waiting] = listWaiting(stateDir);
+      expect(waiting?.wake).toMatchObject({ waitingFor: OPEN_QUESTION });
+      expect(waiting?.wake.attempts).toBeUndefined();
+      expect(Date.parse(waiting?.wake.nextAt as string)).toBeGreaterThan(Date.now() + 20_000);
+      expect(rungFor(stateDir, SERVER, session).at).toBeUndefined();
+      expect(out.join("")).toContain("waiting for the open question in T3 Code thread (thread-a)");
+
+      // A second answer comes: still nothing is sent, and the waker says so once more, for both.
+      answered(stateDir, t3.bell, 2);
+      result = await run(lettersFor(1, 2));
+      expect(t3.sent()).toEqual([]);
+      expect(listWaiting(stateDir).map((s) => s.wake.waitingFor)).toEqual([
+        OPEN_QUESTION,
+        OPEN_QUESTION,
+      ]);
+      expect(out.join("").match(/waiting for the open question/g)).toHaveLength(2);
+      expect(out.join("")).toContain("did not ring yet for asks 1 (p/l), 2 (p/l)");
+
+      // The person answers the thread's question: one message, for both.
+      t3.set("none");
+      result = await run(lettersFor(1, 2));
+      expect(result.ran).toBe(2);
+      expect(t3.sent()).toEqual([
+        [
+          "thread",
+          "send",
+          "thread-a",
+          "Showby has something for you. Run showby answers and do what it says.",
+        ],
+      ]);
+      const finished = listFinished(stateDir, "done").map((d) => d.wake);
+      expect(finished.map((w) => w.askId).toSorted()).toEqual([1, 2]);
+      expect(finished.every((w) => w.waitingFor === undefined && w.nextAt === undefined)).toBe(
+        true,
+      );
+      expect(rungFor(stateDir, SERVER, session).asks.map((a) => a.askId)).toEqual([1, 2]);
+      // Each check asked T3 Code about this thread alone, changing nothing.
+      expect(t3.shows()).toEqual(Array(3).fill("thread show thread-a --json --messages 0"));
+    });
+
+    test("a running waker asks again at its own pace and rings once the question is answered", async () => {
+      const stateDir = tempDir();
+      const t3 = fakeT3();
+      t3.set("open");
+      answered(stateDir, t3.bell, 1);
+      const controller = new AbortController();
+      const running = runWaker({
+        stateDir,
+        clientFor: () => lettersFor(1),
+        openLive: quietLive,
+        signal: controller.signal,
+        scanMs: 10,
+        quietMs: 0,
+        questionMs: 200,
+      });
+      await until(() => t3.shows().length >= 2, 5000);
+      expect(t3.sent()).toEqual([]);
+      t3.set("none");
+      await until(() => t3.sent().length > 0, 5000);
+      controller.abort();
+      await running;
+      expect(t3.sent()).toHaveLength(1);
+    });
+
+    for (const state of ["fail", "nonsense"] as const)
+      test(`when T3 Code cannot say (${state}), it rings at once`, async () => {
+        const stateDir = tempDir();
+        const t3 = fakeT3();
+        t3.set(state);
+        const out: string[] = [];
+        answered(stateDir, t3.bell, 1);
+        const result = await runWaker({
+          stateDir,
+          clientFor: () => lettersFor(1),
+          once: true,
+          log: { write: (text) => void out.push(text) },
+        });
+        expect(result.ran).toBe(1);
+        expect(t3.sent()).toHaveLength(1);
+        expect(out.join("")).toContain(
+          "could not tell whether T3 Code thread (thread-a) has an open question, so it rings",
+        );
+      });
+
+    test("a held ask's doorbell waits for the question too", async () => {
+      const stateDir = tempDir();
+      const t3 = fakeT3();
+      t3.set("open");
+      setHoldWake(stateDir, {
+        server: SERVER,
+        pattern: "p/*",
+        command: t3.bell,
+        cwd: tempDir(),
+        createdAt: new Date().toISOString(),
+        session,
+        doorbell: true,
+      });
+      const client = fakeClient({
+        held: () => ({ asks: [makeAsk({ id: 3, state: "held", project: "p", lane: "l" })] }),
+      });
+      await runWaker({ stateDir, clientFor: () => client, once: true });
+      expect(t3.sent()).toEqual([]);
+      expect(listWaiting(stateDir)[0]?.wake).toMatchObject({
+        held: "p/*",
+        waitingFor: OPEN_QUESTION,
+      });
+      t3.set("none");
+      await runWaker({ stateDir, clientFor: () => client, once: true });
+      expect(t3.sent()).toHaveLength(1);
+    });
+
+    test("a wake that is not a doorbell runs without asking T3 Code anything", async () => {
+      const stateDir = tempDir();
+      const t3 = fakeT3();
+      t3.set("open");
+      const ran: string[] = [];
+      addWake(stateDir, wake({ command: "wake-the-agent", session }));
+      const result = await runWaker({
+        stateDir,
+        clientFor: () => inboxWith([makeLetter()]),
+        once: true,
+        exec: async (batch) => (ran.push(batch[0]!.command), 0),
+      });
+      expect(result.ran).toBe(1);
+      expect(ran).toEqual(["wake-the-agent"]);
+      expect(t3.shows()).toEqual([]);
     });
   });
 });

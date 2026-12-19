@@ -30,6 +30,7 @@ import {
   setRung,
   wakeKey,
   wakerRunning,
+  type Wake,
 } from "../cli/src/waker/store.ts";
 import { makeAsk, makeLetter } from "../cli/test/helpers.ts";
 import type { Letter } from "@showby/protocol";
@@ -1793,6 +1794,61 @@ async function wakes() {
           })
         : json({ letters: [{ ...letter, askId: 8 }] }),
     after: () => listFinished(home, "dropped")[0]!.wake.droppedReason,
+  });
+  // A doorbell asks T3 Code first and waits while the thread has a question open; when T3 Code
+  // cannot say, it rings. The stand-in answers `thread show` from t3-state and logs each send.
+  const t3 = join(root, "t3");
+  writeFileSync(
+    t3 + ".ts",
+    `import { appendFileSync, readFileSync } from "node:fs";
+const args = process.argv.slice(2);
+if (args[1] === "send") appendFileSync("t3-sent", args.join(" ") + "\\n");
+else {
+  const state = readFileSync("t3-state", "utf8");
+  if (state === "fail") process.exit(1);
+  console.log(state === "nonsense" ? "Thread is lovely" : JSON.stringify({ thread: { pendingRequestCount: state === "open" ? 2 : 0 } }));
+}
+`,
+  );
+  writeFileSync(t3, `#!/bin/sh\nexec '${process.execPath}' '${t3}.ts' "$@"\n`, { mode: 0o755 });
+  const bell = `'${t3}' thread send 'thread-a' 'Showby has something for you.'`;
+  const rang = (id: number, extra: Partial<Wake> = {}) =>
+    addWake(home, { ...wake(id), command: bell, session: "t3:thread-a", doorbell: true, ...extra });
+  const asked = () => [
+    existsSync(join(cwd, "t3-sent")) ? readFileSync(join(cwd, "t3-sent"), "utf8") : null,
+    listWaiting(home).map(({ wake: w }) => [w.askId, w.waitingFor, w.attempts, !!w.nextAt]),
+    listFinished(home, "done").map(({ wake: w }) => [w.askId, w.waitingFor, w.nextAt]),
+    rungFor(home, url, "t3:thread-a").asks.map((a) => a.askId),
+  ];
+  const later = new Date(Date.now() + 60_000).toISOString();
+  for (const [state, waiting] of [
+    ["open", false],
+    ["open", true],
+    ["none", true],
+    ["fail", false],
+    ["nonsense", false],
+  ] as const)
+    await check(once, {
+      setup() {
+        writeFileSync(join(cwd, "t3-state"), state);
+        rang(7);
+        // Ask 8 already waits on the question; ask 7's answer joins it, and one check covers both.
+        if (waiting) rang(8, { letter, waitingFor: "the thread's open question", nextAt: later });
+      },
+      reply: (path, q) =>
+        path.endsWith("getAsk")
+          ? json({ ask: { ...ask, id: q.id } })
+          : json({ letters: [letter, { ...letter, id: 2, askId: 8 }] }),
+      after: asked,
+    });
+  // A wake of its own never asks T3 Code anything.
+  await check(once, {
+    setup() {
+      writeFileSync(join(cwd, "t3-state"), "open");
+      addWake(home, { ...wake(), session: "t3:thread-a" });
+    },
+    reply: respond({ getAsk: { ask }, inbox: { letters: [letter] } }),
+    after: () => [readFileSync(join(cwd, "result"), "utf8"), asked()],
   });
   // Ready wakes for one command run as one batch, oldest ask first, with every answer in its env.
   const dump =

@@ -59,6 +59,8 @@ export interface Wake {
   doorbell?: boolean;
   /** Settled without ringing, since its session still had something unread it was rung for. */
   silent?: boolean;
+  /** Why a doorbell has not rung yet, such as "the thread's open question"; checked again at nextAt. */
+  waitingFor?: string;
 }
 
 /** Wakes whoever holds `pattern` when one of its asks is held. */

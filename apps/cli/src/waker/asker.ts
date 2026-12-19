@@ -61,10 +61,42 @@ function plainWords(command: string): string[] | undefined {
  * any command. Nor does an id that is a flag, or still holds a variable such as $T3CODE_THREAD_ID.
  */
 export function threadOf(command: string): string | undefined {
+  return doorbellOf(command)?.thread;
+}
+
+/** The T3 Code CLI a doorbell runs and the thread it sends to. */
+export function doorbellOf(command: string): { cli: string; thread: string } | undefined {
   const words = plainWords(command);
   if (!words || words.length < 5 || words[1] !== "thread" || words[2] !== "send") return undefined;
   const id = words[3]!.trim();
-  return id && !id.startsWith("-") && !/[$%`]/.test(id) ? id : undefined;
+  return id && !id.startsWith("-") && !/[$%`]/.test(id)
+    ? { cli: words[0]!, thread: id }
+    : undefined;
+}
+
+/**
+ * The command that asks T3 Code, without changing anything, whether a thread waits on a question:
+ * a message sent to it now would be taken as the answer. Run with the same CLI as the doorbell.
+ */
+export function questionCheck(
+  bell: { cli: string; thread: string },
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return `${quote(bell.cli, platform)} thread show ${quote(bell.thread, platform)} --json --messages 0`;
+}
+
+/**
+ * What `thread show --json` says: true while the thread waits on a question, false when it does
+ * not, undefined when the output says neither.
+ */
+export function questionOpen(output: string): boolean | undefined {
+  try {
+    const count = (JSON.parse(output) as { thread?: { pendingRequestCount?: unknown } }).thread
+      ?.pendingRequestCount;
+    return Number.isInteger(count) && (count as number) >= 0 ? (count as number) > 0 : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A word for `sh -c`, or for `cmd /c` on Windows. */

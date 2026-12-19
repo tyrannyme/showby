@@ -1,10 +1,15 @@
+use super::asker;
 use super::store::{self, Claim, Stored};
 use crate::{Result, Value, api::Client, config, json, letters, list, pair, text};
 use std::{
     env,
     fs::File,
+    io::Read,
     path::PathBuf,
     process::{Child, Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
 };
 
 pub fn background() -> Result {
@@ -69,6 +74,54 @@ const QUIET_MS: i64 = 30_000;
 const RING_AGAIN_MS: i64 = 15 * 60_000;
 const MAX_WAIT_MS: i64 = 120_000;
 const MAX_ATTEMPTS: u64 = 5;
+/// T3 Code takes a message sent to a thread that waits on a question as the answer, so a doorbell
+/// asks first and waits while one is open, asking again this often: as long as a batch waits for
+/// its answers to stop coming, and cheap, since a check is one short `thread show`.
+const QUESTION_MS: i64 = 30_000;
+/// How long T3 Code has to say; past it, the doorbell rings as it would without asking.
+const QUESTION_CHECK: Duration = Duration::from_secs(5);
+/// Why a doorbell waits, in its record.
+const OPEN_QUESTION: &str = "the thread's open question";
+
+/// Whether the T3 Code thread a doorbell rings waits on a question now. None when T3 Code cannot
+/// say: an older CLI, an error, output it does not understand, or no answer in time.
+fn asking_now(cli: &str, thread: &str, cwd: &str) -> Option<bool> {
+    let deadline = Instant::now() + QUESTION_CHECK;
+    let mut child = shell(&asker::question_check(cli, thread))
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (sender, output) = mpsc::channel();
+    thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stdout.read_to_string(&mut text);
+        let _ = sender.send(text);
+    });
+    let output = output.recv_timeout(QUESTION_CHECK).ok();
+    loop {
+        match (&output, child.try_wait()) {
+            (Some(text), Ok(Some(status))) => {
+                return if status.success() {
+                    asker::question_open(text)
+                } else {
+                    None
+                };
+            }
+            (Some(_), Ok(None)) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(10))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
 
 /// Wakes with the same command, run the same way, are one batch; a session's doorbell rings once
 /// for its answers and its held asks alike.
@@ -228,16 +281,28 @@ impl Commands {
     pub fn run_due(&mut self, flush: bool) -> Result {
         let now = config::now();
         let mut batches: Vec<(String, Vec<Stored>)> = vec![];
-        for stored in store::waiting() {
-            let w = &stored.wake;
-            if (w["letter"].is_null() && w["held"].is_null()) || config::millis(&w["nextAt"]) > now
-            {
-                continue;
-            }
-            let key = batch_key(w);
+        // `--once` asks again about an open question at once; a retry after a failure still waits.
+        let due = |w: &Value| {
+            config::millis(&w["nextAt"]) <= now || (flush && w["waitingFor"].is_string())
+        };
+        let (ready, later): (Vec<Stored>, Vec<Stored>) = store::waiting()
+            .into_iter()
+            .filter(|s| !s.wake["letter"].is_null() || !s.wake["held"].is_null())
+            .partition(|s| due(&s.wake));
+        for stored in ready {
+            let key = batch_key(&stored.wake);
             match batches.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, batch)) => batch.push(stored),
                 None => batches.push((key, vec![stored])),
+            }
+        }
+        // Answers waiting on the same open question go with any that is due, so one check covers them.
+        for stored in later {
+            let key = batch_key(&stored.wake);
+            if let Some((_, batch)) = batches.iter_mut().find(|(k, _)| *k == key)
+                && stored.wake["waitingFor"].is_string()
+            {
+                batch.push(stored);
             }
         }
         for (_, batch) in batches {
@@ -353,7 +418,9 @@ impl Commands {
             let Some(claim) = Claim::take(&stored.key)? else {
                 continue; // another waker has it
             };
-            if config::millis(&claim.wake["nextAt"]) > config::now() {
+            if config::millis(&claim.wake["nextAt"]) > config::now()
+                && claim.wake["waitingFor"].is_null()
+            {
                 // Another waker ran it and failed since we listed it; its retry waits.
                 claim.settle("")?;
                 continue;
@@ -367,6 +434,24 @@ impl Commands {
         claims.sort_by_key(|c| c.wake["askId"].as_i64());
         if self.silence(&mut claims)? {
             return Ok(());
+        }
+        let first = &claims[0].wake;
+        if let Some((cli, thread)) = asker::doorbell_of(text(&first["command"])) {
+            let name = asker::session_name(&format!("t3:{thread}"));
+            match asking_now(&cli, &thread, text(&first["cwd"])) {
+                Some(true) => return wait_for_question(claims, &name),
+                Some(false) => (),
+                None => eprintln!(
+                    "waker: could not tell whether {name} has an open question, so it rings"
+                ),
+            }
+        }
+        for claim in &mut claims {
+            claim
+                .wake
+                .as_object_mut()
+                .unwrap()
+                .shift_remove("waitingFor");
         }
         let wakes: Vec<&Value> = claims.iter().map(|c| &c.wake).collect();
         match self.command(&wakes).spawn() {
@@ -541,6 +626,25 @@ impl Commands {
         }
         Ok(())
     }
+}
+
+/// Not rung, and not counted as rung: the batch waits and asks again at its next check.
+fn wait_for_question(claims: Vec<Claim>, name: &str) -> Result {
+    let fresh = claims.iter().any(|c| c.wake["waitingFor"].is_null());
+    let what = asks_of(&claims.iter().map(|c| &c.wake).collect::<Vec<_>>());
+    let next = config::date(config::now() + QUESTION_MS);
+    for mut claim in claims {
+        claim.wake["waitingFor"] = json!(OPEN_QUESTION);
+        claim.wake["nextAt"] = json!(next);
+        claim.settle("")?;
+    }
+    if fresh {
+        eprintln!(
+            "waker: did not ring yet for {what}: waiting for the open question in {name} to be answered, since a message sent now would answer it. Checking again every {}s.",
+            QUESTION_MS / 1000
+        );
+    }
+    Ok(())
 }
 
 /// A doorbell's session, by server: what one ring at a time is kept for.

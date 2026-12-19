@@ -73,12 +73,38 @@ fn plain_words(command: &str) -> Option<Vec<String>> {
 /// as any command. Nor does an id that is a flag, or still holds a variable such as
 /// $T3CODE_THREAD_ID.
 pub fn thread_of(command: &str) -> Option<String> {
+    doorbell_of(command).map(|(_, thread)| thread)
+}
+
+/// The T3 Code CLI a doorbell runs and the thread it sends to.
+pub fn doorbell_of(command: &str) -> Option<(String, String)> {
     let words = plain_words(command)?;
     if words.len() < 5 || words[1] != "thread" || words[2] != "send" {
         return None;
     }
     let id = js_trim(&words[3]);
-    (!id.is_empty() && !id.starts_with('-') && !id.contains(['$', '%', '`'])).then(|| id.to_owned())
+    (!id.is_empty() && !id.starts_with('-') && !id.contains(['$', '%', '`']))
+        .then(|| (words[0].clone(), id.to_owned()))
+}
+
+/// The command that asks T3 Code, without changing anything, whether a thread waits on a
+/// question: a message sent to it now would be taken as the answer. Run with the same CLI as the
+/// doorbell.
+pub fn question_check(cli: &str, thread: &str) -> String {
+    format!(
+        "{} thread show {} --json --messages 0",
+        quote(cli),
+        quote(thread)
+    )
+}
+
+/// What `thread show --json` says: true while the thread waits on a question, false when it does
+/// not, None when the output says neither.
+pub fn question_open(output: &str) -> Option<bool> {
+    let shown: serde_json::Value = serde_json::from_str(output).ok()?;
+    shown["thread"]["pendingRequestCount"]
+        .as_u64()
+        .map(|count| count > 0)
 }
 
 /// A word for `sh -c`, or for `cmd /c` on Windows.
