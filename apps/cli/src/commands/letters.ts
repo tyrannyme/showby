@@ -15,6 +15,7 @@ import { connect } from "../session.ts";
 import { askingSession } from "../waker/asker.ts";
 import { listHoldWakes, readerLanes, readerOf, setLooked } from "../waker/store.ts";
 import { saveAttachments } from "./asks.ts";
+import { hallNotice, noticeWords, wanted } from "./fame.ts";
 
 /** Saves each file attached to the letters' answers, so the agent reads them from disk. */
 async function saveAll(ctx: Context, clientOf: (l: Letter) => ShowbyClient, letters: Letter[]) {
@@ -99,9 +100,12 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   // Taken before the held asks are read, so one held while this runs is not counted as seen.
   const looking = new Date().toISOString();
   const held = session ? await heldFor(ctx, client, stateDir, server.url, session) : undefined;
+  // Said every time until the maker writes how it made the ask.
+  const fame = await hallNotice(client, at);
   const extra = {
     ...(left.length > 0 ? { leftFor: left } : {}),
     ...(held ? { held } : {}),
+    ...(fame.length > 0 ? { hallOfFame: fame.map(wanted) } : {}),
   };
   if (!values.json && letters.length === 0)
     line(ctx.stdout, `no answers yet in ${lanes.map(where).join(", ")}`);
@@ -126,6 +130,7 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
         : `Left ${count(left.length, "answer")} unread, each read by another session: ${left.map((each) => `ask ${each.askId} (${each.session})`).join(", ")}.`,
     );
   }
+  if (!values.json && fame.length > 0) line(ctx.stdout, `\n${noticeWords(fame, at)}`);
   if (!values.peek)
     for (const reader of new Set(by.values()))
       await ackPrinted(

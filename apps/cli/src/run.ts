@@ -14,6 +14,7 @@ import { tryCommand } from "./commands/try.ts";
 import { ICON_ADVICE, projectCommand } from "./commands/icon.ts";
 import { backdrop, BACKDROP_HELP } from "./commands/backdrop.ts";
 import { wake } from "./commands/wake.ts";
+import { fame, FAME_DETAILS, FAME_USAGE } from "./commands/fame.ts";
 import { MAP_DETAILS, MAP_HELP, MAP_USAGE, mapCommand } from "./commands/map.ts";
 
 interface Command {
@@ -161,6 +162,12 @@ Files the person attached to the answer go in answer/ inside the same folder.
              a refusal (exit 2). Files with the same bytes are left in place.
 Use it to look at what the person was shown, not whatever now has the same name on disk.`,
     run: files,
+  },
+  fame: {
+    usage: FAME_USAGE,
+    about: "the hall of fame: asks the person marked as models; read one before an ask like it",
+    details: FAME_DETAILS,
+    run: fame,
   },
   map: {
     lead: MAP_HELP,

@@ -210,7 +210,7 @@ describe("answers", () => {
   test("--peek prints without acking, an empty inbox says so, and --json gives each verdict in words", async () => {
     const peek = fakeClient({ inbox: () => ({ letters: [makeLetter()] }) });
     expect(await harness(peek).run(["answers", "--peek"])).toBe(0);
-    expect(peek.calls.map((c) => c.method)).toEqual(["inbox"]);
+    expect(peek.calls.map((c) => c.method)).toEqual(["inbox", "hall"]);
 
     const empty = fakeClient({ inbox: () => ({ letters: [] }) });
     const h = harness(empty);

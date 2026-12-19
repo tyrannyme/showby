@@ -15,6 +15,7 @@ import {
 } from "../print.ts";
 import { connect } from "../session.ts";
 import { listHoldWakes } from "../waker/store.ts";
+import { hallNotice, noticeWords, wanted } from "./fame.ts";
 
 // Commands that name an ask by id take --project and --lane too, and ignore them: the id
 // already says where the ask is, and agents pass them by habit.
@@ -57,13 +58,18 @@ export async function status(argv: string[], ctx: Context): Promise<number> {
   // Oldest first.
   const waiting = [...open, ...onHold].toSorted((a, b) => a.id - b.id);
   const unseen = fyis.length;
-  if (values.json) return json(ctx.stdout, { ...at, asks: waiting, unseenFyis: unseen });
+  const fame = await hallNotice(client, at);
+  if (values.json) {
+    const hallOfFame = fame.length > 0 ? { hallOfFame: fame.map(wanted) } : {};
+    return json(ctx.stdout, { ...at, asks: waiting, unseenFyis: unseen, ...hallOfFame });
+  }
   if (waiting.length === 0) line(ctx.stdout, `no unanswered asks in lane ${pair}`);
   else {
     line(ctx.stdout, `lane ${pair} has ${count(waiting.length, "unanswered ask")}:`);
     for (const ask of waiting) line(ctx.stdout, `  ${askState(ask)}: ${ask.question}`);
   }
   if (unseen > 0) line(ctx.stdout, `${count(unseen, "fyi")} not seen by the person yet`);
+  if (fame.length > 0) line(ctx.stdout, `\n${noticeWords(fame, at)}`);
   return EXIT.done;
 }
 
@@ -88,6 +94,18 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
     line(ctx.stdout, `  to open the exact ${what}: showby files ${detail.ask.id}`);
   }
   return EXIT.done;
+}
+
+/** The ask, or for a token that may not read the record, the ask as the hall of fame shows it. */
+async function readAsk(client: ShowbyClient, askId: number): Promise<Ask> {
+  try {
+    return (await client.getAsk({ id: askId })).ask;
+  } catch (error) {
+    if (!(error instanceof ShowbyError && error.code === "forbidden")) throw error;
+    const [entry] = (await client.hall({ id: askId }).catch(() => ({ entries: [] }))).entries;
+    if (entry) return entry.ask;
+    throw error;
+  }
 }
 
 // Reserve names the same way even on a case-sensitive disk.
@@ -117,7 +135,7 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
   });
   const askId = id("files", positionals[0]);
   const { client } = await connect(ctx);
-  const { ask } = await client.getAsk({ id: askId });
+  const ask = await readAsk(client, askId);
   const attached = attachedFiles(ask.verdict?.answer).length > 0;
   if (ask.files.length === 0 && !attached) {
     throw new Exit(EXIT.refused, `Ask ${ask.id} has no files; its words are all there is.`);
