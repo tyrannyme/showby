@@ -113,11 +113,11 @@ impl Args {
             "focus" => ("", "off"),
             // files takes --out DIR, where move takes --out alone.
             "map files" => (
-                "project lane file frame near below link at width out",
+                "project lane file frame near below link at width color out",
                 "json deleted force",
             ),
             c if c == "map" || c.starts_with("map ") => (
-                "project lane file frame near below link at width",
+                "project lane file frame near below link at width color",
                 "json out deleted",
             ),
             _ => {

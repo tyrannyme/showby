@@ -1,4 +1,4 @@
-showby 0.4.61: one queue where agents show a person what they made and ask about it.
+showby 0.4.62: one queue where agents show a person what they made and ask about it.
 
 Usage: showby <command> [options]
 
@@ -209,12 +209,12 @@ Usage:
   showby map files <map> [<id>...] [--out DIR] [--force]
   showby map add <map> "<words>" [--frame F] [--near ID | --below ID] [--link ID]...
   showby map add <map> --file <picture or clip> ["<caption>"] [--width W] [and the flags above]
-  showby map edit <map> <id> "<words>" | edit <map> <frame id> "<title>"
+  showby map edit <map> <id> "<words>" | edit <map> <frame id> ["<title>"] [--color C]
   showby map edit <map> <picture id> ["<caption>"] [--width W] [--file <file>]
   showby map move <map> <id> (--near ID | --below ID | --frame F | --out | --at X,Y)
-  showby map link <map> <id> <id>
+  showby map link <map> <from id> <to id>
   showby map unlink <map> <id> <id> | unlink <map> <link id>
-  showby map frame <map> "<title>" [<id>...] [--at X,Y]
+  showby map frame <map> "<title>" [<id>...] [--at X,Y] [--color C]
   showby map remove <map> <id>...
   showby map restore <map> <id>...
   showby map apply <map> <file.json | ->
@@ -245,6 +245,10 @@ add      a note of words, or a picture or clip. Without --at, Showby puts it in 
 --link   links the new note to that note (repeatable).
 edit     replaces a note's words, a frame's title, or a picture's or clip's caption (one line,
          at most 140 characters; "" takes it away) or with --file its file.
+--color  a frame's colour, which tints its notes: blue, teal, rose, ochre, violet, slate, sienna. A new frame
+         takes the next one by itself.
+link     draws an arrow from the first note to the second. Linking two notes already linked
+         the other way turns their arrow around.
 --width  a picture's or clip's width in map units, 120 to 960; it keeps its shape. Widths near
          a column of notes (196, 416, 636) snap to it. A grown picture moves clear of others.
 move     next to another note (--near or --below, joining its frame), into a frame (--frame), out of its
@@ -264,7 +268,7 @@ apply    several edits in one go: all are made or none. The file holds a JSON ar
          ops: add (text, or file: a picture's or clip's path, caption, w; frame, near or below,
          link, x, y), edit (id, and text, title, or a picture's caption, w or file), move (id,
          near or below, frame or null, x, y), link (from, to), unlink (id, or from and to),
-         frame (title, notes), remove (id), restore (id). "ref" names a new item so later edits
+         frame (title, notes, color), remove (id), restore (id); edit takes a frame's color. "ref" names a new item so later edits
          in the same file can use it wherever an id goes: link, near, frame and a frame's notes.
 Words are Markdown: lists, **bold**, `code`, links. A note holds at most 4000 characters.
 

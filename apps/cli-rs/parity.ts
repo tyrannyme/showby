@@ -1028,6 +1028,35 @@ async function maps() {
     reply: (path) => (path.startsWith("/api/maps/") ? fault("not_found", "Gone.", 404) : undefined),
     after: where,
   });
+  // A frame's colour, and a link turned around by linking its notes the other way.
+  await check(["map", "frame", "plan", "Ideas", "5", "--color", " Rose "], { setup: plan });
+  await check(["map", "frame", "plan", "Ideas", "--color", "green"], { code: 1, setup: plan });
+  await check(["map", "edit", "plan", "1", "--color", "ochre"], { setup: plan });
+  await check(["map", "edit", "plan", "#1", "Beat", "--color=TEAL", "--json"], { setup: plan });
+  await check(["map", "edit", "plan", "1", "--color", "green"], { code: 1, setup: plan });
+  await check(["map", "edit", "plan", "2", "--color", "teal"], { code: 1, setup: plan });
+  await check(["map", "edit", "plan", "2", "Words", "--color", "teal"], { setup: plan });
+  await check(["map", "edit", "plan", "9", "Cap", "--color", "teal"], { setup: pictures });
+  await check(["map", "link", "plan", "3", "2"], { setup: plan });
+  await check(["map", "add", "plan", "Linked", "--link", "2", "--link", "5"], { setup: plan });
+  await check(["map", "apply", "plan", "edits.json"], {
+    setup: file(
+      "edits.json",
+      JSON.stringify([
+        { op: "frame", ref: "f", title: "Coloured", color: " Violet ", notes: [5] },
+        { op: "frame", title: "Next" },
+        { op: "edit", id: 1, color: "SLATE" },
+        { op: "edit", id: "f", title: "Again", color: "sienna" },
+        { op: "link", from: 3, to: 2 },
+      ]),
+    ),
+  });
+  for (const text of [
+    '[{"op":"frame","title":"x","color":5}]',
+    '[{"op":"edit","id":1,"color":"' + "x".repeat(41) + '"}]',
+    '[{"op":"edit","id":1,"color":"mauve"}]',
+  ])
+    await check(["map", "apply", "plan", "bad.json"], { code: 1, setup: file("bad.json", text) });
   // Captions and widths on the command line.
   await check(["map", "add", "plan", "--file", "dot.png", "A caption", "--width", "300"], {
     setup: plan,
@@ -1208,6 +1237,7 @@ async function maps() {
     ["add", "plan"],
     ["add", "plan", "a", "b"],
     ["add", "plan", "--width", "300"],
+    ["frame", "plan", "T", "--color"],
     ["list", "--deleted=yes"],
     ["files"],
     ["files", "plan", "--out"],

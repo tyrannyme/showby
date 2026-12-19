@@ -10,12 +10,12 @@ showby map show <map> [--json]
 showby map files <map> [<id>...] [--out DIR] [--force]
 showby map add <map> "<words>" [--frame F] [--near ID | --below ID] [--link ID]...
 showby map add <map> --file <picture or clip> ["<caption>"] [--width W] [and the flags above]
-showby map edit <map> <id> "<words>" | edit <map> <frame id> "<title>"
+showby map edit <map> <id> "<words>" | edit <map> <frame id> ["<title>"] [--color C]
 showby map edit <map> <picture id> ["<caption>"] [--width W] [--file <file>]
 showby map move <map> <id> (--near ID | --below ID | --frame F | --out | --at X,Y)
-showby map link <map> <id> <id>
+showby map link <map> <from id> <to id>
 showby map unlink <map> <id> <id> | unlink <map> <link id>
-showby map frame <map> "<title>" [<id>...] [--at X,Y]
+showby map frame <map> "<title>" [<id>...] [--at X,Y] [--color C]
 showby map remove <map> <id>...
 showby map restore <map> <id>...
 showby map apply <map> <file.json | ->
@@ -202,18 +202,17 @@ fn beside(note: &Value, others: &[&Value]) -> Option<String> {
 
 fn note_lines(note: &Value, map: &Value, all: &[&Value], removed: bool) -> Vec<String> {
     let frames = alive(&map["frames"]);
-    let linked: Vec<_> = live_links(map, all)
-        .iter()
-        .filter_map(|l| {
-            if l["from"] == note["id"] {
-                Some(format!("#{}", l["to"]))
-            } else if l["to"] == note["id"] {
-                Some(format!("#{}", l["from"]))
-            } else {
-                None
-            }
-        })
-        .collect();
+    // Arrows out of the note, then into it.
+    let links = live_links(map, all);
+    let arrows = |from: &str, to: &str, arrow: &str| {
+        links
+            .iter()
+            .filter(|l| l[from] == note["id"])
+            .map(|l| format!("{arrow} #{}", l[to]))
+            .collect::<Vec<_>>()
+    };
+    let mut linked = arrows("from", "to", "→");
+    linked.extend(arrows("to", "from", "←"));
     let file = &note["file"];
     let head: Vec<String> = if file.is_object() {
         let length = match file["duration"].as_f64() {
@@ -252,13 +251,21 @@ fn note_lines(note: &Value, map: &Value, all: &[&Value], removed: bool) -> Vec<S
         meta.extend(beside(note, all));
     }
     if !linked.is_empty() {
-        meta.push(format!("linked to {}", linked.join(", ")));
+        meta.push(format!("linked {}", linked.join(", ")));
     }
     meta.push(place(note));
     let mut out = vec![format!("  {:<5}{}", format!("#{}", note["id"]), head[0])];
     out.extend(head[1..].iter().map(|l| format!("       {l}")));
     out.push(format!("       {}", meta.join(" · ")));
     out
+}
+
+/// A frame's colour after its title, if it has one.
+fn colour(frame: &Value) -> String {
+    match text(&frame["color"]) {
+        "" => String::new(),
+        c => format!(", {c}"),
+    }
 }
 
 fn print_map(map: &Value) -> Vec<String> {
@@ -288,9 +295,10 @@ fn print_map(map: &Value) -> Vec<String> {
         let inside = notes_in(&frame["id"]);
         out.push(String::new());
         out.push(format!(
-            r#"Frame #{} "{}", {} · {}"#,
+            r#"Frame #{} "{}"{}, {} · {}"#,
             frame["id"],
             text(&frame["title"]),
+            colour(frame),
             count(inside.len(), "note"),
             place(frame)
         ));
@@ -398,11 +406,20 @@ fn describe(edit: &Value, id: &Value, map: &Value, refs: &[(String, Value)]) -> 
             let linked = if links.is_empty() {
                 String::new()
             } else {
-                format!(", linked to {}", links.join(", "))
+                format!(", linked → {}", links.join(", "))
             };
             format!("added note #{id} {at}{linked}")
         }
-        "edit" if frame.is_some() => format!(r#"renamed frame #{id} to "{}""#, title(id)),
+        "edit" if let Some(frame) = frame => {
+            let mut parts = vec![];
+            if edit.get("title").is_some() {
+                parts.push(format!(r#"renamed frame #{id} to "{}""#, title(id)));
+            }
+            if edit.get("color").is_some() {
+                parts.push(format!("made frame #{id} {}", js(&frame["color"])));
+            }
+            parts.join("; ")
+        }
         "edit" => {
             let mut parts = vec![];
             if edit["file"].is_object() {
@@ -428,15 +445,16 @@ fn describe(edit: &Value, id: &Value, map: &Value, refs: &[(String, Value)]) -> 
         "link" => {
             let link = find("links").unwrap_or(&Value::Null);
             format!(
-                "linked #{} and #{} (link #{id})",
+                "linked #{} → #{} (link #{id})",
                 js(&link["from"]),
                 js(&link["to"])
             )
         }
         "unlink" => format!("removed link #{id}"),
         "frame" => format!(
-            r#"made frame #{id} "{}" around {}"#,
+            r#"made frame #{id} "{}"{}, around {}"#,
             title(id),
+            frame.map_or(String::new(), colour),
             count(
                 list(&map["notes"])
                     .iter()
@@ -538,6 +556,17 @@ fn field(shape: &str, v: Option<&Value>) -> std::result::Result<Value, String> {
     match shape {
         "ref" => string(1, 40),
         "caption" => string(0, 140),
+        "color" => match v {
+            Some(Value::String(s)) => {
+                let s = trim(s).to_lowercase();
+                if s.encode_utf16().count() > 40 {
+                    Err("Too big: expected string to have <=40 characters".into())
+                } else {
+                    Ok(json!(s))
+                }
+            }
+            _ => Err(expected("string")),
+        },
         "w" => match v.and_then(Value::as_f64) {
             None => Err(expected("number")),
             Some(n) if n <= 0. => Err("Too small: expected number to be >0".into()),
@@ -595,11 +624,11 @@ fn check_edit(input: &Value) -> std::result::Result<Value, String> {
         "add" => &[
             "ref", "text", "file?", "caption", "w", "frame", "near", "below", "link 20", "x", "y",
         ],
-        "edit" => &["id!", "text", "title", "file?", "caption", "w"],
+        "edit" => &["id!", "text", "title", "color", "file?", "caption", "w"],
         "move" => &["id!", "x", "y", "near", "below", "frame?"],
         "link" => &["ref", "from!", "to!"],
         "unlink" => &["id", "from", "to"],
-        "frame" => &["ref", "title!", "notes 2000", "x", "y"],
+        "frame" => &["ref", "title!", "color", "notes 2000", "x", "y"],
         "remove" | "restore" => &["id!"],
         _ => return Err("op: Invalid discriminator value. Expected 'add' | 'edit' | 'move' | 'link' | 'unlink' | 'frame' | 'remove' | 'restore'".into()),
     };
@@ -619,7 +648,7 @@ fn check_edit(input: &Value) -> std::result::Result<Value, String> {
             continue;
         }
         let shape = match key {
-            "ref" | "x" | "y" | "text" | "title" | "caption" | "w" => key,
+            "ref" | "x" | "y" | "text" | "title" | "caption" | "w" | "color" => key,
             "frame" if spec.ends_with('?') => "id?",
             _ => "id",
         };
@@ -989,7 +1018,10 @@ pub fn run(argv: &[String]) -> Result {
             } else {
                 Some(client.post("getMap", place.clone())?)
             };
-            if view.is_some() {
+            let is_frame = view
+                .as_ref()
+                .is_some_and(|v| list(&v["frames"]).iter().any(|f| f["id"] == id));
+            if view.is_some() && !(args.has("color") && is_frame) {
                 need(2, "the new words, in quotes")?;
             }
             let file = args.get("file").map(|f| upload(&client, f)).transpose()?;
@@ -1006,8 +1038,13 @@ pub fn run(argv: &[String]) -> Result {
                     edit["file"] = file;
                 }
                 width(args.get("width"), &mut edit)?;
-            } else if has("frames", &|_| true) {
-                edit["title"] = json!(words);
+            } else if is_frame {
+                if let Some(words) = words {
+                    edit["title"] = json!(words);
+                }
+                if let Some(c) = args.get("color") {
+                    edit["color"] = json!(c);
+                }
             } else {
                 edit["text"] = json!(words);
             }
@@ -1067,6 +1104,9 @@ pub fn run(argv: &[String]) -> Result {
             }
             if let Some(v) = args.get("at") {
                 at(v, &mut edit)?;
+            }
+            if let Some(c) = args.get("color") {
+                edit["color"] = json!(c);
             }
             edits.push(edit);
         }
