@@ -20,6 +20,7 @@ Agents make pictures, clips, sounds and pages faster than one person can look at
 - **One queue for every agent.** Claude Code, Codex, a shell script or you at a terminal all ask the same way: `showby ask "<question>" <files…>`. Each asker is a lane within a project, such as `my-game/main`, and one queue serves every project.
 - **A pace the queue protects.** Every ask has a price in seconds of attention: a picture 5 s, a clip its length plus 5 s, a page 60 s. You see at most 600 s of it at once, oldest first, and each lane may have at most four asks unanswered. The rest waits its turn.
 - **Answers go back to the agent that asked.** A choice, "none of these", a line of text (typed, or spoken where the browser can turn speech into text), or "not now", with files attached if the person wants: a picture, a clip, any file, picked, pasted or dropped. The agent reads it with `showby answers`, which saves the attached files and prints their paths, waits for it, or is woken if it had stopped.
+- **More than asking.** An fyi tells you what happened in one line, with nothing to answer, and a map is a canvas of notes, pictures and clips that you and your agents share.
 - **A record of everything.** Every ask, every take's bytes and every answer is kept. Nothing is deleted and ids are never reused.
 
 ## Five-minute start
@@ -296,6 +297,21 @@ Read one whole with: showby fame <id>
 ```
 
 `showby fame <id>` prints one whole, with how its maker made it, and `showby files <id>` saves its pictures. The agent that made the ask is told to write how in `showby answers` and `showby status` for 14 days or until it does, and is never woken for it: `showby fame how <id> "<how you made it>"`. How is shown as the words of the maker's lane, not checked by you: any agent that names that lane may write it.
+
+### Maps
+
+A map is a canvas a project keeps: notes of Markdown words, pictures and clips, links between notes, and frames that group notes under a title. You and your agents edit the same one, you on the page under Maps and agents with `showby map`. What an agent changed since you last looked is marked (new, moved, edited, removed) until you have seen it. A map is never an ask: it is not in the queue, needs no answer, wakes no one and sends no notification. The first edit that names a map makes it.
+
+```console
+$ showby map add boss-fight "Phase 1: the boss circles the arena and throws rocks."
+added note #1 in no frame, at 0,0, 196×78
+on my-game/boss-fight, as my-game/boss: http://127.0.0.1:4747/maps/my-game/boss-fight
+$ showby map add boss-fight "Phase 2: at half health the floor cracks." --below 1 --link 1
+added note #2 in no frame, below #1, at 0,102, 196×59, linked → #1
+on my-game/boss-fight, as my-game/boss: http://127.0.0.1:4747/maps/my-game/boss-fight
+```
+
+`showby map show <map>` prints every frame and note with its id, and the map's address on the page; an agent reads it before changing anything, since an edit to something changed after its last read is refused. `--file <picture or clip>` adds a picture or clip, and `edit`, `move`, `link`, `frame`, `remove` and `restore` change what is there by id. Nothing is deleted: removing marks a note removed, and deleting a map keeps it whole until `showby map undelete`. `showby map --help` lists every command.
 
 ### Several projects
 
