@@ -36,9 +36,9 @@ export function defaultWake(
   ctx: Context,
   at: Where,
   session?: Session,
-): { command: string; from: string; doorbell?: boolean } | undefined {
+): { command: string; from: string } | undefined {
   if (ctx.env.SHOWBY_WAKE) return { command: ctx.env.SHOWBY_WAKE, from: "SHOWBY_WAKE" };
-  if (session?.wake) return { command: session.wake, from: `this ${session.name}`, doorbell: true };
+  if (session?.wake) return { command: session.wake, from: `this ${session.name}` };
   const defaults = read(ctx);
   for (const key of [where(at), at.project]) {
     const command = defaults[key];

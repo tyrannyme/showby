@@ -13,27 +13,29 @@ import {
 } from "../print.ts";
 import { connect } from "../session.ts";
 import { askingSession } from "../waker/asker.ts";
-import { askerOf, listHoldWakes, setLooked } from "../waker/store.ts";
+import { listHoldWakes, readerLanes, readerOf, setLooked } from "../waker/store.ts";
 import { saveAttachments } from "./asks.ts";
 
 /** Saves each file attached to the letters' answers, so the agent reads them from disk. */
-async function saveAll(ctx: Context, client: ShowbyClient, letters: Letter[]) {
+async function saveAll(ctx: Context, clientOf: (l: Letter) => ShowbyClient, letters: Letter[]) {
   const saved = new Map<number, SavedAttachment[]>();
   for (const letter of letters) {
     if (attachedFiles(letter.verdict?.answer).length === 0) continue;
+    const client = clientOf(letter);
     saved.set(letter.id, await saveAttachments(ctx, client, letter.askId, letter.verdict));
   }
   return saved;
 }
 
+/** `clientOf` gives the client that read each letter: a lane may be read with its ask's token. */
 async function printLetters(
   ctx: Context,
-  client: ShowbyClient,
+  clientOf: (letter: Letter) => ShowbyClient,
   letters: Letter[],
   asJson: boolean,
   extra?: object,
 ): Promise<void> {
-  const saved = await saveAll(ctx, client, letters);
+  const saved = await saveAll(ctx, clientOf, letters);
   if (asJson) {
     const each = letters.map((letter) => ({
       ...letter,
@@ -60,22 +62,50 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   });
   const at = resolveWhere(ctx, values);
   const { client, server, stateDir } = await connect(ctx);
-  const { letters: all } = await client.inbox(at);
-  // In a session, an answer to an ask another session made on this machine is left for it.
   const session = askingSession(ctx.env, ctx.platform)?.id;
-  const others = (letter: Letter) => {
-    const asker = session && askerOf(stateDir, server.url, letter.askId);
-    return asker !== undefined && asker !== session;
-  };
-  const letters = all.filter((letter) => !others(letter));
-  const left = all.filter(others).map((letter) => letter.askId);
+  // Outside a session, the lane given. In one, that lane and every lane it reads answers in, each
+  // with the token its ask was made with, if that was its own.
+  const lanes = [{ project: at.project, lane: at.lane, client }];
+  for (const each of session ? readerLanes(stateDir, server.url, session) : []) {
+    const own = each.token && each.token !== server.token;
+    const reader = own ? ctx.makeClient!({ baseUrl: server.url, token: each.token }) : client;
+    if (!lanes.some((l) => l.project === each.project && l.lane === each.lane && !own))
+      lanes.push({ project: each.project, lane: each.lane, client: reader });
+  }
+  const by = new Map<number, ShowbyClient>();
+  const letters: Letter[] = [];
+  const left: { askId: number; session: string }[] = [];
+  for (const [i, l] of lanes.entries()) {
+    let found: Letter[];
+    try {
+      ({ letters: found } = await l.client.inbox({ project: l.project, lane: l.lane }));
+    } catch (error) {
+      if (i === 0) throw error;
+      line(ctx.stderr, `Could not read lane ${where(l)}: ${(error as Error).message}`);
+      continue;
+    }
+    for (const letter of found) {
+      if (by.has(letter.id)) continue;
+      const reader = session && readerOf(stateDir, server.url, letter.askId);
+      // In the lane given, an answer whose reader is not known is read as before; elsewhere,
+      // only this session's own. Another session's is left for it.
+      if (reader === session || (i === 0 && reader === undefined)) {
+        by.set(letter.id, l.client);
+        letters.push(letter);
+      } else if (i === 0 && reader) left.push({ askId: letter.askId, session: reader });
+    }
+  }
+  const clientOf = (letter: Letter) => by.get(letter.id) ?? client;
   const held = session ? await heldFor(ctx, client, stateDir, server.url, session) : undefined;
   const extra = {
-    ...(left.length > 0 ? { leftForOtherSessions: left } : {}),
+    ...(left.length > 0
+      ? { leftForOtherSessions: left.map((each) => each.askId), leftFor: left }
+      : {}),
     ...(held ? { held } : {}),
   };
-  if (!values.json && letters.length === 0) line(ctx.stdout, `no answers yet in ${where(at)}`);
-  else await printLetters(ctx, client, letters, values.json ?? false, extra);
+  if (!values.json && letters.length === 0)
+    line(ctx.stdout, `no answers yet in ${lanes.map(where).join(", ")}`);
+  else await printLetters(ctx, clientOf, letters, values.json ?? false, extra);
   if (!values.json && held && held.length > 0) {
     const gap = letters.length > 0 ? "\n" : "";
     line(ctx.stdout, `${gap}${count(held.length, "ask")} held for your second look:`);
@@ -88,13 +118,20 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
     }
   }
   if (!values.json && left.length > 0) {
-    const [asks, them] = left.length === 1 ? ["ask", "it"] : ["asks", "them"];
+    const [one] = left;
     line(
       ctx.stdout,
-      `Left ${count(left.length, "answer")} unread (${asks} ${left.join(", ")}): another session asked ${them}, and reads ${them} itself.`,
+      left.length === 1 && one
+        ? `Left 1 answer unread: ask ${one.askId} is read by another session, ${one.session}.`
+        : `Left ${count(left.length, "answer")} unread, each read by another session: ${left.map((each) => `ask ${each.askId} (${each.session})`).join(", ")}.`,
     );
   }
-  if (!values.peek) await ackPrinted(client, letters);
+  if (!values.peek)
+    for (const reader of new Set(by.values()))
+      await ackPrinted(
+        reader,
+        letters.filter((letter) => by.get(letter.id) === reader),
+      );
   // Listed, the held asks its doorbell covered are read; later ones ring it again.
   if (session && held && !values.peek) setLooked(stateDir, server.url, session);
   return EXIT.done;
@@ -262,7 +299,7 @@ export async function finishWait(
   options: Where & { ask?: number; follow?: Ask; timeout?: number; json: boolean; extra?: object },
 ): Promise<number> {
   const letters = await waitForLetters(ctx, client, options);
-  await printLetters(ctx, client, letters, options.json, options.extra);
+  await printLetters(ctx, () => client, letters, options.json, options.extra);
   if (letters.length === 0) {
     const what = options.ask === undefined ? `lane ${where(options)}` : `ask ${options.ask}`;
     line(

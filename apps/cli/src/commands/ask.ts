@@ -17,8 +17,8 @@ import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
 import { askState, choiceList, count } from "../print.ts";
 import { connect } from "../session.ts";
-import { askingSession } from "../waker/asker.ts";
-import { addWake, rememberAsker, wakerRunning } from "../waker/store.ts";
+import { askingSession, threadOf } from "../waker/asker.ts";
+import { addWake, rememberReader, wakerRunning } from "../waker/store.ts";
 import { fullyTransparent } from "../png.ts";
 import { makePoster } from "../poster.ts";
 import { maybeHintIcon } from "./icon.ts";
@@ -195,8 +195,6 @@ export interface AskRequest {
   wake?: string;
   /** Where the wake came from when the ask did not name one. */
   wakeFrom?: string;
-  /** The wake is the session's own doorbell, rung once while it has anything unread. */
-  doorbell?: boolean;
   /** The session the ask was made in, which alone reads its answer. */
   session?: string;
   json: boolean;
@@ -273,7 +271,13 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   }
   for (const warning of result.warnings) line(ctx.stderr, `warning: ${warning}`);
 
-  if (request.session) rememberAsker(stateDir, server.url, created.id, request.session);
+  // The thread the wake sends to reads the answer, and is rung once while it has anything unread;
+  // without one, the session that asked reads it.
+  const thread = request.wake ? threadOf(request.wake) : undefined;
+  const reader = thread ? `t3:${thread}` : request.session;
+  // A token from the environment is this agent's own; the waker and the reader read with it.
+  const token = server.token && server.token === ctx.env.SHOWBY_TOKEN ? server.token : undefined;
+  if (reader) rememberReader(stateDir, server.url, created, reader, token);
   let wakePath: string | undefined;
   if (request.wake) {
     wakePath = addWake(stateDir, {
@@ -284,10 +288,9 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
       command: request.wake,
       cwd: resolve(ctx.cwd),
       createdAt: new Date().toISOString(),
-      ...(request.session ? { session: request.session } : {}),
-      ...(request.doorbell ? { doorbell: true } : {}),
-      // A token from the environment is this agent's own; the waker reads and wakes with it.
-      ...(server.token && server.token === ctx.env.SHOWBY_TOKEN ? { token: server.token } : {}),
+      ...(reader ? { session: reader } : {}),
+      ...(thread ? { doorbell: true } : {}),
+      ...(token ? { token } : {}),
     });
     ensureWaker(ctx, stateDir);
   }
@@ -307,10 +310,12 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
     for (const id of result.replaced) line(ctx.stdout, `  replaces ask ${id}`);
     if (wakePath) {
       const from = request.wakeFrom ? `${request.wakeFrom}, ` : "";
-      const when = request.doorbell
+      const when = thread
         ? "rung when the answer arrives, unless it was rung for something it has not read"
         : "runs when the answer arrives";
       line(ctx.stdout, `  wake: ${from}${when} (${wakePath})`);
+      if (reader !== request.session)
+        line(ctx.stdout, `  read by: T3 Code thread (${thread}), which the wake sends to`);
     }
   }
   return { created, client, server, summary };
@@ -445,7 +450,6 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     again: values.again ?? false,
     wake: values.wake ?? fallback?.command,
     wakeFrom: fallback?.from,
-    doorbell: fallback?.doorbell,
     session: session?.id,
     json: values.json ?? false,
   });

@@ -6,7 +6,9 @@
 //   wakes/failed/<key>.json          its command kept failing
 //   wakes/dropped/<key>.json         its ask was withdrawn, or another wake follows it
 //   wakes/holds/<key>.json           a hold's wake, which makes a wake for each ask it holds
-//   wakes/askers/<key>               the session that made an ask, so only it reads the answer
+//   wakes/askers/<key>               the session that reads an ask's answer: the thread its wake
+//                                    sends to, or else the one that asked
+//   wakes/readers/<session>/<lane>.json  each lane a session reads, with the token to read it
 //   wakes/rung/<key>.json            the asks a session's doorbell covers until it reads them
 //   wakes/rung/<key>.looked          when `showby answers` last listed that session's held asks
 //
@@ -135,14 +137,43 @@ export function addWake(stateDir: string, wake: Wake): string {
 const askerPath = (stateDir: string, server: string, askId: number) =>
   join(wakesDir(stateDir), "askers", wakeKey(server, askId));
 
-/** Remembers the session that made an ask, with or without a wake. */
-export function rememberAsker(stateDir: string, server: string, askId: number, session: string) {
+/** Remembers the session that reads an ask's answer, and that it reads the ask's lane. */
+export function rememberReader(
+  stateDir: string,
+  server: string,
+  ask: { id: number; project: string; lane: string },
+  session: string,
+  token?: string,
+) {
   mkdirSync(join(wakesDir(stateDir), "askers"), { recursive: true });
-  writeAtomic(askerPath(stateDir, server, askId), session);
+  writeAtomic(askerPath(stateDir, server, ask.id), session);
+  // One file per lane and token, so asks made at once never overwrite each other's.
+  const lane: ReaderLane = { project: ask.project, lane: ask.lane, ...(token ? { token } : {}) };
+  const dir = readersDir(stateDir, server, session);
+  mkdirSync(dir, { recursive: true });
+  writeAtomic(join(dir, `${digest(JSON.stringify(lane))}.json`), lane);
 }
 
-/** The session that made an ask on this machine, if one is known. */
-export function askerOf(stateDir: string, server: string, askId: number): string | undefined {
+/** A lane a session reads its answers in, and the token its ask was made with, if its own. */
+export interface ReaderLane {
+  project: string;
+  lane: string;
+  token?: string;
+}
+
+const readersDir = (stateDir: string, server: string, session: string) =>
+  join(wakesDir(stateDir), "readers", `${digest(server)}-${digest(session)}`);
+
+/** Every lane a session asked in, or was asked for in, on this machine. */
+export function readerLanes(stateDir: string, server: string, session: string): ReaderLane[] {
+  const dir = readersDir(stateDir, server, session);
+  return attempt(() => readdirSync(dir), [])
+    .filter((name) => name.endsWith(".json"))
+    .flatMap((name) => attempt(() => [JSON.parse(readFileSync(join(dir, name), "utf8"))], []));
+}
+
+/** The session that reads an ask's answer on this machine, if one is known. */
+export function readerOf(stateDir: string, server: string, askId: number): string | undefined {
   return attempt(
     () => JSON.parse(readFileSync(askerPath(stateDir, server, askId), "utf8")),
     undefined,

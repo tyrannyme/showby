@@ -10,7 +10,7 @@ import {
   listFinished,
   listWaiting,
   lockWaker,
-  rememberAsker,
+  rememberReader,
   setHoldWake,
   setLooked,
   splitLane,
@@ -1195,7 +1195,7 @@ describe("waker", () => {
     }
     /** A thread's own ask, made with its doorbell. */
     function asked(stateDir: string, askId: number, session: string) {
-      rememberAsker(stateDir, SERVER, askId, session);
+      rememberReader(stateDir, SERVER, { id: askId, project: "p", lane: "l" }, session);
       addWake(
         stateDir,
         wake({ askId, project: "p", lane: "l", command: BELL, session, doorbell: true }),
@@ -1359,11 +1359,36 @@ describe("waker", () => {
       expect(w.rings.map((r) => r.asks)).toEqual([[2]]);
     });
 
+    test("a child's ask whose wake sends to its parent rings the parent once with the parent's own", async () => {
+      const stateDir = tempDir();
+      const s = showby();
+      asked(stateDir, 1, "t3:parent");
+      // Asked by the child, read by the parent: its own words, but the parent's doorbell.
+      rememberReader(stateDir, SERVER, { id: 2, project: "p", lane: "l" }, "t3:parent");
+      addWake(
+        stateDir,
+        wake({
+          askId: 2,
+          project: "p",
+          lane: "l",
+          command: "child-words",
+          session: "t3:parent",
+          doorbell: true,
+        }),
+      );
+      const w = waker(stateDir, s.client);
+      s.answer(1);
+      await w.run();
+      s.answer(2);
+      await w.run();
+      expect(w.rings).toEqual([{ session: "t3:parent", asks: [1] }]);
+    });
+
     test("a wake of its own still runs for every batch, however much is unread", async () => {
       const stateDir = tempDir();
       const s = showby();
       for (const id of [1, 2]) {
-        rememberAsker(stateDir, SERVER, id, "t3:x");
+        rememberReader(stateDir, SERVER, { id: id, project: "p", lane: "l" }, "t3:x");
         addWake(
           stateDir,
           wake({ askId: id, project: "p", lane: "l", command: "mine", session: "t3:x" }),

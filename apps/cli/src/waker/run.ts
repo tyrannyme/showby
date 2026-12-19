@@ -8,7 +8,7 @@ import { selectedUrl } from "../config.ts";
 import type { Out } from "../context.ts";
 import {
   addWake,
-  askerOf,
+  readerOf,
   claim,
   hasWake,
   keyOf,
@@ -307,7 +307,7 @@ class Waker {
       const unread: RungAsk[] = [];
       for (const ask of rung) {
         if (held.has(ask.askId) && ask.at > looked) unread.push(ask);
-        else if (askerOf(this.o.stateDir, server, ask.askId) === session) {
+        else if (readerOf(this.o.stateDir, server, ask.askId) === session) {
           const where = { project: ask.project, lane: ask.lane, ask: ask.askId };
           if ((await client.inbox(where)).letters.length > 0) unread.push(ask);
         }

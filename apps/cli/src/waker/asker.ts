@@ -10,6 +10,18 @@ export interface Session {
   wake?: string;
 }
 
+/**
+ * The T3 Code thread a wake command sends to, when it names exactly one: `t3 thread send <id> …`,
+ * as Showby builds it or an agent writes it, with the id bare or quoted. An id still holding a
+ * variable, such as `$T3CODE_THREAD_ID`, is not known for certain, so it names none.
+ */
+export function threadOf(command: string): string | undefined {
+  const sends = command.matchAll(/\bthread\s+send\s+(?:'([^']*)'|"([^"]*)"|([^\s'";&|]+))/g);
+  const ids = new Set([...sends].map((m) => (m[1] ?? m[2] ?? m[3] ?? "").trim()));
+  const [id] = ids;
+  return ids.size === 1 && id && !/[$%`]/.test(id) ? id : undefined;
+}
+
 /** A word for `sh -c`, or for `cmd /c` on Windows. */
 function quote(word: string, platform: NodeJS.Platform): string {
   if (platform === "win32") return `"${word}"`;

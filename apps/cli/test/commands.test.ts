@@ -90,7 +90,7 @@ describe("hold, unhold and held", () => {
     const own = at();
     expect(await own.run(["hold", "intern/*"])).toBe(0);
     expect(own.out()).toContain(
-      "wake: this T3 Code thread (thread-a), rung for each ask held here, unless it was rung for something it has not read",
+      "wake: T3 Code thread (thread-a), rung for each ask held here, unless it was rung for something it has not read",
     );
     expect(listHoldWakes(home)).toMatchObject([
       {

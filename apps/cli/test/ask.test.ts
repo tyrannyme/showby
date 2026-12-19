@@ -7,7 +7,7 @@ import { checkTakes, sha256File } from "../src/commands/ask.ts";
 import { bitrateWarning } from "../src/clips.ts";
 import { DEFAULT_SERVER } from "../src/config.ts";
 import { makePoster } from "../src/poster.ts";
-import { askerOf, listWaiting, lockWaker } from "../src/waker/store.ts";
+import { listWaiting, lockWaker, readerOf } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
 
 function files(names: Record<string, string>): string {
@@ -365,7 +365,7 @@ describe("ask", () => {
       rmSync(join(home, "wakes"), { recursive: true, force: true });
       const h = at(env);
       expect(await h.run(["ask", "Q", "a.png", ...args])).toBe(0);
-      const asker = askerOf(home, DEFAULT_SERVER, 7);
+      const asker = readerOf(home, DEFAULT_SERVER, 7);
       return { wake: listWaiting(home)[0]?.wake, out: h.out(), asker };
     };
     // Set by another thread for the project: it no longer catches this thread's asks.
@@ -406,6 +406,36 @@ describe("ask", () => {
     const claude = await woken([], { CLAUDE_CODE_SESSION_ID: "s-1" });
     expect(claude.wake).toMatchObject({ command: "wake-project", session: "claude-code:s-1" });
     expect(claude.asker).toBe("claude-code:s-1");
+  });
+
+  test("an ask whose wake sends to another T3 Code thread is read by that thread, and rings it once", async () => {
+    const cwd = files({ "a.png": "a" });
+    const home = tempDir();
+    const child = { T3CODE_THREAD_ID: "child", T3CODE_CLI_PATH: "/bin/t3" };
+    const asked = async (wake: string) => {
+      rmSync(join(home, "wakes"), { recursive: true, force: true });
+      const h = harness(askClient(), { cwd, env: { SHOWBY_HOME: home, ...child } });
+      expect(await h.run(["ask", "Q", "a.png", "--wake", wake])).toBe(0);
+      return {
+        wake: listWaiting(home)[0]?.wake,
+        reader: readerOf(home, DEFAULT_SERVER, 7),
+        out: h.out(),
+      };
+    };
+    const parent = await asked('/bin/t3 thread send parent "Run showby answers"');
+    expect(parent.reader).toBe("t3:parent");
+    expect(parent.wake).toMatchObject({ session: "t3:parent", doorbell: true });
+    expect(parent.out).toContain("read by: T3 Code thread (parent), which the wake sends to");
+    // A wake that names no one thread for certain leaves the answer with the thread that asked.
+    for (const wake of [
+      "./notify.sh",
+      '/bin/t3 thread send "$T3CODE_THREAD_ID" hi',
+      "t3 thread send a x; t3 thread send b y",
+    ]) {
+      const own = await asked(wake);
+      expect(own.reader).toBe("t3:child");
+      expect(own.wake?.doorbell).toBeUndefined();
+    }
   });
 
   test("showby wake says defaults catch only asks made outside a session, and warns about one set to a thread", async () => {

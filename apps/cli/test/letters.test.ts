@@ -2,15 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { type Ask, type Letter, ShowbyError } from "@showby/protocol";
 import { DEFAULT_SERVER } from "../src/config.ts";
-import { lookedAt, rememberAsker, setHoldWake } from "../src/waker/store.ts";
+import { lookedAt, rememberReader, setHoldWake } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, makeLetter, tempDir } from "./helpers.ts";
 
 describe("answers", () => {
   test("in a session it reads and marks read only its own answers, and says what it left", async () => {
     const home = tempDir();
-    rememberAsker(home, DEFAULT_SERVER, 7, "t3:thread-a");
-    rememberAsker(home, DEFAULT_SERVER, 8, "t3:thread-b");
-    rememberAsker(home, DEFAULT_SERVER, 10, "t3:thread-b");
+    rememberReader(home, DEFAULT_SERVER, { id: 7, project: "test", lane: "lane" }, "t3:thread-a");
+    rememberReader(home, DEFAULT_SERVER, { id: 8, project: "test", lane: "lane" }, "t3:thread-b");
+    rememberReader(home, DEFAULT_SERVER, { id: 10, project: "test", lane: "lane" }, "t3:thread-b");
     const letters = [7, 8, 9, 10].map((askId) => makeLetter({ id: askId, askId }));
     const read = (env: Record<string, string>) => {
       const client = fakeClient({
@@ -28,13 +28,20 @@ describe("answers", () => {
     expect(a.h.out()).toContain("ask 9: ");
     expect(a.h.out()).not.toContain("ask 8: ");
     expect(a.h.out()).toContain(
-      "Left 2 answers unread (asks 8, 10): another session asked them, and reads them itself.",
+      "Left 2 answers unread, each read by another session: ask 8 (t3:thread-b), ask 10 (t3:thread-b).",
     );
     // A session with nothing of its own says so, and leaves the rest.
     const c = read({ T3CODE_THREAD_ID: "thread-c" });
     expect(await c.h.run(["answers", "--json"])).toBe(0);
     expect(c.acked()).toEqual({ ids: [9] });
-    expect(JSON.parse(c.h.out())).toMatchObject({ leftForOtherSessions: [7, 8, 10] });
+    expect(JSON.parse(c.h.out())).toMatchObject({
+      leftForOtherSessions: [7, 8, 10],
+      leftFor: [
+        { askId: 7, session: "t3:thread-a" },
+        { askId: 8, session: "t3:thread-b" },
+        { askId: 10, session: "t3:thread-b" },
+      ],
+    });
     // Outside a session it reads them all, as before.
     const outside = read({});
     expect(await outside.h.run(["answers"])).toBe(0);
@@ -42,9 +49,62 @@ describe("answers", () => {
     expect(outside.h.out()).not.toContain("Left");
   });
 
+  test("in a session it reads every lane it reads answers in, each with its ask's own token", async () => {
+    const home = tempDir();
+    // The parent asked in its own lane; its child asked in another, with its own token, for it.
+    rememberReader(home, DEFAULT_SERVER, { id: 7, project: "test", lane: "lane" }, "t3:parent");
+    const child = { id: 2178, project: "pastel", lane: "child-branch" };
+    rememberReader(home, DEFAULT_SERVER, child, "t3:parent", "child-token");
+    const lanes: Record<string, Letter[]> = {
+      "test/lane": [makeLetter({ id: 1, askId: 7 })],
+      "pastel/child-branch": [
+        makeLetter({ id: 2, askId: 2178, project: "pastel", lane: "child-branch" }),
+      ],
+    };
+    const made: string[] = [];
+    const clientFor = (token: string) =>
+      fakeClient({
+        inbox: (input: { project: string; lane: string }) => ({
+          letters: lanes[`${input.project}/${input.lane}`] ?? [],
+        }),
+        ack: (input: { ids: number[] }) => (made.push(`${token}:${input.ids}`), { acked: 1 }),
+      });
+    const read = (thread: string, lane = "lane", project = "test") => {
+      const h = harness(clientFor("login"), {
+        env: {
+          SHOWBY_HOME: home,
+          T3CODE_THREAD_ID: thread,
+          SHOWBY_PROJECT: project,
+          SHOWBY_LANE: lane,
+        },
+      });
+      h.ctx.makeClient = (options) => clientFor(options.token ?? "none");
+      return h;
+    };
+    // The child, in its own lane, is told the answer is read by its parent.
+    const kid = read("child", "child-branch", "pastel");
+    expect(await kid.run(["answers"])).toBe(0);
+    expect(kid.out()).toContain(
+      "Left 1 answer unread: ask 2178 is read by another session, t3:parent.",
+    );
+    expect(made).toEqual([]);
+    // The parent, in its own lane, reads both, each saying its lane, and acks each with its token.
+    const parent = read("parent");
+    expect(await parent.run(["answers"])).toBe(0);
+    expect(parent.out()).toContain("ask 7: ");
+    expect(parent.out()).toContain("ask 2178: ");
+    expect(parent.out()).toContain("lane: pastel/child-branch");
+    // The login here has no token; the child lane is read and acked with the child's own.
+    expect(made.toSorted()).toEqual(["child-token:2", "none:1"]);
+    // Outside a session, only the lane given.
+    const outside = harness(clientFor("login"), { env: { SHOWBY_HOME: home } });
+    expect(await outside.run(["answers", "--peek"])).toBe(0);
+    expect(outside.out()).not.toContain("2178");
+  });
+
   test("in a session that holds lanes it lists, fresh, the asks still held for its second look", async () => {
     const home = tempDir();
-    rememberAsker(home, DEFAULT_SERVER, 7, "t3:thread-a");
+    rememberReader(home, DEFAULT_SERVER, { id: 7, project: "test", lane: "lane" }, "t3:thread-a");
     const hold = (pattern: string, session: string) =>
       setHoldWake(home, {
         server: DEFAULT_SERVER,

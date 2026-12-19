@@ -8,7 +8,7 @@ import {
 import { parse } from "../args.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { connect, ifForbidden } from "../session.ts";
-import { askingSession } from "../waker/asker.ts";
+import { askingSession, threadOf } from "../waker/asker.ts";
 import { removeHoldWake, setHoldWake } from "../waker/store.ts";
 import { ensureWaker } from "./ask.ts";
 import { logLine } from "./notify-log.ts";
@@ -53,8 +53,11 @@ export async function hold(argv: string[], ctx: Context): Promise<number> {
   }
   // Held in a T3 Code thread, the thread is rung, as for its own asks.
   const session = askingSession(ctx.env, ctx.platform);
-  const doorbell = values.wake === undefined && !values["no-wake"] ? session?.wake : undefined;
-  const command = values.wake ?? doorbell;
+  const command =
+    values.wake ?? (values.wake === undefined && !values["no-wake"] ? session?.wake : undefined);
+  // A wake that sends to a T3 Code thread rings it once while it has anything unread.
+  const thread = command ? threadOf(command) : undefined;
+  const holder = thread ? `t3:${thread}` : session?.id;
   if (!lanes.includes("/") && !/^\*+$/.test(lanes)) {
     throw new Exit(
       EXIT.error,
@@ -81,13 +84,13 @@ export async function hold(argv: string[], ctx: Context): Promise<number> {
       cwd: resolve(ctx.cwd),
       createdAt: new Date().toISOString(),
       ...(server.token && server.token === ctx.env.SHOWBY_TOKEN ? { token: server.token } : {}),
-      ...(session ? { session: session.id } : {}),
-      ...(doorbell ? { doorbell: true } : {}),
+      ...(holder ? { session: holder } : {}),
+      ...(thread ? { doorbell: true } : {}),
     });
     line(
       ctx.stdout,
-      doorbell
-        ? `  wake: this ${session?.name}, rung for each ask held here, unless it was rung for something it has not read (${path})`
+      thread
+        ? `  wake: T3 Code thread (${thread}), rung for each ask held here, unless it was rung for something it has not read (${path})`
         : `  wake: runs for each ask held here, including any held now (${path})`,
     );
     ensureWaker(ctx, stateDir);
