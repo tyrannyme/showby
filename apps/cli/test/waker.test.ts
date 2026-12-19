@@ -1,8 +1,9 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Letter, ShowbyError } from "@showby/protocol";
 import { saveLogin, tokenFor } from "../src/config.ts";
+import { askingSession } from "../src/waker/asker.ts";
 import { liveUrl, runWaker, type LiveSocket } from "../src/waker/run.ts";
 import {
   addWake,
@@ -455,6 +456,40 @@ describe("waker", () => {
       wake: null,
     });
     expect(seen.letter.choiceLabel).toBe("B");
+  });
+
+  test("a T3 Code thread's own wake reaches its CLI with the thread and the words as one argument each", async () => {
+    const stateDir = tempDir();
+    // A stand-in for the T3 Code CLI in a folder with a space, which writes the arguments it got.
+    const folder = join(tempDir(), "t3 code");
+    mkdirSync(folder);
+    await Bun.write(
+      join(folder, "args.ts"),
+      `await Bun.write(${JSON.stringify(join(folder, "args.json"))}, JSON.stringify(process.argv.slice(2)));`,
+    );
+    const windows = process.platform === "win32";
+    const cli = join(folder, windows ? "t3.cmd" : "t3");
+    writeFileSync(
+      cli,
+      windows
+        ? `@"${process.execPath}" "%~dp0args.ts" %*\r\n`
+        : `#!/bin/sh\nexec '${process.execPath}' '${join(folder, "args.ts")}' "$@"\n`,
+    );
+    if (!windows) chmodSync(cli, 0o755);
+    const session = askingSession({ T3CODE_THREAD_ID: "thread-a", T3CODE_CLI_PATH: cli });
+    addWake(stateDir, wake({ command: session?.wake as string, session: session?.id }));
+    const result = await runWaker({
+      stateDir,
+      clientFor: () => inboxWith([makeLetter()]),
+      once: true,
+    });
+    expect(result.ran).toBe(1);
+    expect(JSON.parse(readFileSync(join(folder, "args.json"), "utf8"))).toEqual([
+      "thread",
+      "send",
+      "thread-a",
+      "Showby has an answer for you. Run showby answers and carry on.",
+    ]);
   });
 
   test("a hold's wake runs once for each ask its pattern holds, with retries and a failed record", async () => {
@@ -1044,7 +1079,12 @@ describe("waker", () => {
     test("SHOWBY_ASKS keeps one line per ask when the words run over several lines", async () => {
       const stateDir = tempDir();
       const folder = tempDir();
-      const command = 'printf %s "$SHOWBY_ASKS" > asks.txt';
+      // Written by a script, so the variable is read the same way under sh and cmd.
+      await Bun.write(
+        join(folder, "asks.ts"),
+        `await Bun.write("asks.txt", process.env.SHOWBY_ASKS ?? "");`,
+      );
+      const command = `"${process.execPath}" asks.ts`;
       addWake(stateDir, wake({ cwd: folder, command, askId: 1 }));
       addWake(stateDir, wake({ cwd: folder, command, askId: 2 }));
       const letters = [
