@@ -978,6 +978,13 @@ async function wakes() {
       after: stored,
     });
   await check(["ask", "Q", "--choice", "Y", "--wake", "x", "--no-wake"], { code: 1 });
+  // --again asks though the ask repeats one; the server refuses a repeat without it.
+  await check(["ask", "Q", "--choice", "Y", "--again", "--no-wake"]);
+  await check(["ask", "Q", "--quick", "--again", "--no-wake", "--json"]);
+  await check(["ask", "Q", "--choice", "Y", "--no-wake"], {
+    reply: respond({ ask: fault("repeated", "This ask shows a file already in ask 4.") }),
+    code: 2,
+  });
   const saved = () =>
     existsSync(join(home, "default-wakes.json"))
       ? [
@@ -1580,11 +1587,12 @@ async function notifications() {
     { ...entry, outcome: "failed", kind: "test", status: 410 },
     { ...entry, outcome: "failed", kind: "held" },
     { ...entry, outcome: "off", kind: "held" },
-    ...["looking", "gap", "nothing", "no_devices", "off"].map((outcome) => ({
-      ...entry,
-      outcome,
-      next,
-    })),
+    ...["looking", "gap", "nothing", "no_devices", "off"].flatMap((outcome) =>
+      ["queue", "opinion", "held"].map((kind) => ({ ...entry, kind, outcome, next })),
+    ),
+    { ...entry, kind: "opinion", outcome: "sent", status: 201 },
+    { ...entry, kind: "opinion", outcome: "failed", attempt: 1, error: "Gone" },
+    { ...entry, kind: "other", outcome: "sent" },
   ];
   await check(["notify"]);
   for (const flags of [[], ["--json"]]) {

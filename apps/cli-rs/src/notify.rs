@@ -170,7 +170,9 @@ fn log_line(entry: &Value) -> String {
         "held" => "held asks",
         "quick" => "quick asks",
         "opinion" => "friends' views",
-        _ => "test",
+        "test" => "test",
+        // The CLI looks the kind up in a table, so one it does not know reads "undefined".
+        _ => "undefined",
     };
     let device = &entry["device"];
     let to = if device.is_null() {
