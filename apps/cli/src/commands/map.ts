@@ -45,8 +45,10 @@ show     prints every frame with its notes, then the notes in no frame, then wha
 add      a note of words, or a picture or clip. Without --at, Showby puts it in free space,
          never on another note: right of --near, under --below (or right of the first --link
          in the same frame), or as close to that as there is room; with only --frame, right of
-         or below the frame's notes. Notes keep 24 units apart. Changing a note's words changes
-         its height. A frame is the box around its notes: it grows and shrinks to fit them.
+         or below the frame's notes. --near and --below put it in that note's frame. To stack
+         several notes, put each --below the one before. Notes keep 24 units apart. Changing
+         a note's words changes its height. A frame is the box around its notes: it grows and
+         shrinks to fit them.
          --at X,Y puts a note in an exact place; reading order follows the places, top to bottom,
          then left to right.
 --link   links the new note to that note (repeatable).
