@@ -1,6 +1,7 @@
 // The Maps page: a project's canvas of notes, pictures and clips, edited by the person and by
 // agents. What agents changed since the person looked stays marked until they have seen it.
 import {
+  mediaWidth,
   ShowbyError,
   type Ask,
   type MapChange,
@@ -11,14 +12,21 @@ import {
   type MapView,
 } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, PanelRightClose, PanelRightOpen, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, PanelRightClose, PanelRightOpen, Plus, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Redirect, useLocation } from "wouter";
 import { KeysFoot } from "@/components/desk";
 import { FullView } from "@/components/full-view";
 import { Key, KeyPair } from "@/components/key";
 import { Column } from "@/components/map-column";
-import { EditorBox, NewMap, Picker, type Editor } from "@/components/map-editor";
+import {
+  EditorBox,
+  MapSearch,
+  NewMap,
+  PhoneTools,
+  Picker,
+  type Editor,
+} from "@/components/map-editor";
 import { ChangeWords, EdgeMarks, Num } from "@/components/map-marks";
 import { PhoneMap } from "@/components/map-phone";
 import { MapWorld } from "@/components/map-world";
@@ -31,11 +39,14 @@ import { MAP_KEYS, mapActionFor, mapSheet, type MapAction } from "@/lib/keys";
 import { mediaAsk, mediaAskPlaceholder, upload } from "@/lib/map-media";
 import {
   bringInto,
+  fileInput,
+  findOnMap,
   fit,
   frameAt,
   freeSpot,
   byWord,
   changeMeta,
+  stepWidth,
   readingOrder,
   stepScale,
   PAD,
@@ -46,7 +57,7 @@ import {
 } from "@/lib/map-view";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { useMapEdits } from "@/lib/use-map-edits";
-import { itemAt, useMapGestures } from "@/lib/use-map-gestures";
+import { itemAt, useMapGestures, type Mover } from "@/lib/use-map-gestures";
 import { useMapLayout } from "@/lib/use-map-layout";
 
 /** The lane at each side of the phone's map where the marks for changes out of view sit. */
@@ -68,6 +79,9 @@ const blankMap = (project: string, name: string): MapView => ({
   links: [],
   changes: [],
 });
+
+const removing = (ids: number[]) => ids.map((id): MapEdit => ({ op: "remove", id }));
+const restoring = (ids: number[]) => ids.map((id): MapEdit => ({ op: "restore", id }));
 
 /** A row at the foot of a picker, under its choices. */
 const footRow =
@@ -295,6 +309,11 @@ function MapScreen({
     retry: false,
   });
   if (query.isPending) return <div className="flex-1 bg-stage" />;
+  // Renamed, here or elsewhere: its old name finds it, and the page moves to the new one.
+  if (query.data && (query.data.name !== name || query.data.project !== project)) {
+    return <Redirect to={mapHref(query.data.project, query.data.name)} replace />;
+  }
+  if (query.data) return <Loaded map={query.data} maps={maps} deleting={deleting} />;
   if (query.error instanceof ShowbyError && query.error.code === "not_found") {
     return <Loaded map={blankMap(project, name)} maps={maps} deleting={deleting} />;
   }
@@ -309,7 +328,7 @@ function MapScreen({
       </div>
     );
   }
-  return <Loaded map={query.data} maps={maps} deleting={deleting} />;
+  return null;
 }
 
 function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; deleting: Deleting }) {
@@ -320,17 +339,34 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
   const [place, setPlace] = useState<Place | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [picker, setPicker] = useState<"frame" | "map" | "new" | null>(null);
+  const [picker, setPicker] = useState<"frame" | "map" | "new" | "rename" | "more" | null>(null);
   const [linking, setLinking] = useState<number | null>(null);
   const [moving, setMoving] = useState<Map<number, { x: number; y: number }>>(new Map());
   const [looked, setLooked] = useState<number | null>(null);
   // The changes column opens on a second click, and this device remembers it open.
   const [column, setColumn] = useState(() => kept(COLUMN) === "open");
+  // A picture being sized by its corner, the box being drawn to select, the search, and on the
+  // phone whether taps add to the selection.
+  const [sizing, setSizing] = useState<{ id: number; w: number } | null>(null);
+  const [boxing, setBoxing] = useState<Box | null>(null);
+  const [search, setSearch] = useState<{ q: string; at: number } | null>(null);
+  const [several, setSeveral] = useState(false);
   const world = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
-  const { message, setMessage, send, see, undo } = useMapEdits(map, () => setMoving(new Map()));
+  const { message, setMessage, send, see, undo, redo } = useMapEdits(map, () => {
+    setMoving(new Map());
+    setSizing(null);
+  });
 
-  const layout = useMapLayout(map, world, moving);
+  // While a picture is sized, it is drawn at the new width.
+  const drawn = useMemo(
+    () =>
+      sizing
+        ? { ...map, notes: map.notes.map((n) => (n.id === sizing.id ? { ...n, w: sizing.w } : n)) }
+        : map,
+    [map, sizing],
+  );
+  const layout = useMapLayout(drawn, world, moving);
   const { notes, frames, byId, noteBox, frameBox, boxOf, frameBoxes, bounds } = layout;
   const changes = map.changes;
   const nextChange = looked !== null && changes[0]?.rev === looked ? changes[1] : changes[0];
@@ -371,6 +407,51 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
   const primary = selected[0];
   const chosen = primary === undefined ? undefined : byId.get(primary);
   const media = chosen?.kind === "note" && chosen.file && !chosen.removed ? chosen : undefined;
+  const link = map.links.find((l) => l.id === primary);
+  const liveNotes = selected.flatMap((id) => {
+    const item = byId.get(id);
+    return item?.kind === "note" && !item.removed ? [item] : [];
+  });
+  const found = useMemo(() => (search ? findOnMap(map, search.q) : []), [map, search?.q]);
+
+  /** What moves with the selection, from where: a frame takes its notes along. */
+  function moversOf(ids: number[]): Mover[] {
+    return ids.flatMap((id) => {
+      const item = byId.get(id);
+      if (!item || item.removed) return [];
+      if (item.kind === "note" && item.frame !== undefined && ids.includes(item.frame)) return [];
+      const inside = item.kind === "frame" ? notes.filter((n) => n.frame === item.id) : [];
+      return [item, ...inside].map((i) => ({ id: i.id, ...boxOf(i) }));
+    });
+  }
+
+  /** Moves what was dragged or nudged, from `from` to where `at` has it, as one change. */
+  function commit(from: Mover[], at: Map<number, { x: number; y: number }>) {
+    const edits: MapEdit[] = [];
+    const back: MapEdit[] = [];
+    for (const m of from) {
+      const to = at.get(m.id);
+      const item = byId.get(m.id);
+      if (!to || !item) continue;
+      // A frame's notes go with it.
+      if (item.kind === "note" && from.some((o) => o.id === item.frame)) continue;
+      const [x, y] = [Math.round(to.x), Math.round(to.y)];
+      if (item.kind === "frame") {
+        edits.push({ op: "move", id: m.id, x, y });
+        back.push({ op: "move", id: m.id, x: Math.round(m.x), y: Math.round(m.y) });
+        continue;
+      }
+      const inside = frameAt(frameBoxes, { x: x + item.w / 2, y: y + noteBox(item).h / 2 });
+      const stays =
+        item.frame !== undefined &&
+        frameBoxes.some((f) => f.id === item.frame && inside?.id === f.id);
+      const frame = stays ? item.frame! : (inside?.id ?? null);
+      edits.push({ op: "move", id: m.id, x, y, frame });
+      back.push({ op: "move", id: m.id, x: item.x, y: item.y, frame: item.frame ?? null });
+    }
+    if (edits.length > 0) void send(edits, () => back);
+    else setMoving(new Map());
+  }
 
   function select(ids: number[], into = true) {
     setSelected(ids);
@@ -436,7 +517,14 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
       setEditor({ kind: "title", id: item.id, text: item.title, x: box.x, y: box.y });
     } else if (item.file) {
       const box = noteBox(item);
-      setEditor({ kind: "title", id: item.id, text: item.file.name, x: box.x, y: box.y + box.h });
+      setEditor({
+        kind: "title",
+        id: item.id,
+        caption: true,
+        text: item.caption ?? "",
+        x: box.x,
+        y: box.y + box.h + 6,
+      });
     } else {
       const box = noteBox(item);
       setEditor({
@@ -453,10 +541,18 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
   async function keep(next: Editor) {
     setEditor(null);
     const text = next.text.trim();
+    if (next.kind === "title" && next.caption) {
+      const was = (byId.get(next.id!) as MapNote).caption ?? "";
+      if (was !== text)
+        await send([{ op: "edit", id: next.id!, caption: text }], () => [
+          { op: "edit", id: next.id!, caption: was },
+        ]);
+      return;
+    }
     if (!text) return;
     if (next.kind === "words" && next.id === undefined) {
       const placed = next.below === undefined ? { x: next.x, y: next.y } : { below: next.below };
-      show(await send([{ op: "add", text, ...placed }], (ids) => [{ op: "remove", id: ids[0]! }]));
+      show(await send([{ op: "add", text, ...placed }], removing, restoring));
     } else if (next.kind === "words") {
       const was = byId.get(next.id!) as MapNote;
       if (was.text === text) return;
@@ -478,6 +574,13 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
             return [{ op: "move", id, x: was.x, y: was.y, frame: was.frame ?? null }];
           }),
           { op: "remove", id: ids[0]! },
+        ],
+        (ids) => [
+          { op: "restore", id: ids[0]! },
+          ...(next.notes ?? []).map((id): MapEdit => {
+            const was = byId.get(id) as MapNote;
+            return { op: "move", id, x: was.x, y: was.y, frame: ids[0]! };
+          }),
         ],
       );
       if (done) setSelected([done.ids[0]!]);
@@ -515,7 +618,8 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
           placed.push(box);
           return { op: "add", file: input, x: box.x, y: box.y };
         }),
-        (ids) => ids.map((id) => ({ op: "remove", id })),
+        removing,
+        restoring,
       ).then(show);
     } catch (error) {
       setMessage(describe(error).message);
@@ -529,78 +633,168 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
       const was = media.file!;
       const next = await upload(picked);
       await send([{ op: "edit", id: media.id, file: next }], () => [
-        {
-          op: "edit",
-          id: media.id,
-          file: {
-            name: was.name,
-            blob: was.blob,
-            ...(was.poster ? { poster: was.poster } : {}),
-            ...(was.width && was.height ? { width: was.width, height: was.height } : {}),
-          },
-        },
+        { op: "edit", id: media.id, file: fileInput(was) },
       ]);
     } catch (error) {
       setMessage(describe(error).message);
     }
   }
 
+  /** Whether an id is a live note, frame or link, or a removed one. */
+  const gone = (id: number) => {
+    const item = byId.get(id) ?? map.links.find((l) => l.id === id);
+    return item ? item.removed === true : undefined;
+  };
+
   function remove() {
-    const item = chosen;
-    if (!item || item.removed) return;
-    // It stays selected, drawn as a ghost, so u brings it back.
-    void send([{ op: "remove", id: item.id }], () => [{ op: "restore", id: item.id }]);
+    const ids = selected.filter((id) => gone(id) === false);
+    if (ids.length === 0) return;
+    // They stay selected, drawn as ghosts, so u brings them back.
+    void send(
+      ids.map((id) => ({ op: "remove", id })),
+      () => ids.map((id) => ({ op: "restore", id })),
+    );
   }
 
   function restore() {
-    const gone =
-      chosen?.removed === true
-        ? chosen
-        : changes.toReversed().find((c) => c.what === "removed" && byId.get(c.item)?.removed);
-    const id = gone ? ("item" in gone ? gone.item : gone.id) : undefined;
-    if (id === undefined) return;
-    void send([{ op: "restore", id }], () => [{ op: "remove", id }]);
-    setSelected([id]);
+    const chosenGone = selected.filter((id) => gone(id) === true);
+    const last = changes.toReversed().find((c) => c.what === "removed" && gone(c.item));
+    const ids = chosenGone.length > 0 ? chosenGone : last ? [last.item] : [];
+    if (ids.length === 0) return;
+    void send(
+      ids.map((id) => ({ op: "restore", id })),
+      () => ids.map((id) => ({ op: "remove", id })),
+    );
+    setSelected(ids);
   }
 
-  function link(from: number, to: number) {
+  function linkUp(from: number, to: number) {
     setLinking(null);
     if (from === to) return;
-    void send([{ op: "link", from, to }], (ids) => [{ op: "unlink", id: ids[0]! }]);
+    void send([{ op: "link", from, to }], (ids) => [{ op: "unlink", id: ids[0]! }], restoring);
   }
 
   function moveTo(frame: number | null) {
     setPicker(null);
-    if (chosen?.kind !== "note" || chosen.removed) return;
-    const was = chosen;
-    void send([{ op: "move", id: was.id, frame }], () => [
-      { op: "move", id: was.id, x: was.x, y: was.y, frame: was.frame ?? null },
+    if (liveNotes.length === 0) return;
+    void send(
+      liveNotes.map((n) => ({ op: "move", id: n.id, frame })),
+      () =>
+        liveNotes.map((n) => ({ op: "move", id: n.id, x: n.x, y: n.y, frame: n.frame ?? null })),
+    );
+  }
+
+  /** A copy of each selected note beside it, in its frame, without its links. */
+  async function duplicate() {
+    if (liveNotes.length === 0) return;
+    const done = await send(
+      liveNotes.map((n): MapEdit => {
+        const words = n.file
+          ? { file: fileInput(n.file), w: n.w, ...(n.caption ? { caption: n.caption } : {}) }
+          : { text: n.text ?? "" };
+        return { op: "add", near: n.id, ...words };
+      }),
+      removing,
+      restoring,
+    );
+    if (done) select(done.ids);
+  }
+
+  /** A picture or clip to width `w`; it keeps its shape. */
+  function resize(note: MapNote | MapFrame | undefined, w: number) {
+    if (note?.kind !== "note" || !note.file || mediaWidth(w) === note.w) return setSizing(null);
+    void send([{ op: "edit", id: note.id, w: mediaWidth(w) }], () => [
+      { op: "edit", id: note.id, w: note.w },
     ]);
   }
 
+  async function renameTo(to: string) {
+    setPicker(null);
+    try {
+      const renamed = await client.renameMap({ project: map.project, map: map.name, to });
+      void queryClient.invalidateQueries({ queryKey: keys.maps });
+      navigate(mapHref(renamed.project, renamed.name), { replace: true });
+    } catch (error) {
+      setMessage(describe(error).message);
+    }
+  }
+
+  /** On to the next or previous find, bringing it into view. */
+  function stepFind(by: number, q = search?.q ?? "") {
+    const all = findOnMap(map, q);
+    const at = all.length
+      ? ((((search?.q === q ? search.at : -1) + by) % all.length) + all.length) % all.length
+      : 0;
+    setSearch({ q, at });
+    if (all[at] !== undefined) select([all[at]!]);
+  }
+
   // Arrow steps gather while keys repeat, then go as one move.
-  const nudged = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nudged = useRef<{ timer: ReturnType<typeof setTimeout>; from: Mover[] } | null>(null);
   function nudge(dx: number, dy: number) {
-    const item = chosen;
-    if (!item || item.removed) {
+    const from = nudged.current?.from ?? moversOf(selected);
+    if (from.length === 0) {
       setPlace({ ...view, x: view.x - dx * 2, y: view.y - dy * 2 });
       return;
     }
-    const box = boxOf(item);
     const next = new Map(moving);
-    next.set(item.id, { x: box.x + dx, y: box.y + dy });
+    for (const m of from) {
+      const at = next.get(m.id) ?? m;
+      next.set(m.id, { x: at.x + dx, y: at.y + dy });
+    }
     setMoving(next);
-    if (nudged.current) clearTimeout(nudged.current);
-    nudged.current = setTimeout(() => {
-      const at = next.get(item.id)!;
-      const from =
-        item.kind === "note"
-          ? { x: item.x, y: item.y }
-          : { x: frameBox(item).x - dx, y: frameBox(item).y - dy };
-      void send([{ op: "move", id: item.id, x: Math.round(at.x), y: Math.round(at.y) }], () => [
-        { op: "move", id: item.id, ...from },
-      ]);
-    }, 350);
+    if (nudged.current) clearTimeout(nudged.current.timer);
+    nudged.current = {
+      from,
+      timer: setTimeout(() => {
+        nudged.current = null;
+        commit(from, next);
+      }, 350),
+    };
+  }
+
+  /** What the phone's More sheet offers for the selection, as the desk's keys do. */
+  function phoneActions(): { label: string; act: () => void }[] {
+    const run = (label: string, action: MapAction) => ({
+      label,
+      act: () => {
+        setPicker(null);
+        act(action);
+      },
+    });
+    const n = liveNotes.length;
+    const some = n > 1 ? ` ${n} notes` : "";
+    const removed = selected.some((id) => gone(id) === true);
+    // With several selected, only what acts on all of them; remove takes links and frames too.
+    const live = selected.filter((id) => gone(id) === false).length;
+    const one = selected.length === 1;
+    return [
+      ...(removed ? [run("Bring back", { type: "restore" })] : []),
+      ...(one && link && !link.removed ? [run("Remove the link", { type: "remove" })] : []),
+      ...(one && chosen?.kind === "frame" && !chosen.removed
+        ? [run("Rename the frame", { type: "edit" }), run("Remove the frame", { type: "remove" })]
+        : []),
+      ...(one && media
+        ? [
+            run(media.caption ? "Change the caption" : "Add a caption", { type: "edit" }),
+            run("Larger", { type: "resize", by: 1 }),
+            run("Smaller", { type: "resize", by: -1 }),
+            run("Download", { type: "download" }),
+            run("Replace the file", { type: "replace" }),
+          ]
+        : []),
+      ...(n > 0
+        ? [
+            run(`Duplicate${some}`, { type: "duplicate" }),
+            run(`Frame around${some || " it"}`, { type: "frameAround" }),
+            run(`Move${some} to a frame`, { type: "toFrame" }),
+          ]
+        : []),
+      ...(one && n === 1 ? [run("Remove", { type: "remove" })] : []),
+      ...(!one && live > 0 ? [run(`Remove the ${live} selected`, { type: "remove" })] : []),
+      ...(changes.length > 0 ? [run("Mark all changes seen", { type: "seenAll" })] : []),
+      ...(map.rev > 0 ? [run("Rename the map", { type: "renameMap" })] : []),
+    ];
   }
 
   function act(action: MapAction): boolean {
@@ -613,7 +807,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         if (chosen && !chosen.removed) startEdit(chosen);
         return !!chosen;
       case "open":
-        if (linking !== null && primary !== undefined) link(linking, primary);
+        if (linking !== null && primary !== undefined) linkUp(linking, primary);
         else if (media) stage?.openFull(0);
         else if (chosen && !chosen.removed) startEdit(chosen);
         return true;
@@ -626,8 +820,22 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         setLinking(chosen.id);
         return true;
       case "toFrame":
-        if (chosen?.kind !== "note") return false;
+        if (liveNotes.length === 0) return false;
         setPicker("frame");
+        return true;
+      case "duplicate":
+        void duplicate();
+        return liveNotes.length > 0;
+      case "resize":
+        if (!media) return false;
+        resize(media, stepWidth(media.w, action.by));
+        return true;
+      case "search":
+        setSearch({ q: search?.q ?? "", at: 0 });
+        return true;
+      case "renameMap":
+        if (map.rev === 0) return false;
+        setPicker("rename");
         return true;
       case "frameAround": {
         const ids = selected.filter((id) => byId.get(id)?.kind === "note");
@@ -647,7 +855,10 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         restore();
         return true;
       case "undo":
-        undo();
+        void undo();
+        return true;
+      case "redo":
+        void redo();
         return true;
       case "nextChange":
         goToChange();
@@ -670,6 +881,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
       }
       case "selectNone":
         if (linking !== null) setLinking(null);
+        else if (several) setSeveral(false);
         else setSelected([]);
         return true;
       case "nudge":
@@ -716,7 +928,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
   const ask = useMemo(() => (media ? mediaAsk(map, media) : null), [map, media]);
 
   useKeys((event, inText) => {
-    if (editor || picker || stage?.full != null) return;
+    if (editor || picker || search || stage?.full != null) return;
     const action = mapActionFor(event, inText);
     if (!action) return;
     if (action.type === "play" && event.repeat) return;
@@ -744,41 +956,44 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
     setPlace,
     setMoving,
     grab(id, shift) {
-      const item = byId.get(id)!;
+      const item = byId.get(id) ?? map.links.find((l) => l.id === id);
+      if (!item) return null;
       if (linking !== null && item.kind === "note") {
-        link(linking, id);
+        linkUp(linking, id);
         return null;
       }
-      if (shift) {
+      if (shift || several) {
         setSelected(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
         return null;
       }
+      const ids = selected.includes(id) ? selected : [id];
       if (!selected.includes(id)) setSelected([id]);
-      return item.removed ? null : boxOf(item);
+      return item.kind === "link" ? null : moversOf(ids);
     },
-    drop(id, from) {
-      const at = moving.get(id);
-      const item = byId.get(id)!;
-      if (!at) return;
-      const x = Math.round(at.x);
-      const y = Math.round(at.y);
-      if (item.kind === "frame") {
-        void send([{ op: "move", id, x, y }], () => [{ op: "move", id, ...from }]);
-        return;
-      }
-      const box = noteBox(item);
-      const inside = frameAt(frameBoxes, { x: x + box.w / 2, y: y + box.h / 2 });
-      const stays =
-        item.frame !== undefined &&
-        frameBoxes.some((f) => f.id === item.frame && inside?.id === f.id);
-      const frame = stays ? item.frame! : (inside?.id ?? null);
-      void send([{ op: "move", id, x, y, frame }], () => [
-        { op: "move", id, x: item.x, y: item.y, frame: item.frame ?? null },
-      ]);
-    },
+    drop: (from) => commit(from, moving),
     tap() {
+      if (several) return;
       setSelected([]);
       setLinking(null);
+    },
+    boxed(box, done) {
+      setBoxing(done ? null : box);
+      if (!done || !box) return;
+      const inside = notes.filter((n) => {
+        const b = noteBox(n);
+        return b.x < box.x + box.w && box.x < b.x + b.w && b.y < box.y + box.h && box.y < b.y + b.h;
+      });
+      setSelected([...new Set([...selected, ...inside.map((n) => n.id)])]);
+    },
+    sized(id, w, done) {
+      if (!done) setSizing(w === null ? null : { id, w: mediaWidth(w) });
+      else if (w === null) setSizing(null);
+      // The stored note, not the one drawn at the dragged width.
+      else
+        resize(
+          map.notes.find((n) => n.id === id),
+          w,
+        );
     },
   });
 
@@ -816,7 +1031,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
     >
       <MapWorld
         ref={world}
-        map={map}
+        map={drawn}
         layout={layout}
         view={view}
         selected={selected}
@@ -824,11 +1039,28 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         media={media?.id}
         stage={stage}
         deck={deck}
+        found={new Set(found)}
       >
         {editor && (
           <EditorBox editor={editor} onKeep={(e) => void keep(e)} onDrop={() => setEditor(null)} />
         )}
+        {boxing && (
+          <div
+            className="pointer-events-none absolute border border-key bg-key/5"
+            style={{ left: boxing.x, top: boxing.y, width: boxing.w, height: boxing.h }}
+          />
+        )}
       </MapWorld>
+      {search && (
+        <MapSearch
+          q={search.q}
+          at={search.at}
+          count={found.length}
+          onType={(q) => stepFind(1, q)}
+          onStep={(by) => stepFind(by)}
+          onClose={() => setSearch(null)}
+        />
+      )}
       {deck && (
         <EdgeMarks
           changes={changes}
@@ -839,71 +1071,120 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
           onPick={pickChange}
         />
       )}
-      {(message || linking !== null || deleting.notice || map.rev === 0) && (
+      {(message || linking !== null || several || deleting.notice || map.rev === 0) && (
         <Status>
-          {linking !== null
-            ? deck
-              ? `Tap the note to link #${linking} to.`
-              : `Link #${linking} to: click a note, or Tab to it and press ↵. Esc stops.`
-            : (message ??
-              deleting.notice ?? (
-                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span>
-                    <span className="font-mono">{`${map.project}/${map.name}`}</span> is empty. The
-                    first note you add makes the map.
-                  </span>
-                  {!deck && (
-                    <KeyPair keys={[MAP_KEYS.add]} onClick={startAdd}>
-                      Add a note
-                    </KeyPair>
-                  )}
+          {linking !== null ? (
+            deck ? (
+              `Tap the note to link #${linking} to.`
+            ) : (
+              `Link #${linking} to: click a note, or Tab to it and press ↵. Esc stops.`
+            )
+          ) : several ? (
+            <span className="flex items-center gap-3">
+              Tap notes to select them: {selected.length} selected.
+              <button
+                type="button"
+                onClick={() => setSeveral(false)}
+                className="underline decoration-dim underline-offset-2"
+              >
+                Done
+              </button>
+            </span>
+          ) : (
+            (message ??
+            deleting.notice ?? (
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>
+                  <span className="font-mono">{`${map.project}/${map.name}`}</span> is empty. The
+                  first note you add makes the map.
                 </span>
-              ))}
+                {!deck && (
+                  <KeyPair keys={[MAP_KEYS.add]} onClick={startAdd}>
+                    Add a note
+                  </KeyPair>
+                )}
+              </span>
+            ))
+          )}
         </Status>
       )}
       {picker && (
         <Picker
           title={
             picker === "frame"
-              ? `Move #${primary} to`
+              ? `Move ${liveNotes.length === 1 ? `#${liveNotes[0]!.id}` : `${liveNotes.length} notes`} to`
               : picker === "new"
                 ? `Make a map in ${map.project}`
-                : "Open a map"
+                : picker === "rename"
+                  ? `Rename ${map.project}/${map.name}`
+                  : picker === "more"
+                    ? selected.length > 1
+                      ? `${selected.length} selected`
+                      : primary === undefined
+                        ? "The map"
+                        : `#${primary}`
+                    : "Open a map"
           }
-          keys={picker === "map" ? { n: () => setPicker("new") } : undefined}
+          keys={
+            picker === "map"
+              ? { n: () => setPicker("new"), R: () => setPicker("rename") }
+              : undefined
+          }
           options={
-            picker === "new"
+            picker === "new" || picker === "rename"
               ? []
-              : picker === "frame"
-                ? [
-                    ...frames.map((f) => ({ label: f.title, act: () => moveTo(f.id) })),
-                    ...(chosen?.kind === "note" && chosen.frame !== undefined
-                      ? [{ label: "Out of its frame", act: () => moveTo(null) }]
-                      : []),
-                  ]
-                : [
-                    ...maps.map((m) => ({
-                      label: `${m.project}/${m.name}`,
-                      meta: m.unseen ? `${m.unseen} new` : undefined,
-                      act: () => {
-                        setPicker(null);
-                        navigate(mapHref(m.project, m.name));
-                      },
-                    })),
-                    ...deleting.deleted.map((m, i) => ({
-                      heading: i === 0 ? "Deleted: choose one to bring it back" : undefined,
-                      label: `${m.project}/${m.name}`,
-                      meta: m.deleted && `${byWord(m.deleted.by)}, ${relative(m.deleted.at)}`,
-                      act: () => {
-                        setPicker(null);
-                        deleting.bringBack(m);
-                      },
-                    })),
-                  ]
+              : picker === "more"
+                ? phoneActions()
+                : picker === "frame"
+                  ? [
+                      ...frames.map((f) => ({ label: f.title, act: () => moveTo(f.id) })),
+                      ...(liveNotes.some((n) => n.frame !== undefined)
+                        ? [{ label: "Out of its frame", act: () => moveTo(null) }]
+                        : []),
+                    ]
+                  : [
+                      ...maps.map((m) => ({
+                        label: `${m.project}/${m.name}`,
+                        meta: m.unseen ? `${m.unseen} new` : undefined,
+                        act: () => {
+                          setPicker(null);
+                          navigate(mapHref(m.project, m.name));
+                        },
+                      })),
+                      ...deleting.deleted.map((m, i) => ({
+                        heading: i === 0 ? "Deleted: choose one to bring it back" : undefined,
+                        label: `${m.project}/${m.name}`,
+                        meta: m.deleted && `${byWord(m.deleted.by)}, ${relative(m.deleted.at)}`,
+                        act: () => {
+                          setPicker(null);
+                          deleting.bringBack(m);
+                        },
+                      })),
+                    ]
           }
           onClose={() => setPicker(null)}
           foot={
-            picker === "new" ? (
+            picker === "more" ? (
+              <PhoneTools
+                act={(action) => {
+                  setPicker(null);
+                  act(action);
+                }}
+                several={() => {
+                  setPicker(null);
+                  setSeveral(true);
+                }}
+              />
+            ) : picker === "rename" ? (
+              <NewMap
+                project={map.project}
+                from={map.name}
+                maps={maps}
+                deleted={deleting.deleted}
+                onOpen={(n) => void renameTo(n)}
+                onBringBack={() => {}}
+              />
+            ) : picker === "new" ? (
               <NewMap
                 project={map.project}
                 maps={maps}
@@ -927,6 +1208,19 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
                     </span>
                     <Key>n</Key>
                   </button>
+                  {map.rev > 0 && (
+                    <button type="button" onClick={() => setPicker("rename")} className={footRow}>
+                      <Pencil />
+                      <span className="min-w-0 flex-1 truncate">
+                        Rename <span className="font-mono">{`${map.project}/${map.name}`}</span>
+                      </span>
+                      <span className="flex gap-1">
+                        {MAP_KEYS.renameMap.map((k) => (
+                          <Key key={k}>{k}</Key>
+                        ))}
+                      </span>
+                    </button>
+                  )}
                   {map.rev > 0 && (
                     <button
                       type="button"
@@ -990,6 +1284,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         onNote={startAdd}
         onLink={() => act({ type: "link" })}
         onOpen={() => act({ type: "open" })}
+        onMore={() => setPicker("more")}
         onPick={() => setPicker("map")}
         full={full}
       />
@@ -1090,6 +1385,8 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
           map={map}
           byId={byId}
           chosen={chosen}
+          link={link}
+          count={selected.length}
           next={nextChange}
           selectChange={pickChange}
           act={act}

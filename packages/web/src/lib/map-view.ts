@@ -1,5 +1,14 @@
 // What the map page draws, worked out apart from React so the tests can hold it.
-import { MAPS, type MapChange, type MapFrame, type MapNote, type MapView } from "@showby/protocol";
+import {
+  MAPS,
+  mediaWidth,
+  type MapChange,
+  type MapFile,
+  type MapFileInput,
+  type MapFrame,
+  type MapNote,
+  type MapView,
+} from "@showby/protocol";
 
 export interface Box {
   x: number;
@@ -14,6 +23,9 @@ export interface Place {
   y: number;
   scale: number;
 }
+
+/** A search's find, in the foreground's grey: the accent stays for the selection. */
+export const FOUND = "outline-2 outline-offset-4 outline-dashed outline-foreground/50";
 
 export const PAD = MAPS.framePad;
 export const TOP = MAPS.frameTop;
@@ -204,12 +216,49 @@ export const plainWords = (line: string) =>
     .replace(/`([^`]*)`/g, "$1")
     .replace(/(^|\W)(\*\*|__|~~|\*|_)(\S(?:.*?\S)?)\2(?!\w)/g, "$1$3");
 
-/** What an item is called in a line: its words' first line, its file, or a frame's title. */
+/** What an item is called in a line: its words' first line, its caption or file, or a frame's title. */
 export function itemName(item: MapNote | MapFrame | undefined): string {
   if (!item) return "";
   if (item.kind === "frame") return item.title;
-  return item.file?.name ?? plainWords((item.text ?? "").split("\n")[0]!);
+  return item.caption ?? item.file?.name ?? plainWords((item.text ?? "").split("\n")[0]!);
 }
+
+/** The notes and frames whose words, caption, file name or title hold `query`, as one reads the map. */
+export function findOnMap(map: MapView, query: string): number[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const has = (...texts: (string | undefined)[]) => texts.some((t) => t?.toLowerCase().includes(q));
+  const found = new Set(
+    [...map.notes, ...map.frames]
+      .filter(
+        (i) =>
+          !i.removed && (i.kind === "frame" ? has(i.title) : has(i.text, i.caption, i.file?.name)),
+      )
+      .map((i) => i.id),
+  );
+  // Each frame's title before its notes, then the notes in no frame.
+  const order = readingOrder(map);
+  const frames = map.frames.filter((f) => !f.removed).toSorted(reading);
+  return [
+    ...frames.flatMap((f) => [f.id, ...order.filter((n) => n.frame === f.id).map((n) => n.id)]),
+    ...order.filter((n) => !frames.some((f) => f.id === n.frame)).map((n) => n.id),
+  ].filter((id) => found.has(id));
+}
+
+/** Widths a picture steps through with the keys, so a press always shows. */
+const STEPS = [MAPS.mediaMin, 160, 196, 240, 320, 416, 504, 636, 768, MAPS.mediaMax];
+
+/** The next width up or down from `w`. */
+export const stepWidth = (w: number, by: 1 | -1) =>
+  mediaWidth((by > 0 ? STEPS.find((s) => s > w + 1) : STEPS.findLast((s) => s < w - 1)) ?? w);
+
+/** What the map stores of a picture or clip, to send it again. */
+export const fileInput = (f: MapFile): MapFileInput => ({
+  name: f.name,
+  blob: f.blob,
+  ...(f.poster ? { poster: f.poster } : {}),
+  ...(f.width && f.height ? { width: f.width, height: f.height } : {}),
+});
 
 /** The frame whose box holds a point, other than `except`, the innermost (smallest) first. */
 export function frameAt(

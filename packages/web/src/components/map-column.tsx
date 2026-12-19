@@ -1,4 +1,4 @@
-import type { MapChange, MapFrame, MapNote, MapView } from "@showby/protocol";
+import type { MapChange, MapFrame, MapLink, MapNote, MapView } from "@showby/protocol";
 import { cn } from "cn";
 import { useColumnWidth } from "@/components/desk";
 import { Key, KeyPair } from "@/components/key";
@@ -14,6 +14,8 @@ export function Column({
   map,
   byId,
   chosen,
+  link,
+  count,
   next,
   selectChange,
   act,
@@ -22,6 +24,9 @@ export function Column({
   map: MapView;
   byId: Map<number, MapNote | MapFrame>;
   chosen: MapNote | MapFrame | undefined;
+  link: MapLink | undefined;
+  /** How many are selected. */
+  count: number;
   next: MapChange | undefined;
   selectChange: (c: MapChange) => void;
   act: (action: MapAction) => boolean;
@@ -132,7 +137,11 @@ export function Column({
         </>
       )}
       <hr className="mt-4 border-line" />
-      {chosen ? (
+      {count > 1 ? (
+        <Several count={count} act={act} />
+      ) : link ? (
+        <LinkSelected map={map} link={link} act={act} />
+      ) : chosen ? (
         <Selected map={map} item={chosen} act={act} stage={stage} />
       ) : (
         <p className="px-5 pt-3.5 text-[13px] text-dim">
@@ -145,6 +154,87 @@ export function Column({
         <Key>{MAP_KEYS.selectNone}</Key>select none
       </div>
     </aside>
+  );
+}
+
+/** An action as a row of the selected panel, with its keys. */
+function Row({ k, label, act }: { k: string[]; label: string; act: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={act}
+      className="flex min-h-10 items-center gap-2.5 rounded-[calc(var(--radius)*1.4)] border border-line bg-raised px-2.5 text-[14px] whitespace-nowrap hover:border-dim"
+    >
+      {k.map((each) => (
+        <Key key={each} className="h-[22px] min-w-[22px]">
+          {each}
+        </Key>
+      ))}
+      {label}
+    </button>
+  );
+}
+
+function Several({ count, act }: { count: number; act: (a: MapAction) => boolean }) {
+  return (
+    <>
+      <p className="px-5 pt-3.5 text-[19px] font-medium">{count} selected</p>
+      <p className="px-5 pt-1 text-xs text-dim">
+        Drag one to move them all; the arrows move them too.
+      </p>
+      <div className="mt-3.5 grid grid-cols-2 gap-1.5 px-5">
+        <Row
+          k={[...MAP_KEYS.frameAround]}
+          label="Frame around"
+          act={() => act({ type: "frameAround" })}
+        />
+        <Row k={[MAP_KEYS.toFrame]} label="Move to a frame" act={() => act({ type: "toFrame" })} />
+        <Row k={[MAP_KEYS.duplicate]} label="Duplicate" act={() => act({ type: "duplicate" })} />
+        <Row k={[MAP_KEYS.remove]} label="Remove" act={() => act({ type: "remove" })} />
+      </div>
+    </>
+  );
+}
+
+function LinkSelected({
+  map,
+  link,
+  act,
+}: {
+  map: MapView;
+  link: MapLink;
+  act: (a: MapAction) => boolean;
+}) {
+  const end = (id: number) => (
+    <div className="flex gap-2.5 overflow-hidden whitespace-nowrap">
+      <span className="w-[30px] shrink-0 font-mono text-[11px] leading-5">#{id}</span>
+      <span className="truncate">{itemName(map.notes.find((n) => n.id === id))}</span>
+    </div>
+  );
+  return (
+    <>
+      <div className="px-5 pt-3.5">
+        <div className="flex items-center gap-2.5 text-xs whitespace-nowrap text-dim">
+          <span className="font-mono text-key">#{link.id}</span>
+          <span className="font-mono">{byWord(link.changed.by)}</span>
+          <span>{relative(link.changed.at)}</span>
+        </div>
+        <h1 className="mt-1.5 text-[19px] font-medium">
+          {link.removed ? "A removed link" : "A link"}
+        </h1>
+        <div className="mt-2 flex flex-col gap-[5px] text-[12.5px] text-dim">
+          {end(link.from)}
+          {end(link.to)}
+        </div>
+      </div>
+      <div className="mt-3.5 grid grid-cols-2 gap-1.5 px-5">
+        {link.removed ? (
+          <Row k={[MAP_KEYS.restore]} label="Bring back" act={() => act({ type: "restore" })} />
+        ) : (
+          <Row k={[MAP_KEYS.remove]} label="Remove the link" act={() => act({ type: "remove" })} />
+        )}
+      </div>
+    </>
   );
 }
 
@@ -166,19 +256,7 @@ function Selected({
   const linked = item.kind === "note" ? linkedTo(item.id, map) : [];
   const file = item.kind === "note" ? item.file : undefined;
   const row = (k: string[], label: string, action: MapAction) => (
-    <button
-      key={label}
-      type="button"
-      onClick={() => act(action)}
-      className="flex min-h-10 items-center gap-2.5 rounded-[calc(var(--radius)*1.4)] border border-line bg-raised px-2.5 text-[14px] whitespace-nowrap hover:border-dim"
-    >
-      {k.map((each) => (
-        <Key key={each} className="h-[22px] min-w-[22px]">
-          {each}
-        </Key>
-      ))}
-      {label}
-    </button>
+    <Row key={label} k={k} label={label} act={() => act(action)} />
   );
   const rows = item.removed
     ? [row([MAP_KEYS.restore], "Bring back", { type: "restore" })]
@@ -201,9 +279,16 @@ function Selected({
                 row([MAP_KEYS.replace], "Replace the file", { type: "replace" }),
               ]
             : []),
-          row([MAP_KEYS.edit], file ? "Rename" : "Change the words", { type: "edit" }),
+          row([MAP_KEYS.edit], file ? "Caption" : "Change the words", { type: "edit" }),
+          ...(file
+            ? [
+                row([MAP_KEYS.smaller], "Smaller", { type: "resize", by: -1 }),
+                row([MAP_KEYS.larger], "Larger", { type: "resize", by: 1 }),
+              ]
+            : []),
           row([MAP_KEYS.link], "Link to a note", { type: "link" }),
           row([MAP_KEYS.toFrame], "Move to a frame", { type: "toFrame" }),
+          row([MAP_KEYS.duplicate], "Duplicate", { type: "duplicate" }),
           ...(file ? [row([MAP_KEYS.download], "Download", { type: "download" })] : []),
           row([MAP_KEYS.remove], "Remove", { type: "remove" }),
         ];
@@ -229,6 +314,7 @@ function Selected({
         {file && (
           <p className="mt-1 font-mono text-[11.5px] text-dim">
             {[
+              item.kind === "note" && item.caption ? file.name : undefined,
               file.kind,
               file.duration ? clock(file.duration) : undefined,
               file.width && file.height ? `${file.width}×${file.height}` : undefined,

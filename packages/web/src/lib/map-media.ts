@@ -24,11 +24,12 @@ export function mediaAsk(map: MapView, note: MapNote): Ask {
     // An ask's id that no ask has, so the stage starts fresh for each note.
     id: -(map.id * 1_000_000 + note.id),
     project: map.project,
-    question: f.name,
+    question: note.caption ?? f.name,
     files: [
       {
         index: 0,
         name: f.name,
+        ...(note.caption ? { label: note.caption } : {}),
         blob: f.blob,
         size: f.size,
         mime: f.mime,

@@ -7,7 +7,7 @@ import type { StageState } from "@/components/stage";
 import { FileView, useTransportState } from "@/components/take";
 import { clock } from "@/lib/format";
 import { MAP_KEYS } from "@/lib/keys";
-import { byWord, type Box } from "@/lib/map-view";
+import { byWord, FOUND, type Box } from "@/lib/map-view";
 
 export function NoteCard({
   note,
@@ -17,6 +17,8 @@ export function NoteCard({
   stage,
   keys: caps,
   url,
+  found,
+  sizes,
 }: {
   note: MapNote;
   box: Box;
@@ -25,6 +27,9 @@ export function NoteCard({
   stage: StageState | null;
   keys: boolean;
   url: string;
+  found: boolean;
+  /** Draws the corner that sizes a picture or clip. */
+  sizes: boolean;
 }) {
   const foot = (
     <div className="mt-[7px] flex justify-between gap-2 font-mono text-[11px] whitespace-nowrap text-dim">
@@ -45,6 +50,7 @@ export function NoteCard({
         : changed
           ? "border-foreground bg-surface"
           : "border-line bg-surface",
+    found && FOUND,
   );
   const style = { left: box.x, top: box.y, width: note.w };
   if (!note.file) {
@@ -69,9 +75,9 @@ export function NoteCard({
   const ratio = f.width && f.height ? Math.min(1.5, Math.max(0.3, f.height / f.width)) : 0.5625;
   const shot = Math.round(note.w * ratio);
   return (
-    <div data-note={note.id} className={cn(frame, "cursor-grab overflow-hidden p-0")} style={style}>
+    <div data-note={note.id} className={cn(frame, "cursor-grab p-0")} style={style}>
       <div
-        className="relative overflow-hidden border-b border-line bg-stage"
+        className="relative overflow-hidden rounded-t-[inherit] border-b border-line bg-stage"
         style={{ height: shot }}
       >
         {stage && f.kind === "clip" ? (
@@ -93,13 +99,23 @@ export function NoteCard({
         ) : (
           <PlayLine time={0} length={f.duration ?? 0} playing={false} />
         ))}
-      <div className="flex justify-between gap-2 px-[11px] pt-[7px] text-[11.5px] whitespace-nowrap">
-        <span className="truncate">{f.name}</span>
-      </div>
+      {note.caption ? (
+        <p className="px-[11px] pt-[7px] text-[11.5px] break-words">{note.caption}</p>
+      ) : (
+        <p className="truncate px-[11px] pt-[7px] text-[11.5px] whitespace-nowrap">{f.name}</p>
+      )}
       <div className="flex justify-between gap-2 px-[11px] pb-[7px] font-mono text-[11px] whitespace-nowrap text-dim">
         <span>{note.removed ? `removed · ${byWord(note.changed.by)}` : byWord(note.added.by)}</span>
         <span>#{note.id}</span>
       </div>
+      {sizes && (
+        <span
+          data-resize={note.id}
+          data-w={note.w}
+          aria-hidden
+          className="absolute -right-[5px] -bottom-[5px] size-2.5 cursor-nwse-resize rounded-[2px] border border-key bg-background"
+        />
+      )}
     </div>
   );
 }

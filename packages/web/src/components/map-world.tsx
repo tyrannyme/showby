@@ -7,7 +7,7 @@ import { NoteCard } from "@/components/map-note";
 import type { StageState } from "@/components/stage";
 import { client } from "@/lib/client";
 import { MAP_KEYS } from "@/lib/keys";
-import { between, type MapLayout, type Place } from "@/lib/map-view";
+import { between, FOUND, type MapLayout, type Place } from "@/lib/map-view";
 
 /**
  * The map itself, at `view`: frames, links, where moved notes were, the notes, and each change's
@@ -23,6 +23,7 @@ export function MapWorld({
   media,
   stage,
   deck,
+  found,
   children,
 }: {
   ref: Ref<HTMLDivElement>;
@@ -35,6 +36,8 @@ export function MapWorld({
   media: number | undefined;
   stage: StageState | null;
   deck: boolean;
+  /** What a search found, marked on the map. */
+  found: Set<number>;
   children: ReactNode;
 }) {
   const { notes, frames, byId, noteBox, frameBox, boxOf } = layout;
@@ -59,6 +62,7 @@ export function MapWorld({
                 : changeOf.has(f.id)
                   ? "border-foreground"
                   : "border-line",
+              found.has(f.id) && FOUND,
             )}
             style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
           >
@@ -84,16 +88,27 @@ export function MapWorld({
             const b = byId.get(l.to);
             if (a?.kind !== "note" || b?.kind !== "note" || a.removed || b.removed) return null;
             const line = between(noteBox(a), noteBox(b));
-            const on = selected.includes(l.from) || selected.includes(l.to);
+            const chosen = selected.includes(l.id);
+            const on = chosen || selected.includes(l.from) || selected.includes(l.to);
             return (
-              <line
-                key={l.id}
-                {...line}
-                strokeWidth={on ? 1.25 : 1}
-                className={
-                  on ? "stroke-key" : changeOf.has(l.id) ? "stroke-foreground" : "stroke-dim/55"
-                }
-              />
+              <g key={l.id}>
+                <line
+                  {...line}
+                  strokeWidth={chosen ? 2.5 : on ? 1.25 : 1}
+                  className={
+                    on ? "stroke-key" : changeOf.has(l.id) ? "stroke-foreground" : "stroke-dim/55"
+                  }
+                />
+                {/* A wider line nobody sees, so a click or a thumb finds the link. */}
+                <line
+                  {...line}
+                  data-link={l.id}
+                  stroke="transparent"
+                  strokeWidth={(deck ? 24 : 12) / view.scale}
+                  style={{ pointerEvents: "stroke" }}
+                  className="cursor-pointer"
+                />
+              </g>
             );
           })}
         {changes.map((c) => {
@@ -137,6 +152,9 @@ export function MapWorld({
             stage={media === n.id ? stage : null}
             keys={!deck}
             url={client.mapFileUrl(map.id, n.id)}
+            found={found.has(n.id)}
+            // Only one selected picture shows the corner that sizes it.
+            sizes={!deck && media === n.id && selected.length === 1}
           />
         ))}
       {[...changeOf.values()].map((c) => {

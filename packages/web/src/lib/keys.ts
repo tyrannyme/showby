@@ -467,6 +467,11 @@ export type MapAction =
   | { type: "remove" }
   | { type: "restore" }
   | { type: "undo" }
+  | { type: "redo" }
+  | { type: "duplicate" }
+  | { type: "resize"; by: 1 | -1 }
+  | { type: "search" }
+  | { type: "renameMap" }
   | { type: "nextChange" }
   | { type: "seenAll" }
   | { type: "tab"; by: 1 | -1 }
@@ -496,6 +501,12 @@ export const MAP_KEYS = {
   remove: "⌫",
   restore: "u",
   undo: "z",
+  redo: ["⇧", "Z"],
+  duplicate: "c",
+  smaller: "<",
+  larger: ">",
+  search: "/",
+  renameMap: ["⇧", "R"],
   nextChange: "n",
   seenAll: ["⇧", "n"],
   tab: "Tab",
@@ -532,6 +543,7 @@ const MAP_LETTERS: Record<string, MapAction["type"]> = {
   o: "openMap",
   d: "download",
   r: "replace",
+  c: "duplicate",
 };
 
 export function mapActionFor(pressed: KeyPress, inText: boolean): MapAction | null {
@@ -559,6 +571,12 @@ export function mapActionFor(pressed: KeyPress, inText: boolean): MapAction | nu
       return { type: "zoom", by: 1 };
     case "0":
       return { type: "fit" };
+    case "<":
+      return { type: "resize", by: -1 };
+    case ">":
+      return { type: "resize", by: 1 };
+    case "/":
+      return { type: "search" };
     case "-":
       return { type: "menu" };
     case "{":
@@ -573,6 +591,8 @@ export function mapActionFor(pressed: KeyPress, inText: boolean): MapAction | nu
   if (pressed.shiftKey && letter === "f") return { type: "frameAround" };
   if (pressed.shiftKey && letter === "n") return { type: "seenAll" };
   if (pressed.shiftKey && letter === "u") return { type: "undeleteMap" };
+  if (pressed.shiftKey && letter === "z") return { type: "redo" };
+  if (pressed.shiftKey && letter === "r") return { type: "renameMap" };
   if (pressed.shiftKey) return null;
   const type = MAP_LETTERS[letter];
   return type ? ({ type } as MapAction) : null;
@@ -598,7 +618,12 @@ export function mapSheet(): SheetGroup[] {
           [k("F", { shiftKey: true }), "frameAround"],
         ]),
         one([MAP_KEYS.undo], "undo your last change", [[k("z"), "undo"]]),
+        one([...MAP_KEYS.redo], "redo it", [[k("Z", { shiftKey: true }), "redo"]]),
+        one([MAP_KEYS.search], "search the map", [[k("/"), "search"]]),
         one([MAP_KEYS.openMap], "open or make a map", [[k("o"), "openMap"]]),
+        one([...MAP_KEYS.renameMap], "rename this map", [
+          [k("R", { shiftKey: true }), "renameMap"],
+        ]),
         one([...MAP_KEYS.deleteMap], "delete this map", [
           [k("Backspace", { shiftKey: true }), "deleteMap"],
           [k("Delete", { shiftKey: true }), "deleteMap"],
@@ -611,16 +636,21 @@ export function mapSheet(): SheetGroup[] {
     {
       title: "Selected",
       rows: [
-        one([MAP_KEYS.edit], "edit the words or name", [[k("e"), "edit"]]),
+        one([MAP_KEYS.edit], "edit words, title or caption", [[k("e"), "edit"]]),
         one([MAP_KEYS.open], "open full size, or edit", [[k("Enter"), "open"]]),
         one([MAP_KEYS.play], "play, pause a clip", [[k(" "), "play"]]),
         one([MAP_KEYS.link], "link to a note", [[k("l"), "link"]]),
         one([MAP_KEYS.toFrame], "move to a frame", [[k("f"), "toFrame"]]),
+        one([MAP_KEYS.duplicate], "duplicate", [[k("c"), "duplicate"]]),
+        one([MAP_KEYS.smaller, MAP_KEYS.larger], "a picture smaller, larger", [
+          [k("<", { shiftKey: true }), "resize"],
+          [k(">", { shiftKey: true }), "resize"],
+        ]),
         one(["←↑↓→"], "move it, with ⇧ further", [
           [k("ArrowLeft"), "nudge"],
           [k("ArrowDown", { shiftKey: true }), "nudge"],
         ]),
-        one([MAP_KEYS.remove], "remove", [
+        one([MAP_KEYS.remove], "remove, a link too", [
           [k("Backspace"), "remove"],
           [k("Delete"), "remove"],
         ]),
@@ -645,7 +675,8 @@ export function mapSheet(): SheetGroup[] {
           [k("Tab", { shiftKey: true }), "tab"],
         ]),
         one([MAP_KEYS.selectNone], "select none", [[k("Escape"), "selectNone"]]),
-        one(["←↑↓→"], "pan, when none is selected", [[k("ArrowUp"), "nudge"]]),
+        one(["⇧", "drag"], "select several", []),
+        one(["←↑↓→"], "pan, with none selected", [[k("ArrowUp"), "nudge"]]),
         one([MAP_KEYS.zoomOut, MAP_KEYS.zoomIn], "zoom out, in", [
           [k("["), "zoom"],
           [k("]"), "zoom"],

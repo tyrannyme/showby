@@ -1,11 +1,31 @@
-import { MapName, type MapSummary } from "@showby/protocol";
+import { MAPS, MapName, type MapSummary } from "@showby/protocol";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Redo2,
+  Scan,
+  Search,
+  SquareDashed,
+  Undo2,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Key } from "@/components/key";
+import type { MapAction } from "@/lib/keys";
 import { byWord } from "@/lib/map-view";
 
 export type Editor =
   | { kind: "words"; id?: number; text: string; x: number; y: number; w: number; below?: number }
-  | { kind: "title"; id?: number; text: string; x: number; y: number; notes?: number[] };
+  | {
+      kind: "title";
+      id?: number;
+      text: string;
+      x: number;
+      y: number;
+      notes?: number[];
+      /** A picture's or clip's caption rather than a frame's title. */
+      caption?: true;
+    };
 
 /** The box the words or title are written in: Esc drops them, leaving it keeps them. */
 export function EditorBox({
@@ -45,8 +65,21 @@ export function EditorBox({
     return (
       <input
         {...common}
-        aria-label={editor.id === undefined ? "The new frame's title" : "The new name"}
-        placeholder={editor.id === undefined ? "Frame title" : undefined}
+        aria-label={
+          editor.caption
+            ? "The caption"
+            : editor.id === undefined
+              ? "The new frame's title"
+              : "The new name"
+        }
+        placeholder={
+          editor.caption
+            ? "A caption, one line"
+            : editor.id === undefined
+              ? "Frame title"
+              : undefined
+        }
+        maxLength={editor.caption ? MAPS.captionMax : MAPS.titleMax}
         onChange={(event) => setText(event.currentTarget.value)}
         className="absolute h-8 w-[240px] rounded-(--radius) border border-key bg-raised px-2 text-[13px] font-medium outline-none"
         style={{ left: editor.x, top: editor.y }}
@@ -89,7 +122,10 @@ export function Picker({
   foot?: React.ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => box.current?.focus(), []);
+  // A box inside that took focus first, such as a name to type, keeps it.
+  useEffect(() => {
+    if (!box.current?.contains(document.activeElement)) box.current?.focus();
+  }, []);
   return (
     <div
       ref={box}
@@ -117,7 +153,7 @@ export function Picker({
           options[index]!.act();
         }
       }}
-      className="absolute top-3 left-1/2 z-20 w-[min(360px,calc(100%-24px))] -translate-x-1/2 rounded-md border border-line bg-raised p-1.5 text-[14px] shadow-[0_8px_24px_rgba(0,0,0,0.45)] outline-none"
+      className="absolute top-3 left-1/2 z-20 max-h-[calc(100%-24px)] w-[min(360px,calc(100%-24px))] -translate-x-1/2 overflow-y-auto rounded-md border border-line bg-raised p-1.5 text-[14px] shadow-[0_8px_24px_rgba(0,0,0,0.45)] outline-none"
     >
       <p className="px-2.5 pt-1 pb-2 text-xs text-dim">{title}</p>
       {options.length === 0 && !foot && <p className="px-2.5 pb-2 text-dim">Nothing to choose.</p>}
@@ -152,18 +188,21 @@ export function Picker({
  */
 export function NewMap({
   project,
+  from,
   maps,
   deleted,
   onOpen,
   onBringBack,
 }: {
   project: string;
+  /** Renaming this map, rather than making one: a name already taken is refused, not opened. */
+  from?: string;
   maps: MapSummary[];
   deleted: MapSummary[];
   onOpen: (name: string) => void;
   onBringBack: (map: MapSummary) => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(from ?? "");
   const name = text.trim();
   const named = `${project}/${name}`;
   const valid = MapName.safeParse(name);
@@ -180,15 +219,23 @@ export function NewMap({
           null,
           null,
         ]
-      : open
-        ? [`${named} is already a map.`, "Open it", () => onOpen(name)]
-        : gone
-          ? [
-              `${named} was deleted by ${byWord(gone.deleted!.by)}.`,
-              "Bring it back",
-              () => onBringBack(gone),
-            ]
-          : ["The first note you add makes the map.", "Make it", () => onOpen(name)];
+      : from !== undefined
+        ? name === from
+          ? ["That is its name now. Its old name will still find it.", null, null]
+          : open
+            ? [`${named} is another map: choose another name.`, null, null]
+            : gone
+              ? [`${named} is a deleted map's name: choose another.`, null, null]
+              : ["Its old name will still find it.", "Rename", () => onOpen(name)]
+        : open
+          ? [`${named} is already a map.`, "Open it", () => onOpen(name)]
+          : gone
+            ? [
+                `${named} was deleted by ${byWord(gone.deleted!.by)}.`,
+                "Bring it back",
+                () => onBringBack(gone),
+              ]
+            : ["The first note you add makes the map.", "Make it", () => onOpen(name)];
   return (
     <form
       className="px-1 py-1"
@@ -201,7 +248,9 @@ export function NewMap({
         <span className="shrink-0 font-mono text-dim">{project}/</span>
         <input
           autoFocus
-          aria-label={`The new map's name in ${project}`}
+          aria-label={
+            from ? `A new name for ${project}/${from}` : `The new map's name in ${project}`
+          }
           placeholder="name"
           enterKeyHint="go"
           autoCapitalize="off"
@@ -225,5 +274,105 @@ export function NewMap({
         {say}
       </p>
     </form>
+  );
+}
+
+/** The search's field at the top of the map: what it found, counted, stepped through with ↵. */
+export function MapSearch({
+  q,
+  at,
+  count,
+  onType,
+  onStep,
+  onClose,
+}: {
+  q: string;
+  at: number;
+  count: number;
+  onType: (q: string) => void;
+  onStep: (by: 1 | -1) => void;
+  onClose: () => void;
+}) {
+  const arrow =
+    "flex size-8 items-center justify-center rounded-sm text-dim hover:bg-line hover:text-foreground pointer-coarse:size-10 [&>svg]:size-4";
+  return (
+    <div
+      role="search"
+      data-own-keys=""
+      onPointerDown={(event) => event.stopPropagation()}
+      className="absolute top-3 left-1/2 z-20 flex w-[min(400px,calc(100%-24px))] -translate-x-1/2 items-center gap-1 rounded-md border border-line bg-raised p-1 pl-2.5 text-[14px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+    >
+      <Search className="size-4 shrink-0 text-dim" />
+      <input
+        autoFocus
+        aria-label="Search the map"
+        placeholder="Words, captions, file names, frames"
+        enterKeyHint="search"
+        value={q}
+        onChange={(event) => onType(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === "Escape") onClose();
+          else if (event.key === "Enter") {
+            event.preventDefault();
+            onStep(event.shiftKey ? -1 : 1);
+          }
+        }}
+        className="h-8 min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim"
+      />
+      {q.trim() && (
+        <span className="shrink-0 px-1 font-mono text-xs text-dim">
+          {count ? `${at + 1} of ${count}` : "none"}
+        </span>
+      )}
+      <Key>↵</Key>
+      <button
+        type="button"
+        aria-label="The find before"
+        onClick={() => onStep(-1)}
+        className={arrow}
+      >
+        <ChevronLeft />
+      </button>
+      <button type="button" aria-label="The next find" onClick={() => onStep(1)} className={arrow}>
+        <ChevronRight />
+      </button>
+      <button type="button" aria-label="Close the search" onClick={onClose} className={arrow}>
+        <X />
+      </button>
+    </div>
+  );
+}
+
+/** The phone's More sheet's foot: what the desk does with keys that need no selection. */
+export function PhoneTools({
+  act,
+  several,
+}: {
+  act: (action: MapAction) => void;
+  several: () => void;
+}) {
+  const tools: [string, React.ReactNode, () => void][] = [
+    ["Undo", <Undo2 key="u" />, () => act({ type: "undo" })],
+    ["Redo", <Redo2 key="r" />, () => act({ type: "redo" })],
+    ["Search", <Search key="s" />, () => act({ type: "search" })],
+    ["Select", <SquareDashed key="b" />, several],
+    ["Fit", <Scan key="f" />, () => act({ type: "fit" })],
+  ];
+  return (
+    <div className="grid grid-cols-5 gap-1 p-1">
+      {tools.map(([label, icon, run]) => (
+        <button
+          key={label}
+          type="button"
+          onClick={run}
+          title={label === "Select" ? "Select several" : label}
+          className="flex h-[52px] flex-col items-center justify-center gap-1 rounded-sm text-xs text-dim hover:bg-line active:bg-line [&>svg]:size-[18px] [&>svg]:text-foreground"
+        >
+          {icon}
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }

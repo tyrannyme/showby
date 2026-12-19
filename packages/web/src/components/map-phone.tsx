@@ -1,5 +1,13 @@
 import type { MapChange, MapView } from "@showby/protocol";
-import { ChevronDown, ChevronLeft, ChevronRight, Link2, Maximize2, Plus } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Ellipsis,
+  Link2,
+  Maximize2,
+  Plus,
+} from "lucide-react";
 import { BarMenuButton, useOwnMenu } from "@/components/deck";
 import { ChangeWords, Num } from "@/components/map-marks";
 import { changeMeta } from "@/lib/map-view";
@@ -13,6 +21,7 @@ export function PhoneMap({
   onNote,
   onLink,
   onOpen,
+  onMore,
   onPick,
   full,
 }: {
@@ -24,6 +33,8 @@ export function PhoneMap({
   onNote: () => void;
   onLink: () => void;
   onOpen: () => void;
+  /** The sheet with everything else the desk's keys do. */
+  onMore: () => void;
   onPick: () => void;
   full: React.ReactNode;
 }) {
@@ -80,7 +91,7 @@ export function PhoneMap({
           </div>
         </div>
       )}
-      <div className="grid shrink-0 grid-cols-[1fr_1fr_1fr_64px] gap-1.5 border-t border-line bg-surface px-2.5 pt-2 pb-[calc(0.5rem+var(--deck-bottom))]">
+      <div className="grid shrink-0 grid-cols-[1fr_1fr_1fr_1fr_64px] gap-1.5 border-t border-line bg-surface px-2.5 pt-2 pb-[calc(0.5rem+var(--deck-bottom))]">
         <button type="button" className={cell} onClick={onNote}>
           <Plus />
           Note
@@ -92,6 +103,10 @@ export function PhoneMap({
         <button type="button" className={cell} onClick={onOpen}>
           <Maximize2 />
           Open
+        </button>
+        <button type="button" className={cell} onClick={onMore}>
+          <Ellipsis />
+          More
         </button>
         <BarMenuButton className="h-[52px] w-auto border-key bg-key text-key-foreground" />
       </div>
