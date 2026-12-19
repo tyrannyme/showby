@@ -61,7 +61,7 @@ import {
 } from "@/components/this-device";
 import { FullView } from "@/components/full-view";
 import { PutBack } from "@/components/put-back";
-import { ShareButton, ShareSheet } from "@/components/share";
+import { openShare, ShareButton } from "@/components/share";
 import { useArriving, useKeys, useStage } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { followingAsk, warmAhead } from "@/lib/ahead";
@@ -183,7 +183,6 @@ export function QueuePage() {
   const watch = can(me?.scopes, "watch");
   // No friend can reach the person's own machine, so it offers no sharing.
   const sharable = me !== undefined && !me.open;
-  const [sharing, setSharing] = useState<Ask | null>(null);
   const [lookup] = useState(() =>
     replacementLookup(
       (id) => client.getAsk({ id }),
@@ -574,7 +573,7 @@ export function QueuePage() {
           quiet={() => performance.now() < quietUntil.current}
           onAnswer={(verdict) => answer(current, verdict)}
           onMove={move}
-          onShare={sharable ? () => setSharing(current) : undefined}
+          onShare={sharable ? (again) => openShare(current, again) : undefined}
           screen={screen!}
           layout={layout}
           arrivedBy={arrivedBy}
@@ -584,7 +583,6 @@ export function QueuePage() {
       ) : (
         <DeckEmpty screen={screen!} desk={deskTop} />
       )}
-      <ShareSheet ask={sharing} layout={layout} onClose={() => setSharing(null)} />
     </div>
   );
 }
@@ -730,7 +728,7 @@ function AskScreen({
   onAnswer: (verdict: VerdictInput) => void;
   onMove: (by: number) => void;
   /** Ask a friend: absent where no friend could reach this Showby. */
-  onShare?: () => void;
+  onShare?: (again?: boolean) => void;
   screen: QueueScreen;
   layout: LayoutMode;
   /** How the answer before it was given: after a pointer, its words come up in place. */

@@ -22,11 +22,12 @@ import { ProjectIcon } from "@/components/project-icon";
 import { FullView } from "@/components/full-view";
 import { type StageState, useKeys, useStage } from "@/components/stage";
 import { Key } from "@/components/key";
+import { openShare, ShareButton } from "@/components/share";
 import { headline } from "@/lib/fyi";
 import { hasFullView } from "@/lib/zoom";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
-import { describe, keys, useAskList, useProjects } from "@/lib/data";
+import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
 import { bytes, clock, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
@@ -76,8 +77,9 @@ function historyWords(
   const label = (data as { label?: unknown } | undefined)?.label;
   if (typeof label === "string") {
     if (type === "ask.shared") return `shared with ${label}`;
-    if (type === "ask.unshared") return `${label}'s link revoked`;
+    if (type === "ask.unshared") return `${label}'s link ended`;
     if (type === "ask.opinion") return `${label}'s view`;
+    if (type === "ask.opinion_removed") return `${label} took back their view`;
   }
   return type.replace(/^ask\./, "");
 }
@@ -587,6 +589,11 @@ function AskRecord({ detail }: { detail: AskDetail }) {
   const deck = useDeck();
   const root = useRef<HTMLDivElement>(null);
   const room = useSize(root);
+  // An open ask can be shown to a friend from here too, as when sharing put it back.
+  const me = useMe().data;
+  const sharable =
+    ask.state === "open" && ask.kind === "ask" && can(me?.scopes, "answer") && !me?.open;
+  const share = sharable && <ShareButton ask={ask} onShare={(again) => openShare(ask, again)} />;
   useKeys((event, inText) => {
     const action = actionFor(event, {
       choices: 0,
@@ -594,7 +601,9 @@ function AskRecord({ detail }: { detail: AskDetail }) {
       inText,
       mode: "review",
     });
-    if (action && stage.handle(action)) event.preventDefault();
+    if (action?.type === "share" && sharable) openShare(ask);
+    else if (!action || !stage.handle(action)) return;
+    event.preventDefault();
   });
 
   // The deck draws each fact as a row with its time first; the desk as a plain list.
@@ -761,6 +770,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
               <Linked text={ask.question} />
             </h1>
             {ask.note && <Note text={ask.note} className="mt-[3px] text-sm leading-[1.4]" />}
+            {share}
             <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
               {links(ask).map(([words, id]) => (
                 <span key={words} className="flex items-center">
@@ -810,7 +820,9 @@ function AskRecord({ detail }: { detail: AskDetail }) {
               </Link>
             </ColumnTop>
             <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-              <ColumnQuestion ask={ask} id />
+              <ColumnQuestion ask={ask} id>
+                {share}
+              </ColumnQuestion>
               <div className="flex flex-col gap-5 px-5 pt-4 text-sm">
                 {(ask.thing || ask.kind === "ask") && (
                   <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-dim">
@@ -846,6 +858,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                   choices: 0,
                   files: ask.files.length,
                   readOnly: true,
+                  share: !!sharable,
                 }}
               />
             </div>

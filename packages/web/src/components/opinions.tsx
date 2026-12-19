@@ -6,6 +6,7 @@ import type { Ask, Opinion, OpinionChoice } from "@showby/protocol";
 import { cn } from "cn";
 import { UserRound } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { relative } from "@/lib/format";
 import { choiceKey, choiceName } from "@/lib/keys";
 import { toggleSendViews, useSendsViews } from "@/lib/send-views";
 
@@ -87,6 +88,7 @@ export function Opinions({
           <li key={opinion.share} className="break-words">
             <span className="font-medium">{opinion.label}</span>
             {opinion.choice !== undefined && <> picked {pickedWords(ask, opinion.choice)}</>}
+            <span className="text-xs text-dim"> · {relative(opinion.at)}</span>
             {opinion.text && <span className="mt-0.5 block">“{opinion.text}”</span>}
           </li>
         ))}

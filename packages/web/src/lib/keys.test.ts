@@ -36,7 +36,7 @@ describe("the keyboard map", () => {
     expect(actionFor({ key: "?", shiftKey: true }, review)).toEqual({ type: "keys" });
     expect(actionFor({ key: "?", shiftKey: true }, typing)).toBeNull();
     expect(actionFor({ key: "@", shiftKey: true }, queue)).toEqual({ type: "share" });
-    expect(actionFor({ key: "@", shiftKey: true }, review)).toBeNull();
+    expect(actionFor({ key: "@", shiftKey: true }, review)).toEqual({ type: "share" });
     expect(actionFor({ key: "@", shiftKey: true }, typing)).toBeNull();
   });
 

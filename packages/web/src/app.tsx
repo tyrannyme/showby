@@ -8,6 +8,7 @@ import { Redirect, Route, Switch, useLocation } from "wouter";
 import { MenuSheet, Panel, PlainTop } from "@/components/deck";
 import { lazyView, LoadBoundary } from "@/components/load-boundary";
 import { Rail } from "@/components/rail";
+import { ShareSheet } from "@/components/share";
 import { DeckScreen, Plain, SignedFrame } from "@/components/screens";
 import { Button } from "@/components/ui/button";
 import { PluginPanels, usePluginPages } from "@/plugins";
@@ -335,6 +336,7 @@ function Signed({ me }: { me: Me }) {
       menu={<MenuSheet me={me} pages={pages} desk={!deck} />}
     >
       {routes}
+      {answer && !me.open && <ShareSheet />}
     </SignedFrame>
   );
 }

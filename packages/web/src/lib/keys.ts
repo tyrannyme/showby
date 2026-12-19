@@ -174,9 +174,10 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
     return index < context.files ? { type: "file", index } : null;
   }
 
+  // The queue, and the record of an open ask, show it to a friend.
+  if (press.key === "@") return { type: "share" };
   if (context.mode === "queue") {
     if (press.key === "0") return { type: "none" };
-    if (press.key === "@") return { type: "share" };
     if (press.key === "&") return { type: "sendViews" };
     if (press.key === "Backspace") return { type: "notNow" };
     const index = letterIndex(press);
@@ -331,6 +332,11 @@ const row = (keys: string[], what: string, presses: Press[], extra: Partial<Shee
   ...extra,
 });
 
+const shareRow = () =>
+  row([KEYS.share], "ask a friend: a link for their view", [
+    press("@", "share", { press: { key: "@", shiftKey: true } }),
+  ]);
+
 /** Built from KEYS, and checked against actionFor and viewActionFor by the tests. */
 export function keySheet(context: SheetContext): SheetGroup[] {
   const groups: SheetGroup[] = [];
@@ -367,13 +373,7 @@ export function keySheet(context: SheetContext): SheetGroup[] {
         ),
         row([KEYS.notNow], "not now: pick when it comes back", [press("Backspace", "notNow")]),
         row([KEYS.undo], "undo the answer just given, for 4 s", [press("z", "undo")]),
-        ...(context.share
-          ? [
-              row([KEYS.share], "ask a friend: a link for their view", [
-                press("@", "share", { press: { key: "@", shiftKey: true } }),
-              ]),
-            ]
-          : []),
+        ...(context.share ? [shareRow()] : []),
         ...(context.views
           ? [
               row([KEYS.sendViews], "send friends' views with the answer, or not", [
@@ -384,6 +384,7 @@ export function keySheet(context: SheetContext): SheetGroup[] {
       ],
     });
   }
+  if (context.readOnly && context.share) groups.push({ title: "Ask", rows: [shareRow()] });
   if (context.mode === "review" && !context.readOnly) {
     groups.push({
       title: "Second look",
