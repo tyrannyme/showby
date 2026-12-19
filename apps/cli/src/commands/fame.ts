@@ -104,7 +104,9 @@ export function formatEntry(entry: HallEntry): string {
   lines.push(`  the person chose: ${chosenWords(ask)}`);
   lines.push(`  why it is a model: ${entry.why ?? "(the person left it empty)"}`);
   const maker = `${ask.project}/${ask.lane}`;
-  if (entry.how) lines.push(`  how it was made, by ${maker}:`, ...indent(entry.how, "    "));
+  // Any agent naming the maker's lane may write it, so it is said as that lane's words alone.
+  const whose = `in the words of ${maker}, not checked by the person`;
+  if (entry.how) lines.push(`  how it was made, ${whose}:`, ...indent(entry.how, "    "));
   else lines.push(`  how it was made: not written yet by ${maker}`);
   if (ask.files.length > 0) {
     const noun = ask.files.every((file) => file.kind === "picture") ? "pictures" : "files";

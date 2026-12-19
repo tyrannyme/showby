@@ -144,7 +144,7 @@ function Card({ entry, wide }: { entry: HallEntry; wide: boolean }) {
         {entry.how && (
           <span className="normal-case tracking-normal">
             {" "}
-            · by <span className="font-mono">{lanePath(ask)}</span>, in its words
+            · in the words of <span className="font-mono">{lanePath(ask)}</span>, not checked by you
           </span>
         )}
       </h3>

@@ -90,6 +90,14 @@ describe("fame", () => {
     expect(missing.err()).toContain("Ask 5 is not in the hall of fame");
   });
 
+  test("how it was made is said as the maker lane's own words, not checked by the person", async () => {
+    const h = harness(fakeClient({ hall: () => ({ entries: [entry({ how: "One decision." })] }) }));
+    expect(await h.run(["fame", "2062"])).toBe(0);
+    expect(h.out()).toContain(
+      "  how it was made, in the words of pastel-party/t3/world, not checked by the person:\n    One decision.",
+    );
+  });
+
   test("an empty hall says so", async () => {
     const h = harness(fakeClient({ hall: () => ({ entries: [] }) }));
     expect(await h.run(["fame"])).toBe(0);

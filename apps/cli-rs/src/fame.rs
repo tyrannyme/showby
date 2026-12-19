@@ -170,7 +170,10 @@ fn entry_words(entry: &Value) -> String {
     match text(&entry["how"]) {
         "" => lines.push(format!("  how it was made: not written yet by {maker}")),
         how => {
-            lines.push(format!("  how it was made, by {maker}:"));
+            // Any agent naming the maker's lane may write it, so it is said as that lane's words alone.
+            lines.push(format!(
+                "  how it was made, in the words of {maker}, not checked by the person:"
+            ));
             indent(&mut lines, how);
         }
     }
