@@ -129,6 +129,7 @@ export function createApp(deps: AppDeps): App {
   }
 
   /** A friend's page: the access of the guest cookie for the link it names, or why it has none.
+   * That link's cookie and the bare one from before are read by name, however many others there are.
    * A call naming no link (a page from before) is taken only from a browser holding one link.
    * Never a session or a token. */
   function guestOf(
@@ -136,15 +137,18 @@ export function createApp(deps: AppDeps): App {
     share?: number,
   ): { actor: Actor; askId: number } | { error: ShowbyError } | null {
     if (deps.open || closed) return null;
-    const cookies = guestCookies(request);
+    if (share === undefined) {
+      const cookies = guestCookies(request);
+      return cookies.length === 1 ? core.guest(cookies[0]!.secret) : null;
+    }
     let error: { error: ShowbyError } | null = null;
-    for (const { name, secret } of share === undefined && cookies.length > 1 ? [] : cookies) {
-      const own = share === undefined || name === `${GUEST_COOKIE}_${share}`;
-      if (!own && name !== GUEST_COOKIE) continue;
+    for (const name of [`${GUEST_COOKIE}_${share}`, GUEST_COOKIE]) {
+      const secret = readCookie(request, name);
+      if (!secret) continue;
       const found = core.guest(secret);
       if (!("error" in found)) {
-        if (share === undefined || found.actor.shareId === share) return found;
-      } else if (own || found.shareId === share) error = found;
+        if (found.actor.shareId === share) return found;
+      } else if (name !== GUEST_COOKIE || found.shareId === share) error = found;
     }
     return error;
   }
@@ -162,7 +166,7 @@ export function createApp(deps: AppDeps): App {
   /** A take's file: for those who read asks, or for a guest holding a link to this ask. */
   function requireReader(request: Request, askId: number) {
     if (!deps.open && !closed) {
-      for (const { secret } of guestCookies(request)) {
+      for (const { secret } of guestCookies(request).toReversed()) {
         const guest = core.guest(secret);
         if ("actor" in guest && guest.askId === askId) return;
       }
@@ -1032,7 +1036,8 @@ function readBearer(request: Request): string | null {
   return match?.[1] ?? null;
 }
 
-/** The guest cookies a request carries, the bare one from before included; at most 20 are read. */
+/** The guest cookies a request carries, the bare one from before included, oldest first as browsers
+ * send them. The header's own size bounds how many there are. */
 function guestCookies(request: Request): { name: string; secret: string }[] {
   const found: { name: string; secret: string }[] = [];
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
@@ -1040,7 +1045,7 @@ function guestCookies(request: Request): { name: string; secret: string }[] {
     const name = part.slice(0, at).trim();
     if (at < 0 || !(name === GUEST_COOKIE || name.startsWith(`${GUEST_COOKIE}_`))) continue;
     const secret = readCookie(request, name);
-    if (secret && found.length < 20) found.push({ name, secret });
+    if (secret) found.push({ name, secret });
   }
   return found;
 }

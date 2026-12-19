@@ -68,11 +68,11 @@ function browser(app: { fetch(request: Request): Promise<Response> }, base = PAG
   return { client: createClient({ baseUrl: base, fetch: send }), send, jar, sets };
 }
 
-async function askWithPicture(person: ShowbyClient, thing: string) {
+async function askWithPicture(person: ShowbyClient, thing: string, lane = "main") {
   const sha = await sha256Hex(PNG);
   await person.putBlob(sha, PNG);
   const made = await person.ask({
-    lane: "main",
+    lane,
     thing,
     question: `Which ${thing}?`,
     files: [{ name: "dot.png", blob: sha }],
@@ -204,6 +204,24 @@ describe("a shared link over HTTP", () => {
     await r.person.revokeShare({ id: tabA });
     expect((await refused(friend.client.sharedAsk({ share: tabA }))).message).toContain("turned");
     expect((await friend.client.takeBackOpinion({ share: tabB })).opinion).toBeUndefined();
+  });
+
+  test("a browser holding many links' cookies still uses its newest link, its calls and its files", async () => {
+    const r = rig();
+    const friend = browser(r.app);
+    let share = 0;
+    let ask = 0;
+    for (let i = 0; i < 25; i++) {
+      ask = (await askWithPicture(r.person, `thing ${i}`, `lane-${i}`)).id;
+      const made = await r.person.shareAsk({ id: ask, label: "Sam" });
+      share = (await friend.client.openShare(secretOf(made.url))).share;
+    }
+    expect(friend.jar.size).toBe(25);
+    expect((await friend.client.sharedAsk({ share })).askId).toBe(ask);
+    expect((await friend.client.giveOpinion({ share, text: "Newest" })).opinion?.text).toBe(
+      "Newest",
+    );
+    expect((await friend.send(`${PAGE}/api/files/${ask}/0`)).status).toBe(200);
   });
 
   test("a link opened before the upgrade keeps its bare cookie working", async () => {
