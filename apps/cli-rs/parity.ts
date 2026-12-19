@@ -219,7 +219,11 @@ async function run(cli: string[], args: string[], s: Scenario) {
 }
 let passed = 0;
 let failed = 0;
+// PARITY_ONLY=<regex> runs only the cases whose arguments match, for working on a few.
+const only = process.env.PARITY_ONLY ? new RegExp(process.env.PARITY_ONLY) : undefined;
+const skip = (name: string) => only !== undefined && !only.test(name);
 async function check(args: string[], s: Scenario = {}) {
+  if (skip(args.join(" "))) return;
   try {
     const reference = await run(ts, args, s);
     const actual = await run(rust, args, s);
@@ -513,11 +517,19 @@ async function suite() {
   await wakes();
   await parts();
   await maps();
-  for (const mode of ["socket", "poll", "change-server"] as const) {
-    const reference = await follow(ts, mode);
-    const actual = await follow(rust, mode);
-    assert.deepStrictEqual(actual, reference);
-    passed++;
+  // A ready wake waits for its batch: 30 seconds without another answer, unless it is a retry.
+  // The first three start as retries, so they run at once; the last waits out the quiet.
+  for (const mode of ["socket", "poll", "change-server", "quiet"] as const) {
+    if (skip("waker follow " + mode)) continue;
+    try {
+      const reference = await follow(ts, mode);
+      const actual = await follow(rust, mode);
+      assert.deepStrictEqual(actual, reference);
+      passed++;
+    } catch (error) {
+      failed++;
+      console.error("waker", mode, error);
+    }
   }
 }
 // Maps are edited on the fresh server before each case, as the person and as another agent.
@@ -887,8 +899,8 @@ async function wakes() {
     after: () => listFinished(home, "dropped")[0]!.wake.droppedReason,
   });
 }
-async function until(test: () => boolean) {
-  const deadline = Date.now() + 6000;
+async function until(test: () => boolean, ms = 6000) {
+  const deadline = Date.now() + ms;
   while (!test()) {
     assert(Date.now() < deadline, "timed out waiting for waker: " + JSON.stringify(requests));
     await Bun.sleep(15);
@@ -897,8 +909,9 @@ async function until(test: () => boolean) {
 
 // Socket open, sequence frames and new-file scans may coalesce or race. Compare
 // the distinct requests, plus the exact process output and wake side effects.
-async function follow(cli: string[], mode: "socket" | "poll" | "change-server") {
+async function follow(cli: string[], mode: "socket" | "poll" | "change-server" | "quiet") {
   const socket = mode !== "poll";
+  const quiet = mode === "quiet";
   const changeServer = mode === "change-server";
   const sql = reset();
   live = socket;
@@ -906,7 +919,7 @@ async function follow(cli: string[], mode: "socket" | "poll" | "change-server") 
   const login = (secret: string, address = url) =>
     writeFileSync(join(home, "login.json"), JSON.stringify({ url: address, token: secret }));
   login("old", changeServer ? url + "/primary" : url);
-  addWake(home, { ...wake(), token: undefined });
+  addWake(home, { ...wake(), token: undefined, ...(quiet ? {} : { attempts: 1 }) });
   intercept = (path, input) => {
     if (path === "/api/getAsk") return json({ ask });
     if (path === "/api/inbox")
@@ -917,7 +930,7 @@ async function follow(cli: string[], mode: "socket" | "poll" | "change-server") 
     SHOWBY_URL: undefined,
     SHOWBY_TOKEN: changeServer ? token : undefined,
   });
-  const timeout = setTimeout(() => proc.kill("SIGKILL"), 10000);
+  const timeout = setTimeout(() => proc.kill("SIGKILL"), quiet ? 50000 : 10000);
 
   try {
     if (socket) {
@@ -933,7 +946,7 @@ async function follow(cli: string[], mode: "socket" | "poll" | "change-server") 
       ready = true;
       for (const ws of sockets) ws.send('{"seq":1}');
     }
-    await until(() => listFinished(home, "done").length === 1);
+    await until(() => listFinished(home, "done").length === 1, quiet ? 40000 : 6000);
     assert(existsSync(join(cwd, "result")));
     if (changeServer) {
       assert(requests.every((r) => r.auth !== "Bearer " + token));
@@ -1362,7 +1375,8 @@ async function probeTimeouts() {
     }
   }
   try {
-    const pairs = await Promise.all(
+    if (skip("probe timeouts")) return;
+  const pairs = await Promise.all(
       commands.map((args) => Promise.all([timeout(ts, args), timeout(rust, args)])),
     );
     assert.equal(probes, commands.length * 2);
