@@ -175,9 +175,11 @@ export function createApp(deps: AppDeps): App {
     return found.actor;
   }
 
-  /** A take's file: for those who read asks, or for a guest holding a link to this ask. */
+  /** A take's file: for those who read asks, or for a guest holding a link to this ask. A bearer
+   * token is a person or an agent, never a guest, so beside one a guest cookie is not read; the
+   * Cloudflare edge keys its grant on the token alone (apps/cloudflare/src/edge.ts). */
   function requireReader(request: Request, askId: number) {
-    if (!deps.open && !closed) {
+    if (!deps.open && !closed && !readBearer(request)) {
       for (const { secret } of guestCookies(request).toReversed()) {
         const guest = core.guest(secret);
         if ("actor" in guest && guest.askId === askId) return;

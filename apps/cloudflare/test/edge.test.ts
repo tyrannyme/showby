@@ -109,6 +109,19 @@ test("another credential, or none, asks the object; it alone decides who reads",
   expect(calls.origin).toBe(4);
 });
 
+test("a bearer token is the credential alone, and an Authorization the server ignores lends no grant", async () => {
+  const { calls, work, get } = setup();
+  await get({ authorization: "Bearer agent", cookie: "showby_guest_7=sbg_friend" });
+  await Promise.all(work);
+  await get({ authorization: "Bearer agent", range: "bytes=0-3" });
+  expect(calls.origin).toBe(1);
+  // The server reads the session cookie beside a Basic header, so the grant is the cookie's.
+  await get({ authorization: "Basic eA==", ...phone });
+  await Promise.all(work);
+  await get({ authorization: "Basic eA==", range: "bytes=0-3" });
+  expect(calls.origin).toBe(3);
+});
+
 test("a friend's guest cookie is a credential of its own, and beside a session it is another one", async () => {
   const { calls, work, get } = setup();
   const friend = { cookie: "showby_guest=sbg_friend", range: "bytes=0-3" };

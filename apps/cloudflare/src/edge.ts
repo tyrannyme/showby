@@ -46,10 +46,11 @@ interface Grant {
   headers: [string, string][];
 }
 
-/** Every credential the request carries: a grant is for exactly that set, so a friend's guest
- * cookie beside a session never lends one the other's reads. */
+/** Every credential the server reads on the request: a grant is for exactly that set, so a friend's
+ * guest cookie beside a session never lends one the other's reads. A bearer token is read alone, as
+ * the server does (`readBearer`, `requireReader`); any other Authorization the server ignores. */
 function credential(request: Request): string | null {
-  const bearer = request.headers.get("authorization");
+  const bearer = /^Bearer\s+(\S+)\s*$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   if (bearer) return `bearer ${bearer}`;
   const found: string[] = [];
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {

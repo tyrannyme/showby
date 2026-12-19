@@ -133,6 +133,9 @@ describe("a shared link over HTTP", () => {
     // No poster, but the guest is let in to be told so.
     expect((await friend.send(`${PAGE}/api/files/${ask.id}/0/poster`)).status).toBe(404);
     expect((await friend.send(`${PAGE}/api/files/${other.id}/0/poster`)).status).toBe(401);
+    // Beside a bearer token the guest cookie is not read: the edge keys the file on the token alone.
+    const withToken = { headers: { Authorization: "Bearer sbt_not_a_token" } };
+    expect((await friend.send(`${PAGE}/api/files/${ask.id}/0`, withToken)).status).toBe(401);
 
     for (const call of [
       () => friend.client.me(),
