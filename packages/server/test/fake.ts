@@ -164,6 +164,7 @@ export function fakeCore() {
     },
     getBlob: (sha256: string) => state.blobs.get(sha256) ?? null,
     authenticate: (secret: string) => state.tokens.get(secret) ?? null,
+    inHall: () => false,
     fileBlob(askId: number, index: number) {
       const file = state.files.get(`${askId}/${index}`);
       const size = file && state.blobs.get(file.blob)?.size;

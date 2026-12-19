@@ -185,7 +185,10 @@ export function createApp(deps: AppDeps): App {
         if ("actor" in guest && guest.askId === askId) return;
       }
     }
-    requireActor(request, ["answer", "review", "watch"]);
+    // An ask in the hall of fame is a model for every agent, whatever its token keeps to.
+    if (Number.isSafeInteger(askId) && core.inHall(askId)) {
+      requireActor(request, ["answer", "review", "watch", "ask"]);
+    } else requireActor(request, ["answer", "review", "watch"]);
   }
 
   /** A cookie from before sessions holds a token: it is spent once on a session, and the cookie replaced. */

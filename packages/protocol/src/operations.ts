@@ -55,6 +55,7 @@ import {
   MapSummary,
   MapView,
 } from "./maps.ts";
+import { HallEntry, HallInput, PutInHallInput, WriteHowInput } from "./hall.ts";
 
 const Id = z.object({ id: z.number().int() });
 const None = z.object({}).optional();
@@ -83,6 +84,8 @@ const IconResult = z.object({ project: z.string(), icon: ProjectIcon.optional() 
 const ANSWER_OR_REVIEW = ["answer", "review"] as const satisfies readonly Scope[];
 /** Reading a map: anyone who reads the record, or an agent within its token's projects. */
 const MAP_READERS = ["answer", "review", "watch", "ask"] as const satisfies readonly Scope[];
+/** Reading the hall of fame: every signed-in caller, whatever projects its token keeps to. */
+const HALL_READERS = ["ask", "answer", "review", "watch"] as const satisfies readonly Scope[];
 const Endpoint = z.object({ endpoint: z.string().max(2000) });
 
 export const OPERATIONS = {
@@ -244,6 +247,13 @@ export const OPERATIONS = {
     MapPlace.extend({ through: z.number().int().optional() }),
     z.object({ seen: z.number().int() }),
   ),
+
+  // The hall of fame (hall.ts): the person puts answered asks in; agents read them before asking,
+  // and the lane that made one writes how. `putInHall` on an ask already in changes the why.
+  hall: op(HALL_READERS, HallInput, z.object({ entries: z.array(HallEntry) })),
+  putInHall: op("answer", PutInHallInput, HallEntry),
+  takeOutOfHall: op("answer", Id, z.object({ out: z.boolean() })),
+  writeHow: op(["ask", "answer"], WriteHowInput, HallEntry),
 
   // Settings, themes, plugins, tokens
   getSettings: op("watch", None, Settings),

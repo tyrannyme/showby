@@ -51,6 +51,7 @@ import { createIcons } from "./icons.ts";
 import { createBackdrops, lastAnsweredIds } from "./backdrops.ts";
 import { createShares } from "./shares.ts";
 import { createMaps } from "./maps.ts";
+import { createHall } from "./hall.ts";
 import { describeAttached, describeFile, pluginKinds, priceOf } from "./pricing.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
@@ -481,6 +482,7 @@ export function createCore(deps: CoreDeps) {
   });
   const backdrops = createBackdrops({ sql, emit, getBlob });
   const maps = createMaps({ sql, emit, getBlob });
+  const hall = createHall({ sql, emit: emitAsk, askRow: (id) => askRow(id), askOf: askById });
 
   function askRow(id: number): AskRow {
     const row = get<AskRow>("SELECT * FROM asks WHERE id = ?", id);
@@ -1402,7 +1404,7 @@ export function createCore(deps: CoreDeps) {
         takes.push(next);
         next = opt(askRow(next).replaced_by);
       }
-      return { ask, verdicts, history, takes };
+      return present({ ask, verdicts, history, takes, hall: hall.markFor(ask.id) });
     },
 
     listAsks(_actor, input, now) {
@@ -1754,6 +1756,7 @@ export function createCore(deps: CoreDeps) {
     ...icons.handlers,
     ...backdrops.handlers,
     ...maps.handlers,
+    ...hall.handlers,
     ...devices.handlers,
   };
 
@@ -1847,6 +1850,9 @@ export function createCore(deps: CoreDeps) {
         ) ?? null
       );
     },
+
+    /** An ask in the hall of fame: any signed-in caller may read its files. */
+    inHall: hall.has,
 
     projectIconBlob: icons.iconFile,
     mapFileBlob: maps.mapFile,
@@ -2004,6 +2010,11 @@ function withoutViews(output: unknown): unknown {
   const kept = { ...output };
   if (isPlain(output.ask)) kept.ask = askWithoutViews(output.ask);
   if (Array.isArray(output.asks)) kept.asks = output.asks.map(askWithoutViews);
+  if (Array.isArray(output.entries)) {
+    kept.entries = output.entries.map((each: unknown) =>
+      isPlain(each) && isPlain(each.ask) ? { ...each, ask: askWithoutViews(each.ask) } : each,
+    );
+  }
   for (const key of ["events", "history"]) {
     const list = output[key];
     if (Array.isArray(list)) kept[key] = list.map(eventWithoutViews);

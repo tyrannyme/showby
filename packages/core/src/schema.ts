@@ -5,6 +5,7 @@ import { BACKDROP_TABLES } from "./backdrops.ts";
 import type { Sql } from "./ports.ts";
 import { SHARE_TABLES } from "./shares.ts";
 import { MAP_TABLES } from "./maps.ts";
+import { HALL_TABLES } from "./hall.ts";
 
 type Step = string | ((sql: Sql) => void);
 
@@ -245,6 +246,8 @@ const MIGRATIONS: Step[][] = [
   MAP_TABLES,
   // A deleted map keeps everything; these say who deleted it and when, until it is brought back.
   [`ALTER TABLE maps ADD COLUMN deleted_at TEXT`, `ALTER TABLE maps ADD COLUMN deleted_by TEXT`],
+  // The hall of fame: asks the person marked as models, why, and how their makers made them.
+  HALL_TABLES,
 ];
 
 /** The schema version this code expects. */

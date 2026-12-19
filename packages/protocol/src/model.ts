@@ -268,8 +268,21 @@ export const HistoryEntry = z.object({
   data: z.unknown().optional(),
 });
 
+/** An ask in the hall of fame (hall.ts): when the person put it in, why, and how it was made. */
+export const HallMark = z.object({
+  /** When the person put it in, last. */
+  since: z.string(),
+  why: z.string().optional(),
+  /** How it was made, in the words of the lane that made it, and when it wrote them. */
+  how: z.string().optional(),
+  howAt: z.string().optional(),
+});
+export type HallMark = z.infer<typeof HallMark>;
+
 export const AskDetail = z.object({
   ask: Ask,
+  /** Present while the ask is in the hall of fame. */
+  hall: HallMark.optional(),
   verdicts: z.array(Verdict),
   history: z.array(HistoryEntry),
   takes: z.array(z.number().int()),
@@ -321,6 +334,7 @@ export const EVENT_TYPES = [
   "ask.opinion_removed",
   "map.changed",
   "map.seen",
+  "hall.changed",
 ] as const;
 export const EventType = z.enum(EVENT_TYPES);
 export type EventType = z.infer<typeof EventType>;
