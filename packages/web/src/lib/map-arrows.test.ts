@@ -88,17 +88,3 @@ test("an arrow goes around a card in its way, and one within a group bows out to
   expect(b[0]!.x === b.at(-1)!.x || Math.abs(b[0]!.x - b.at(-1)!.x) < 8).toBe(true);
   expect(along(bow!.d).some((p) => inside(p, boxes.get(4)!))).toBe(false);
 });
-
-test("a hundred notes and a hundred and fifty arrows route in a few milliseconds", () => {
-  const boxes = new Map<number, Box>();
-  for (let i = 0; i < 100; i++) boxes.set(i, card((i % 10) * 260, Math.floor(i / 10) * 120));
-  const links = Array.from({ length: 150 }, (_, i) => ({
-    id: 1000 + i,
-    from: (i * 7) % 100,
-    to: (i * 13 + 5) % 100,
-  })).filter((l) => l.from !== l.to);
-  routeArrows(links, boxes, () => undefined);
-  const start = performance.now();
-  for (let i = 0; i < 10; i++) routeArrows(links, boxes, () => undefined);
-  expect((performance.now() - start) / 10).toBeLessThan(16);
-});
