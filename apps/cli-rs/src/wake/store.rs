@@ -77,24 +77,22 @@ fn rung_path(server: &str, session: &str, what: &str) -> PathBuf {
         .join(format!("{}-{}.{what}", digest(server), digest(session)))
 }
 
-/// The asks a session's doorbell covers until it reads them. Only the waker writes them.
-pub fn rung_for(server: &str, session: &str) -> Vec<Value> {
+/// When a session's doorbell last rang ("at"), and the asks it covers until the session reads
+/// them ("asks"). Only the waker writes it.
+pub fn rung_for(server: &str, session: &str) -> Value {
     config::load(&rung_path(server, session, "json"))
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default()
+        .filter(|v| v["asks"].is_array())
+        .unwrap_or_else(|| json!({"asks": []}))
 }
 
-pub fn set_rung(server: &str, session: &str, asks: &[Value]) -> Result {
-    config::save(&rung_path(server, session, "json"), &json!(asks))
+pub fn set_rung(server: &str, session: &str, rung: &Value) -> Result {
+    config::save(&rung_path(server, session, "json"), rung)
 }
 
 /// `showby answers` listed the session's held asks then: those it was rung for before are read.
 /// A file of its own, so it never races the waker's.
-pub fn set_looked(server: &str, session: &str) -> Result {
-    config::save(
-        &rung_path(server, session, "looked"),
-        &json!(config::date(config::now())),
-    )
+pub fn set_looked(server: &str, session: &str, at: &str) -> Result {
+    config::save(&rung_path(server, session, "looked"), &json!(at))
 }
 
 pub fn looked_at(server: &str, session: &str) -> String {

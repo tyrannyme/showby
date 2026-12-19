@@ -334,12 +334,13 @@ pub fn read(cmd: &str, args: &Args) -> Result {
                 }
             }
         }
+        // Taken before the held asks are read, so one held while they are read rings again.
+        let looking = config::date(config::now());
         let held = session.as_deref().and_then(|me| held_for(&client, me));
         let mut extra = if left.is_empty() {
             json!({})
         } else {
-            let ids: Vec<&Value> = left.iter().map(|l| &l["askId"]).collect();
-            json!({"leftForOtherSessions": ids, "leftFor": left})
+            json!({"leftFor": left})
         };
         if let Some(held) = &held {
             extra["held"] = json!(held);
@@ -385,7 +386,7 @@ pub fn read(cmd: &str, args: &Args) -> Result {
             && held.is_some()
             && !args.has("peek")
         {
-            wake::set_looked(&client.url, me)?;
+            wake::set_looked(&client.url, me, &looking)?;
         }
         return Ok(());
     }

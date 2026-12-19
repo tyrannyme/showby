@@ -28,7 +28,7 @@ pub fn admin(cmd: &str, err: Exit) -> Exit {
 
 /// Like an ask's wake, a hold's stays on this machine, and keeps the token of the agent that set it.
 /// Held in a T3 Code thread without --wake, the thread is rung, as for its own asks; a wake that
-/// sends to a T3 Code thread rings that thread once while it has anything unread.
+/// is one whole T3 Code thread send rings that thread under the same rule.
 fn hold_wake(client: &Client, pattern: &str, args: &Args) -> Result {
     let session = crate::wake::session();
     let own = if args.has("wake") || args.has("no-wake") {

@@ -63,6 +63,10 @@ fn shell(script: &str) -> Command {
 }
 
 const QUIET_MS: i64 = 30_000;
+/// A session rung for something it has not read is rung again for something new only this long
+/// after its last ring, so a ring it missed (an interrupted turn, a ring taken as the answer to a
+/// question) never silences it for good. Nothing rings without something new.
+const RING_AGAIN_MS: i64 = 15 * 60_000;
 const MAX_WAIT_MS: i64 = 120_000;
 const MAX_ATTEMPTS: u64 = 5;
 
@@ -220,13 +224,14 @@ impl Commands {
                 None => batches.push((key, vec![stored])),
             }
         }
-        for (key, batch) in batches {
-            // A session is rung by one doorbell at a time.
-            let ringing = batch[0].wake["doorbell"] == true
+        for (_, batch) in batches {
+            // A session is rung by one batch at a time, whatever the token.
+            let bell = bell_of(&batch[0].wake);
+            let ringing = bell.is_some()
                 && self
                     .running
                     .iter()
-                    .any(|b| batch_key(&b.claims[0].wake) == key);
+                    .any(|b| bell_of(&b.claims[0].wake) == bell);
             if !ringing && (flush || ripe(&batch, now)) {
                 self.start(batch)?;
             }
@@ -236,11 +241,20 @@ impl Commands {
 
     /// What a session was rung for and has not read, as Showby says now: an ask still held that
     /// `showby answers` has not listed there since, or an answer to its own ask not yet read.
-    /// When Showby cannot say, it rings.
-    fn unread(&self, server: &str, session: &str, token: Option<String>) -> Vec<Value> {
-        let rung = store::rung_for(server, session);
-        if rung.is_empty() {
-            return rung;
+    /// When Showby cannot say, or the last ring was RING_AGAIN_MS ago or more, it rings.
+    fn unread(
+        &self,
+        server: &str,
+        session: &str,
+        rung: &Value,
+        token: Option<String>,
+    ) -> Vec<Value> {
+        let asks = rung["asks"].as_array().cloned().unwrap_or_default();
+        if asks.is_empty()
+            || !rung["at"].is_string()
+            || config::now() - config::millis(&rung["at"]) >= RING_AGAIN_MS
+        {
+            return vec![];
         }
         let token = token.or_else(|| config::token_for(server, &self.selected));
         let client = Client::new(server.into(), token);
@@ -256,7 +270,7 @@ impl Commands {
             })
             .unwrap_or_default();
         let mut unread = vec![];
-        for ask in rung {
+        for ask in asks {
             let id = ask["askId"].as_i64().unwrap_or_default();
             if held.contains(&id) && text(&ask["at"]) > looked.as_str() {
                 unread.push(ask);
@@ -278,8 +292,9 @@ impl Commands {
         unread
     }
 
-    /// A session rung for something it has not read yet is not rung again: these wait with it,
-    /// and `showby answers` prints them all when it looks. A ring that failed never counted.
+    /// A session rung, less than RING_AGAIN_MS ago, for something it has not read yet is not rung
+    /// again: these wait with it, and `showby answers` prints them all when it looks. A ring that
+    /// failed never counted.
     fn silence(&mut self, claims: &mut Vec<Claim>) -> Result<bool> {
         let first = &claims[0].wake;
         if first["doorbell"] != true {
@@ -287,12 +302,20 @@ impl Commands {
         }
         let (server, session) = (text(&first["server"]).to_owned(), text(&first["session"]));
         let session = session.to_owned();
-        let unread = self.unread(&server, &session, first["token"].as_str().map(String::from));
+        let rung = store::rung_for(&server, &session);
+        let unread = self.unread(
+            &server,
+            &session,
+            &rung,
+            first["token"].as_str().map(String::from),
+        );
         if unread.is_empty() {
             return Ok(false);
         }
         let wakes: Vec<&Value> = claims.iter().map(|c| &c.wake).collect();
-        store::set_rung(&server, &session, &covered(unread, &wakes))?;
+        // The time of the last ring stays: silence never extends it.
+        let asks = covered(unread, &wakes);
+        store::set_rung(&server, &session, &json!({"at": rung["at"], "asks": asks}))?;
         let what = asks_of(&wakes);
         let now = config::date(config::now());
         for mut claim in claims.drain(..) {
@@ -447,7 +470,12 @@ impl Commands {
             // Rung: nothing it was rung for before was unread, so the ring covers these alone.
             if wakes[0]["doorbell"] == true {
                 let (server, session) = (text(&wakes[0]["server"]), text(&wakes[0]["session"]));
-                store::set_rung(server, session, &covered(vec![], &wakes))?;
+                let asks = covered(vec![], &wakes);
+                store::set_rung(
+                    server,
+                    session,
+                    &json!({"at": config::date(now), "asks": asks}),
+                )?;
             }
             for mut claim in claims {
                 let w = &mut claim.wake;
@@ -499,6 +527,12 @@ impl Commands {
         }
         Ok(())
     }
+}
+
+/// A doorbell's session, by server: what one ring at a time is kept for.
+fn bell_of(w: &Value) -> Option<String> {
+    (w["doorbell"] == true && w["session"].is_string())
+        .then(|| json!([w["server"], w["session"]]).to_string())
 }
 
 /// What a ring covers: the asks still unread, and these, once each.

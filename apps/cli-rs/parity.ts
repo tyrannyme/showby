@@ -1440,6 +1440,11 @@ async function wakes() {
     ["t3 thread send a x; t3 thread send b y", thread],
     ['t3 thread send "$T3CODE_THREAD_ID" hi', thread],
     ["t3 thread send ; t3 thread send q", thread],
+    ["printf x >> log; t3 thread send parent hi", thread],
+    ["t3 thread send --wait parent hi", thread],
+    ['ntfy publish x "thread send failed"', thread],
+    ["t3 thread send parent", thread],
+    ['t3 thread send "a b" "hi there" more', thread],
     ["xthread send a", thread],
     ["/bin/t3 thread send parent 'x'", { ...thread, SHOWBY_TOKEN: token }],
   ] as const)
@@ -1843,7 +1848,10 @@ async function wakes() {
   // anything it was rung for is unread: an ask still held it has not listed, or its own answer.
   const session = "t3:x";
   const rungDir = join(home, "wakes/rung");
-  const doorbell = (covered: [number, string][], lookedAt?: string) => () => {
+  let rungAt: string | undefined;
+  const doorbell = (covered: [number, string][], lookedAt?: string, minutes?: number) => () => {
+    rungAt =
+      minutes === undefined ? undefined : new Date(Date.now() - minutes * 60_000).toISOString();
     setHoldWake(home, {
       server: url,
       pattern: "test/*",
@@ -1859,20 +1867,22 @@ async function wakes() {
     }
     addWake(home, { ...wake(7), command: dump, token: undefined, session, doorbell: true });
     if (covered.length > 0)
-      setRung(
-        home,
-        url,
-        session,
-        covered.map(([askId, at]) => ({ askId, project: "test", lane: "lane", at })),
-      );
-    if (lookedAt) setLooked(home, url, session);
+      setRung(home, url, session, {
+        at: rungAt,
+        asks: covered.map(([askId, at]) => ({ askId, project: "test", lane: "lane", at })),
+      });
+    if (lookedAt) setLooked(home, url, session, now().toISOString());
   };
   const rungNow = () => {
     const files = existsSync(rungDir) ? readdirSync(rungDir).toSorted() : [];
-    const asks = rungFor(home, url, session).map((a) => [a.askId, a.project, a.lane]);
+    const rung = rungFor(home, url, session);
+    const asks = rung.asks.map((a) => [a.askId, a.project, a.lane]);
+    // Whether the time of the last ring stayed, moved to this ring, or is not there.
+    const at = rung.at === undefined ? "none" : rung.at === rungAt ? "kept" : "moved";
     return [
       files,
       asks,
+      at,
       listFinished(home, "done")
         .map(({ wake: w }) => [w.askId, w.held, w.silent, w.session, w.doorbell])
         .toSorted(),
@@ -1881,22 +1891,27 @@ async function wakes() {
   };
   const mine = { ...letter, askId: 5, id: 5 };
   const before = "2000-01-01T00:00:00.000Z";
-  for (const [covered, inbox, held, looked_] of [
+  // Each last rang a minute ago, so that ring still silences, or 16 minutes ago, so it does not.
+  for (const [covered, inbox, held, looked_, minutes] of [
     // Nothing rung for before: it rings, once, for the answer and the held asks.
-    [[], [letter], heldAsks, false],
-    // Rung for held ask 11, still held and not listed since: no ring.
-    [[[11, before]], [letter], heldAsks, false],
+    [[], [letter], heldAsks, false, 1],
+    // Rung for held ask 11, still held and not listed since: no ring, and the time stays.
+    [[[11, before]], [letter], heldAsks, false, 1],
     // ... listed by showby answers since: it rings.
-    [[[11, before]], [letter], heldAsks, true],
+    [[[11, before]], [letter], heldAsks, true, 1],
     // Rung for its own ask 5, whose answer is unread: no ring.
-    [[[5, before]], [letter, mine], heldAsks, false],
+    [[[5, before]], [letter, mine], heldAsks, false, 1],
+    // ... but that ring was 16 minutes ago: it rings again.
+    [[[5, before]], [letter, mine], heldAsks, false, 16],
+    // ... with no time of a last ring kept: it rings.
+    [[[5, before]], [letter, mine], heldAsks, false, undefined],
     // ... read: it rings.
-    [[[5, before]], [letter], heldAsks, false],
+    [[[5, before]], [letter], heldAsks, false, 1],
     // Showby cannot say: it rings.
-    [[[5, before]], fault("internal", "Broken.", 500), { asks: [] }, false],
+    [[[5, before]], fault("internal", "Broken.", 500), { asks: [] }, false, 1],
   ] as const)
     await check(once, {
-      setup: doorbell(covered as [number, string][], looked_ ? "now" : undefined),
+      setup: doorbell(covered as [number, string][], looked_ ? "now" : undefined, minutes),
       reply: (path, q) =>
         path.endsWith("getAsk")
           ? json({ ask: { ...ask, id: q.id } })

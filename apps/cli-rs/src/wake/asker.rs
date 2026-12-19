@@ -17,74 +17,68 @@ fn var(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// The T3 Code thread a wake command sends to, when it names exactly one: `t3 thread send <id> …`,
-/// as Showby builds it or an agent writes it, with the id bare or quoted. An id still holding a
-/// variable, such as `$T3CODE_THREAD_ID`, is not known for certain, so it names none.
-pub fn thread_of(command: &str) -> Option<String> {
-    let mut ids: Vec<String> = vec![];
-    let mut at = 0;
-    // Where "thread send" stands as two words, the id starts after the whitespace that follows.
-    while let Some(found) = command[at..].find("thread") {
-        let start = at + found;
-        at = start + "thread".len();
-        let before = command[..start].chars().next_back();
-        if before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
-            continue;
+const SPACE: &str = " \t\n\r\x0c\x0b";
+/// Outside quotes, these make a command more than one plain call.
+const SPECIAL: &str = "'\"`;&|<>()$\\";
+
+/// The words of a command that is one plain call: each bare, in single quotes (with '\'' for a
+/// quote, as Showby writes one for sh) or in double quotes. None for anything else: two commands,
+/// a pipe, a redirect, a variable outside quotes.
+fn plain_words(command: &str) -> Option<Vec<String>> {
+    let mut words = vec![];
+    let mut rest = command;
+    let space = |r: &str| r.starts_with(|c| SPACE.contains(c));
+    loop {
+        rest = rest.trim_start_matches(|c| SPACE.contains(c));
+        if rest.is_empty() {
+            return Some(words);
         }
-        let rest = &command[at..];
-        let Some(after) = rest
-            .strip_prefix(char::is_whitespace)
-            .map(str::trim_start)
-            .and_then(|r| r.strip_prefix("send"))
-        else {
-            continue;
-        };
-        if !after.starts_with(char::is_whitespace) {
-            continue;
+        let mut word = String::new();
+        if let Some(mut r) = rest.strip_prefix('\'') {
+            loop {
+                let end = r.find('\'')?;
+                word.push_str(&r[..end]);
+                match r[end..].strip_prefix("'\\''") {
+                    Some(more) => {
+                        word.push('\'');
+                        r = more;
+                    }
+                    None => {
+                        rest = &r[end + 1..];
+                        break;
+                    }
+                }
+            }
+        } else if let Some(r) = rest.strip_prefix('"') {
+            let end = r.find('"')?;
+            word.push_str(&r[..end]);
+            rest = &r[end + 1..];
+        } else {
+            let end = rest.find(|c| SPACE.contains(c)).unwrap_or(rest.len());
+            if rest[..end].contains(|c| SPECIAL.contains(c)) {
+                return None;
+            }
+            word.push_str(&rest[..end]);
+            rest = &rest[end..];
         }
-        let after = after.trim_start();
-        let id = match after.chars().next() {
-            // A single-quoted id may hold '\'' for a quote, as Showby quotes one for sh.
-            Some('\'') => single_quoted(&after[1..]),
-            Some('"') => after[1..]
-                .split('"')
-                .next()
-                .filter(|_| after[1..].contains('"'))
-                .map(String::from),
-            Some(_) => after
-                .split(|c: char| c.is_whitespace() || "'\";&|".contains(c))
-                .next()
-                .filter(|id| !id.is_empty())
-                .map(String::from),
-            None => None,
-        };
-        let Some(id) = id else { continue };
-        let id = js_trim(&id).to_owned();
-        if !ids.contains(&id) {
-            ids.push(id);
+        if !rest.is_empty() && !space(rest) {
+            return None;
         }
-    }
-    match ids.as_slice() {
-        [id] if !id.is_empty() && !id.contains(['$', '%', '`']) => Some(id.clone()),
-        _ => None,
+        words.push(word);
     }
 }
 
-/// The text up to the closing quote, with each '\'' read as a quote; none if it never closes.
-fn single_quoted(text: &str) -> Option<String> {
-    let mut word = String::new();
-    let mut rest = text;
-    loop {
-        let end = rest.find('\'')?;
-        word.push_str(&rest[..end]);
-        match rest[end..].strip_prefix("'\\''") {
-            Some(more) => {
-                word.push('\'');
-                rest = more;
-            }
-            None => return Some(word),
-        }
+/// The T3 Code thread a wake rings, when the whole wake is one `<t3> thread send <id> <message>`,
+/// as Showby builds it or an agent writes it. A wake that does anything else names none, and runs
+/// as any command. Nor does an id that is a flag, or still holds a variable such as
+/// $T3CODE_THREAD_ID.
+pub fn thread_of(command: &str) -> Option<String> {
+    let words = plain_words(command)?;
+    if words.len() < 5 || words[1] != "thread" || words[2] != "send" {
+        return None;
     }
+    let id = js_trim(&words[3]);
+    (!id.is_empty() && !id.starts_with('-') && !id.contains(['$', '%', '`'])).then(|| id.to_owned())
 }
 
 /// A word for `sh -c`, or for `cmd /c` on Windows.
