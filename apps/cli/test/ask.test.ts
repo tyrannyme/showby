@@ -7,6 +7,7 @@ import { checkTakes, sha256File } from "../src/commands/ask.ts";
 import { bitrateWarning } from "../src/clips.ts";
 import { DEFAULT_SERVER } from "../src/config.ts";
 import { makePoster } from "../src/poster.ts";
+import { askingSession, threadOf } from "../src/waker/asker.ts";
 import { listWaiting, lockWaker, readerOf } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
 
@@ -426,6 +427,11 @@ describe("ask", () => {
     expect(parent.reader).toBe("t3:parent");
     expect(parent.wake).toMatchObject({ session: "t3:parent", doorbell: true });
     expect(parent.out).toContain("read by: T3 Code thread (parent), which the wake sends to");
+    // The wake Showby builds for a thread whose id has a quote, for sh and for cmd, names it.
+    for (const platform of ["linux", "win32"] as const) {
+      const own = askingSession({ T3CODE_THREAD_ID: "it's", T3CODE_CLI_PATH: "/bin/t3" }, platform);
+      expect(threadOf(own?.wake as string)).toBe("it's");
+    }
     // A wake that names no one thread for certain leaves the answer with the thread that asked.
     for (const wake of [
       "./notify.sh",

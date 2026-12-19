@@ -16,8 +16,13 @@ export interface Session {
  * variable, such as `$T3CODE_THREAD_ID`, is not known for certain, so it names none.
  */
 export function threadOf(command: string): string | undefined {
-  const sends = command.matchAll(/\bthread\s+send\s+(?:'([^']*)'|"([^"]*)"|([^\s'";&|]+))/g);
-  const ids = new Set([...sends].map((m) => (m[1] ?? m[2] ?? m[3] ?? "").trim()));
+  // A single-quoted id may hold '\'' for a quote, as Showby quotes one for sh.
+  const sends = command.matchAll(
+    /\bthread\s+send\s+(?:'((?:[^']|'\\'')*)'|"([^"]*)"|([^\s'";&|]+))/g,
+  );
+  const ids = new Set(
+    [...sends].map((m) => (m[1]?.replaceAll("'\\''", "'") ?? m[2] ?? m[3] ?? "").trim()),
+  );
   const [id] = ids;
   return ids.size === 1 && id && !/[$%`]/.test(id) ? id : undefined;
 }
