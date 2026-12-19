@@ -49,9 +49,9 @@ showby ask "Approve the mix?" mix.wav --thing mix --wake "./after-review.sh"
 showby ask "Merge #12?" --choice Merge --choice Wait --wake '[ "$SHOWBY_CHOICE" = Merge ] && gh pr merge 12'
 ```
 
-Answers that wake the same command, in the same folder, close together are one batch: the command runs once, when no answer has joined it for 30 seconds, or two minutes after the first. `SHOWBY_PROJECT` and `SHOWBY_LANE` then list each distinct one. A batch of one reads exactly as above.
+Answers that wake the same command, in the same folder, for the same session, close together are one batch: the command runs once, when no answer has joined it for 30 seconds, or two minutes after the first. `SHOWBY_PROJECT` and `SHOWBY_LANE` then list each distinct one. A batch of one reads exactly as above.
 
-To wake the same command for every ask from a project, without `--wake` each time, set a default: `showby wake set "./after-review.sh"`, or with `--lane L` for one lane. `SHOWBY_WAKE` in the environment does the same for one shell. `--wake` on an ask still wins, and `--no-wake` asks without one.
+To wake the same command for every ask from a project, without `--wake` each time, set a default: `showby wake set "./after-review.sh"`, or with `--lane L` for one lane. `SHOWBY_WAKE` in the environment does the same for one shell. `--wake` on an ask still wins, and `--no-wake` asks without one. A default catches only asks made outside a T3 Code thread: an ask made in one wakes that thread.
 
 On Windows the waker runs the command with `cmd /d /s /c`, wrapping it whole in one pair of quotes that `cmd` removes, so write it as you would at a `cmd` prompt, such as `--wake "after-review.cmd"`.
 

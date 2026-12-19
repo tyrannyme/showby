@@ -27,6 +27,7 @@ The agent runs `showby ask --wake` itself, so its shell expands `$CODEX_THREAD_I
 - **The session id.** Codex sets `CODEX_THREAD_ID` in every command it runs. Checked: inside `codex exec`, it matched the `thread_id` that `--json` reported.
 - **The resume.** `codex exec resume <id> "<prompt>"` adds a turn to that same session and exits. Checked: the resumed run reported the same `thread_id`, remembered the earlier turn, and answered the new prompt.
 - **Permissions.** A resumed session does not keep its sandbox; `codex exec` starts read-only. Checked: a session started with `-s workspace-write` came back read-only. `codex exec resume` has no `--sandbox` flag, so the wake sets it with `-c sandbox_mode=workspace-write`. Checked: with it, the resumed session could write files again. `codex exec` never stops to ask for approval, so anything outside the sandbox fails.
+- **Only its own answers.** An ask remembers, on this machine, the session that made it, from `$CODEX_THREAD_ID`. `showby answers` run in that session prints and marks read only the answers to its own asks, and those whose asker this machine does not know; another session's stay unread for it. Showby does not build this tool's wake by itself, since it needs a permission mode only you can choose, so the agent still passes `--wake`.
 - **A redo.** If the agent asks again about the same `--thing` after it stopped, the new ask replaces the old one and the stored wake moves to the new ask, so it still wakes once, for the newest answer.
 
 ## 4. A session that is still open

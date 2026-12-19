@@ -50,7 +50,7 @@ Codex:
 
 T3 Code:
 
-> If you have nothing left to do, stop instead, and add this to every ask, so you are woken when it is answered: `--wake "$T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID \"Showby has an answer for you. Run showby answers and carry on.\""`. When you are woken, run `showby answers` and act on what it says.
+> If you have nothing left to do, stop instead: an ask you make in this thread wakes this thread when it is answered, with no flag (in a delegated thread, it wakes that thread itself), so pass `--wake` only to run something else. When you are woken, run `showby answers`, which prints this thread's answers whole and only its own, and act on what it says.
 
 ## Step 3: the first ask
 

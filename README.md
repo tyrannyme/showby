@@ -228,17 +228,20 @@ ask 8 is open, in front of the person now
   wake: runs when the answer arrives (~/.local/share/showby/wakes/<server>-8.json)
 ```
 
-The command gets `SHOWBY_ASK`, `SHOWBY_ASKS` (one line per ask, with its choice and words), `SHOWBY_PROJECT`, `SHOWBY_LANE`, `SHOWBY_URL`, `SHOWBY_CHOICE` (the chosen label, or empty for words alone), `SHOWBY_NOTE` (the words given, or a return's reason) and `SHOWBY_LETTER` (the answer as JSON, with any friends' views the person sent in `verdict.views`), so a one-tap action is one line: `--wake '[ "$SHOWBY_CHOICE" = Merge ] && gh pr merge 12'`. Answers that wake the same command close together run it once: the waker waits until none has come for 30 seconds, or two minutes at most, and then `SHOWBY_ASK` lists every ask, separated by spaces, and `SHOWBY_ASKS` has a line for each. Wakes are files on disk, so they survive a restart. If the ask is replaced by a new ask about the same thing, its wake moves to the new one; if it is withdrawn, or its answer was already read, the wake is dropped. `showby serve` runs the waker; with a remote Showby, `showby ask` with a wake starts one in the background. Each [recipe](recipes/) gives the exact wake command that resumes that tool's session, and says how it avoids waking a session that is still open.
+The command gets `SHOWBY_ASK`, `SHOWBY_ASKS` (one line per ask, with its choice and words, a line break in them written as `\n`), `SHOWBY_PROJECT`, `SHOWBY_LANE`, `SHOWBY_URL`, `SHOWBY_CHOICE` (the chosen label, or empty for words alone), `SHOWBY_NOTE` (the words given, or a return's reason) and `SHOWBY_LETTER` (the answer as JSON, with any friends' views the person sent in `verdict.views`), so a one-tap action is one line: `--wake '[ "$SHOWBY_CHOICE" = Merge ] && gh pr merge 12'`. Answers that wake the same command close together run it once: the waker waits until none has come for 30 seconds, or two minutes at most, and then `SHOWBY_ASK` lists every ask, separated by spaces, and `SHOWBY_ASKS` has a line for each. Wakes are files on disk, so they survive a restart. If the ask is replaced by a new ask about the same thing, its wake moves to the new one; if it is withdrawn, or its answer was already read, the wake is dropped. `showby serve` runs the waker; with a remote Showby, `showby ask` with a wake starts one in the background. Each [recipe](recipes/) gives the exact wake command that resumes that tool's session, and says how it avoids waking a session that is still open.
 
-So that no ask goes out without its wake, give a project, or one of its lanes, a default. Every ask from there carries it unless it says `--wake` itself or `--no-wake`:
+An ask made in a T3 Code thread needs no `--wake`: it wakes that thread, and `showby answers` run there reads only the answers to that thread's own asks, so threads that share a project or a lane never take each other's answers. Answers close together are batched only within one session.
+
+So that no ask made outside a thread (by a script, in a terminal) goes out without its wake, give a project, or one of its lanes, a default. Such an ask carries it unless it says `--wake` itself or `--no-wake`:
 
 ```console
 $ showby wake set './after-review.sh' --project my-game
-every ask from project my-game now wakes: ./after-review.sh
+asks from project my-game now wake: ./after-review.sh
   --wake on an ask still wins, and --no-wake asks without one.
+  A default applies only to asks made outside a T3 Code thread (a script, a terminal); an ask made in one wakes that thread.
 ```
 
-`--lane L` sets one lane's default, which comes before the project's; `SHOWBY_WAKE` in the environment comes before both. `showby wake` lists them and `showby wake clear` removes one. They stay on this machine, like every wake.
+`--lane L` sets one lane's default, which comes before the project's; the T3 Code thread an ask is made in comes before both, and `SHOWBY_WAKE` in the environment before that. `showby wake` lists them and `showby wake clear` removes one. They stay on this machine, like every wake.
 
 ### A second look
 
