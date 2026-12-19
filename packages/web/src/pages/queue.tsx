@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
 import {
   Ban,
+  ChevronDown,
   ChevronRight,
   Clock,
   Eye,
@@ -78,6 +79,7 @@ import {
   useProjects,
 } from "@/lib/data";
 import { relative } from "@/lib/format";
+import { FULL, moveOpen, nextFit, openFor, ownFile } from "@/lib/unfold";
 import { returnsWords } from "@/lib/put-back";
 import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
 import { useDictation } from "@/lib/dictation";
@@ -761,7 +763,7 @@ function AskScreen({
   useKeys((event, inText) => {
     // The sheet that asks how long has the keys while it is open.
     if (a.puttingBack) return;
-    if (event.repeat && event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (event.repeat && !event.key.startsWith("Arrow")) return;
     const action = actionFor(event, {
       choices: ask.choices.length,
       files: ask.files.length,
@@ -770,8 +772,13 @@ function AskScreen({
     });
     if (!action) return;
     if (inText && event.target !== input.current) return;
+    // ↑ and ↓ open another choice only in a long ask's column; elsewhere they scroll.
+    if (action.type === "openChoice" && !fold.unfold) return;
     event.preventDefault();
     if (quiet() && answers(action)) return;
+    if (action.type === "openChoice") return fold.move(action.by);
+    // Enter shows the open choice on the stage first, then goes full size as before.
+    if (action.type === "full" && fold.showOpen()) return;
     if (stage.handle(action)) return;
     const { type } = action;
     if (type === "choice") choose(action.index);
@@ -798,6 +805,9 @@ function AskScreen({
       .catch(() => {});
   };
 
+  const column = useRef<HTMLDivElement>(null);
+  const choicesBox = useRef<HTMLDivElement>(null);
+  const fold = useFold(ask, stage, layout === "desk" ? column : choicesBox, layout === "desk");
   const sideways = layout === "deck-landscape";
   // On a phone the answers carry the menu button, so the floating one never covers them.
   useOwnMenu(layout !== "desk");
@@ -849,7 +859,7 @@ function AskScreen({
       className="arrive flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3"
     >
       <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
-      <Choices a={a} desk />
+      <Choices a={a} fold={fold} desk />
       {choices && (
         <DeskRow
           k={KEYS.none}
@@ -930,6 +940,7 @@ function AskScreen({
           files: ask.files.length,
           share: !!onShare,
           views: (ask.opinions?.length ?? 0) > 0,
+          unfold: fold.unfold,
         }}
         instead={
           typing ? (
@@ -970,7 +981,7 @@ function AskScreen({
           {!choices && !attached && (
             <p className="text-[13px] text-dim">No named choices. Answer with a line or a file.</p>
           )}
-          <Choices a={a} compact={sideways} />
+          <Choices a={a} fold={fold} box={choicesBox} compact={sideways} />
         </>
       )}
       <label
@@ -1098,12 +1109,21 @@ function AskScreen({
       {deckAnswers}
     </div>
   );
-  // While typing, the take gives up the room the question and the friends' views need.
+  // While typing, the take gives up the room the question and the friends' views need,
+  // and so it does while the person reads a note too long for the two lines under the take.
   const question = useRef<HTMLDivElement>(null);
   const questionSize = useSize(question);
+  const words = useRef<HTMLDivElement>(null);
+  const wordsSize = useSize(words);
+  const [reading, setReading] = useState(false);
+  // Cut when the words overflow their place; while read, until they would fit the usual room.
+  const cut = !typing && questionSize.height > (reading ? QUESTION_ROOM : wordsSize.height) + 1;
   // No row above the take: the line floats, and "‹ 1 of 2 ›" sits beside the ask's id.
   // At most half the room: many views scroll, and the take stays in sight.
-  const above = typing ? Math.min(Math.max(60, questionSize.height), room.height / 2) : 84;
+  const above =
+    typing || (reading && cut)
+      ? Math.min(Math.max(60, questionSize.height), room.height / 2)
+      : QUESTION_ROOM;
   const stageRoom = Math.max(0, room.height - panelSize.height - above);
   const deckView = sideways ? (
     <div ref={root} className="flex min-h-0 flex-1 pb-[var(--deck-bottom)]">
@@ -1147,8 +1167,16 @@ function AskScreen({
         limit={{ width: room.width, height: stageRoom }}
         onDuration={onDuration}
       />
-      <div className="arrive min-h-0 flex-1 overflow-y-auto">
-        <div ref={question}>
+      <div ref={words} className="arrive min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref={question}
+          onClick={(event) => {
+            // A tap on the words opens the whole note, and folds it again; never on a control.
+            if (cut && !(event.target as Element).closest("a, button, input, label")) {
+              setReading(!reading);
+            }
+          }}
+        >
           <Question
             ask={ask}
             passOn
@@ -1158,6 +1186,18 @@ function AskScreen({
             {onShare && <ShareButton ask={ask} onShare={onShare} />}
           </Question>
         </div>
+        {cut && (
+          <button
+            type="button"
+            onClick={() => setReading(!reading)}
+            className={cn(
+              "sticky bottom-0 flex w-full justify-end px-4 pt-3 pb-1 text-[13px] text-dim",
+              !reading && "-mt-8 bg-linear-to-b from-transparent to-background to-60%",
+            )}
+          >
+            <span className="bg-background pl-2">{reading ? "Less" : "Read it all"}</span>
+          </button>
+        )}
         {!typing && (
           <div className="flex flex-col gap-3 px-4 pb-3 empty:hidden">
             <PluginPanels slot="ask.below" ask={ask} />
@@ -1207,7 +1247,7 @@ function AskScreen({
                 </ColumnTop>
                 {top}
                 {/* One scrolling column: a long note or many choices scroll together, never squeezed. */}
-                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                <div ref={column} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                   <div className="arrive flex-1">
                     <ColumnQuestion ask={ask} id passOn>
                       {onShare && <ShareButton ask={ask} onShare={onShare} />}
@@ -1228,23 +1268,229 @@ function AskScreen({
   );
 }
 
-function Choices({ a, desk, compact }: { a: Answers; desk?: boolean; compact?: boolean }) {
+/** Which choice is open, and whether the choices unfold at all (lib/unfold.ts). */
+/** The room under the take on a phone for the ask's id, question and the start of its note. */
+const QUESTION_ROOM = 84;
+
+function useFold(
+  ask: Ask,
+  stage: Answers["stage"],
+  box: React.RefObject<HTMLDivElement | null>,
+  desk: boolean,
+) {
+  const described = ask.choices.some((choice) => choice.description);
+  const [fit, setFit] = useState(FULL);
+  // A new size draws again, and the box is measured after every draw, before it is painted.
+  useSize(box);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const measured = {
+      scroll: element.scrollHeight,
+      client: element.clientHeight,
+      width: element.clientWidth,
+    };
+    setFit((current) => nextFit(current, measured, described));
+  });
+  // The open choice follows the file the stage shows; ↑ and ↓ move it without the stage.
+  const [open, setOpen] = useState(() => openFor(ask, stage.focus, 0));
+  const [seen, setSeen] = useState(stage.focus);
+  if (seen !== stage.focus) {
+    setSeen(stage.focus);
+    setOpen(openFor(ask, stage.focus, open));
+  }
+  const [moved, setMoved] = useState(0);
+  const file = ownFile(ask, open);
+  return {
+    unfold: fit.unfold,
+    open,
+    moved,
+    /** A row's picture or chevron. On a phone the open choice is the one on the stage, so it shows it there. */
+    openAt: (index: number) => {
+      const own = ownFile(ask, index);
+      if (!desk && own !== undefined) stage.setFocus(own);
+      else setOpen(index);
+    },
+    move: (by: number) => {
+      setOpen((current) => moveOpen(current, by, ask.choices.length));
+      setMoved((count) => count + 1);
+    },
+    /** Enter: shows the open choice when the stage shows another, and says whether it did. */
+    showOpen: () => {
+      if (!fit.unfold || stage.full !== null || stage.layout !== "flip") return false;
+      if (file === undefined || file === stage.focus) return false;
+      stage.setFocus(file);
+      return true;
+    },
+  };
+}
+type Fold = ReturnType<typeof useFold>;
+
+function Choices({
+  a,
+  fold,
+  box,
+  desk,
+  compact,
+}: {
+  a: Answers;
+  fold: Fold;
+  /** The box measured on a phone, whose choices scroll on their own. */
+  box?: React.RefObject<HTMLDivElement | null>;
+  desk?: boolean;
+  compact?: boolean;
+}) {
   const { ask } = a;
   if (ask.choices.length === 0) return null;
   // On the desk the whole column scrolls. On a phone many choices scroll in their own box,
   // so the take and the other answers stay in view.
   return (
     <div
+      ref={box}
       className={cn(
         "flex shrink-0 flex-col",
         !desk &&
           "-mx-1 max-h-[calc(var(--vv-height,100dvh)*0.45)] overflow-y-auto overscroll-contain px-1",
-        compact ? "gap-1.5" : "gap-2",
+        fold.unfold ? "gap-1.5" : compact ? "gap-1.5" : "gap-2",
       )}
     >
-      <ChoiceButtons a={a} desk={desk} compact={compact} />
+      {fold.unfold ? (
+        <FoldedChoices a={a} fold={fold} desk={desk} compact={compact} />
+      ) : (
+        <ChoiceButtons a={a} desk={desk} compact={compact} />
+      )}
     </div>
   );
+}
+
+/**
+ * A long ask's choices: each a short row that answers when its name is pressed, and one open,
+ * unfolded to its picture (on the desk) and its whole description. Its picture or chevron opens
+ * a row and never answers. Nothing opens on hover, so no row moves under the pointer.
+ */
+function FoldedChoices({
+  a,
+  fold,
+  desk,
+  compact,
+}: {
+  a: Answers;
+  fold: Fold;
+  desk?: boolean;
+  compact?: boolean;
+}) {
+  const { ask, stage } = a;
+  // A choice opened by ↑ or ↓ is brought into view once it has unfolded.
+  useEffect(() => {
+    if (!fold.moved) return;
+    const timer = setTimeout(
+      () => document.querySelector("[data-choice-open]")?.scrollIntoView({ block: "nearest" }),
+      motionMs("base"),
+    );
+    return () => clearTimeout(timer);
+  }, [fold.moved]);
+  return ask.choices.map((choice, index) => {
+    const file = ownFile(ask, index);
+    const open = index === fold.open;
+    const name = choiceName(ask, index);
+    const shown = file !== undefined && (!desk || stage.layout === "flip") && file === stage.focus;
+    const opener =
+      open || (!choice.description && file === undefined) ? null : file !== undefined &&
+        !compact ? (
+        <Thumb ask={ask} index={file} className="h-[27px] w-12" />
+      ) : (
+        <ChevronDown className="size-4" />
+      );
+    return (
+      <div
+        key={index}
+        data-choice-open={open ? "" : undefined}
+        data-pressed={a.pressed === `choice:${index}` ? "" : undefined}
+        className={cn(
+          "answer flex shrink-0 flex-col rounded-lg border",
+          open ? "border-dim bg-line/50" : "border-line bg-raised",
+        )}
+      >
+        <div className="flex items-stretch">
+          <button
+            type="button"
+            data-choice={index}
+            onClick={() => a.choose(index)}
+            disabled={a.busy}
+            className={cn(
+              "press flex min-w-0 flex-1 items-center gap-3 pl-3 text-left text-[15px] disabled:cursor-progress",
+              desk ? "min-h-11" : "min-h-12",
+              !opener && "pr-3",
+            )}
+          >
+            {desk && (
+              <Key next className="h-6 min-w-6 text-xs">
+                {choiceKey(index)}
+              </Key>
+            )}
+            <span
+              className={cn(
+                "w-3 shrink-0 font-mono font-semibold text-key",
+                compact ? "text-sm" : "text-[15px]",
+                desk && "hidden pointer-coarse:inline",
+              )}
+            >
+              {choiceKey(index)}
+            </span>
+            <span className={cn("min-w-0 truncate", open && "font-medium")}>{name}</span>
+            <span className="ml-auto flex min-w-0 shrink-0 items-center gap-2 text-xs text-dim">
+              <PickedBy ask={ask} choice={index} className="max-w-40 min-w-0 text-[13px]" />
+              {open && desk && ask.choices.length > 1 && (
+                <span className="pointer-coarse:hidden">
+                  {KEYS.openPrevious}
+                  {KEYS.openNext} move{file !== undefined && !shown && ` · ${KEYS.full} shows it`}
+                  {shown && " · on screen"}
+                </span>
+              )}
+              {shown && !(open && desk && ask.choices.length > 1) && <span>on screen</span>}
+            </span>
+          </button>
+          {opener && (
+            <button
+              type="button"
+              aria-label={`Read ${name}`}
+              onClick={() => fold.openAt(index)}
+              className="flex shrink-0 items-center justify-center px-3 text-dim hover:text-foreground [&>span]:ring-dim hover:[&>span]:ring-1"
+            >
+              {opener}
+            </button>
+          )}
+        </div>
+        <div
+          inert={!open}
+          style={{ gridTemplateRows: open ? "1fr" : "0fr" }}
+          className="grid transition-[grid-template-rows] duration-(--motion-base) ease-(--ease-out) in-data-[input=keyboard]:transition-none motion-reduce:transition-none"
+        >
+          <div className="min-h-0 overflow-hidden">
+            {desk && file !== undefined && (
+              <button
+                type="button"
+                aria-label={`Show ${name} on the stage`}
+                onClick={() => stage.setFocus(file)}
+                className="block w-full px-3 pb-2"
+              >
+                <Thumb
+                  ask={ask}
+                  index={file}
+                  className="h-[clamp(80px,12vh,150px)] w-full rounded-sm [&_img]:object-contain"
+                />
+              </button>
+            )}
+            {choice.description && (
+              <p className="px-3 pb-2.5 text-sm leading-snug text-foreground/75 [overflow-wrap:anywhere]">
+                {choice.description}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  });
 }
 
 function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compact?: boolean }) {

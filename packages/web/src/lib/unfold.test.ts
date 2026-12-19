@@ -1,0 +1,56 @@
+import { describe, expect, test } from "bun:test";
+import { FULL, moveOpen, nextFit, openFor, ownFile } from "./unfold";
+
+const pictures = {
+  choices: [{ file: 0 }, { file: 1 }, { file: 2 }],
+  files: [{}, {}, {}],
+};
+
+describe("which choice is open", () => {
+  test("a choice's own picture is its file, unless one file serves every choice", () => {
+    expect(ownFile(pictures, 1)).toBe(1);
+    expect(ownFile({ choices: [{ file: 0 }, { file: 0 }], files: [{}] }, 1)).toBeUndefined();
+    expect(ownFile({ choices: [{}, {}], files: [] }, 0)).toBeUndefined();
+  });
+
+  test("it follows the file on the stage, and stays when no choice shows that file", () => {
+    expect(openFor(pictures, 2, 0)).toBe(2);
+    expect(openFor({ ...pictures, files: [{}, {}, {}, {}] }, 3, 1)).toBe(1);
+    expect(openFor({ choices: [{}, {}], files: [] }, 0, 1)).toBe(1);
+  });
+
+  test("the arrows move it one at a time and stop at the ends", () => {
+    expect(moveOpen(0, 1, 7)).toBe(1);
+    expect(moveOpen(0, -1, 7)).toBe(0);
+    expect(moveOpen(6, 1, 7)).toBe(6);
+  });
+});
+
+describe("when the column unfolds", () => {
+  const box = (scroll: number, client: number, width = 380) => ({ scroll, client, width });
+
+  test("choices that fit stay in full", () => {
+    const fit = nextFit({ ...FULL, width: 380 }, box(800, 800), true);
+    expect(fit.unfold).toBe(false);
+    expect(nextFit(fit, box(800, 800), true)).toBe(fit);
+  });
+
+  test("described choices that overflow unfold, and stay unfolded until the room holds them", () => {
+    const fit = nextFit({ ...FULL, width: 380 }, box(1300, 900), true);
+    expect(fit).toEqual({ unfold: true, needed: 1300, width: 380 });
+    expect(nextFit(fit, box(900, 900), true)).toBe(fit);
+    expect(nextFit(fit, box(1300, 1300), true).unfold).toBe(false);
+  });
+
+  test("choices without descriptions never unfold", () => {
+    expect(nextFit(FULL, box(1300, 900), false).unfold).toBe(false);
+    expect(nextFit({ unfold: true, needed: 1300, width: 380 }, box(900, 900), false).unfold).toBe(
+      false,
+    );
+  });
+
+  test("a new width measures again from full", () => {
+    const fit = nextFit({ ...FULL, width: 380 }, box(1300, 900), true);
+    expect(nextFit(fit, box(900, 900, 420), true)).toEqual({ ...FULL, width: 420 });
+  });
+});

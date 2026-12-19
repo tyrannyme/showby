@@ -16,6 +16,7 @@ export type KeyAction =
   | { type: "loop" }
   | { type: "rate"; by: number }
   | { type: "move"; by: number }
+  | { type: "openChoice"; by: number }
   | { type: "release" }
   | { type: "reword" }
   | { type: "return" }
@@ -65,6 +66,8 @@ export const KEYS = {
   loop: ";",
   slower: "<",
   faster: ">",
+  openPrevious: "↑",
+  openNext: "↓",
   previous: "[",
   next: "]",
   menu: "-",
@@ -141,6 +144,12 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
       return { type: "seek", by: press.shiftKey ? -5 : -1 };
     case "ArrowRight":
       return { type: "seek", by: press.shiftKey ? 5 : 1 };
+    // In a long ask's column, open the choice above or below, to read it.
+    case "ArrowUp":
+    case "ArrowDown":
+      return context.mode === "queue" && context.choices > 1
+        ? { type: "openChoice", by: press.key === "ArrowUp" ? -1 : 1 }
+        : null;
     case "<":
       return { type: "rate", by: -1 };
     case ">":
@@ -311,6 +320,8 @@ export interface SheetContext {
   share?: boolean;
   /** The ask has friends' views, which the answer can send to the agent. */
   views?: boolean;
+  /** The choices are short rows with one open (lib/unfold.ts). */
+  unfold?: boolean;
 }
 
 type Press = SheetRow["presses"][number];
@@ -356,6 +367,15 @@ export function keySheet(context: SheetContext): SheetGroup[] {
                 { answer: true },
               ),
               row([KEYS.none], "none of these", [press("0", "none")]),
+            ]
+          : []),
+        ...(choices && context.unfold
+          ? [
+              row([KEYS.openPrevious, KEYS.openNext], "open another choice, to read it", [
+                press("ArrowUp", "openChoice"),
+                press("ArrowDown", "openChoice"),
+              ]),
+              row([KEYS.full], "show the open choice on the stage", [press("Enter", "full")]),
             ]
           : []),
         row([KEYS.text, KEYS.submit], "write a line, send", [

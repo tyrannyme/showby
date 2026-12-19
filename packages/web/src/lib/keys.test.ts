@@ -173,7 +173,7 @@ describe("the keys sheet", () => {
 
   test("no action the queue answers to is missing from its sheet", () => {
     const listed = new Set(
-      keySheet({ mode: "queue", choices: 3, files: 3, share: true, views: true })
+      keySheet({ mode: "queue", choices: 3, files: 3, share: true, views: true, unfold: true })
         .flatMap((group) => group.rows)
         .flatMap((row) => row.presses.map((each) => each.action)),
     );
@@ -193,6 +193,7 @@ describe("the keys sheet", () => {
       "loop",
       "rate",
       "move",
+      "openChoice",
       "menu",
       "rail",
       "keys",
