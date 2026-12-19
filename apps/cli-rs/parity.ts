@@ -32,7 +32,7 @@ import type { Letter } from "@showby/protocol";
 import { deflateSync } from "node:zlib";
 import {
   box,
-  bytes,
+  bytes as concat,
   el,
   f64,
   ftyp,
@@ -259,6 +259,21 @@ async function check(args: string[], s: Scenario = {}) {
   }
 }
 const json = Response.json;
+// The files saved under the state folder, attached ones included.
+const downloaded = () => {
+  const dir = join(home, "files");
+  return existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).toSorted() : [];
+};
+// The hold's wakes, each with its file's mode.
+const holds = () => {
+  const dir = join(home, "wakes/holds");
+  if (!existsSync(dir)) return null;
+  return readdirSync(dir).map((name) => {
+    const { createdAt, ...data } = JSON.parse(readFileSync(join(dir, name), "utf8"));
+    assert(Number.isFinite(Date.parse(createdAt)));
+    return [name, data, statSync(join(dir, name)).mode & 0o777];
+  });
+};
 async function suite() {
   await check([], { code: 1 });
   await check(["--version"]);
@@ -266,7 +281,12 @@ async function suite() {
   for (const name of readFileSync(join(import.meta.dir, "assets/help.txt"), "utf8").matchAll(
     /^### (\w+)$/gm,
   ))
-    for (const args of [[name[1]!, "-h"], [name[1]!, "--help"], ["help", name[1]!]]) await check(args);
+    for (const args of [
+      [name[1]!, "-h"],
+      [name[1]!, "--help"],
+      ["help", name[1]!],
+    ])
+      await check(args);
   for (const args of [
     ["unknown"],
     ["ask"],
@@ -315,9 +335,37 @@ async function suite() {
   await check(["ask", "a".repeat(141), "a.png"]);
   await check(["ask", "--choice", "Y", "--", "-Q"]);
   // Each option may say what picking it means, right after it.
-  await check(["ask", "Ship?", "--choice", "Yes", "--about", " Today ", "--choice", "No", "--json"]);
+  await check([
+    "ask",
+    "Ship?",
+    "--choice",
+    "Yes",
+    "--about",
+    " Today ",
+    "--choice",
+    "No",
+    "--json",
+  ]);
   await check(["ask", "Ship?", "--choice", "Yes", "--about=Now", "--choice", "No"]);
-  await check(["ask", "Which?", "a.png", "--about", "Plain", "b.html", "--options", "--label", "First", "--label", "Second", "--about", "Page", "--choice", "Neither", "--about", "Try again"]);
+  await check([
+    "ask",
+    "Which?",
+    "a.png",
+    "--about",
+    "Plain",
+    "b.html",
+    "--options",
+    "--label",
+    "First",
+    "--label",
+    "Second",
+    "--about",
+    "Page",
+    "--choice",
+    "Neither",
+    "--about",
+    "Try again",
+  ]);
   for (const [args, code] of [
     [["Q", "--about", "x", "--choice", "Y"], 1],
     [["Q", "--choice", "Y", "--about", "a", "--about", "b"], 1],
@@ -525,10 +573,6 @@ async function suite() {
         code: status === 403 ? 2 : 1,
       });
   // The files attached to an answer are saved where the agent reads them, or said to be missing.
-  const downloaded = () => {
-    const dir = join(home, "files");
-    return existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).toSorted() : [];
-  };
   const download = (ok: boolean) => (path: string) => {
     if (path === "/api/inbox") return json({ letters: viewed });
     if (path === "/api/ack") return json(ack);
@@ -543,10 +587,20 @@ async function suite() {
     await check(["files", "9", ...flags], {
       reply: (path) => {
         if (path === "/api/getAsk")
-          return json({ ask: { ...ask, id: 9, verdict: viewed[2]!.verdict }, history: [], takes: [] });
-        if (path.startsWith("/api/answers/") || path.startsWith("/api/files/")) return new Response("x");
+          return json({
+            ask: { ...ask, id: 9, verdict: viewed[2]!.verdict },
+            history: [],
+            takes: [],
+          });
+        if (path.startsWith("/api/answers/") || path.startsWith("/api/files/"))
+          return new Response("x");
       },
-      after: () => [downloaded(), existsSync(join(cwd, "here")) ? readdirSync(join(cwd, "here"), { recursive: true }).map(String).toSorted() : null],
+      after: () => [
+        downloaded(),
+        existsSync(join(cwd, "here"))
+          ? readdirSync(join(cwd, "here"), { recursive: true }).map(String).toSorted()
+          : null,
+      ],
     });
   for (const answer of [
     { kind: "choice", choice: 0, text: "Go", files: [file] },
@@ -559,7 +613,9 @@ async function suite() {
           ask: {
             ...ask,
             choices: [{ label: "A", description: "The first" }, { label: "B" }],
-            files: [{ name: "a.mp4", index: 0, kind: "clip", price: 9, blob: "x", duration: 2.0005 }],
+            files: [
+              { name: "a.mp4", index: 0, kind: "clip", price: 9, blob: "x", duration: 2.0005 },
+            ],
             verdict: { ...letter.verdict, answer, views },
           },
           history: [],
@@ -641,15 +697,6 @@ async function suite() {
   await check(["hold", "test/*"]);
   await check(["hold", "bad"], { code: 1 });
   // A hold's wake runs for each ask the pattern holds; it is listed and removed with the hold.
-  const holds = () => {
-    const dir = join(home, "wakes/holds");
-    if (!existsSync(dir)) return null;
-    return readdirSync(dir).map((name) => {
-      const { createdAt, ...data } = JSON.parse(readFileSync(join(dir, name), "utf8"));
-      assert(Number.isFinite(Date.parse(createdAt)));
-      return [name, data, statSync(join(dir, name)).mode & 0o777];
-    });
-  };
   await check(["hold", "test/*", "--wake", "echo held"], { lock: true, after: holds });
   await check(["hold", "test/*", "--wake", "echo held"], {
     lock: true,
@@ -662,10 +709,21 @@ async function suite() {
   });
   for (const args of [["--wake", "  "], ["--wake="]])
     await check(["hold", "bad", ...args], { code: 1 });
-  const held = async () => {
-    const { setHoldWake } = await import("../cli/src/waker/store.ts");
-    setHoldWake(home, { server: url, pattern: "test/*", command: "echo held", cwd, createdAt: now().toISOString() });
-    setHoldWake(home, { server: url + "/x", pattern: "other/*", command: "echo other", cwd, createdAt: now().toISOString() });
+  const held = () => {
+    setHoldWake(home, {
+      server: url,
+      pattern: "test/*",
+      command: "echo held",
+      cwd,
+      createdAt: now().toISOString(),
+    });
+    setHoldWake(home, {
+      server: url + "/x",
+      pattern: "other/*",
+      command: "echo other",
+      cwd,
+      createdAt: now().toISOString(),
+    });
   };
   await check(["unhold", "test/*"], {
     setup: held,
@@ -739,6 +797,9 @@ const mapEdit = async (edits: unknown[], lane?: string) => {
   return result;
 };
 const mapReads = () => readFileSync(join(home, "map-reads.json"), "utf8");
+// A WebP of one kind of chunk, its size in the chunk's own words.
+const webpOf = (kind: string, body: number[]) =>
+  concat("RIFF", u32le(30), "WEBP", kind, u32le(10), body, zeros(10));
 async function maps() {
   const dot = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -976,6 +1037,34 @@ function done() {
 }
 const seen = (path: string, key: string) =>
   requests.some((r) => r.path === "/api/" + path && r.auth === "Bearer " + key);
+// The first waiting wake, without its time.
+const storedWake = () => {
+  const found = listWaiting(home)[0];
+  if (!found) return null;
+  const { createdAt, ...data } = found.wake;
+  assert(Number.isFinite(Date.parse(createdAt)));
+  return { key: found.key, data };
+};
+const defaults = (value: unknown) => () =>
+  writeFileSync(join(home, "default-wakes.json"), JSON.stringify(value));
+// The default wakes file and its mode.
+const defaultWakes = () =>
+  existsSync(join(home, "default-wakes.json"))
+    ? [
+        readFileSync(join(home, "default-wakes.json"), "utf8"),
+        statSync(join(home, "default-wakes.json")).mode & 0o777,
+      ]
+    : null;
+// What the wake commands wrote, the wakes settled in a folder, and those still waiting.
+const settledIn = (folder: "done" | "failed" | "dropped") => () => [
+  existsSync(join(cwd, "result")) ? readFileSync(join(cwd, "result"), "utf8") : null,
+  listFinished(home, folder)
+    .map(({ wake: w }) => [w.askId, w.attempts, w.lastExitCode, w.held, w.token])
+    .toSorted(),
+  listWaiting(home)
+    .map(({ key, wake: w }) => [key, w.askId, w.attempts, w.held, !!w.letter])
+    .toSorted(),
+];
 async function wakes() {
   await check(["ask", "Q", "--choice", "Y", "--wake", "echo do-not-send", "--json"], {
     lock: true,
@@ -989,15 +1078,6 @@ async function wakes() {
     },
   });
   // An ask names no wake: it takes SHOWBY_WAKE, then its lane's default, then its project's.
-  const stored = () => {
-    const found = listWaiting(home)[0];
-    if (!found) return null;
-    const { createdAt, ...data } = found.wake;
-    assert(Number.isFinite(Date.parse(createdAt)));
-    return { key: found.key, data };
-  };
-  const defaults = (value: unknown) => () =>
-    writeFileSync(join(home, "default-wakes.json"), JSON.stringify(value));
   for (const [args, extra, setup] of [
     [[], { SHOWBY_WAKE: "echo from-env" }, undefined],
     [["--json"], {}, defaults({ test: "echo project", "test/lane": "echo lane" })],
@@ -1011,7 +1091,7 @@ async function wakes() {
       lock: true,
       env: extra,
       setup,
-      after: stored,
+      after: storedWake,
     });
   await check(["ask", "Q", "--choice", "Y", "--wake", "x", "--no-wake"], { code: 1 });
   // --again asks though the ask repeats one; the server refuses a repeat without it.
@@ -1021,13 +1101,6 @@ async function wakes() {
     reply: respond({ ask: fault("repeated", "This ask shows a file already in ask 4.") }),
     code: 2,
   });
-  const saved = () =>
-    existsSync(join(home, "default-wakes.json"))
-      ? [
-          readFileSync(join(home, "default-wakes.json"), "utf8"),
-          statSync(join(home, "default-wakes.json")).mode & 0o777,
-        ]
-      : null;
   const some = defaults({ "test/lane": "echo lane", test: "echo project", alpha: "run a" });
   for (const [args, setup, code] of [
     [[], undefined, 0],
@@ -1047,7 +1120,12 @@ async function wakes() {
     [["bogus"], undefined, 1],
     [["set", "x", "--project", "a/b"], undefined, 1],
   ] as const)
-    await check(["wake", ...args], { code, setup, after: saved, env: { SHOWBY_PROJECT: undefined } });
+    await check(["wake", ...args], {
+      code,
+      setup,
+      after: defaultWakes,
+      env: { SHOWBY_PROJECT: undefined },
+    });
   const once = ["waker", "--once"];
   await check(once);
   await check(once, {
@@ -1168,15 +1246,6 @@ async function wakes() {
     path.endsWith("getAsk")
       ? json({ ask: { ...ask, id: q.id, lane: q.id === 7 ? "lane" : "other" } })
       : json({ letters: q.lane === "lane" ? [letter] : [] });
-  const finished = (folder: "done" | "failed" | "dropped") => () => [
-    existsSync(join(cwd, "result")) ? readFileSync(join(cwd, "result"), "utf8") : null,
-    listFinished(home, folder)
-      .map(({ wake }) => [wake.askId, wake.attempts, wake.lastExitCode, wake.held, wake.token])
-      .toSorted(),
-    listWaiting(home)
-      .map(({ key, wake }) => [key, wake.askId, wake.attempts, wake.held, !!wake.letter])
-      .toSorted(),
-  ];
   const views = { ...letter.verdict, views: [{ label: "Sam" }, { label: "Ana" }] };
   const kept = [
     answers[1],
@@ -1189,26 +1258,59 @@ async function wakes() {
     await check(once, {
       env: { SHOWBY_WAKE: "echo default" },
       setup() {
-        addWake(home, { ...wake(8), command: dump, letter: kept_ as Letter, token: i % 2 ? undefined : "own" });
+        addWake(home, {
+          ...wake(8),
+          command: dump,
+          letter: kept_ as Letter,
+          token: i % 2 ? undefined : "own",
+        });
       },
       reply: byId,
-      after: finished("done"),
+      after: settledIn("done"),
     });
   for (const command of [dump, "exit 3"])
     await check(once, {
       setup() {
         addWake(home, { ...wake(), command, token: undefined });
-        addWake(home, { ...wake(9), command, lane: "other", token: undefined, letter: answers[1] as Letter });
-        addWake(home, { ...wake(8), command, lane: "other", token: undefined, letter: answers[2] as Letter, attempts: 1 });
+        addWake(home, {
+          ...wake(9),
+          command,
+          lane: "other",
+          token: undefined,
+          letter: answers[1] as Letter,
+        });
+        addWake(home, {
+          ...wake(8),
+          command,
+          lane: "other",
+          token: undefined,
+          letter: answers[2] as Letter,
+          attempts: 1,
+        });
       },
       reply: byId,
-      after: finished(command === dump ? "done" : "failed"),
+      after: settledIn(command === dump ? "done" : "failed"),
     });
   // A hold's wake makes a wake for each held ask its pattern matches, and runs them as one batch.
-  const holding = (command = dump, token?: string) => () => {
-    setHoldWake(home, { server: url, pattern: "test/*", command, cwd, createdAt: now().toISOString(), ...(token ? { token } : {}) });
-    setHoldWake(home, { server: url, pattern: "else/x*", command: "exit 9", cwd, createdAt: now().toISOString() });
-  };
+  const holding =
+    (command = dump, holdToken?: string) =>
+    () => {
+      setHoldWake(home, {
+        server: url,
+        pattern: "test/*",
+        command,
+        cwd,
+        createdAt: now().toISOString(),
+        ...(holdToken ? { token: holdToken } : {}),
+      });
+      setHoldWake(home, {
+        server: url,
+        pattern: "else/x*",
+        command: "exit 9",
+        cwd,
+        createdAt: now().toISOString(),
+      });
+    };
   const heldAsks = {
     asks: [
       makeAsk({ id: 12, state: "held", place: undefined, lane: "b" }),
@@ -1216,11 +1318,15 @@ async function wakes() {
       makeAsk({ id: 13, state: "held", place: undefined, project: "other" }),
     ],
   };
-  await check(once, { setup: holding(), reply: respond({ held: heldAsks }), after: finished("done") });
+  await check(once, {
+    setup: holding(),
+    reply: respond({ held: heldAsks }),
+    after: settledIn("done"),
+  });
   await check(once, {
     setup: holding("exit 4", "hold-token"),
     reply: respond({ held: heldAsks }),
-    after: finished("failed"),
+    after: settledIn("failed"),
   });
   await check(once, {
     setup() {
@@ -1229,13 +1335,18 @@ async function wakes() {
       addWake(home, item);
     },
     reply: respond({ held: heldAsks }),
-    after: finished("done"),
+    after: settledIn("done"),
   });
   for (const reply of [
     [respond({ held: fault("forbidden") }), 0],
     [respond({ held: fault("internal", "Broken.", 500) }), 1],
   ] as const)
-    await check(once, { setup: holding(), reply: reply[0], code: reply[1], after: finished("done") });
+    await check(once, {
+      setup: holding(),
+      reply: reply[0],
+      code: reply[1],
+      after: settledIn("done"),
+    });
 }
 async function until(test: () => boolean, ms = 6000) {
   const deadline = Date.now() + ms;
@@ -1299,7 +1410,9 @@ async function follow(cli: string[], mode: "socket" | "poll" | "change-server" |
       // In poll mode the reference reconnects at once whenever it has nothing left to poll, and
       // says the same line each time, as fast as the server answers, until its next scan:
       // compare the lines it says, each once.
-      stderr: socket ? await proc.stderr.text() : [...new Set((await proc.stderr.text()).split("\n"))].toSorted(),
+      stderr: socket
+        ? await proc.stderr.text()
+        : [...new Set((await proc.stderr.text()).split("\n"))].toSorted(),
       requests: [...new Set(requests.map((r) => JSON.stringify(r)))].toSorted(),
       result: readFileSync(join(cwd, "result"), "utf8"),
     };
@@ -1379,37 +1492,48 @@ function mp4(options: {
   brand?: string;
   extra?: Uint8Array;
 }) {
-  const { ms = 2000, codec = "avc1", w = 0, h = 0, media = 64, last = false } = options;
+  const { ms = 2000, codec = "avc1", w = 0, h = 0, media: size = 64, last = false } = options;
   const head = ftyp(options.brand ?? "isom");
-  const mdat = box("mdat", zeros(media));
+  const mdat = box("mdat", zeros(size));
   const moov = (at: number) =>
     box("moov", mvhd(1000, ms), trak("vide", codec, w, h, [at, at + 8]), options.extra ?? []);
   return last
-    ? bytes(head, mdat, moov(head.length + 8))
-    : bytes(head, moov(head.length + moov(0).length + 8), mdat);
+    ? concat(head, mdat, moov(head.length + 8))
+    : concat(head, moov(head.length + moov(0).length + 8), mdat);
 }
 const ebmlHeader = (doc: string) => el(0x1a45dfa3, el(0x4282, doc));
 const mkvInfo = (ms: number) =>
   el(0x1549a966, el(0x2ad7b1, [0x0f, 0x42, 0x40]), el(0x4489, f64(ms)));
 const mkvTracks = (...entries: [number, string][]) =>
-  el(0x1654ae6b, ...entries.map(([t, codec]) => el(0xae, el(0xd7, [1]), el(0x83, [t]), el(0x86, codec))));
+  el(
+    0x1654ae6b,
+    ...entries.map(([t, codec]) => el(0xae, el(0xd7, [1]), el(0x83, [t]), el(0x86, codec))),
+  );
 function mp3(frames: number, xing?: number) {
   // MPEG-1 layer III, 32 kbit/s, 44.1 kHz: 104 bytes a frame.
   const frame = (first: boolean) => {
     const f = zeros(104);
     f.set([0xff, 0xfb, 0x10, 0x00]);
-    if (first && xing !== undefined) f.set(bytes("Xing", u32be(1), u32be(xing)), 36);
+    if (first && xing !== undefined) f.set(concat("Xing", u32be(1), u32be(xing)), 36);
     return f;
   };
-  return bytes(...Array.from({ length: frames }, (_, i) => frame(i === 0)));
+  return concat(...Array.from({ length: frames }, (_, i) => frame(i === 0)));
 }
 function adts(frames: number) {
   const f = zeros(100);
-  f.set([0xff, 0xf1, 0x50, 0x80 | ((100 >> 11) & 3), (100 >> 3) & 0xff, ((100 & 7) << 5) | 0x1f, 0xfc]);
-  return bytes(...Array.from({ length: frames }, () => f));
+  f.set([
+    0xff,
+    0xf1,
+    0x50,
+    0x80 | ((100 >> 11) & 3),
+    (100 >> 3) & 0xff,
+    ((100 & 7) << 5) | 0x1f,
+    0xfc,
+  ]);
+  return concat(...Array.from({ length: frames }, () => f));
 }
 const wav = (seconds: number) =>
-  bytes(
+  concat(
     "RIFF",
     u32le(36 + seconds * 100),
     "WAVE",
@@ -1426,41 +1550,42 @@ const wav = (seconds: number) =>
     zeros(seconds * 100),
   );
 const opus = (seconds: number) =>
-  bytes(
-    oggPage(7, 0, bytes("OpusHead", [1, 2], u16le(312), u32le(48000), u16le(0), [0]), true),
+  concat(
+    oggPage(7, 0, concat("OpusHead", [1, 2], u16le(312), u32le(48000), u16le(0), [0]), true),
     oggPage(7, seconds * 48000 + 312, zeros(40)),
   );
 const vorbis = (seconds: number) =>
-  bytes(
-    oggPage(9, 0, bytes("\x01vorbis", u32le(0), [2], u32le(44100), zeros(16)), true),
+  concat(
+    oggPage(9, 0, concat("\x01vorbis", u32le(0), [2], u32le(44100), zeros(16)), true),
     oggPage(9, seconds * 44100, zeros(40)),
   );
 function theora(frames: number) {
   const id = zeros(42);
-  id.set(bytes("\x80theora"));
+  id.set(concat("\x80theora"));
   id.set(u32be(25), 22);
   id.set(u32be(1), 26);
   id[40] = 0;
   id[41] = 6 << 5;
-  return bytes(oggPage(3, 0, id, true), oggPage(3, frames << 6, zeros(40)));
+  return concat(oggPage(3, 0, id, true), oggPage(3, frames << 6, zeros(40)));
 }
+const gifFrame = (delay: number) =>
+  concat([0x21, 0xf9, 4, 0], u16le(delay), [0, 0, 0x2c], zeros(8), [0, 2, 2, 0x44, 0x01, 0]);
 function gif(...delays: number[]) {
-  const frame = (delay: number) =>
-    bytes([0x21, 0xf9, 4, 0], u16le(delay), [0, 0, 0x2c], zeros(8), [0, 2, 2, 0x44, 0x01, 0]);
-  return bytes("GIF89a", u16le(3), u16le(2), [0, 0, 0], ...delays.map(frame), [0x3b]);
+  return concat("GIF89a", u16le(3), u16le(2), [0, 0, 0], ...delays.map(gifFrame), [0x3b]);
 }
-function png(color: number, depth: number, rows: number[][], extra: Uint8Array[] = []) {
-  const chunk = (type: string, data: Uint8Array) => bytes(u32be(data.length), type, data, zeros(4));
+const pngChunk = (type: string, data: Uint8Array) =>
+  concat(u32be(data.length), type, data, zeros(4));
+function pngImage(color: number, depth: number, rows: number[][], extra: Uint8Array[] = []) {
   const channels = [1, 0, 3, 1, 2, 0, 4][color]!;
   const width = (rows[0]!.length * 8) / (channels * depth);
-  const ihdr = bytes(u32be(width), u32be(rows.length), [depth, color, 0, 0, 0]);
-  const raw = bytes(...rows.map((row) => [0, ...row]));
-  return bytes(
+  const ihdr = concat(u32be(width), u32be(rows.length), [depth, color, 0, 0, 0]);
+  const raw = concat(...rows.map((row) => [0, ...row]));
+  return concat(
     "\x89PNG\r\n\x1a\n",
-    chunk("IHDR", ihdr),
+    pngChunk("IHDR", ihdr),
     ...extra,
-    chunk("IDAT", new Uint8Array(deflateSync(raw))),
-    chunk("IEND", zeros(0)),
+    pngChunk("IDAT", new Uint8Array(deflateSync(raw))),
+    pngChunk("IEND", zeros(0)),
   );
 }
 
@@ -1478,23 +1603,42 @@ function fakeFfmpeg(script = 'printf "\\377\\330\\377still"') {
 }
 const ffmpegArgs = () =>
   existsSync(join(cwd, "ffmpeg-args"))
-    ? readFileSync(join(cwd, "ffmpeg-args"), "utf8").replace(/^.*showby-clip-[^/\n]*\//gm, "<copy>/")
+    ? readFileSync(join(cwd, "ffmpeg-args"), "utf8").replace(
+        /^.*showby-clip-[^/\n]*\//gm,
+        "<copy>/",
+      )
     : "";
 
+// Writes a case's file in the working folder.
+const writeCase = (name: string, data: Uint8Array) => () => writeFileSync(join(cwd, name), data);
+// Writes a case's file and the private ffmpeg.
+const withFfmpeg = (name: string, data: Uint8Array, script?: string) => () => {
+  writeCase(name, data)();
+  fakeFfmpeg(script)();
+};
 async function media() {
   const files: Record<string, Uint8Array> = {
     "long.mp4": mp4({ ms: 20123 }),
     "tie.mp4": mp4({ ms: 15250 }),
     "long.m4a": mp4({ ms: 30000, brand: "M4A " }),
     "long.mov": mp4({ ms: 16000, brand: "qt  " }),
-    "long.webm": bytes(ebmlHeader("webm"), el(0x18538067, mkvInfo(20000), mkvTracks([1, "V_VP9"]))),
-    "long.mka": bytes(ebmlHeader("matroska"), el(0x18538067, mkvInfo(17500), mkvTracks([2, "A_OPUS"]))),
-    "short.webm": bytes(ebmlHeader("webm"), el(0x18538067, mkvInfo(2000), mkvTracks([1, "V_VP8"]))),
+    "long.webm": concat(
+      ebmlHeader("webm"),
+      el(0x18538067, mkvInfo(20000), mkvTracks([1, "V_VP9"])),
+    ),
+    "long.mka": concat(
+      ebmlHeader("matroska"),
+      el(0x18538067, mkvInfo(17500), mkvTracks([2, "A_OPUS"])),
+    ),
+    "short.webm": concat(
+      ebmlHeader("webm"),
+      el(0x18538067, mkvInfo(2000), mkvTracks([1, "V_VP8"])),
+    ),
     "long.mp3": mp3(800),
     "xing.mp3": mp3(20, 1000),
-    "tagged.mp3": bytes("ID3", [3, 0, 0, 0, 0, 0, 10], zeros(10), mp3(800)),
+    "tagged.mp3": concat("ID3", [3, 0, 0, 0, 0, 0, 10], zeros(10), mp3(800)),
     "long.aac": adts(900),
-    "long.flac": bytes("fLaC", [0x80, 0, 0, 34], streamInfo(44100, 44100 * 21)),
+    "long.flac": concat("fLaC", [0x80, 0, 0, 34], streamInfo(44100, 44100 * 21)),
     "long.wav": wav(20),
     "long.opus": opus(19),
     "long.ogg": vorbis(22),
@@ -1502,40 +1646,44 @@ async function media() {
     "long.gif": gif(800, 900),
     "fast.gif": gif(1, 1),
   };
-  const write = (name: string, data: Uint8Array) => () => writeFileSync(join(cwd, name), data);
   for (const [name, data] of Object.entries(files))
     await check(["ask", "Quick?", name, "--quick"], {
       code: name.startsWith("long") || name === "tie.mp4" || name.endsWith(".mp3") ? 2 : 0,
-      setup: write(name, data),
+      setup: writeCase(name, data),
     });
   // Browsers cannot play these, so they are refused before anything goes up.
   for (const [name, data] of [
     ["part2.mp4", mp4({ codec: "mp4v" })],
     ["hevc.mov", mp4({ codec: "hvc1", brand: "qt  " })],
-    ["hevc.mkv", bytes(ebmlHeader("matroska"), el(0x18538067, mkvTracks([2, "A_AAC"], [1, "V_MPEGH/ISO/HEVC"])))],
-    ["theora.webm", bytes(ebmlHeader("webm"), el(0x18538067, mkvTracks([1, "V_THEORA"])))],
+    [
+      "hevc.mkv",
+      concat(
+        ebmlHeader("matroska"),
+        el(0x18538067, mkvTracks([2, "A_AAC"], [1, "V_MPEGH/ISO/HEVC"])),
+      ),
+    ],
+    ["theora.webm", concat(ebmlHeader("webm"), el(0x18538067, mkvTracks([1, "V_THEORA"])))],
   ] as const)
-    await check(["ask", "Which?", name, "--choice", "Y"], { code: 2, setup: write(name, data) });
-  const env = { PATH: ffmpegDir() + ":" + process.env.PATH };
-  const withFfmpeg = (name: string, data: Uint8Array, script?: string) => () => {
-    write(name, data)();
-    fakeFfmpeg(script)();
-  };
+    await check(["ask", "Which?", name, "--choice", "Y"], {
+      code: 2,
+      setup: writeCase(name, data),
+    });
+  const ffmpegEnv = { PATH: ffmpegDir() + ":" + process.env.PATH };
   // A clip whose index sits at the end goes up with it in front; its still goes beside it.
   for (const args of [
     ["ask", "Which?", "late.mp4", "--options", "--json"],
     ["fyi", "Done", "late.mp4"],
   ])
     await check(args, {
-      env,
+      env: ffmpegEnv,
       setup: withFfmpeg("late.mp4", mp4({ last: true, w: 640, h: 360, media: 400_000 })),
       after: ffmpegArgs,
     });
   await check(["ask", "Which?", "ok.mp4", "short.webm", "--options"], {
-    env,
+    env: ffmpegEnv,
     setup: () => {
       withFfmpeg("ok.mp4", mp4({ w: 1920, h: 1080, media: 900_000, ms: 1000 }))();
-      write("short.webm", files["short.webm"]!)();
+      writeCase("short.webm", files["short.webm"]!)();
     },
     after: ffmpegArgs,
   });
@@ -1546,55 +1694,82 @@ async function media() {
     "exit 1",
   ])
     await check(["ask", "Which?", "a.mp4", "--choice", "Y"], {
-      env,
+      env: ffmpegEnv,
       setup: withFfmpeg("a.mp4", mp4({}), script),
       after: ffmpegArgs,
     });
   // An index that cannot be moved is said, and the clip goes as it is.
   for (const [name, data] of [
     ["frag.mp4", mp4({ last: true, extra: box("mvex", box("trex", zeros(24))) })],
-    ["frag2.mp4", bytes(mp4({ last: true }), box("moof", zeros(8)))],
-    ["cmov.mov", bytes(ftyp("qt  "), box("mdat", zeros(8)), box("moov", box("cmov", zeros(8))))],
-    ["wide.mp4", bytes(ftyp("isom"), box("mdat", zeros(8)), box("moov", box("trak", box("mdia", box("minf", box("stbl", box("stco", zeros(4), u32be(5), u32be(0))))))))],
+    ["frag2.mp4", concat(mp4({ last: true }), box("moof", zeros(8)))],
+    ["cmov.mov", concat(ftyp("qt  "), box("mdat", zeros(8)), box("moov", box("cmov", zeros(8))))],
+    [
+      "wide.mp4",
+      concat(
+        ftyp("isom"),
+        box("mdat", zeros(8)),
+        box(
+          "moov",
+          box(
+            "trak",
+            box("mdia", box("minf", box("stbl", box("stco", zeros(4), u32be(5), u32be(0))))),
+          ),
+        ),
+      ),
+    ],
   ] as const)
     await check(["ask", "Which?", name, "--choice", "Y"], {
-      env,
+      env: ffmpegEnv,
       setup: withFfmpeg(name, data),
       after: ffmpegArgs,
     });
   // A PNG with no visible pixel is refused; one with a pixel, or a palette with one, is not.
-  const clear = png(6, 8, [
+  const clear = pngImage(6, 8, [
     [0, 0, 0, 0, 9, 9, 9, 0],
     [1, 2, 3, 0, 0, 0, 0, 0],
   ]);
   for (const [name, data, code] of [
     ["clear.png", clear, 2],
-    ["seen.png", png(6, 8, [[0, 0, 0, 1]]), 0],
-    ["grey16.png", png(4, 16, [[5, 5, 0, 0, 7, 7, 0, 0]]), 2],
-    ["grey16b.png", png(4, 16, [[5, 5, 0, 1]]), 0],
-    ["rgb.png", png(2, 8, [[0, 0, 0]]), 0],
+    ["seen.png", pngImage(6, 8, [[0, 0, 0, 1]]), 0],
+    ["grey16.png", pngImage(4, 16, [[5, 5, 0, 0, 7, 7, 0, 0]]), 2],
+    ["grey16b.png", pngImage(4, 16, [[5, 5, 0, 1]]), 0],
+    ["rgb.png", pngImage(2, 8, [[0, 0, 0]]), 0],
     [
       "palette.png",
-      png(3, 8, [[0]], [bytes(u32be(6), "PLTE", zeros(6), zeros(4)), bytes(u32be(2), "tRNS", [0, 0], zeros(4))]),
+      pngImage(
+        3,
+        8,
+        [[0]],
+        [concat(u32be(6), "PLTE", zeros(6), zeros(4)), concat(u32be(2), "tRNS", [0, 0], zeros(4))],
+      ),
       2,
     ],
     [
       "palette2.png",
-      png(3, 8, [[0]], [bytes(u32be(6), "PLTE", zeros(6), zeros(4)), bytes(u32be(1), "tRNS", [0], zeros(4))]),
+      pngImage(
+        3,
+        8,
+        [[0]],
+        [concat(u32be(6), "PLTE", zeros(6), zeros(4)), concat(u32be(1), "tRNS", [0], zeros(4))],
+      ),
       0,
     ],
     ["broken.png", clear.subarray(0, clear.length - 20), 0],
   ] as const)
-    await check(["ask", "Which?", name, "--choice", "Y"], { code, setup: write(name, data) });
+    await check(["ask", "Which?", name, "--choice", "Y"], { code, setup: writeCase(name, data) });
   // A map takes a picture's or a clip's size, and refuses a sound.
-  const jpeg = bytes([0xff, 0xd8, 0xff, 0xe0], [0, 4, 0, 0], [0xff, 0xc0, 0, 11, 8], [0, 7, 0, 9], zeros(8));
-  const webp = (kind: string, body: number[]) =>
-    bytes("RIFF", u32le(30), "WEBP", kind, u32le(10), body, zeros(10));
+  const jpeg = concat(
+    [0xff, 0xd8, 0xff, 0xe0],
+    [0, 4, 0, 0],
+    [0xff, 0xc0, 0, 11, 8],
+    [0, 7, 0, 9],
+    zeros(8),
+  );
   for (const [name, data, code] of [
     ["a.jpg", jpeg, 0],
-    ["x.webp", webp("VP8X", [0, 0, 0, 0, 0x3f, 1, 0, 0x1f, 0, 0]), 0],
-    ["l.webp", webp("VP8L", [0x2f, 0x13, 0x40, 0x08, 0]), 0],
-    ["s.webp", webp("VP8 ", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x20, 0x01, 0x30, 0x02]), 0],
+    ["x.webp", webpOf("VP8X", [0, 0, 0, 0, 0x3f, 1, 0, 0x1f, 0, 0]), 0],
+    ["l.webp", webpOf("VP8L", [0x2f, 0x13, 0x40, 0x08, 0]), 0],
+    ["s.webp", webpOf("VP8 ", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x20, 0x01, 0x30, 0x02]), 0],
     ["clip.mp4", mp4({ w: 640, h: 360 }), 0],
     ["late.mp4", mp4({ last: true, w: 320, h: 240, ms: 1000, media: 200_000 }), 0],
     ["tone.wav", wav(2), 2],
@@ -1603,7 +1778,7 @@ async function media() {
   ] as const)
     await check(["map", "add", "plan", "--file", name], {
       code,
-      env,
+      env: ffmpegEnv,
       setup: withFfmpeg(name, data),
       after: ffmpegArgs,
     });
@@ -1978,7 +2153,7 @@ async function probeTimeouts() {
   }
   try {
     if (skip("probe timeouts")) return;
-  const pairs = await Promise.all(
+    const pairs = await Promise.all(
       commands.map((args) => Promise.all([timeout(ts, args), timeout(rust, args)])),
     );
     assert.equal(probes, commands.length * 2);
@@ -2106,9 +2281,16 @@ async function themes() {
     { ...calm, tokens: { accent: "rgb(1,2)", foreground: "color-mix(red, blue)", space: "10" } },
   ])
     await check(["theme", "add", "bad.json"], { setup: writeFixture("bad.json", input), code: 2 });
-  for (const bad of ["{", {}, { ...calm, id: "Bad", scheme: "bad", tokens: { space: 5 } }, ...malformed])
+  for (const bad of [
+    "{",
+    {},
+    { ...calm, id: "Bad", scheme: "bad", tokens: { space: 5 } },
+    ...malformed,
+  ])
     await check(["theme", "check", "bad.json"], {
-      setup: Buffer.isBuffer(bad) ? () => writeFileSync(join(cwd, "bad.json"), bad) : writeFixture("bad.json", bad),
+      setup: Buffer.isBuffer(bad)
+        ? () => writeFileSync(join(cwd, "bad.json"), bad)
+        : writeFixture("bad.json", bad),
       code: 1,
     });
   await check(["theme", "check", "empty.css", "--scheme", "dark"], {
