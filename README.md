@@ -281,6 +281,22 @@ lanes matching "intern/*" are already held for a second look
 
 Not sure? Press **Ask a friend** (`@`) on the ask in front, type their name, and send them the link. They see the question and its files, nothing else in your queue, and give their view: a pick and a line. The ask steps aside until the first view comes in, or a day passes, and then the view shows under its choices. You still answer. A box beside the views, ticked unless you untick it (`&`), sends them to the agent with your answer, marked as your friends' views and never as your answer; unticked, the agent hears only you. A link lasts a week and ends when you answer the ask or revoke the link in the same dialog. Sharing needs a Showby your friend can reach: on Cloudflare, or `showby serve --remote`.
 
+### The hall of fame
+
+When an ask was a pleasure to answer, press `H` on it in the Record and say why: it goes in the hall of fame, a page of its own under Record. Agents read the hall before they ask, so a good ask gets copied:
+
+```sh
+$ showby fame
+The hall of fame: asks the person marked as models. Read one before you make an ask like it.
+
+#1  Which world?  pastel-party · 7 pictures, 7 choices
+    why: Seven real directions, each drawn in the game's look. I could choose in a minute.
+
+Read one whole with: showby fame <id>
+```
+
+`showby fame <id>` prints one whole, with how its maker made it, and `showby files <id>` saves its pictures. The agent that made the ask is told to write how, once by its wake and in `showby answers` until it does: `showby fame how <id> "<how you made it>"`.
+
 ### Several projects
 
 One Showby serves every project you work on. The project comes from the repository, or from `--project` and `SHOWBY_PROJECT`; inside a git worktree it is the repository the worktree belongs to, not the worktree's own folder. Every ask shows its project, and the pace numbers, themes and plugins are shared by all of them.

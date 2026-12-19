@@ -216,6 +216,15 @@ The person may show one ask to a friend and hear what they think, while still an
 - Every way the map is shown or edited prints its address, `<server>/maps/<project>/<map>`: `map show` and each edit on the command line, and `url` in their `--json`.
 - Limits refuse: 100 maps per project (deleted ones count), 2000 items per map (removed ones count), 200 edits per call, 4000 characters of words per note, 80 per title, 60 per map name.
 
+### Hall of fame
+
+- The hall of fame holds answered asks the person marks as models of a good ask, so agents read them before they make an ask of the same kind. It is one table, `hall` (`packages/core/src/hall.ts`), keyed by ask: when it went in, the person's line on why (at most 280 characters, may be empty), and how it was made in its maker's words (at most 1200) with when. Taking one out marks it out; putting it back keeps how.
+- Only the person puts an ask in, changes why and takes it out (`putInHall`, `takeOutOfHall`, the `answer` scope). An agent's token and a share's guest cannot. Only an answered ask goes in, since the hall shows what was chosen: an open, held or returned ask, and an fyi, are refused with `conflict`.
+- `hall` lists the entries, newest first, to any signed-in token with `ask`, `answer`, `review` or `watch`, across every project: a token's project and lane patterns do not limit it. It may name one ask, or a project and lane. Each entry carries the whole ask, its verdict included. Whoever may read the hall may read the files of the asks in it (`GET /api/files/<id>/<index>`, through `inHall`), so `showby files <id>` works for another project's model. Blobs are never deleted, so an ask in the hall keeps its files.
+- `writeHow` writes, replaces or (with empty words) clears how the ask was made. An agent's token writes it only as the lane that made the ask, `<project>/<lane>`, and only when its patterns match that lane; the person may only clear it. Every change is a `hall.changed` event on the ask (`in`, `why`, `out`, `how`, `how cleared`), so the ask's history says it in words.
+- On the page, `H` on an answered ask in the Record opens "Why is it a model?"; the same key changes why once it is in, beside Clear how and Take out. "Hall of fame" sits under Record in the rail and the phone's menu, with its count, and shows a card per entry: the question, project and lane, the files (a strip of pictures, a playable clip, a page), the choices with the pick, why, and how it was made or "not written yet". A card opens the ask in the Record.
+- The maker is told to write how, once: `showby answers` and `showby status` in the maker's lane end with a notice for each of its asks in the hall with no how, every time until it is written (`hallOfFame` in their JSON); and the waker wakes it (below). A maker whose lane is gone shows "not written yet".
+
 ### Plugins and themes
 
 - A plugin is a manifest (`showby.json`) plus files, uploaded into the record like any other bytes and served from `/plugins/<id>/`. This is the same on both hosts, because no host loads plugin code into the server.
@@ -244,6 +253,10 @@ showby show <id> [--json]
 showby files <id> [--out DIR] [--force] [--json]
                                                 save an ask's files exactly as they were sent;
                                                 refuses to replace a different file in DIR without --force
+showby fame [<id>] [--json]                     the hall of fame: asks the person marked as models;
+                                                read one before an ask like it
+showby fame how <id> "<how you made it>" | fame how <id> --clear [--project P] [--lane L]
+                                                the lane that made the ask writes how it made it
 showby held [--json]                            the held lane patterns and the held asks
 showby release <id> [--question TEXT]
 showby return <id> --reason TEXT
