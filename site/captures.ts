@@ -358,6 +358,21 @@ await shoot(["magick"], async ({ open, base, work, remote }) => {
     }),
   );
   await hall.close();
+  // The same entry on a phone, where it stacks, for narrow screens.
+  const small = await open({ width: 390, height: 1200, scale: 3, mobile: true }, "/hall", "remote");
+  await small.until(`document.querySelector("article")`);
+  await Bun.sleep(1500);
+  const stacked = await box(small, `document.querySelector("article")`);
+  await save(
+    "hall-phone",
+    await small.shot({
+      x: Math.floor(stacked.x),
+      y: Math.floor(stacked.y),
+      width: Math.ceil(stacked.width),
+      height: Math.ceil(stacked.height),
+    }),
+  );
+  await small.close();
   // The quick page on a phone, on the first of three.
   const thumb = await open({ width: 390, height: 844, scale: 3, mobile: true }, "/quick", "remote");
   await thumb.until(`document.body.innerText.includes("Does this sky read")`);

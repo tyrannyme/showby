@@ -77,7 +77,7 @@ From then on, when the agent has something you must judge by eye or ear, it runs
 
 **4. Answer it.** Open http://127.0.0.1:4747. The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now, then a number for when it comes back. `?` lists every key.
 
-<p align="center"><img alt="The desk screen on ask 142 from game/ui-polish: three intro clips, Bars, Fractal and Sweep, fill the left, and the column on the right holds the question Which intro reads best on the title screen?, its note, and the answers A Bars, B Fractal, C Sweep, 0 None of these, / Write a line and Not now, each beside its key." src="docs/images/desk.webp" width="880"></p>
+<p align="center"><img alt="The desk screen on ask 17 from game/ui-polish: the rail of places down the left edge, the Bars clip playing with tabs 1 Bars, 2 Fractal and 3 Sweep above it, and the column on the right with the question Which intro reads best on the title screen?, its note, and the answers A Bars, B Fractal and C Sweep, each with a line on what it is and a still of its clip, then 0 None of these, / Write a line and Not now, each beside its key." src="docs/images/desk.webp" width="880"></p>
 
 **5. The agent reads the answer.**
 
@@ -99,7 +99,7 @@ ask 2: chose "Fractal"
   question: Which intro reads best on the title screen?
   thing: title-intro
   lane: game/ui-polish
-  at: 2026-11-29T07:05:03.344Z
+  at: 2026-12-19T18:01:28.082Z
 $ showby answers
 no answers yet in game/ui-polish
 ```
@@ -114,7 +114,7 @@ no answers yet in game/ui-polish
 
 `--options` makes each file a choice, labelled A, B, C or by `--label`. `--choice` adds a choice that is not a file, such as "neither". `--multi` lets the person pick any number of the choices, for "which of these apply": each choice shows a box, a click picks or unpicks it, and "Send 2 picks" sends them; the answer names every pick, `chose "Islands", "Rivers"`. For one decision, leave it out. Each file opens in a numbered tab, fitted to the viewing area: a picture up to its native size, a clip filling it with crisp pixels. Click a tab or press `1`–`9` to compare files at the same playhead. Press an option’s letter to answer. Use `\` for side-by-side comparison. Click a take, or press `Enter`, to see it full size, with the answers still along the bottom. When ffmpeg is installed, `ask` sends a small still beside each clip for its thumbnail, so lists never load the clip itself.
 
-<p align="center"><img alt="The Fractal clip of the same ask open full size, filling the window, with the play bar, the files 1 Bars, 2 Fractal and 3 Sweep, and the answers A Bars, B Fractal, C Sweep, 0 None of these, Not now and / Write a line along the bottom." src="docs/images/full-size.webp" width="880"></p>
+<p align="center"><img alt="The Fractal clip of the same ask open full size, filling the window, with the play bar, the files 1 Bars, 2 Fractal and 3 Sweep and the zoom, and the answers A Bars, B Fractal, C Sweep, 0 None of these, Not now and / Write a line along the bottom." src="docs/images/full-size.webp" width="880"></p>
 
 ```console
 $ showby ask "Which cover?" cover-a.png cover-b.png --options --label Blue --label Orange --choice "Neither, try warmer" --thing cover
@@ -276,7 +276,7 @@ lanes matching "intern/*" are already held for a second look
   wake: runs for each ask held here, including any held now (~/.local/share/showby/wakes/holds/<key>.json)
 ```
 
-<p align="center"><img alt="The Second look on the page, 1 of 2 held: two clips side by side, Warm and Cold, and beside them the held ask Pick the lighting for level 3 from game/levels, its choices, and R Release to the queue, E Reword then release, X Return with a reason." src="docs/images/second-look.webp" width="880"></p>
+<p align="center"><img alt="The Second look on the page, 1 of 2 held: the Warm clip, with Cold in the next tab, and beside it the held ask Pick the lighting for level 3 from game/levels, its choices, and R Release to the queue, E Reword then release, X Return with a reason." src="docs/images/second-look.webp" width="880"></p>
 
 ### Asking a friend
 
@@ -334,7 +334,7 @@ A project can have an icon, shown wherever the page names it and on its notifica
 
 On the page, the menu (`-`) shows the same: what waits, the asks in front, and each project with its counts; a tap on one opens Pause, Focus and its icon.
 
-<p align="center"><img alt="The menu open over the desk: 4 waiting, 0 put back, 1 paused, 2 held; five asks in front, each with its number, project icon, question and price; and the projects game and site with their icons and tools, paused, with no icon yet, each with Pause or Resume and Focus." src="docs/images/menu.webp" width="880"></p>
+<p align="center"><img alt="The menu open from the right over the desk: 4 waiting, 0 put back, 1 paused, 2 held; five asks in front, 2:02 in all, each with its number, project icon, question and price; and the projects game, 4 in front and 2 held, and site, 1 in front and 4 waiting, with their icons, and tools, paused, with no icon yet, each with Pause or Resume and Focus." src="docs/images/menu.webp" width="880"></p>
 
 ## Running it somewhere else
 
@@ -370,7 +370,7 @@ checked: Showby answers there, served by the showby command; this token has the 
 
 Sign in on your other devices without typing a secret. `showby signin` prints a link, its QR code and a short code; open the link, scan the code with a phone's camera, or type the short code on Showby's sign-in page. Each works once, for 10 minutes. A device that is already signed in can do the same from Settings → Devices. Pasting the person token on the sign-in page still works, for the very first sign-in. The new device gets your scopes without `ask` and without `admin`: it can answer, review and look at everything, turn notifications on and add a passkey for itself, but not make tokens, install plugins or sign other devices out. Add `--admin` (or name scopes with `--scope`) if it should. If someone types eight wrong codes, every outstanding code stops working, but links and QR codes keep working. Signing out on a device, or leaving it unused for 90 days, ends only that device: the phone you paired from your laptop keeps working when the laptop signs out. Signing a device out from another one, removing a passkey or revoking a token throws it out: it ends, and so does every device and passkey that came from it, even if it had already signed out itself, so a device that signed out still shows in Settings → Devices while anything it made works. Limits never sign a device out to make room: past 20 devices from one device or token, or 200 in all, a new one is refused with a message saying which to sign out, and signing in with the person token always still works. A token made from a device ends when that device is thrown out, and plugins it installed are switched off.
 
-<p align="center"><img alt="Settings, Devices: this device, Chrome on Mac, with Sign out, and Sign in another device with a QR code, the short code to type, the link to send, a switch to let it change settings too, and Works once, 10:00 left." src="docs/images/devices.png" width="770"></p>
+<p align="center"><img alt="Settings, Devices: this device, Chrome on Mac, with Sign out, and Sign in another device with a QR code, the short code to type, the link to send, a switch to let it change settings too, and Works once, with the minutes left." src="docs/images/devices.png" width="770"></p>
 
 Give each agent its own token, never the person token. `--project` limits which projects it may ask in, and `--lane` which lanes within them:
 
@@ -411,7 +411,7 @@ Sign the phone in first. Sign in on your computer once, with the person token, t
 <p align="center">
   <img alt="The sign-in screen on a phone: Sign in with a passkey, or enter a code made on a device that is signed in, or use a token instead." src="docs/images/phone-signin.png" width="300">
   &nbsp;&nbsp;
-  <img alt="Ask 142 on a phone: the Bars clip full width with its play bar, tabs for A Bars, B Fractal and C Sweep, the question, and an answer row for each under the thumb, then None of these, Write a line and Not now." src="docs/images/phone-answer.webp" width="300">
+  <img alt="Ask 17 on a phone: the Bars clip full width with its play bar, tabs for 1 Bars, 2 Fractal and 3 Sweep, the question, and an answer row for each under the thumb with a line on what it is and a still of its clip, then None of these, Write a line, Not now and the menu." src="docs/images/phone-answer.webp" width="300">
 </p>
 
 Then open Settings and tap Turn on notifications on each device. You get one notification when asks arrive in front of you, not one for each ask, and at most one every five minutes (the gap); what arrives during the gap is sent when it ends, unless you have answered it by then. Nothing is sent while you are actually using Showby on some device: its page in front, its window focused, and touched, clicked or typed in within the last two minutes. A tab merely left open, on another monitor or behind other windows, does not count, so your phone still hears. If an ask lands just as you walk away, it is sent once you have gone. `showby notify` shows which devices are in use right now. A reviewer's device hears about held asks the same way; if an agent does your reviewing, `showby notify held off` (or Notify about held asks in Settings) keeps those quiet, and you hear only about asks that reach you. When a friend gives their view on an ask you shared, you get a notification of its own saying who and what they picked; tapping it opens that ask.
@@ -439,7 +439,7 @@ a test went to 1 device
 
 > Make an Apple inspired theme for my Showby, in light and dark, and switch to it.
 
-<p align="center"><img alt="The desk in the light theme, paper: the forest backdrop picture on the left, and on the right the question Is this forest backdrop ready to ship? with the answers A Ship it, B Needs another pass, None of these, Write a line and Not now." src="docs/images/paper.webp" width="880"></p>
+<p align="center"><img alt="The desk in the light theme, paper: the rail of places on the left, the forest backdrop picture, and on the right the question Is this forest backdrop ready to ship? with the answers A Ship it, B Needs another pass, None of these, Write a line and Not now." src="docs/images/paper.webp" width="880"></p>
 
 The agent follows `showby theme --help` and [docs/themes.md](docs/themes.md). By hand, it is three steps; anything you leave out of the file comes from the built-in theme:
 

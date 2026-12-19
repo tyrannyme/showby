@@ -73,8 +73,11 @@ async function terminalSession(work: string): Promise<string> {
   );
   const showby = await startShowby(true);
   try {
+    // As a person at a terminal: none of the agent session's own variables, such as the T3 Code
+    // thread an ask would wake, or a wake or login of the machine it runs on.
+    const own = /^(SHOWBY_|T3CODE_|CLAUDE_CODE_|CODEX_)/;
     const env = {
-      ...process.env,
+      ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !own.test(name))),
       SHOWBY_HOME: join(work, "home"),
       SHOWBY_URL: showby.url,
       SHOWBY_TOKEN: showby.token,
@@ -180,7 +183,9 @@ await shoot(["magick"], async ({ open, work }) => {
   await save("desk", await desk.shot(), "webp");
 
   // One of them full size, the answers still along the bottom. Space plays
-  // and pauses the clip in the full-size view.
+  // and pauses the clip in the full-size view. The play button keeps the focus from the
+  // frame above, and would take Enter for itself.
+  await desk.eval(`document.activeElement?.blur()`);
   for (const [name, ms] of [
     ["Enter", 500],
     ["2", 500],
@@ -234,7 +239,7 @@ await shoot(["magick"], async ({ open, work }) => {
   await save("devices", await settings.shot(pairing), "png");
   await settings.close();
 
-  // On a phone: the sign-in screen, then answering ask #142.
+  // On a phone: the sign-in screen, then answering the intro ask.
   const signin = await open(PHONE, "/", "signed-out");
   await signin.until(`document.body.innerText.includes("Sign in with a passkey")`);
   await Bun.sleep(400);

@@ -89,7 +89,7 @@ await shoot(["ffmpeg", "magick"], async ({ open, work, again }) => {
   }
 
   // A phone, short enough that the take, the question and the answers fill it:
-  // the notifications prompt put away, then ask #142 with its three clips.
+  // the notifications prompt put away, then the intro ask with its three clips.
   const phone = await open({ width: 390, height: 700, scale: 2, mobile: true });
   await phone.until(`document.body.innerText.includes("Turn on notifications")`);
   await notNow(phone);
@@ -110,7 +110,7 @@ await shoot(["ffmpeg", "magick"], async ({ open, work, again }) => {
   await again();
 
   // A desk, at a size whose words stay legible when the hero shows it at about
-  // 800 px: ask #142, a line typed, B with Alt to send it with Fractal, then the next ask.
+  // 800 px: the intro ask, a line typed, B with Alt to send it with Fractal, then the next ask.
   const desk = await open({ width: 1120, height: 700, scale: 2 });
   await toAsk(desk, INTRO, 3);
   await clipsReady(desk);
