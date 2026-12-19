@@ -250,7 +250,7 @@ export function MapWorld({
       {aside && one && (
         // Who wrote the selected note, quietly under it; the panel says the rest.
         <div
-          className="pointer-events-none absolute font-mono text-[10.5px] whitespace-nowrap text-dim"
+          className="pointer-events-none absolute z-[5] font-mono text-[10.5px] whitespace-nowrap text-dim"
           style={{ left: aside.x + 2, top: aside.y + aside.h + 5 }}
         >
           #{one.id} · {byWord(one.added.by)}

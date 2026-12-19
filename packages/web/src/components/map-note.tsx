@@ -46,7 +46,8 @@ export function NoteCard({
       ? "border border-dashed border-dim/60 bg-transparent"
       : "bg-(--tint) shadow-[0_1px_2px_var(--shade)]",
     lifted && "z-10 shadow-[0_8px_20px_rgba(0,0,0,0.18)]",
-    selected ? "outline-2 outline-offset-2 outline-key" : found && FOUND,
+    // The selected one sits over its neighbours, so a picture being sized shows whole.
+    selected ? "z-[5] outline-2 outline-offset-2 outline-key" : found && FOUND,
   );
   const at = { ...style, left: box.x, top: box.y, width: note.w };
   if (!note.file) {

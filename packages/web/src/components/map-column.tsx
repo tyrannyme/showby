@@ -151,8 +151,8 @@ export function Column({
           Select a note to see it here: click it, or press Tab.
         </p>
       )}
-      <div className="mt-auto flex h-9 shrink-0 items-center justify-center gap-1.5 text-xs text-dim pointer-coarse:hidden">
-        <span className="mr-3 font-mono">{counts}</span>
+      <p className="mt-auto px-5 pt-4 text-center font-mono text-[11px] text-dim">{counts}</p>
+      <div className="flex h-9 shrink-0 items-center justify-center gap-1.5 text-xs text-dim pointer-coarse:hidden">
         <Key>{MAP_KEYS.tab}</Key>next note
         <span className="w-3.5" />
         <Key>{MAP_KEYS.selectNone}</Key>select none
