@@ -153,6 +153,18 @@ export function createApp(deps: AppDeps): App {
     return error;
   }
 
+  /** Whether a request holds a guest cookie for a real link: live, or ended and still owed its
+   * reason. A stranger's made-up cookie is not one. */
+  function holdsLink(request: Request): boolean {
+    if (deps.open || closed) return false;
+    return guestCookies(request)
+      .toReversed()
+      .some(({ secret }) => {
+        const found = core.guest(secret);
+        return "actor" in found || found.shareId !== undefined;
+      });
+  }
+
   function requireGuest(request: Request, share?: number): Actor {
     const found = guestOf(request, share) ?? {
       error: new ShowbyError("unauthorized", "This page shows a question only from its link.", {
@@ -753,7 +765,7 @@ export function createApp(deps: AppDeps): App {
     // after, so a slow body cannot outlast a sign-out. The core checks once more in its transaction.
     // A guest operation is the friend's page's alone, by its guest cookie; nothing else takes that.
     const guest = OPERATIONS[operation].scope === GUEST;
-    if (guest && guestCookies(c.req.raw).length === 0) requireGuest(c.req.raw);
+    if (guest && !holdsLink(c.req.raw)) requireGuest(c.req.raw);
     if (!guest) requireActor(c.req.raw, null);
     const input = await readJson(c.req.raw);
     const share = isRecord(input) && typeof input.share === "number" ? input.share : undefined;

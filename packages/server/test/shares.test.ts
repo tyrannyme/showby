@@ -224,6 +224,23 @@ describe("a shared link over HTTP", () => {
     expect((await friend.send(`${PAGE}/api/files/${ask}/0`)).status).toBe(200);
   });
 
+  test("a made-up guest cookie is refused before the body is read", async () => {
+    const r = rig();
+    for (const cookie of [
+      `${GUEST_COOKIE}_9=junk`,
+      `${GUEST_COOKIE}_9=sbg_junk; ${GUEST_COOKIE}=x`,
+    ]) {
+      const response = await r.app.fetch(
+        new Request(`${PAGE}/api/sharedAsk`, {
+          method: "POST",
+          headers: { Origin: PAGE, Cookie: cookie, "Content-Type": "application/json" },
+          body: "{not json",
+        }),
+      );
+      expect(response.status).toBe(401);
+    }
+  });
+
   test("a link opened before the upgrade keeps its bare cookie working", async () => {
     const r = rig();
     const ask = await askWithPicture(r.person, "logo");
