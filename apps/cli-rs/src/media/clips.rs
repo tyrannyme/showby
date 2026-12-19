@@ -75,7 +75,9 @@ fn temp_dir() -> io::Result<PathBuf> {
     loop {
         let suffix: String = (0..6)
             .map(|_| {
-                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 char::from(CHARS[(seed >> 33) as usize % CHARS.len()])
             })
             .collect();

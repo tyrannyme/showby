@@ -41,7 +41,11 @@ fn vint(v: &View, o: f64, keep_marker: bool) -> Option<(f64, f64)> {
     if length > 8 {
         return None;
     }
-    let mut value = f64::from(if keep_marker { first } else { first & (0xff >> length) });
+    let mut value = f64::from(if keep_marker {
+        first
+    } else {
+        first & (0xff >> length)
+    });
     let mut ones = value == f64::from(0xffu32 >> length);
     for i in 1..length {
         let b = v.u8(o + f64::from(i))?;
@@ -50,7 +54,10 @@ fn vint(v: &View, o: f64, keep_marker: bool) -> Option<(f64, f64)> {
         }
         value = value * 256. + f64::from(b);
     }
-    Some((if !keep_marker && ones { -1. } else { value }, f64::from(length)))
+    Some((
+        if !keep_marker && ones { -1. } else { value },
+        f64::from(length),
+    ))
 }
 
 fn element(v: &View, o: f64) -> Option<Element> {
@@ -220,7 +227,11 @@ fn read(r: &mut Reader, head: &View, out: &mut Matroska) -> Option<()> {
                 scale = uint(&b);
             }
             if f.id == DURATION {
-                duration = Some(if b.len() == 4. { b.f32(0.)? } else { b.f64(0.)? });
+                duration = Some(if b.len() == 4. {
+                    b.f32(0.)?
+                } else {
+                    b.f64(0.)?
+                });
             }
             Some(())
         });

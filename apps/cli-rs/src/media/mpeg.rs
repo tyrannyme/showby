@@ -4,10 +4,18 @@
 use super::bytes::{Reader, View};
 
 const BITRATES: [[u32; 15]; 5] = [
-    [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
-    [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
-    [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
-    [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256],
+    [
+        0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448,
+    ],
+    [
+        0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384,
+    ],
+    [
+        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+    ],
+    [
+        0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256,
+    ],
     [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
 ];
 const ADTS_RATES: [u32; 13] = [
@@ -48,7 +56,10 @@ fn frame(v: &View, o: f64) -> Option<Frame> {
     } else {
         4
     };
-    let bitrate = BITRATES[table as usize].get((b2 >> 4) as usize).copied().unwrap_or(0);
+    let bitrate = BITRATES[table as usize]
+        .get((b2 >> 4) as usize)
+        .copied()
+        .unwrap_or(0);
     let rates = match version {
         3 => [44100, 48000, 32000],
         2 => [22050, 24000, 16000],
@@ -124,7 +135,9 @@ pub fn mp3_duration(r: &mut Reader, start: f64) -> Option<f64> {
             + if flags & 8 != 0 { 4. } else { 0. };
         if tag + 24. <= v.len() && v.ascii(tag, 4.)?.chars().all(|c| (' '..='~').contains(&c)) {
             let trim = f64::from(
-                (v.u8(tag + 21.)? << 4) + (v.u8(tag + 22.)? >> 4) + (v.u16(tag + 22., false)? & 0xfff),
+                (v.u8(tag + 21.)? << 4)
+                    + (v.u8(tag + 22.)? >> 4)
+                    + (v.u16(tag + 22., false)? & 0xfff),
             );
             if trim < samples {
                 samples -= trim;

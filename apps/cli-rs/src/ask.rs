@@ -303,11 +303,13 @@ fn question<'a>(cmd: &str, args: &'a Args) -> Result<&'a str> {
         _ if args.has("quick") && args.has("options") => Err(Exit::error(
             "A quick ask shows one file at most, so it has no --options. Give its two answers with --choice, or none for Yes and No.",
         )),
-        _ if js_trim(q).is_empty() || (!files && !args.has("choice") && !args.has("quick")) => Err(Exit::error(
-            r#"showby ask needs a question and at least one file, such as: showby ask "Which logo?" a.png b.png
+        _ if js_trim(q).is_empty() || (!files && !args.has("choice") && !args.has("quick")) => {
+            Err(Exit::error(
+                r#"showby ask needs a question and at least one file, such as: showby ask "Which logo?" a.png b.png
 A decision in words needs no file when it names its choices: showby ask "Ship it today?" --choice Yes --choice No
 To tell the person something with nothing to answer, send an fyi: showby fyi "<line>""#,
-        )),
+            ))
+        }
         _ if !files && args.has("options") => Err(Exit::error(
             "--options makes each file a choice, but there are no files.",
         )),

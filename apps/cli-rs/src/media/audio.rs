@@ -25,7 +25,10 @@ pub fn wav_duration(r: &mut Reader) -> Option<f64> {
         pos += 8. + f64::from(size) + f64::from(size & 1);
         i += 1;
     }
-    byte_rate.filter(|&b| b != 0.).zip(data).map(|(rate, data)| data / rate)
+    byte_rate
+        .filter(|&b| b != 0.)
+        .zip(data)
+        .map(|(rate, data)| data / rate)
 }
 
 /// FLAC: the length is STREAMINFO's total samples over its sample rate.

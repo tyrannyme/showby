@@ -23,10 +23,12 @@ import {
   listFinished,
   listWaiting,
   lockWaker,
+  setHoldWake,
   wakeKey,
   wakerRunning,
 } from "../cli/src/waker/store.ts";
 import { makeAsk, makeLetter } from "../cli/test/helpers.ts";
+import type { Letter } from "@showby/protocol";
 import { deflateSync } from "node:zlib";
 import {
   box,
@@ -1106,6 +1108,81 @@ async function wakes() {
         : json({ letters: [{ ...letter, askId: 8 }] }),
     after: () => listFinished(home, "dropped")[0]!.wake.droppedReason,
   });
+  // Ready wakes for one command run as one batch, oldest ask first, with every answer in its env.
+  const dump =
+    'printf "%s\\n" "$SHOWBY_ASK" "$SHOWBY_ASKS" "$SHOWBY_PROJECT" "$SHOWBY_LANE" "$SHOWBY_URL" "$SHOWBY_LETTER" "$SHOWBY_CHOICE" "$SHOWBY_NOTE" "$SHOWBY_HELD" "${SHOWBY_WAKE-unset}" "${SHOWBY_TOKEN-none}" >> result';
+  const byId = (path: string, q: Record<string, unknown>) =>
+    path.endsWith("getAsk")
+      ? json({ ask: { ...ask, id: q.id, lane: q.id === 7 ? "lane" : "other" } })
+      : json({ letters: q.lane === "lane" ? [letter] : [] });
+  const finished = (folder: "done" | "failed" | "dropped") => () => [
+    existsSync(join(cwd, "result")) ? readFileSync(join(cwd, "result"), "utf8") : null,
+    listFinished(home, folder)
+      .map(({ wake }) => [wake.askId, wake.attempts, wake.lastExitCode, wake.held, wake.token])
+      .toSorted(),
+    listWaiting(home)
+      .map(({ key, wake }) => [key, wake.askId, wake.attempts, wake.held, !!wake.letter])
+      .toSorted(),
+  ];
+  const views = { ...letter.verdict, views: [{ label: "Sam" }, { label: "Ana" }] };
+  const kept = [
+    answers[1],
+    answers[2],
+    answers[3],
+    { ...letter, verdict: views },
+    { ...letter, choiceLabel: undefined, verdict: { ...letter.verdict, answer: { kind: "none" } } },
+  ];
+  for (const [i, kept_] of kept.entries())
+    await check(once, {
+      env: { SHOWBY_WAKE: "echo default" },
+      setup() {
+        addWake(home, { ...wake(8), command: dump, letter: kept_ as Letter, token: i % 2 ? undefined : "own" });
+      },
+      reply: byId,
+      after: finished("done"),
+    });
+  for (const command of [dump, "exit 3"])
+    await check(once, {
+      setup() {
+        addWake(home, { ...wake(), command, token: undefined });
+        addWake(home, { ...wake(9), command, lane: "other", token: undefined, letter: answers[1] as Letter });
+        addWake(home, { ...wake(8), command, lane: "other", token: undefined, letter: answers[2] as Letter, attempts: 1 });
+      },
+      reply: byId,
+      after: finished(command === dump ? "done" : "failed"),
+    });
+  // A hold's wake makes a wake for each held ask its pattern matches, and runs them as one batch.
+  const holding = (command = dump, token?: string) => () => {
+    setHoldWake(home, { server: url, pattern: "test/*", command, cwd, createdAt: now().toISOString(), ...(token ? { token } : {}) });
+    setHoldWake(home, { server: url, pattern: "else/x*", command: "exit 9", cwd, createdAt: now().toISOString() });
+  };
+  const heldAsks = {
+    asks: [
+      makeAsk({ id: 12, state: "held", place: undefined, lane: "b" }),
+      makeAsk({ id: 11, state: "held", place: undefined }),
+      makeAsk({ id: 13, state: "held", place: undefined, project: "other" }),
+    ],
+  };
+  await check(once, { setup: holding(), reply: respond({ held: heldAsks }), after: finished("done") });
+  await check(once, {
+    setup: holding("exit 4", "hold-token"),
+    reply: respond({ held: heldAsks }),
+    after: finished("failed"),
+  });
+  await check(once, {
+    setup() {
+      holding()();
+      const item = { ...wake(11), command: dump, held: "test/*", token: undefined };
+      addWake(home, item);
+    },
+    reply: respond({ held: heldAsks }),
+    after: finished("done"),
+  });
+  for (const reply of [
+    [respond({ held: fault("forbidden") }), 0],
+    [respond({ held: fault("internal", "Broken.", 500) }), 1],
+  ] as const)
+    await check(once, { setup: holding(), reply: reply[0], code: reply[1], after: finished("done") });
 }
 async function until(test: () => boolean, ms = 6000) {
   const deadline = Date.now() + ms;
@@ -1166,7 +1243,10 @@ async function follow(cli: string[], mode: "socket" | "poll" | "change-server" |
     assert.equal(await proc.exited, 0);
     return {
       stdout: await proc.stdout.text(),
-      stderr: await proc.stderr.text(),
+      // In poll mode the reference reconnects at once whenever it has nothing left to poll, and
+      // says the same line each time, as fast as the server answers, until its next scan:
+      // compare the lines it says, each once.
+      stderr: socket ? await proc.stderr.text() : [...new Set((await proc.stderr.text()).split("\n"))].toSorted(),
       requests: [...new Set(requests.map((r) => JSON.stringify(r)))].toSorted(),
       result: readFileSync(join(cwd, "result"), "utf8"),
     };

@@ -73,7 +73,10 @@ fn mime_from_name(name: &str) -> Option<&'static str> {
         return None;
     }
     let ext = ext.to_lowercase();
-    BY_EXTENSION.iter().find(|(e, _)| *e == ext).map(|(_, m)| *m)
+    BY_EXTENSION
+        .iter()
+        .find(|(e, _)| *e == ext)
+        .map(|(_, m)| *m)
 }
 
 /// Which video codecs a browser plays, by the name their container gives them: an MP4 sample

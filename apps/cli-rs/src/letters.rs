@@ -74,7 +74,11 @@ fn view_words(view: &Value) -> String {
     if words.is_empty() {
         return format!("friend {label}{pick}");
     }
-    let pick = if pick.is_empty() { " said".into() } else { pick };
+    let pick = if pick.is_empty() {
+        " said".into()
+    } else {
+        pick
+    };
     format!("friend {label}{pick}: {}", view["text"])
 }
 

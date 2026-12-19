@@ -30,17 +30,32 @@ impl View {
     }
     pub fn u16(&self, o: f64, le: bool) -> Option<u32> {
         let b = self.take(o)?;
-        Some((if le { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) }).into())
+        Some(
+            (if le {
+                u16::from_le_bytes(b)
+            } else {
+                u16::from_be_bytes(b)
+            })
+            .into(),
+        )
     }
     pub fn u32(&self, o: f64, le: bool) -> Option<u32> {
         let b = self.take(o)?;
-        Some(if le { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) })
+        Some(if le {
+            u32::from_le_bytes(b)
+        } else {
+            u32::from_be_bytes(b)
+        })
     }
     /// An unsigned 64-bit number. Exact up to 2^53.
     pub fn u64(&self, o: f64, le: bool) -> Option<f64> {
         let a = f64::from(self.u32(o, le)?);
         let b = f64::from(self.u32(o + 4., le)?);
-        Some(if le { b * 2f64.powi(32) + a } else { a * 2f64.powi(32) + b })
+        Some(if le {
+            b * 2f64.powi(32) + a
+        } else {
+            a * 2f64.powi(32) + b
+        })
     }
     pub fn f32(&self, o: f64) -> Option<f64> {
         Some(f32::from_be_bytes(self.take(o)?).into())
@@ -100,7 +115,8 @@ impl<'a> Reader<'a> {
     pub fn read_least(&mut self, offset: f64, length: f64, at_least: f64) -> View {
         let offset = offset.floor();
         let length = length.floor().min(self.size - offset);
-        if !(offset >= 0.) || !(length > 0.) {
+        // NaN fails both, as it does in the reference.
+        if offset.is_nan() || offset < 0. || length.is_nan() || length <= 0. {
             return View::default();
         }
         let need = at_least.min(length);
@@ -110,7 +126,8 @@ impl<'a> Reader<'a> {
             if offset < *start || offset >= end {
                 continue;
             }
-            let kept = &bytes[(offset - start) as usize..(end.min(offset + length) - start) as usize];
+            let kept =
+                &bytes[(offset - start) as usize..(end.min(offset + length) - start) as usize];
             if kept.len() as f64 >= need {
                 return View(kept.to_vec());
             }

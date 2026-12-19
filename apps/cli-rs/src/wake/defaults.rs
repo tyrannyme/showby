@@ -36,7 +36,10 @@ pub fn run(args: &Args) -> Result {
         if args.has("json") {
             return output(&defaults);
         }
-        let mut keys: Vec<&String> = defaults.as_object().map(|o| o.keys().collect()).unwrap_or_default();
+        let mut keys: Vec<&String> = defaults
+            .as_object()
+            .map(|o| o.keys().collect())
+            .unwrap_or_default();
         keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
         if keys.is_empty() {
             println!("no default wakes; set one with: showby wake set \"<command>\"");

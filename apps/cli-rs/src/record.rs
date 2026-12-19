@@ -447,7 +447,11 @@ fn held(args: &Args) -> Result {
         }
     }
     for hold in &wakes {
-        println!("  \"{}\" wakes: {}", text(&hold["pattern"]), text(&hold["command"]));
+        println!(
+            "  \"{}\" wakes: {}",
+            text(&hold["pattern"]),
+            text(&hold["command"])
+        );
     }
     if list(&asks["asks"]).is_empty() {
         println!("nothing is waiting for a second look");

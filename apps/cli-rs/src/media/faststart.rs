@@ -77,7 +77,14 @@ fn set(moov: &mut [u8], o: f64, value: f64) {
 }
 
 /// Adds `delta` to every chunk offset in [low, high). False when one no longer fits in stco.
-fn walk(moov: &mut [u8], start: f64, end: f64, delta: f64, low: f64, high: f64) -> Result<bool, &'static str> {
+fn walk(
+    moov: &mut [u8],
+    start: f64,
+    end: f64,
+    delta: f64,
+    low: f64,
+    high: f64,
+) -> Result<bool, &'static str> {
     let mut o = start;
     while o + 8. <= end {
         let mut size = get(moov, o)?;
@@ -160,7 +167,14 @@ pub fn faststart(r: &mut Reader) -> Faststart {
     }
     // Everything from the first mdat up to moov moves later by moov's size; the rest stays put.
     let len = moov.len() as f64;
-    match walk(&mut moov, 0., len, moov_box.size, mdat.offset, moov_box.offset) {
+    match walk(
+        &mut moov,
+        0.,
+        len,
+        moov_box.size,
+        mdat.offset,
+        moov_box.offset,
+    ) {
         Ok(true) => (),
         Ok(false) => return Faststart::Stuck("its offsets would pass 4 GB in a 32-bit table"),
         Err("compressed") => return Faststart::Stuck("its moov is compressed"),

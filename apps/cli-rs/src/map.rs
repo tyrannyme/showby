@@ -385,7 +385,12 @@ fn upload(client: &Client, name: &str) -> Result<Value> {
     let paths = [ask::check_file(name)?];
     let probes = ask::check_takes(&paths, false)?;
     let base = paths[0].file_name().unwrap_or_default().to_string_lossy();
-    let kind = probes[0].mime.as_deref().unwrap_or_default().split('/').next();
+    let kind = probes[0]
+        .mime
+        .as_deref()
+        .unwrap_or_default()
+        .split('/')
+        .next();
     if kind != Some("image") && kind != Some("video") {
         return Err(Exit::refused(format!(
             "{base} is not a picture or a clip, which is all a map shows. Show it in an ask (showby ask), or put its words in a note."

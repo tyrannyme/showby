@@ -14,6 +14,19 @@ pub fn key(url: &str, id: i64) -> String {
     format!("{}-{id}", &digest_bytes(url.as_bytes())[..12])
 }
 
+/// A held ask's wake is keyed apart from the wake of the agent that asked.
+pub fn key_of(wake: &Value) -> String {
+    let key = key(
+        text(&wake["server"]),
+        wake["askId"].as_i64().unwrap_or_default(),
+    );
+    if wake["held"].is_null() {
+        key
+    } else {
+        format!("{key}-held")
+    }
+}
+
 // Bun holds a SQLite EXCLUSIVE transaction here. On Unix SQLite uses byte-range
 // locks, so flock on the same file would let the two implementations run together.
 pub fn lock() -> Result<Option<File>> {
@@ -156,6 +169,17 @@ impl Claim {
             wake,
             path,
         }))
+    }
+
+    /// Delivery can save a retry while cleanup is looking up the ask or its letter.
+    pub fn for_cleanup(key: &str) -> Result<Option<Self>> {
+        match Self::take(key)? {
+            Some(claim) if !claim.wake["letter"].is_null() => {
+                claim.settle("")?;
+                Ok(None)
+            }
+            other => Ok(other),
+        }
     }
 
     pub fn settle(mut self, folder: &str) -> Result {

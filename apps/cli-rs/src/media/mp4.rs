@@ -56,7 +56,13 @@ impl Box {
 
 /// The box of `kind` among those from `start` to `end`. None inside means the box is missing,
 /// and an outer None that a read ran past the end of what was read.
-fn find(r: &mut Reader, budget: &mut u32, start: f64, end: f64, kind: &[u8]) -> Option<Option<Box>> {
+fn find(
+    r: &mut Reader,
+    budget: &mut u32,
+    start: f64,
+    end: f64,
+    kind: &[u8],
+) -> Option<Option<Box>> {
     let mut offset = start;
     while *budget > 0 && offset + 8. <= end {
         let h = r.read(offset, 16.);
@@ -139,7 +145,11 @@ pub fn video_track(r: &mut Reader) -> Option<Track> {
         if let Some(tkhd) = find(r, budget, s, e, b"tkhd")? {
             // After the times, ids, layer, volume and matrix: width and height in 16.16 fixed point.
             let h = r.read(tkhd.offset + tkhd.header, 96.);
-            let at = if h.len() > 0. && h.u8(0.)? == 1 { 88. } else { 76. };
+            let at = if h.len() > 0. && h.u8(0.)? == 1 {
+                88.
+            } else {
+                76.
+            };
             if h.len() >= at + 8. {
                 let width = (f64::from(h.u32(at, false)?) / 65536.).round();
                 let height = (f64::from(h.u32(at + 4., false)?) / 65536.).round();
