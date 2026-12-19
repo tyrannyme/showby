@@ -29,7 +29,7 @@ function shows(ask: Ask): string {
   const choices =
     n === 2 && labels[0] === "yes" && labels[1] === "no"
       ? "yes or no"
-      : `${n} ${n === 1 ? "choice" : "choices"}`;
+      : `${n} ${n === 1 ? "choice" : "choices"}${ask.multi ? ", pick any" : ""}`;
   return [files.length > 0 ? files.join(" · ") : "words only", choices].join(" · ");
 }
 
