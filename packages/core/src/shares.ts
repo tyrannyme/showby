@@ -101,6 +101,9 @@ const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOS
 const ASK_PLACES =
   "Ask the person who sent it for a new link, if they still want to know what you think.";
 
+/** What a friend's page writes about an ask; anything else is the person's or an agent's doing. */
+const FRIENDS_ACTS = new Set(["ask.opinion", "ask.opinion_removed"]);
+
 function ended(message: string, hint = ASK_PLACES): ShowbyError {
   return new ShowbyError("unauthorized", message, { hint });
 }
@@ -190,6 +193,24 @@ export function createShares(deps: ShareDeps) {
       expiresAt: share.expires_at,
       opinion: share.opinion === null ? null : toOpinion(share),
     });
+  }
+
+  /** Whether a friend's view is what brought the ask back, and only friends have acted on it since:
+   * not the person, who may have brought it back themselves or be looking at it now. A take-back
+   * puts it away once, so giving and taking back again cannot move it in and out of the window. */
+  function viewEndedTheWait(askId: number): boolean {
+    const events = sql
+      .all<{ type: string; data: string | null }>(
+        "SELECT type, data FROM events WHERE ask_id = ? ORDER BY seq",
+        askId,
+      )
+      .map((row) => ({ type: row.type, by: (JSON.parse(row.data ?? "{}") as { by?: string }).by }));
+    const back = events.findLastIndex((event) => event.type === "ask.unsnoozed");
+    return (
+      events[back]?.by === "opinion" &&
+      events.slice(back + 1).every((event) => FRIENDS_ACTS.has(event.type)) &&
+      !events.some((event) => event.type === "ask.snoozed" && event.by === "opinion")
+    );
   }
 
   function guestRow(actor: Actor): ShareRow {
@@ -312,9 +333,15 @@ export function createShares(deps: ShareDeps) {
         .map((link) => shareSnoozeEnd(link.created_at))
         .sort()
         .at(-1);
-      if (ask.snoozed_until === null && until && until > now && opinionRows(ask.id).length === 0) {
+      if (
+        ask.snoozed_until === null &&
+        until &&
+        until > now &&
+        opinionRows(ask.id).length === 0 &&
+        viewEndedTheWait(ask.id)
+      ) {
         sql.run("UPDATE asks SET snoozed_until = ? WHERE id = ?", until, ask.id);
-        deps.emit("ask.snoozed", now, ask.id, ask, { until });
+        deps.emit("ask.snoozed", now, ask.id, ask, { until, by: "opinion" });
       }
       return view(shareRow(share.id)!);
     },

@@ -355,6 +355,24 @@ describe("sharing an ask", () => {
     );
   });
 
+  test("a view taken back leaves the ask in front when the person brought it back, and puts it away only once", () => {
+    const r = rig();
+    const { ask, guest } = shared(r);
+    r.core.unsnooze(PERSON, { id: ask.id });
+    r.advance(60);
+    r.core.giveOpinion(guest, { text: "Keep" });
+    r.core.takeBackOpinion(guest, undefined);
+    expect(r.core.getAsk(PERSON, { id: ask.id }).ask.snoozedUntil).toBeUndefined();
+    // Brought back by a view, it goes away when that view is taken back; but only the once.
+    const other = shared(r);
+    r.core.giveOpinion(other.guest, { text: "Keep" });
+    r.core.takeBackOpinion(other.guest, undefined);
+    expect(r.core.getAsk(PERSON, { id: other.ask.id }).ask.snoozedUntil).toBeDefined();
+    r.core.giveOpinion(other.guest, { text: "Keep" });
+    r.core.takeBackOpinion(other.guest, undefined);
+    expect(r.core.getAsk(PERSON, { id: other.ask.id }).ask.snoozedUntil).toBeUndefined();
+  });
+
   test("an ask replaced while shared tells the friend so, and names the friends to the person until shared again", () => {
     const r = rig();
     const { ask, guest, cookie } = shared(r);
