@@ -97,6 +97,25 @@ describe("the hall of fame", () => {
     expect(types.filter((t) => t === "hall.changed")).toHaveLength(4);
   });
 
+  test("a change that changes nothing adds nothing to the ask's history", () => {
+    const r = rig();
+    const ask = answered(r);
+    const changes = () =>
+      r.core
+        .getAsk(PERSON, { id: ask.id })
+        .history.filter((h) => h.type === "hall.changed")
+        .map((h) => (h.data as { change: string }).change);
+    r.core.putInHall(PERSON, { id: ask.id, why: "Clear." });
+    r.core.putInHall(PERSON, { id: ask.id, why: "Clear." });
+    r.core.putInHall(PERSON, { id: ask.id });
+    r.core.writeHow(PERSON, { id: ask.id, how: "" });
+    r.core.writeHow(AGENT, { id: ask.id, project: "game", lane: "art", how: "One." });
+    r.core.writeHow(AGENT, { id: ask.id, project: "game", lane: "art", how: "One." });
+    r.core.writeHow(PERSON, { id: ask.id, how: "" });
+    r.core.writeHow(PERSON, { id: ask.id, how: "" });
+    expect(changes()).toEqual(["in", "how", "how cleared"]);
+  });
+
   test("an empty why is allowed, and an ask put in again keeps the how its maker wrote", () => {
     const r = rig();
     const ask = answered(r);

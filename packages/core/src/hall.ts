@@ -136,7 +136,9 @@ export function createHall(deps: {
       if (!kept) {
         sql.run("INSERT INTO hall (ask_id, since, why) VALUES (?, ?, ?)", ask.id, now, why ?? null);
       } else if (already) {
-        if (why !== undefined) sql.run("UPDATE hall SET why = ? WHERE ask_id = ?", why, ask.id);
+        // The same why again changes nothing, and says nothing.
+        if (why === undefined || why === kept.why) return entry(kept, now, actor);
+        sql.run("UPDATE hall SET why = ? WHERE ask_id = ?", why, ask.id);
       } else {
         // Back in: its how is kept, since the ask is the same ask.
         sql.run(
@@ -193,6 +195,8 @@ export function createHall(deps: {
           );
         }
       }
+      // The same how again, or clearing none, changes nothing, and says nothing.
+      if ((how || null) === found.how) return entry(found, now, actor);
       sql.run(
         "UPDATE hall SET how = ?, how_at = ? WHERE ask_id = ?",
         how || null,
