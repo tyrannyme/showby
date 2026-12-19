@@ -79,7 +79,7 @@ import {
   useProjects,
 } from "@/lib/data";
 import { relative } from "@/lib/format";
-import { FULL, moveOpen, nextFit, openFor, ownFile } from "@/lib/unfold";
+import { FULL, moveOpen, nextFit, openFor, ownFile, settled } from "@/lib/unfold";
 import { returnsWords } from "@/lib/put-back";
 import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
 import { useDictation } from "@/lib/dictation";
@@ -1300,21 +1300,26 @@ function useFold(
     setOpen(openFor(ask, stage.focus, open));
   }
   const [moved, setMoved] = useState(0);
+  // When a row last opened: the rows below move, so a press just after it answers nothing.
+  const openedAt = useRef(-Infinity);
   const file = ownFile(ask, open);
   return {
     unfold: fit.unfold,
     open,
     moved,
-    /** A row's picture or chevron. On a phone the open choice is the one on the stage, so it shows it there. */
+    /** A row's chevron. On a phone the open choice is the one on the stage, so it shows it there. */
     openAt: (index: number) => {
+      openedAt.current = performance.now();
       const own = ownFile(ask, index);
       if (!desk && own !== undefined) stage.setFocus(own);
       else setOpen(index);
     },
     move: (by: number) => {
+      openedAt.current = performance.now();
       setOpen((current) => moveOpen(current, by, ask.choices.length));
       setMoved((count) => count + 1);
     },
+    settled: () => settled(openedAt.current, performance.now()),
     /** Enter: shows the open choice when the stage shows another, and says whether it did. */
     showOpen: () => {
       if (!fit.unfold || stage.full !== null || stage.layout !== "flip") return false;
@@ -1364,9 +1369,10 @@ function Choices({
 }
 
 /**
- * A long ask's choices: each a short row that answers when its name is pressed, and one open,
- * unfolded to its picture (on the desk) and its whole description. Its picture or chevron opens
- * a row and never answers. Nothing opens on hover, so no row moves under the pointer.
+ * A long ask's choices: each a short row, and one open, unfolded to its picture (on the desk)
+ * and its whole description. A press anywhere on a row answers, its pictures too; only its
+ * chevron opens it, and a press just after a row opens answers nothing, while the rows move.
+ * Nothing opens on hover.
  */
 function FoldedChoices({
   a,
@@ -1394,33 +1400,30 @@ function FoldedChoices({
     const open = index === fold.open;
     const name = choiceName(ask, index);
     const shown = file !== undefined && (!desk || stage.layout === "flip") && file === stage.focus;
-    const opener =
-      open || (!choice.description && file === undefined) ? null : file !== undefined &&
-        !compact ? (
-        <Thumb ask={ask} index={file} className="h-[27px] w-12" />
-      ) : (
-        <ChevronDown className="size-4" />
-      );
+    const opens = !open && (!!choice.description || (desk && file !== undefined));
     return (
       <div
         key={index}
         data-choice-open={open ? "" : undefined}
         data-pressed={a.pressed === `choice:${index}` ? "" : undefined}
         className={cn(
-          "answer flex shrink-0 flex-col rounded-lg border",
+          "answer flex shrink-0 items-start rounded-lg border",
           open ? "border-dim bg-line/50" : "border-line bg-raised",
+          desk && "has-[[data-choice]:hover]:border-dim",
         )}
       >
-        <div className="flex items-stretch">
-          <button
-            type="button"
-            data-choice={index}
-            onClick={() => a.choose(index)}
-            disabled={a.busy}
+        <button
+          type="button"
+          data-choice={index}
+          onClick={() => fold.settled() && a.choose(index)}
+          disabled={a.busy}
+          className="press flex min-w-0 flex-1 flex-col text-left disabled:cursor-progress"
+        >
+          <span
             className={cn(
-              "press flex min-w-0 flex-1 items-center gap-3 pl-3 text-left text-[15px] disabled:cursor-progress",
+              "flex w-full items-center gap-3 pl-3 text-[15px]",
               desk ? "min-h-11" : "min-h-12",
-              !opener && "pr-3",
+              !opens && "pr-3",
             )}
           >
             {desk && (
@@ -1448,46 +1451,47 @@ function FoldedChoices({
                 </span>
               )}
               {shown && !(open && desk && ask.choices.length > 1) && <span>on screen</span>}
+              {file !== undefined && !compact && !(open && desk) && (
+                <Thumb ask={ask} index={file} className="h-[27px] w-12" />
+              )}
             </span>
+          </span>
+          <span
+            inert={!open}
+            style={{ gridTemplateRows: open ? "1fr" : "0fr" }}
+            className="grid w-full transition-[grid-template-rows] duration-(--motion-base) ease-(--ease-out) in-data-[input=keyboard]:transition-none motion-reduce:transition-none"
+          >
+            <span className="block min-h-0 overflow-hidden">
+              {desk && file !== undefined && (
+                <span className="block px-3 pb-2">
+                  <Thumb
+                    ask={ask}
+                    index={file}
+                    className="h-[clamp(80px,12vh,150px)] w-full rounded-sm [&_img]:object-contain"
+                  />
+                </span>
+              )}
+              {choice.description && (
+                <span className="block px-3 pb-2.5 text-sm leading-snug text-foreground/75 [overflow-wrap:anywhere]">
+                  {choice.description}
+                </span>
+              )}
+            </span>
+          </span>
+        </button>
+        {opens && (
+          <button
+            type="button"
+            aria-label={`Show more about ${name}`}
+            onClick={() => fold.openAt(index)}
+            className={cn(
+              "my-1.5 mr-1.5 ml-1 flex shrink-0 items-center justify-center self-start rounded-md border border-line text-dim hover:border-dim hover:bg-line hover:text-foreground",
+              desk ? "size-8" : "size-9",
+            )}
+          >
+            <ChevronDown className="size-4" />
           </button>
-          {opener && (
-            <button
-              type="button"
-              aria-label={`Read ${name}`}
-              onClick={() => fold.openAt(index)}
-              className="flex shrink-0 items-center justify-center px-3 text-dim hover:text-foreground [&>span]:ring-dim hover:[&>span]:ring-1"
-            >
-              {opener}
-            </button>
-          )}
-        </div>
-        <div
-          inert={!open}
-          style={{ gridTemplateRows: open ? "1fr" : "0fr" }}
-          className="grid transition-[grid-template-rows] duration-(--motion-base) ease-(--ease-out) in-data-[input=keyboard]:transition-none motion-reduce:transition-none"
-        >
-          <div className="min-h-0 overflow-hidden">
-            {desk && file !== undefined && (
-              <button
-                type="button"
-                aria-label={`Show ${name} on the stage`}
-                onClick={() => stage.setFocus(file)}
-                className="block w-full px-3 pb-2"
-              >
-                <Thumb
-                  ask={ask}
-                  index={file}
-                  className="h-[clamp(80px,12vh,150px)] w-full rounded-sm [&_img]:object-contain"
-                />
-              </button>
-            )}
-            {choice.description && (
-              <p className="px-3 pb-2.5 text-sm leading-snug text-foreground/75 [overflow-wrap:anywhere]">
-                {choice.description}
-              </p>
-            )}
-          </div>
-        </div>
+        )}
       </div>
     );
   });

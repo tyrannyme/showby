@@ -48,3 +48,11 @@ export function nextFit(
   if (box.scroll > box.client + 1) return { unfold: true, needed: box.scroll, width: box.width };
   return fit.width === box.width ? fit : { ...fit, width: box.width };
 }
+
+/** How long a press on a row is ignored after a row opened, while the rows below still move. */
+export const SETTLE_MS = 500;
+
+/** Whether a press may answer: not while rows move after an open, so a second click lands on nothing. */
+export function settled(openedAt: number, now: number): boolean {
+  return now - openedAt >= SETTLE_MS;
+}

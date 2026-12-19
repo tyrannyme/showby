@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FULL, moveOpen, nextFit, openFor, ownFile } from "./unfold";
+import { FULL, moveOpen, nextFit, openFor, ownFile, SETTLE_MS, settled } from "./unfold";
 
 const pictures = {
   choices: [{ file: 0 }, { file: 1 }, { file: 2 }],
@@ -52,5 +52,13 @@ describe("when the column unfolds", () => {
   test("a new width measures again from full", () => {
     const fit = nextFit({ ...FULL, width: 380 }, box(1300, 900), true);
     expect(nextFit(fit, box(900, 900, 420), true)).toEqual({ ...FULL, width: 420 });
+  });
+});
+
+describe("a press after a row opens", () => {
+  test("answers nothing while the rows below still move, then answers", () => {
+    expect(settled(1000, 1000 + SETTLE_MS - 1)).toBe(false);
+    expect(settled(1000, 1000 + SETTLE_MS)).toBe(true);
+    expect(settled(-Infinity, 0)).toBe(true);
   });
 });
