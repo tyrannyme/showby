@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MapView } from "@showby/protocol";
 import {
-  between,
   bringInto,
   changeMeta,
   fit,
@@ -41,6 +40,7 @@ const map: MapView = {
       added: stamp,
       changed: stamp,
       title: "Arena",
+      color: "blue",
       x: 0,
       y: 0,
       w: 520,
@@ -88,11 +88,6 @@ describe("the map page", () => {
     );
   });
 
-  test("a link runs from edge to edge", () => {
-    const line = between({ x: 0, y: 0, w: 100, h: 100 }, { x: 300, y: 0, w: 100, h: 100 });
-    expect(line).toEqual({ x1: 105, y1: 50, x2: 295, y2: 50 });
-  });
-
   test("Tab reads frame by frame, row by row, then the notes in no frame", () => {
     expect(readingOrder(map).map((n) => n.id)).toEqual([2, 3, 6, 4]);
   });
@@ -101,7 +96,7 @@ describe("the map page", () => {
     expect(changeMeta(map.changes[0]!, map)).toEqual([
       "game/art",
       "Arena → no frame",
-      "linked to #2",
+      "linked ← #2",
     ]);
   });
 });
@@ -117,7 +112,7 @@ test("a frame is drawn around its notes as measured and as dragged; an empty one
     new Map([[6, 120]]),
   );
   // Notes 2, 3 (dragged right by 40) and 6 (measured 120 tall), with the frame's pad and title room.
-  expect(layout.frameBox(map.frames[0]!)).toEqual({ x: 0, y: -16, w: 556, h: 316 });
+  expect(layout.frameBox(map.frames[0]!)).toEqual({ x: 0, y: -4, w: 556, h: 304 });
   expect(layout.frameBox(empty)).toEqual({ x: 900, y: 900, w: 520, h: 300 });
   expect(layout.notes.map((n) => n.id)).toEqual([3, 2, 4, 6]);
 });

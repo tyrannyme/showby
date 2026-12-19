@@ -21,8 +21,8 @@ export const MAPS = {
   gap: 24,
   /** Room inside a frame around its notes. */
   framePad: 20,
-  /** Room in a frame above its notes: the title's row, then the row for a top note's change mark. */
-  frameTop: 56,
+  /** Room in a frame above its notes, for the caption that names it. */
+  frameTop: 44,
   /** A picture's or clip's caption, in characters. */
   captionMax: 140,
   /** The narrowest and widest a picture or clip may be made. */

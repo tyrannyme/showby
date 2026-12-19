@@ -1,9 +1,11 @@
 // The Maps page: a project's canvas of notes, pictures and clips, edited by the person and by
 // agents. What agents changed since the person looked stays marked until they have seen it.
 import {
+  FRAME_COLORS,
   mediaWidth,
   ShowbyError,
   type Ask,
+  type FrameColor,
   type MapChange,
   type MapEdit,
   type MapFrame,
@@ -27,9 +29,9 @@ import {
   Picker,
   type Editor,
 } from "@/components/map-editor";
-import { ChangeWords, EdgeMarks, Num } from "@/components/map-marks";
+import { ChangeWords, EdgeMarks } from "@/components/map-marks";
 import { PhoneMap } from "@/components/map-phone";
-import { MapWorld } from "@/components/map-world";
+import { ChangeChip, DOT, MapWorld } from "@/components/map-world";
 import { useKeys, useStage, type StageState } from "@/components/stage";
 import { client } from "@/lib/client";
 import { describe, keys, queryClient, useMapList, useProjects } from "@/lib/data";
@@ -42,6 +44,7 @@ import {
   fileInput,
   findOnMap,
   fit,
+  hue,
   frameAt,
   freeSpot,
   byWord,
@@ -339,7 +342,9 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
   const [place, setPlace] = useState<Place | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [picker, setPicker] = useState<"frame" | "map" | "new" | "rename" | "more" | null>(null);
+  const [picker, setPicker] = useState<
+    "frame" | "map" | "new" | "rename" | "more" | "color" | null
+  >(null);
   const [linking, setLinking] = useState<number | null>(null);
   const [moving, setMoving] = useState<Map<number, { x: number; y: number }>>(new Map());
   const [looked, setLooked] = useState<number | null>(null);
@@ -401,8 +406,6 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
     setSelected([first.id]);
   }, [size.width, size.height, place, bounds]);
   const view = place ?? { x: 0, y: 0, scale: 1 };
-  // The dots stay at least 12 px apart, however far out the map is.
-  const grid = 24 * view.scale * (view.scale < 0.5 ? 2 : 1);
 
   const primary = selected[0];
   const chosen = primary === undefined ? undefined : byId.get(primary);
@@ -708,6 +711,14 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
     ]);
   }
 
+  /** The selected frame to `color`, with undo. */
+  function recolor(color: FrameColor) {
+    setPicker(null);
+    if (chosen?.kind !== "frame" || chosen.removed || chosen.color === color) return;
+    const [id, was] = [chosen.id, chosen.color];
+    void send([{ op: "edit", id, color }], () => [{ op: "edit", id, color: was }]);
+  }
+
   async function renameTo(to: string) {
     setPicker(null);
     try {
@@ -770,9 +781,18 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
     const one = selected.length === 1;
     return [
       ...(removed ? [run("Bring back", { type: "restore" })] : []),
-      ...(one && link && !link.removed ? [run("Remove the link", { type: "remove" })] : []),
+      ...(one && link && !link.removed
+        ? [
+            run("Turn the arrow around", { type: "reverse" }),
+            run("Remove the link", { type: "remove" }),
+          ]
+        : []),
       ...(one && chosen?.kind === "frame" && !chosen.removed
-        ? [run("Rename the frame", { type: "edit" }), run("Remove the frame", { type: "remove" })]
+        ? [
+            run("Rename the frame", { type: "edit" }),
+            run("Change its colour", { type: "color" }),
+            run("Remove the frame", { type: "remove" }),
+          ]
         : []),
       ...(one && media
         ? [
@@ -818,6 +838,16 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
       case "link":
         if (chosen?.kind !== "note" || chosen.removed) return false;
         setLinking(chosen.id);
+        return true;
+      case "reverse":
+        if (selected.length !== 1 || !link || link.removed) return false;
+        void send([{ op: "link", from: link.to, to: link.from }], () => [
+          { op: "link", from: link.from, to: link.to },
+        ]);
+        return true;
+      case "color":
+        if (chosen?.kind !== "frame" || chosen.removed) return false;
+        setPicker("color");
         return true;
       case "toFrame":
         if (liveNotes.length === 0) return false;
@@ -999,18 +1029,15 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
 
   const stage = useMaybeStage(ask);
 
+  const looking = changes.find((c) => c.rev === looked);
+  const counts = `${notes.length} notes · ${frames.length} frames · ${map.links.filter((l) => !l.removed).length} links`;
+
   const canvas = (
     <div
       ref={room}
       role="application"
       aria-label={`Map ${map.project}/${map.name}`}
-      className="relative min-h-0 flex-1 touch-none overflow-hidden bg-stage select-none"
-      style={{
-        backgroundImage:
-          "radial-gradient(circle, color-mix(in oklab, var(--foreground) 9%, transparent) 1px, transparent 1.2px)",
-        backgroundSize: `${grid}px ${grid}px`,
-        backgroundPosition: `${view.x}px ${view.y}px`,
-      }}
+      className="map-room relative min-h-0 flex-1 touch-none overflow-hidden bg-background select-none"
       {...handlers}
       onDoubleClick={(event) => {
         const id = itemAt(event.target as HTMLElement);
@@ -1035,7 +1062,8 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         layout={layout}
         view={view}
         selected={selected}
-        next={nextChange}
+        moving={moving}
+        stepping={looking}
         media={media?.id}
         stage={stage}
         deck={deck}
@@ -1046,7 +1074,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         )}
         {boxing && (
           <div
-            className="pointer-events-none absolute border border-key bg-key/5"
+            className="pointer-events-none absolute rounded-[4px] border border-key bg-key/8"
             style={{ left: boxing.x, top: boxing.y, width: boxing.w, height: boxing.h }}
           />
         )}
@@ -1060,6 +1088,23 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
           onStep={(by) => stepFind(by)}
           onClose={() => setSearch(null)}
         />
+      )}
+      {!deck && !column && looking && (
+        // With the column closed, the change stepped to is named here, as on the phone.
+        <div className="absolute bottom-3 left-1/2 flex max-w-[min(720px,calc(100%-24px))] -translate-x-1/2 items-center gap-2.5 rounded-md bg-raised px-3 py-2 text-[13px] whitespace-nowrap shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
+          <ChangeChip n={changes.indexOf(looking) + 1} current />
+          <span className="min-w-0 truncate">
+            <ChangeWords change={looking} item={byId.get(looking.item)} />
+          </span>
+          <span className="min-w-0 truncate text-xs text-dim">
+            {changeMeta(looking, map).join(" · ")}
+          </span>
+          <span className="ml-2 text-xs text-dim">
+            <KeyPair keys={[MAP_KEYS.nextChange]} next onClick={goToChange}>
+              Next
+            </KeyPair>
+          </span>
+        </div>
       )}
       {deck && (
         <EdgeMarks
@@ -1113,17 +1158,19 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
           title={
             picker === "frame"
               ? `Move ${liveNotes.length === 1 ? `#${liveNotes[0]!.id}` : `${liveNotes.length} notes`} to`
-              : picker === "new"
-                ? `Make a map in ${map.project}`
-                : picker === "rename"
-                  ? `Rename ${map.project}/${map.name}`
-                  : picker === "more"
-                    ? selected.length > 1
-                      ? `${selected.length} selected`
-                      : primary === undefined
-                        ? "The map"
-                        : `#${primary}`
-                    : "Open a map"
+              : picker === "color"
+                ? `A colour for ${chosen?.kind === "frame" ? chosen.title : "the frame"}`
+                : picker === "new"
+                  ? `Make a map in ${map.project}`
+                  : picker === "rename"
+                    ? `Rename ${map.project}/${map.name}`
+                    : picker === "more"
+                      ? selected.length > 1
+                        ? `${selected.length} selected`
+                        : primary === undefined
+                          ? "The map"
+                          : `#${primary}`
+                      : "Open a map"
           }
           keys={
             picker === "map"
@@ -1135,32 +1182,39 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
               ? []
               : picker === "more"
                 ? phoneActions()
-                : picker === "frame"
-                  ? [
-                      ...frames.map((f) => ({ label: f.title, act: () => moveTo(f.id) })),
-                      ...(liveNotes.some((n) => n.frame !== undefined)
-                        ? [{ label: "Out of its frame", act: () => moveTo(null) }]
-                        : []),
-                    ]
-                  : [
-                      ...maps.map((m) => ({
-                        label: `${m.project}/${m.name}`,
-                        meta: m.unseen ? `${m.unseen} new` : undefined,
-                        act: () => {
-                          setPicker(null);
-                          navigate(mapHref(m.project, m.name));
-                        },
-                      })),
-                      ...deleting.deleted.map((m, i) => ({
-                        heading: i === 0 ? "Deleted: choose one to bring it back" : undefined,
-                        label: `${m.project}/${m.name}`,
-                        meta: m.deleted && `${byWord(m.deleted.by)}, ${relative(m.deleted.at)}`,
-                        act: () => {
-                          setPicker(null);
-                          deleting.bringBack(m);
-                        },
-                      })),
-                    ]
+                : picker === "color"
+                  ? FRAME_COLORS.map((c) => ({
+                      label: c,
+                      swatch: hue(c),
+                      meta: chosen?.kind === "frame" && chosen.color === c ? "now" : undefined,
+                      act: () => recolor(c),
+                    }))
+                  : picker === "frame"
+                    ? [
+                        ...frames.map((f) => ({ label: f.title, act: () => moveTo(f.id) })),
+                        ...(liveNotes.some((n) => n.frame !== undefined)
+                          ? [{ label: "Out of its frame", act: () => moveTo(null) }]
+                          : []),
+                      ]
+                    : [
+                        ...maps.map((m) => ({
+                          label: `${m.project}/${m.name}`,
+                          meta: m.unseen ? `${m.unseen} new` : undefined,
+                          act: () => {
+                            setPicker(null);
+                            navigate(mapHref(m.project, m.name));
+                          },
+                        })),
+                        ...deleting.deleted.map((m, i) => ({
+                          heading: i === 0 ? "Deleted: choose one to bring it back" : undefined,
+                          label: `${m.project}/${m.name}`,
+                          meta: m.deleted && `${byWord(m.deleted.by)}, ${relative(m.deleted.at)}`,
+                          act: () => {
+                            setPicker(null);
+                            deleting.bringBack(m);
+                          },
+                        })),
+                      ]
           }
           onClose={() => setPicker(null)}
           foot={
@@ -1260,8 +1314,6 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
     </div>
   );
 
-  const looking = changes.find((c) => c.rev === looked);
-  const counts = `${notes.length} notes · ${frames.length} frames · ${map.links.filter((l) => !l.removed).length} links`;
   const full = stage && <FullView stage={stage} />;
 
   if (deck) {
@@ -1293,50 +1345,45 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
 
   return (
     <div className="flex min-h-0 flex-1">
-      <section aria-label="The map" className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-line bg-background pr-3 pl-4 whitespace-nowrap">
+      <section aria-label="The map" className="flex min-w-0 flex-1 flex-col bg-background">
+        <div className="flex h-11 shrink-0 items-center gap-1 pr-2 pl-3 text-[13px] whitespace-nowrap text-dim">
           <button
             type="button"
             onClick={() => setPicker("map")}
-            className="-ml-2 flex h-[30px] items-center gap-1 rounded-sm px-2 hover:bg-raised"
+            title={`${map.project}/${map.name}: open or make a map (${MAP_KEYS.openMap})`}
+            className="flex h-[30px] min-w-0 items-center gap-1 rounded-sm px-2 text-[14px] font-medium hover:bg-raised hover:text-foreground"
           >
-            <span className="font-mono text-sm">{map.project}</span>
-            <ChevronDown className="size-3.5 text-dim" />
+            <span className="truncate">{map.name}</span>
+            <ChevronDown className="size-3.5 shrink-0" />
           </button>
-          <span className="text-lg font-light text-line">/</span>
-          <button
-            type="button"
-            onClick={() => setPicker("map")}
-            className="-ml-2 flex h-[30px] items-center gap-1 rounded-sm px-2 hover:bg-raised"
-          >
-            <span className="text-[15px] font-medium">{map.name}</span>
-            <ChevronDown className="size-3.5 text-dim" />
-          </button>
-          <Key>{MAP_KEYS.openMap}</Key>
-          <span className="text-xs text-dim">Open or make a map</span>
-          {map.rev > 0 && (
-            <span className="ml-2.5 text-xs text-dim">
-              <KeyPair keys={[...MAP_KEYS.deleteMap]} onClick={deleting.remove}>
-                Delete it
-              </KeyPair>
-            </span>
-          )}
-          <div className="ml-auto flex items-center gap-[18px] text-xs text-dim">
-            <span className="font-mono">{counts}</span>
-            <span className="flex items-center gap-1.5">
-              <Key>{MAP_KEYS.zoomOut}</Key>
-              <span className="font-mono text-foreground">{Math.round(view.scale * 100)}%</span>
-              <Key>{MAP_KEYS.zoomIn}</Key>
-            </span>
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => act({ type: "fit" })}
+              title={`Zoom out ${MAP_KEYS.zoomOut}, in ${MAP_KEYS.zoomIn}; fit the map ${MAP_KEYS.fit}`}
+              className="flex h-[30px] items-center rounded-sm px-2 font-mono text-xs hover:bg-raised hover:text-foreground"
+            >
+              {Math.round(view.scale * 100)}%
+            </button>
+            <KeysFoot
+              context={{ mode: "review", choices: 0, files: 0 }}
+              groups={mapSheet()}
+              quiet
+            />
             <button
               type="button"
               onClick={() => act({ type: "column" })}
               title={`${column ? "Close" : "Open"} the changes (${MAP_KEYS.column})`}
               aria-label={`${column ? "Close" : "Open"} the changes, ${changes.length} unseen`}
               aria-expanded={column}
-              className="-mr-1 flex h-[30px] items-center gap-1.5 rounded-sm px-1.5 hover:bg-raised hover:text-foreground"
+              className="flex h-[30px] items-center gap-2 rounded-sm px-2 hover:bg-raised hover:text-foreground"
             >
-              {changes.length > 0 && <Num n={changes.length} />}
+              {changes.length > 0 && (
+                <>
+                  <span className={DOT} />
+                  {changes.length} {changes.length === 1 ? "change" : "changes"}
+                </>
+              )}
               {column ? (
                 <PanelRightClose className="size-4" />
               ) : (
@@ -1346,39 +1393,6 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
           </div>
         </div>
         {canvas}
-        {!column && looking && (
-          // With the column closed, the change stepped to is named here, as on the phone.
-          <div className="flex h-9 shrink-0 items-center gap-2.5 border-t border-line bg-background px-4 text-[13px] whitespace-nowrap">
-            <Num n={changes.indexOf(looking) + 1} out={looking.what === "removed"} />
-            <span className="min-w-0 truncate">
-              <ChangeWords change={looking} item={byId.get(looking.item)} />
-            </span>
-            <span className="min-w-0 truncate text-xs text-dim">
-              {changeMeta(looking, map).join(" · ")}
-            </span>
-            <span className="ml-auto text-xs text-dim">
-              <KeyPair keys={[MAP_KEYS.nextChange]} next onClick={goToChange}>
-                Next change
-              </KeyPair>
-            </span>
-          </div>
-        )}
-        <div className="flex h-9 shrink-0 items-center gap-5 border-t border-line bg-background px-4 text-xs whitespace-nowrap text-dim">
-          <KeyPair keys={[MAP_KEYS.add]} onClick={startAdd}>
-            Add a note
-          </KeyPair>
-          <KeyPair keys={[...MAP_KEYS.frameAround]} onClick={() => act({ type: "frameAround" })}>
-            Frame around the selected
-          </KeyPair>
-          <KeyPair keys={[...MAP_KEYS.paste]}>Paste a picture or clip</KeyPair>
-          <span>Drag the empty map to pan</span>
-          <KeyPair keys={[MAP_KEYS.fit]} onClick={() => act({ type: "fit" })}>
-            Fit the map
-          </KeyPair>
-          <span className="ml-auto">
-            <KeysFoot context={{ mode: "review", choices: 0, files: 0 }} groups={mapSheet()} />
-          </span>
-        </div>
       </section>
       {column && (
         <Column
@@ -1391,6 +1405,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
           selectChange={pickChange}
           act={act}
           stage={stage}
+          counts={counts}
         />
       )}
       {full}

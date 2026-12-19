@@ -462,6 +462,8 @@ export type MapAction =
   | { type: "open" }
   | { type: "play" }
   | { type: "link" }
+  | { type: "reverse" }
+  | { type: "color" }
   | { type: "toFrame" }
   | { type: "frameAround" }
   | { type: "remove" }
@@ -495,6 +497,8 @@ export const MAP_KEYS = {
   open: "↵",
   play: "Space",
   link: "l",
+  reverse: "v",
+  color: "k",
   toFrame: "f",
   frameAround: ["⇧", "f"],
   paste: ["Ctrl", "v"],
@@ -536,6 +540,8 @@ const MAP_LETTERS: Record<string, MapAction["type"]> = {
   a: "add",
   e: "edit",
   l: "link",
+  v: "reverse",
+  k: "color",
   f: "toFrame",
   u: "restore",
   z: "undo",
@@ -639,7 +645,9 @@ export function mapSheet(): SheetGroup[] {
         one([MAP_KEYS.edit], "edit words, title or caption", [[k("e"), "edit"]]),
         one([MAP_KEYS.open], "open full size, or edit", [[k("Enter"), "open"]]),
         one([MAP_KEYS.play], "play, pause a clip", [[k(" "), "play"]]),
-        one([MAP_KEYS.link], "link to a note", [[k("l"), "link"]]),
+        one([MAP_KEYS.link], "link to a note: an arrow to it", [[k("l"), "link"]]),
+        one([MAP_KEYS.reverse], "turn the selected arrow around", [[k("v"), "reverse"]]),
+        one([MAP_KEYS.color], "a frame's colour", [[k("k"), "color"]]),
         one([MAP_KEYS.toFrame], "move to a frame", [[k("f"), "toFrame"]]),
         one([MAP_KEYS.duplicate], "duplicate", [[k("c"), "duplicate"]]),
         one([MAP_KEYS.smaller, MAP_KEYS.larger], "a picture smaller, larger", [

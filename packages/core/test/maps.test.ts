@@ -325,7 +325,7 @@ describe("maps", () => {
       },
     ]);
     expect(map.notes[0]!.file).toMatchObject({ kind: "clip", duration: 6, mime: "video/mp4" });
-    expect(map.notes[0]!.h).toBe(Math.round(240 * 0.5625) + 46 + 26);
+    expect(map.notes[0]!.h).toBe(Math.round(240 * 0.5625) + 36 + 26);
     expect(r.core.mapFileBlob(WATCHER, map.id, 1, false)).toMatchObject({
       blob: clip.blob,
       mime: "video/mp4",
@@ -458,7 +458,7 @@ describe("maps", () => {
       { op: "add", text: "right of it", near: 1 },
     ]);
     // 410 snaps to two notes' width.
-    expect(map.notes[0]).toMatchObject({ caption: "The pit at dusk", w: 416, h: 234 + 46 });
+    expect(map.notes[0]).toMatchObject({ caption: "The pit at dusk", w: 416, h: 234 + 36 });
     noOverlaps(map);
 
     // Growing it by command moves it clear of its neighbour; the person's stays where it is.

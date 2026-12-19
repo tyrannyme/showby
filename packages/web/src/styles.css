@@ -112,6 +112,30 @@
 }
 
 /*
+ * The map (docs/architecture.md, "The look of the page"). A frame's hue, set as --hue on its
+ * caption and notes, is mixed with the theme's own colours: a pale tint on a light theme, a deep
+ * muted one on a dark theme, always under the theme's foreground. A note in no frame is plain.
+ */
+.map-room {
+  --tint: var(--raised);
+  --edge: var(--line);
+  --shade: rgb(0 0 0 / 0.05);
+  --arrow: color-mix(in oklab, var(--foreground) 52%, var(--background));
+}
+.map-hue {
+  --tint: color-mix(in oklab, var(--hue) 13%, var(--raised));
+  --edge: color-mix(in oklab, var(--hue) 18%, var(--raised));
+  --shade: color-mix(in srgb, var(--hue) 18%, transparent);
+  --ink: color-mix(in oklab, var(--hue) 72%, var(--foreground));
+}
+:root:not([data-scheme="light"]) .map-hue {
+  --tint: color-mix(in oklab, var(--hue) 18%, var(--raised));
+  --edge: color-mix(in oklab, var(--hue) 26%, var(--raised));
+  --shade: rgb(0 0 0 / 0.3);
+  --ink: color-mix(in oklab, var(--hue) 55%, var(--foreground));
+}
+
+/*
  * The full-size view is always the dark room, whatever the theme: a neutral
  * dark surround judges a picture best. The accent stays the theme's own.
  */

@@ -20,8 +20,11 @@ export function Column({
   selectChange,
   act,
   stage,
+  counts,
 }: {
   map: MapView;
+  /** How many notes, frames and links the map has. */
+  counts: string;
   byId: Map<number, MapNote | MapFrame>;
   chosen: MapNote | MapFrame | undefined;
   link: MapLink | undefined;
@@ -149,6 +152,7 @@ export function Column({
         </p>
       )}
       <div className="mt-auto flex h-9 shrink-0 items-center justify-center gap-1.5 text-xs text-dim pointer-coarse:hidden">
+        <span className="mr-3 font-mono">{counts}</span>
         <Key>{MAP_KEYS.tab}</Key>next note
         <span className="w-3.5" />
         <Key>{MAP_KEYS.selectNone}</Key>select none
@@ -205,8 +209,9 @@ function LinkSelected({
   link: MapLink;
   act: (a: MapAction) => boolean;
 }) {
-  const end = (id: number) => (
+  const end = (id: number, word: string) => (
     <div className="flex gap-2.5 overflow-hidden whitespace-nowrap">
+      <span className="w-[34px] shrink-0 text-[11px] leading-5">{word}</span>
       <span className="w-[30px] shrink-0 font-mono text-[11px] leading-5">#{id}</span>
       <span className="truncate">{itemName(map.notes.find((n) => n.id === id))}</span>
     </div>
@@ -220,18 +225,21 @@ function LinkSelected({
           <span>{relative(link.changed.at)}</span>
         </div>
         <h1 className="mt-1.5 text-[19px] font-medium">
-          {link.removed ? "A removed link" : "A link"}
+          {link.removed ? "A removed arrow" : `#${link.from} → #${link.to}`}
         </h1>
         <div className="mt-2 flex flex-col gap-[5px] text-[12.5px] text-dim">
-          {end(link.from)}
-          {end(link.to)}
+          {end(link.from, "from")}
+          {end(link.to, "to")}
         </div>
       </div>
       <div className="mt-3.5 grid grid-cols-2 gap-1.5 px-5">
         {link.removed ? (
           <Row k={[MAP_KEYS.restore]} label="Bring back" act={() => act({ type: "restore" })} />
         ) : (
-          <Row k={[MAP_KEYS.remove]} label="Remove the link" act={() => act({ type: "remove" })} />
+          <>
+            <Row k={[MAP_KEYS.reverse]} label="Turn around" act={() => act({ type: "reverse" })} />
+            <Row k={[MAP_KEYS.remove]} label="Remove" act={() => act({ type: "remove" })} />
+          </>
         )}
       </div>
     </>
@@ -263,6 +271,7 @@ function Selected({
     : item.kind === "frame"
       ? [
           row([MAP_KEYS.edit], "Rename", { type: "edit" }),
+          row([MAP_KEYS.color], `Colour: ${item.color}`, { type: "color" }),
           row([MAP_KEYS.remove], "Remove", { type: "remove" }),
         ]
       : [
@@ -297,7 +306,10 @@ function Selected({
       <div className="px-5 pt-3.5">
         <div className="flex items-center gap-2.5 text-xs whitespace-nowrap text-dim">
           <span className="font-mono text-key">#{item.id}</span>
-          <span className="font-mono">{byWord(item.changed.by)}</span>
+          <span className="font-mono">
+            {byWord(item.added.by)}
+            {item.changed.by !== item.added.by && `, changed by ${byWord(item.changed.by)}`}
+          </span>
           <span>{relative(item.changed.at)}</span>
           {frameTitle && <span className="truncate">in {frameTitle}</span>}
         </div>
@@ -326,9 +338,11 @@ function Selected({
         )}
         {linked.length > 0 && (
           <div className="mt-3 flex flex-col gap-[5px] text-[12.5px] text-dim">
-            {linked.map((id) => (
+            {linked.map(({ id, out }) => (
               <div key={id} className="flex gap-2.5 overflow-hidden whitespace-nowrap">
-                <span className="w-[30px] shrink-0 font-mono text-[11px]">#{id}</span>
+                <span className="w-[42px] shrink-0 font-mono text-[11px]">
+                  {out ? "→" : "←"} #{id}
+                </span>
                 <span className="truncate">{itemName(map.notes.find((n) => n.id === id))}</span>
               </div>
             ))}

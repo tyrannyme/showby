@@ -158,9 +158,12 @@ export function KeysFoot({
   context,
   instead,
   groups,
+  quiet,
 }: {
   context: SheetContext;
   instead?: React.ReactNode;
+  /** A small "?" in a top bar rather than the line at a column's foot. */
+  quiet?: boolean;
   /** A page with its own keys gives its own sheet. */
   groups?: SheetGroup[];
 }) {
@@ -201,6 +204,21 @@ export function KeysFoot({
     <>
       {instead ? (
         <div className={cn(line, "whitespace-nowrap")}>{instead}</div>
+      ) : quiet ? (
+        <button
+          type="button"
+          data-keys-toggle=""
+          aria-expanded={open}
+          aria-label="All keys"
+          title={`All keys (${KEYS.keys})`}
+          onClick={toggle}
+          className={cn(
+            "flex size-[30px] items-center justify-center rounded-sm text-[13px] hover:bg-raised hover:text-foreground",
+            open && "bg-raised text-foreground",
+          )}
+        >
+          {KEYS.keys}
+        </button>
       ) : (
         <button
           type="button"

@@ -7,13 +7,16 @@ import type { StageState } from "@/components/stage";
 import { FileView, useTransportState } from "@/components/take";
 import { clock } from "@/lib/format";
 import { MAP_KEYS } from "@/lib/keys";
-import { byWord, FOUND, type Box } from "@/lib/map-view";
+import type { CSSProperties, ReactNode } from "react";
+import { FOUND, type Box } from "@/lib/map-view";
 
 export function NoteCard({
   note,
   box,
+  style,
   selected,
-  changed,
+  lifted,
+  mark,
   stage,
   keys: caps,
   url,
@@ -22,8 +25,13 @@ export function NoteCard({
 }: {
   note: MapNote;
   box: Box;
+  /** Its frame's hue, which tints it. */
+  style: CSSProperties | undefined;
   selected: boolean;
-  changed: boolean;
+  /** Being dragged. */
+  lifted: boolean;
+  /** What an agent changed, on its corner. */
+  mark: ReactNode;
   stage: StageState | null;
   keys: boolean;
   url: string;
@@ -31,43 +39,27 @@ export function NoteCard({
   /** Draws the corner that sizes a picture or clip. */
   sizes: boolean;
 }) {
-  const foot = (
-    <div className="mt-[7px] flex justify-between gap-2 font-mono text-[11px] whitespace-nowrap text-dim">
-      <span className={cn(note.added.by === "person" && "font-sans text-[11.5px]")}>
-        {note.removed ? `removed · ${byWord(note.changed.by)}` : byWord(note.added.by)}
-      </span>
-      <span>#{note.id}</span>
-    </div>
-  );
-  const frame = cn(
-    "absolute rounded-(--radius) border text-[13px] leading-[1.42]",
+  const card = cn(
+    style && "map-hue",
+    "absolute rounded-[8px] text-[13px] leading-[1.42] text-foreground cursor-grab",
     note.removed
-      ? "border-dashed border-[#5a5a5a] bg-transparent"
-      : selected
-        ? note.file
-          ? "border-key bg-surface outline outline-1 outline-key"
-          : "border-key bg-surface shadow-[inset_0_0_0_1px_var(--accent)]"
-        : changed
-          ? "border-foreground bg-surface"
-          : "border-line bg-surface",
-    found && FOUND,
+      ? "border border-dashed border-dim/60 bg-transparent"
+      : "bg-(--tint) shadow-[0_1px_2px_var(--shade)]",
+    lifted && "z-10 shadow-[0_8px_20px_rgba(0,0,0,0.18)]",
+    selected ? "outline-2 outline-offset-2 outline-key" : found && FOUND,
   );
-  const style = { left: box.x, top: box.y, width: note.w };
+  const at = { ...style, left: box.x, top: box.y, width: note.w };
   if (!note.file) {
     return (
-      <div
-        data-note={note.id}
-        className={cn(frame, "cursor-grab px-[11px] pt-[9px] pb-2")}
-        style={style}
-      >
+      <div data-note={note.id} className={cn(card, "px-[14px] py-[11px]")} style={at}>
         <Note
           text={note.text ?? ""}
           className={cn(
-            "gap-[5px] text-foreground [&_li]:marker:text-dim",
-            note.removed && "text-dim line-through decoration-[#6a6a6a]",
+            "gap-[5px] text-foreground [&_li]:marker:text-dim [&_strong]:font-[550]",
+            note.removed && "text-dim line-through decoration-dim",
           )}
         />
-        {foot}
+        {mark && <span className="absolute top-[6px] right-[6px]">{mark}</span>}
       </div>
     );
   }
@@ -75,9 +67,9 @@ export function NoteCard({
   const ratio = f.width && f.height ? Math.min(1.5, Math.max(0.3, f.height / f.width)) : 0.5625;
   const shot = Math.round(note.w * ratio);
   return (
-    <div data-note={note.id} className={cn(frame, "cursor-grab p-0")} style={style}>
+    <div data-note={note.id} className={card} style={at}>
       <div
-        className="relative overflow-hidden rounded-t-[inherit] border-b border-line bg-stage"
+        className="relative overflow-hidden rounded-t-[8px] border-b border-(--edge) bg-stage"
         style={{ height: shot }}
       >
         {stage && f.kind === "clip" ? (
@@ -99,21 +91,23 @@ export function NoteCard({
         ) : (
           <PlayLine time={0} length={f.duration ?? 0} playing={false} />
         ))}
-      {note.caption ? (
-        <p className="px-[11px] pt-[7px] text-[11.5px] break-words">{note.caption}</p>
-      ) : (
-        <p className="truncate px-[11px] pt-[7px] text-[11.5px] whitespace-nowrap">{f.name}</p>
-      )}
-      <div className="flex justify-between gap-2 px-[11px] pb-[7px] font-mono text-[11px] whitespace-nowrap text-dim">
-        <span>{note.removed ? `removed · ${byWord(note.changed.by)}` : byWord(note.added.by)}</span>
-        <span>#{note.id}</span>
-      </div>
+      <p
+        className={cn(
+          "px-[14px] pt-2 pb-[11px] text-[11.5px] leading-[1.4]",
+          note.caption ? "break-words" : "truncate whitespace-nowrap",
+          mark && "pr-[28px]",
+          note.removed && "text-dim line-through decoration-dim",
+        )}
+      >
+        {note.caption ?? f.name}
+      </p>
+      {mark && <span className="absolute right-[12px] bottom-[14px]">{mark}</span>}
       {sizes && (
         <span
           data-resize={note.id}
           data-w={note.w}
           aria-hidden
-          className="absolute -right-[5px] -bottom-[5px] size-2.5 cursor-nwse-resize rounded-[2px] border border-key bg-background"
+          className="absolute -right-[6px] -bottom-[6px] size-3 cursor-nwse-resize rounded-full border-2 border-key bg-raised"
         />
       )}
     </div>
@@ -148,7 +142,7 @@ function PlayLine({
   onToggle?: () => void;
 }) {
   return (
-    <div className="flex h-[26px] items-center gap-[7px] border-b border-line px-[11px] text-[11px] text-dim">
+    <div className="flex h-[26px] items-center gap-[7px] border-b border-(--edge) px-[14px] text-[11px] text-dim">
       {caps && <Key className="h-[18px] text-[11px]">{MAP_KEYS.play}</Key>}
       <button
         type="button"

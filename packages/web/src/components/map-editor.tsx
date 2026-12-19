@@ -81,7 +81,11 @@ export function EditorBox({
         }
         maxLength={editor.caption ? MAPS.captionMax : MAPS.titleMax}
         onChange={(event) => setText(event.currentTarget.value)}
-        className="absolute h-8 w-[240px] rounded-(--radius) border border-key bg-raised px-2 text-[13px] font-medium outline-none"
+        className={
+          editor.caption
+            ? "absolute z-10 h-8 w-[240px] rounded-[8px] bg-raised px-[14px] text-[11.5px] outline-2 outline-offset-2 outline-key"
+            : "absolute z-10 h-7 w-[240px] rounded-[6px] bg-raised px-2 text-[11px] font-semibold tracking-[0.08em] uppercase outline-2 outline-offset-2 outline-key placeholder:normal-case placeholder:tracking-normal"
+        }
         style={{ left: editor.x, top: editor.y }}
       />
     );
@@ -100,7 +104,7 @@ export function EditorBox({
         event.currentTarget.style.height = `${Math.max(80, event.currentTarget.scrollHeight + 2)}px`;
         event.currentTarget.setSelectionRange(text.length, text.length);
       }}
-      className="absolute z-10 resize-none rounded-(--radius) border border-key bg-surface px-[11px] pt-[9px] pb-2 text-[13px] leading-[1.42] outline-none"
+      className="absolute z-10 resize-none rounded-[8px] bg-raised px-[14px] py-[11px] text-[13px] leading-[1.42] shadow-[0_8px_20px_rgba(0,0,0,0.15)] outline-2 outline-offset-2 outline-key"
       style={{ left: editor.x, top: editor.y, width: editor.w }}
     />
   );
@@ -115,7 +119,14 @@ export function Picker({
 }: {
   title: string;
   /** An option with a `heading` starts a group of its own under it. */
-  options: { label: string; meta?: string; heading?: string; act: () => void }[];
+  options: {
+    label: string;
+    meta?: string;
+    heading?: string;
+    /** A colour shown before the label. */
+    swatch?: string;
+    act: () => void;
+  }[];
   onClose: () => void;
   /** Letters that act in the picker besides the numbers. */
   keys?: Record<string, () => void>;
@@ -173,6 +184,9 @@ export function Picker({
           className="flex min-h-10 w-full items-center gap-2.5 rounded-sm px-2.5 text-left hover:bg-line pointer-coarse:min-h-[52px]"
         >
           {i < 9 && <Key>{i + 1}</Key>}
+          {o.swatch && (
+            <span className="size-3 shrink-0 rounded-full" style={{ background: o.swatch }} />
+          )}
           <span className="min-w-0 flex-1 truncate">{o.label}</span>
           {o.meta && <span className="shrink-0 font-mono text-xs text-dim">{o.meta}</span>}
         </button>,

@@ -160,11 +160,11 @@ export function noteSize(note: {
     const w =
       note.w !== undefined ? mediaWidth(note.w) : ratio > 1 ? MAPS.noteWidth : MAPS.mediaWidth;
     // At 11.5 px a character is about 6 units wide; counting 6.6 errs toward a taller box.
-    const lines = note.caption ? Math.ceil(note.caption.length / Math.floor((w - 22) / 6.6)) : 1;
-    return { w, h: Math.round(w * ratio) + 46 + (lines - 1) * 17 + (kind === "clip" ? 26 : 0) };
+    const lines = note.caption ? Math.ceil(note.caption.length / Math.floor((w - 28) / 6.6)) : 1;
+    return { w, h: Math.round(w * ratio) + 36 + (lines - 1) * 16 + (kind === "clip" ? 26 : 0) };
   }
   // At 13 px a character is about 6.5 units wide; counting 7.2 errs toward a taller box.
-  const perLine = Math.floor((MAPS.noteWidth - 22) / 7.2);
+  const perLine = Math.floor((MAPS.noteWidth - 28) / 7.2);
   let lines = 0;
   for (const line of (note.text ?? "").split("\n")) {
     // A list item is drawn 16 units in.
@@ -174,7 +174,7 @@ export function noteSize(note: {
       .replace(/[*_`[\]]|\(https?:[^)]*\)/g, "");
     lines += words.trim() ? Math.ceil(words.length / (item ? perLine - 3 : perLine)) : 0.4;
   }
-  return { w: MAPS.noteWidth, h: Math.round(42 + Math.max(1, lines) * 18.5) };
+  return { w: MAPS.noteWidth, h: Math.round(22 + Math.max(1, lines) * 18.5) };
 }
 
 const overlaps = (a: Rect, b: Rect, gap = 0) =>

@@ -1,5 +1,6 @@
 // What the map page draws, worked out apart from React so the tests can hold it.
 import {
+  type FrameColor,
   MAPS,
   mediaWidth,
   type MapChange,
@@ -25,7 +26,19 @@ export interface Place {
 }
 
 /** A search's find, in the foreground's grey: the accent stays for the selection. */
-export const FOUND = "outline-2 outline-offset-4 outline-dashed outline-foreground/50";
+export const FOUND = "outline-2 outline-offset-[3px] outline-dashed outline-foreground/45";
+
+/** Each frame colour's hue; the page mixes it with the theme to tint the frame's notes. */
+const HUES: Record<FrameColor, string> = {
+  blue: "#3d63dd",
+  teal: "#119e8c",
+  rose: "#b8324f",
+  ochre: "#b27a10",
+  violet: "#9b59b6",
+  slate: "#5e7186",
+  sienna: "#b4552d",
+};
+export const hue = (color: FrameColor) => HUES[color];
 
 export const PAD = MAPS.framePad;
 export const TOP = MAPS.frameTop;
@@ -142,28 +155,6 @@ export function bringInto(
   return { ...place, x: place.x + dx, y: place.y + dy };
 }
 
-/** Where a line from the centre of `r` toward `o` leaves `r`, `gap` further out. */
-export function edge(r: Box, o: { x: number; y: number }, gap = 5): { x: number; y: number } {
-  const cx = r.x + r.w / 2;
-  const cy = r.y + r.h / 2;
-  const dx = o.x - cx;
-  const dy = o.y - cy;
-  const t = Math.min(
-    dx ? (r.w / 2 + gap) / Math.abs(dx) : Infinity,
-    dy ? (r.h / 2 + gap) / Math.abs(dy) : Infinity,
-  );
-  return Number.isFinite(t) ? { x: cx + dx * t, y: cy + dy * t } : { x: cx, y: cy };
-}
-
-/** A line between two boxes, from edge to edge, never through either. */
-export function between(a: Box, b: Box) {
-  const ca = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
-  const cb = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-  const from = edge(a, cb);
-  const to = edge(b, ca);
-  return { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
-}
-
 const reading = (a: Box, b: Box) => (Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y);
 
 /** Notes as one reads the map: frame by frame, then the notes in none; Tab follows this. */
@@ -195,17 +186,21 @@ export function changeMeta(change: MapChange, map: MapView): string[] {
   else if (note.frame !== undefined) parts.push(`in ${title(note.frame)}`);
   const linked = linkedTo(note.id, map);
   if (change.what !== "removed" && linked.length > 0)
-    parts.push(`linked to ${linked.map((id) => `#${id}`).join(", ")}`);
+    parts.push(`linked ${linked.map(({ id, out }) => `${out ? "→" : "←"} #${id}`).join(", ")}`);
   return parts;
 }
 
-/** The notes a note links to, live ones only. */
-export function linkedTo(id: number, map: Pick<MapView, "notes" | "links">): number[] {
+/** The notes a note's arrows go to (`out`) and come from, live ones only, outgoing first. */
+export function linkedTo(
+  id: number,
+  map: Pick<MapView, "notes" | "links">,
+): { id: number; out: boolean }[] {
   const live = new Set(map.notes.filter((n) => !n.removed).map((n) => n.id));
   return map.links
     .filter((l) => !l.removed && (l.from === id || l.to === id))
-    .map((l) => (l.from === id ? l.to : l.from))
-    .filter((other) => live.has(other));
+    .map((l) => ({ id: l.from === id ? l.to : l.from, out: l.from === id }))
+    .filter((other) => live.has(other.id))
+    .toSorted((a, b) => Number(b.out) - Number(a.out));
 }
 
 /** A line of Markdown as plain words: no heading, list or quote marks, emphasis, code or links. */
