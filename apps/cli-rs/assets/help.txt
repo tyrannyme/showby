@@ -1,4 +1,4 @@
-showby 0.4.63: one queue where agents show a person what they made and ask about it.
+showby 0.4.64: one queue where agents show a person what they made and ask about it.
 
 Usage: showby <command> [options]
 
