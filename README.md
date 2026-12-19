@@ -150,6 +150,8 @@ Quick is for one standalone yes-or-no gut check. Comparing alternatives is alway
 
 ### Never the same file twice
 
+Showby refuses a silent sound: when a sound in an ask or fyi has nothing louder than -60 dB, such as a render that came out as digital silence, `showby ask` names it and its peak, exits 2 and sends nothing; render it again and play it. It reads a WAV's samples itself and any other sound with ffmpeg when ffmpeg is installed; without ffmpeg such a sound goes unchecked. A clip's sound track is never checked, since a silent clip is often meant.
+
 Showby refuses an ask that shows a file (the same bytes) already in an ask of the project that is still waiting, or that was answered or made in the last hour. To change a waiting ask, replace it with `--after <id>` or the same `--thing`. A returned or withdrawn ask does not count, so asking again after a return works. When the person should truly see the same file again, add `--again`; it also lets through a quick ask refused as part of a run.
 
 ### Name the thing

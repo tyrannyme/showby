@@ -2613,6 +2613,57 @@ async function media() {
       setup: withFfmpeg("a.mp4", mp4({}), script),
       after: ffmpegArgs,
     });
+  // A sound nobody could hear is refused before it goes up: a WAV from its samples, any other
+  // from ffmpeg's volumedetect. A clip's sound track is never checked, and a sound ffmpeg cannot
+  // read goes through.
+  const wav16 = (sample: number[]) =>
+    concat(
+      "RIFF",
+      u32le(36 + 1600),
+      "WAVE",
+      "fmt ",
+      u32le(16),
+      u16le(1),
+      u16le(1),
+      u32le(8000),
+      u32le(16000),
+      u16le(2),
+      u16le(16),
+      "data",
+      u32le(1600),
+      ...Array.from({ length: 800 }, () => sample),
+    );
+  for (const [args, code] of [
+    [["ask", "Which?", "soft.wav", "hush.wav", "faint.wav", "--options"], 2],
+    [["ask", "Ok?", "hush.wav", "--quick"], 2],
+    [["fyi", "Done", "faint.wav"], 2],
+    [["ask", "Soft?", "soft.wav", "--choice", "Y"], 0],
+  ] as const)
+    await check([...args], {
+      code,
+      setup: () => {
+        writeCase("hush.wav", wav16([0, 0]))();
+        writeCase("faint.wav", wav16([7, 0]))();
+        writeCase("soft.wav", wav16([0, 16]))();
+      },
+    });
+  const volume =
+    'case "$*" in *hush*) v=-91.0;; *odd*) exit 1;; *) v=-8.2;; esac; echo "max_volume: $v dB" >&2';
+  for (const [args, code] of [
+    [["ask", "Which?", "good.mp3", "hush.mp3", "--options"], 2],
+    [["ask", "Which?", "good.mp3", "odd.mp3", "--options"], 0],
+    [["ask", "Which?", "hush.mp4", "--choice", "Y"], 0],
+  ] as const)
+    await check([...args], {
+      code,
+      env: ffmpegEnv,
+      setup: () => {
+        for (const [i, name] of ["good.mp3", "hush.mp3", "odd.mp3"].entries())
+          writeCase(name, mp3(40 + i))();
+        withFfmpeg("hush.mp4", mp4({}), volume)();
+      },
+      after: ffmpegArgs,
+    });
   // An index that cannot be moved is said, and the clip goes as it is.
   for (const [name, data] of [
     ["frag.mp4", mp4({ last: true, extra: box("mvex", box("trex", zeros(24))) })],

@@ -21,6 +21,7 @@ import { askingSession, threadOf } from "../waker/asker.ts";
 import { addWake, rememberReader, wakerRunning } from "../waker/store.ts";
 import { fullyTransparent } from "../png.ts";
 import { makePoster } from "../poster.ts";
+import { refuseSilence } from "../silence.ts";
 import { maybeHintIcon } from "./icon.ts";
 import { finishWait } from "./letters.ts";
 import { defaultWake } from "./wake.ts";
@@ -213,6 +214,7 @@ export function ensureWaker(ctx: Context, stateDir: string): void {
 export async function submitAsk(ctx: Context, request: AskRequest) {
   const { project, lane } = request.where;
   const probes = await checkTakes(request.paths, request.kind === "quick");
+  await refuseSilence(request.paths, probes);
   for (const [i, path] of request.paths.entries()) {
     const warning = bitrateWarning(basename(path), Bun.file(path).size, probes[i]!);
     if (warning) line(ctx.stderr, warning);

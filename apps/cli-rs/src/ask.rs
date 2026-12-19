@@ -511,6 +511,9 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
         None
     };
     let probes = check_takes(&paths, quick)?;
+    if let Some(message) = media::silent_sounds(&paths, &probes) {
+        return Err(Exit::refused(message));
+    }
     warn_bitrates(&paths, &probes);
     let client = Client::connect()?;
     let mut files = vec![];

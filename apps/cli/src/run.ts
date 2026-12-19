@@ -86,6 +86,7 @@ address, or if tailscale serve forwards to it.
                  reads the answer. Any other command runs for every batch.
 --no-wake        ask without the default wake
 --wait           then wait for the answer, like: showby wait --ask <id>
+A silent sound (nothing louder than -60 dB) is refused: render it again and play it.
 Files are needed unless the ask names its choices: a decision in words, such as
   showby ask "Ship it today?" --choice Yes --choice No
 Options described, each under its own label:

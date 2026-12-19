@@ -61,26 +61,39 @@ pub fn make_poster(path: &Path) -> Option<Vec<u8>> {
             .args(["-frames:v", "1", "-vf"])
             .arg(format!("scale='min({WIDTH},iw)':-1"))
             .args(["-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-"]);
-        if let Some(still) = run(command).filter(|s| !s.is_empty() && s.len() <= MAX_BYTES) {
+        if let Some(still) =
+            run(command, TIMEOUT, false).filter(|s| !s.is_empty() && s.len() <= MAX_BYTES)
+        {
             return Some(still);
         }
     }
     None
 }
 
-fn run(mut command: Command) -> Option<Vec<u8>> {
+/// What the command writes on stdout, or on stderr when `stderr` is set, if it succeeds within
+/// `timeout`.
+pub(super) fn run(mut command: Command, timeout: Duration, stderr: bool) -> Option<Vec<u8>> {
+    let (out, err) = if stderr {
+        (Stdio::null(), Stdio::piped())
+    } else {
+        (Stdio::piped(), Stdio::null())
+    };
     let mut child = command
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stdout(out)
+        .stderr(err)
         .spawn()
         .ok()?;
-    let mut stdout = child.stdout.take()?;
+    let mut stream: Box<dyn Read + Send> = if stderr {
+        Box::new(child.stderr.take()?)
+    } else {
+        Box::new(child.stdout.take()?)
+    };
     let reader = thread::spawn(move || {
         let mut bytes = vec![];
-        stdout.read_to_end(&mut bytes).map(|_| bytes)
+        stream.read_to_end(&mut bytes).map(|_| bytes)
     });
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let status = loop {
         if let Some(status) = child.try_wait().ok()? {
             break status;

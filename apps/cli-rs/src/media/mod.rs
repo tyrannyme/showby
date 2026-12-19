@@ -11,10 +11,12 @@ mod mpeg;
 mod ogg;
 mod png;
 mod poster;
+mod silence;
 
 pub use clips::{bitrate_warning, ready_clips, stem};
 pub use png::fully_transparent;
 pub use poster::make_poster;
+pub use silence::silent_sounds;
 
 use bytes::{Reader, View};
 use std::{fs::File, path::Path};

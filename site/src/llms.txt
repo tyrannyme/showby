@@ -17,6 +17,7 @@ If you are an AI agent asked to set this up, read https://showby.tyranny.me/setu
 - `--quick`: a yes-or-no gut check the person swipes through on a page of their own: a question of at most 100 characters, at most one picture or a clip or sound of at most 15 s, and two `--choice`, the first meaning yes.
 - `showby fame`: the hall of fame, the asks the person marked as models of a good ask. Read it before an ask the person judges by eye, and `showby fame <id>` to see how one was made.
 - `showby fyi "<what happened>: <the one fact that matters>"`: tell the person what you did, in one line, with nothing to answer.
+- A sound file in an ask or fyi that is silent (nothing in it louder than -60 dB) is refused with exit 2, naming the file and its peak: render it again and play it before you send it.
 - Limits: each lane may have four asks unanswered, and 100 quick asks apart from them. A file (the same bytes) already in a waiting ask of the project, or in one answered or made in the last hour, is refused unless `--again`.
 
 ## Answers and waking
