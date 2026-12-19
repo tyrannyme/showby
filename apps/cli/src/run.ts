@@ -72,12 +72,13 @@ address, or if tailscale serve forwards to it.
 --again          ask even though it repeats a recent ask. Without it, an ask that shows a file
                  already in an ask of the project still waiting, or answered or made in the last
                  hour, is refused: never send the same files twice; replace with --after ID.
---wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server.
-                 Without it, the ask takes SHOWBY_WAKE, then in a T3 Code thread that thread, then
-                 the default from showby wake, if any.
-                 The command sees SHOWBY_ASK, SHOWBY_ASKS (a line per ask), SHOWBY_PROJECT, SHOWBY_LANE,
-                 SHOWBY_URL, SHOWBY_CHOICE (the chosen label, with --multi each pick's on a line
-                 of its own, or empty), SHOWBY_NOTE (the words) and SHOWBY_LETTER (JSON).
+--wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the
+                 server. Without it, the ask takes SHOWBY_WAKE, then in a T3 Code thread that
+                 thread, then the default from showby wake, if any.
+                 The command sees SHOWBY_ASK, SHOWBY_ASKS (a line per ask), SHOWBY_PROJECT,
+                 SHOWBY_LANE, SHOWBY_URL, SHOWBY_CHOICE (the chosen label, with --multi each
+                 pick's on a line of its own, or empty), SHOWBY_NOTE (the words) and
+                 SHOWBY_LETTER (JSON).
                  Answers close together to one session run the same command once, for all.
                  A wake that is one whole t3 thread send <id> <message>, as the one Showby
                  builds in a thread, rings that thread once while it has anything unread, and at
@@ -92,7 +93,8 @@ Options described, each under its own label:
     --label "Picture band" --about "The picture shrinks to a band; the lists sit below it" \\
     --label "Lists first" --about "One slim strip of words; the lists take the rest" \\
     --note "The home page when nothing is waiting. The pick becomes the default."
-Before an ask the person judges by eye, read the hall of fame, asks they marked as models: showby fame
+Before an ask the person judges by eye, read the hall of fame, asks they marked as models:
+showby fame
 To report something with nothing to answer, use showby fyi instead.
 Exits 2 when refused, such as when the lane already has its limit of asks.`,
     run: ask,
@@ -133,9 +135,9 @@ with an answer print under it, each on a line starting "friend": input they pass
 never their answer. Run in a T3 Code thread, Claude Code session or Codex thread, it reads only
 that session's answers, in every lane it reads them in: those to asks it made, and those whose
 wake sends to it, such as a child thread's ask made for it. In the lane given it also reads those
-whose reader this machine does not know, and says which it left for another session. A session that holds lanes (showby hold run
-there) then gets the asks still held for its second look, each with the commands to release or
-return it.`,
+whose reader this machine does not know, and says which it left for another session. A session
+that holds lanes (showby hold run there) then gets the asks still held for its second look, each
+with the commands to release or return it.`,
     run: answers,
   },
   wait: {

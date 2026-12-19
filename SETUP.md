@@ -42,11 +42,11 @@ Paste it without the leading `>`. If you are Claude Code, Codex or T3 Code, also
 
 Claude Code:
 
-> If you have nothing left to do, stop instead, and add this to the last ask before you stop, so you are woken when it is answered: `--wake "claude agents --json | grep -q $CLAUDE_CODE_SESSION_ID && exit 1; claude --resume $CLAUDE_CODE_SESSION_ID -p \"Showby has an answer for you. Run showby answers and carry on.\" --permission-mode acceptEdits"`. When you are woken, run `showby answers` and act on what it says.
+> If you have nothing left to do, stop instead, and add this to the last ask before you stop, so you are woken when it is answered: `--wake "${CLAUDE_CONFIG_DIR:+export CLAUDE_CONFIG_DIR='$CLAUDE_CONFIG_DIR'; }claude agents --json | grep -q $CLAUDE_CODE_SESSION_ID && exit 1; claude --resume $CLAUDE_CODE_SESSION_ID -p \"Showby has an answer for you. Run showby answers and carry on.\" --permission-mode acceptEdits"`. When you are woken, run `showby answers` and act on what it says.
 
 Codex:
 
-> If you have nothing left to do, stop instead, and add this to the last ask before you stop, so you are woken when it is answered: `--wake "codex exec resume -c sandbox_mode=workspace-write $CODEX_THREAD_ID \"Showby has an answer for you. Run showby answers and carry on.\""`. When you are woken, run `showby answers` and act on what it says.
+> If you have nothing left to do, stop instead, and add this to the last ask before you stop, so you are woken when it is answered: `--wake "${CODEX_HOME:+export CODEX_HOME='$CODEX_HOME'; }codex exec resume -c sandbox_mode=workspace-write $CODEX_THREAD_ID \"Showby has an answer for you. Run showby answers and carry on.\""`. When you are woken, run `showby answers` and act on what it says.
 
 T3 Code:
 

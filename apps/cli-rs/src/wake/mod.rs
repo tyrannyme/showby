@@ -7,7 +7,7 @@ mod live;
 mod store;
 
 pub use asker::thread_of;
-pub use asker::{Session, session};
+pub use asker::{Session, session, session_name};
 pub use defaults::{default_for, run as defaults};
 pub use store::{reader_lanes, reader_of, remember_reader, set_looked};
 

@@ -12,6 +12,7 @@ import {
   type SavedAttachment,
 } from "../print.ts";
 import { connect, reading } from "../session.ts";
+import { sessionName } from "../waker/asker.ts";
 import { listHoldWakes, setLooked } from "../waker/store.ts";
 import { saveAttachments } from "./asks.ts";
 import { hallNotice, noticeWords, wanted } from "./fame.ts";
@@ -116,8 +117,8 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
     line(
       ctx.stdout,
       left.length === 1 && one
-        ? `Left 1 answer unread: ask ${one.askId} is read by another session, ${one.session}.`
-        : `Left ${count(left.length, "answer")} unread, each read by another session: ${left.map((each) => `ask ${each.askId} (${each.session})`).join(", ")}.`,
+        ? `Left 1 answer unread: ask ${one.askId} is read by another session, ${sessionName(one.session)}.`
+        : `Left ${count(left.length, "answer")} unread, each read by another session: ${left.map((each) => `ask ${each.askId} for ${sessionName(each.session)}`).join(", ")}.`,
     );
   }
   if (!values.json && fame.length > 0) line(ctx.stdout, `\n${noticeWords(fame, at)}`);

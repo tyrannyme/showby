@@ -1500,11 +1500,17 @@ async function wakes() {
       [7, "t3:thread-a"],
       [8, "t3:thread-b"],
       [10, "t3:thread-b"],
+      [11, "claude-code:s-1"],
+      [12, "codex:c-1"],
     ] as const)
       writeFileSync(join(home, "wakes/askers", wakeKey(url, id)), JSON.stringify(who));
   };
   const four = [7, 8, 9, 10].map((id) => ({ ...letter, id, askId: id }));
+  // Another tool's session is named as its tool names it, not by Showby's key.
+  const others = [11, 12].map((id) => ({ ...letter, id, askId: id }));
   for (const [args, extra, letters] of [
+    [[], { T3CODE_THREAD_ID: "thread-a" }, others],
+    [[], { T3CODE_THREAD_ID: "thread-a" }, [others[0]]],
     [[], { T3CODE_THREAD_ID: "thread-a" }, four],
     [["--json"], { T3CODE_THREAD_ID: "thread-a" }, four],
     [[], { T3CODE_THREAD_ID: "thread-c" }, four],

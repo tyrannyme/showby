@@ -94,6 +94,23 @@ fn quote(word: &str) -> String {
 /// its answers whole and the asks held for its second look.
 const WAKE_WORDS: &str = "Showby has something for you. Run showby answers and do what it says.";
 
+const KINDS: [(&str, &str); 3] = [
+    ("t3:", "T3 Code thread"),
+    ("claude-code:", "Claude Code session"),
+    ("codex:", "Codex thread"),
+];
+
+/// A session's key in words, with the id its tool gives, such as "T3 Code thread (<id>)".
+pub fn session_name(id: &str) -> String {
+    KINDS
+        .iter()
+        .find_map(|(prefix, kind)| {
+            id.strip_prefix(prefix)
+                .map(|rest| format!("{kind} ({rest})"))
+        })
+        .unwrap_or_else(|| id.to_owned())
+}
+
 /// A T3 Code thread is woken by sending it WAKE_WORDS. Claude Code and Codex are only known as askers: waking them
 /// needs a permission mode only the person can choose, so their recipes keep `--wake`.
 pub fn session() -> Option<Session> {
@@ -106,22 +123,19 @@ pub fn session() -> Option<Session> {
                 quote(WAKE_WORDS)
             )
         });
+        let id = format!("t3:{thread}");
         return Some(Session {
-            id: format!("t3:{thread}"),
-            name: format!("T3 Code thread ({thread})"),
+            name: session_name(&id),
+            id,
             wake,
         });
     }
-    if let Some(id) = var("CLAUDE_CODE_SESSION_ID") {
-        return Some(Session {
-            id: format!("claude-code:{id}"),
-            name: format!("Claude Code session ({id})"),
-            wake: None,
-        });
-    }
-    var("CODEX_THREAD_ID").map(|id| Session {
-        id: format!("codex:{id}"),
-        name: format!("Codex thread ({id})"),
+    let id = var("CLAUDE_CODE_SESSION_ID")
+        .map(|id| format!("claude-code:{id}"))
+        .or_else(|| var("CODEX_THREAD_ID").map(|id| format!("codex:{id}")))?;
+    Some(Session {
+        name: session_name(&id),
+        id,
         wake: None,
     })
 }

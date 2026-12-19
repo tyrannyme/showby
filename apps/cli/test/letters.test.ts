@@ -28,7 +28,7 @@ describe("answers", () => {
     expect(a.h.out()).toContain("ask 9: ");
     expect(a.h.out()).not.toContain("ask 8: ");
     expect(a.h.out()).toContain(
-      "Left 2 answers unread, each read by another session: ask 8 (t3:thread-b), ask 10 (t3:thread-b).",
+      "Left 2 answers unread, each read by another session: ask 8 for T3 Code thread (thread-b), ask 10 for T3 Code thread (thread-b).",
     );
     // A session with nothing of its own says so, and leaves the rest.
     const c = read({ T3CODE_THREAD_ID: "thread-c" });
@@ -84,7 +84,7 @@ describe("answers", () => {
     const kid = read("child", "child-branch", "pastel");
     expect(await kid.run(["answers"])).toBe(0);
     expect(kid.out()).toContain(
-      "Left 1 answer unread: ask 2178 is read by another session, t3:parent.",
+      "Left 1 answer unread: ask 2178 is read by another session, T3 Code thread (parent).",
     );
     expect(made).toEqual([]);
     // The parent, in its own lane, reads both, each saying its lane, and acks each with its token.

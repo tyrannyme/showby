@@ -25,11 +25,7 @@ The agent passes no `--wake`. When `showby ask` runs in a T3 Code thread, Showby
 
 `t3 thread send` never interrupts: a busy thread gets the message as its next turn. So there is no guard, and the wake goes on every ask, not only the last one before stopping.
 
-One case to know: a thread waiting on a question it asked the person takes the message as the answer (`t3 thread send --help`). A wake that should wait instead looks first, exiting 1 so the waker tries again, for about a minute in all. It is more than one command, so it is no doorbell: it runs for every batch, and the thread that asked reads the answer.
-
-```
---wake "$T3CODE_CLI_PATH thread show $T3CODE_THREAD_ID --json | grep -q '\"pendingRequestCount\":0' || exit 1; $T3CODE_CLI_PATH thread send $T3CODE_THREAD_ID \"Showby has something for you. Run showby answers and do what it says.\""
-```
+One case to know: a thread waiting on a question it asked the person takes the message as the answer (`t3 thread send --help`), and Showby does not look for such a question before it rings. So do not leave a question open in the thread while an ask waits in Showby; if a ring lands as an answer anyway, answer the thread's question again and tell it to run `showby answers`.
 
 ## A default wake
 

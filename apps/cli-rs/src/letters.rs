@@ -417,12 +417,18 @@ pub fn read(cmd: &str, args: &Args) -> Result {
                 println!(
                     "Left 1 answer unread: ask {} is read by another session, {}.",
                     one["askId"],
-                    text(&one["session"])
+                    crate::wake::session_name(text(&one["session"]))
                 );
             } else {
                 let each: Vec<String> = left
                     .iter()
-                    .map(|l| format!("ask {} ({})", l["askId"], text(&l["session"])))
+                    .map(|l| {
+                        format!(
+                            "ask {} for {}",
+                            l["askId"],
+                            crate::wake::session_name(text(&l["session"]))
+                        )
+                    })
                     .collect();
                 println!(
                     "Left {} unread, each read by another session: {}.",

@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSyn
 import { join, resolve } from "node:path";
 import { type Ask, type Letter, ShowbyError } from "@showby/protocol";
 import { saveLogin, tokenFor } from "../src/config.ts";
-import { askingSession } from "../src/waker/asker.ts";
+import { askingSession, sessionName } from "../src/waker/asker.ts";
 import { liveUrl, RING_AGAIN_MS, runWaker, type LiveSocket } from "../src/waker/run.ts";
 import {
   addWake,
@@ -69,6 +69,13 @@ function inboxWith(letters: Letter[]) {
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 describe("waker", () => {
+  test("a session's key is said with the id its tool gives", () => {
+    expect(sessionName("t3:thread-a")).toBe("T3 Code thread (thread-a)");
+    expect(sessionName("claude-code:s-1")).toBe("Claude Code session (s-1)");
+    expect(sessionName("codex:c-1")).toBe("Codex thread (c-1)");
+    expect(sessionName("someone")).toBe("someone");
+  });
+
   test("a manual waker only uses SHOWBY_TOKEN for the selected server, including in commands", async () => {
     const h = harness(fakeClient({}), { env: { SHOWBY_TOKEN: "from-env" } });
     const primary = "http://127.0.0.1:4848";

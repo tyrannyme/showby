@@ -77,6 +77,18 @@ function quote(word: string, platform: NodeJS.Platform): string {
  * its answers whole and the asks held for its second look. */
 const WAKE_WORDS = "Showby has something for you. Run showby answers and do what it says.";
 
+const KINDS: [prefix: string, kind: string][] = [
+  ["t3:", "T3 Code thread"],
+  ["claude-code:", "Claude Code session"],
+  ["codex:", "Codex thread"],
+];
+
+/** A session's key in words, with the id its tool gives, such as "T3 Code thread (<id>)". */
+export function sessionName(id: string): string {
+  const kind = KINDS.find(([prefix]) => id.startsWith(prefix));
+  return kind ? `${kind[1]} (${id.slice(kind[0].length)})` : id;
+}
+
 /**
  * A T3 Code thread is woken by sending it WAKE_WORDS. Claude Code and Codex are only known as
  * askers: waking them needs a permission mode only the person can choose, so their recipes keep
@@ -92,11 +104,11 @@ export function askingSession(
     const wake = cli
       ? `${quote(cli, platform)} thread send ${quote(thread, platform)} ${quote(WAKE_WORDS, platform)}`
       : undefined;
-    return { id: `t3:${thread}`, name: `T3 Code thread (${thread})`, ...(wake ? { wake } : {}) };
+    const id = `t3:${thread}`;
+    return { id, name: sessionName(id), ...(wake ? { wake } : {}) };
   }
   const claude = env.CLAUDE_CODE_SESSION_ID?.trim();
-  if (claude) return { id: `claude-code:${claude}`, name: `Claude Code session (${claude})` };
   const codex = env.CODEX_THREAD_ID?.trim();
-  if (codex) return { id: `codex:${codex}`, name: `Codex thread (${codex})` };
-  return undefined;
+  const id = claude ? `claude-code:${claude}` : codex ? `codex:${codex}` : undefined;
+  return id ? { id, name: sessionName(id) } : undefined;
 }
