@@ -27,6 +27,8 @@ export function takeSecret(
 ): string | null {
   if (location.pathname !== path) return null;
   const hash = location.hash;
+  // A reload of a friend's page keeps the address naming its link (`/shared?link=<id>`).
+  if (path === SHARED_PATH && hash === "") return null;
   history.replaceState(null, "", path);
   let secret = hash.startsWith("#") ? hash.slice(1) : hash;
   // A shared link may come pasted with a space, capitals or a full stop after it.

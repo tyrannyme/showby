@@ -7,21 +7,24 @@ import {
   type Opinion,
   type OpinionChoice,
   SHARE,
+  SHARED_PATH,
   type Shared,
   ShowbyError,
 } from "@showby/protocol";
 import { cn } from "cn";
-import { Ban } from "lucide-react";
+import { Ban, Maximize2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { FullView } from "@/components/full-view";
 import { Note } from "@/components/note";
 import { pickedWords } from "@/components/opinions";
+import { useKeys, useStage } from "@/components/stage";
 import { TransportBar } from "@/components/take";
 import { BuiltinViewer } from "@/components/viewers";
 import { Waiting } from "@/components/waiting";
 import { describe } from "@/lib/data";
-import { choiceKey } from "@/lib/keys";
+import { actionFor, choiceKey } from "@/lib/keys";
 import { shareLink } from "@/lib/pair-capture";
-import { Transport } from "@/lib/playback";
+import { hasFullView } from "@/lib/zoom";
 import { useTheme } from "@/lib/use-theme";
 
 /** Its own client: a guest's refusals say nothing about any signed-in device on this browser. */
@@ -33,23 +36,63 @@ type State =
   | { kind: "ended"; message: string; hint?: string }
   | { kind: "unreachable"; message: string };
 
+/** How often an open page asks again whether its question still stands. */
+const RECHECK_MS = 60_000;
+
+/** The link this tab was opened with: kept in the address, so a reload asks about it alone. */
+function linkInAddress(): number | undefined {
+  const link = Number(new URLSearchParams(location.search).get("link"));
+  return Number.isInteger(link) && link > 0 ? link : undefined;
+}
+
 export default function SharedPage() {
   useTheme(false);
   const [state, setState] = useState<State>({ kind: "loading" });
-  const load = () => {
-    setState({ kind: "loading" });
-    // The link's secret is spent once on a guest cookie; a reload reads with the cookie.
-    const read = shareLink.send((secret) => guest.openShare(secret)) ?? guest.sharedAsk();
-    read.then(
-      (shared) => setState({ kind: "shown", shared }),
-      (error: unknown) => {
-        if (error instanceof ShowbyError && error.status < 500) {
-          setState({ kind: "ended", message: error.message, hint: error.hint });
-        } else setState({ kind: "unreachable", message: describe(error).message });
-      },
+  const ended = (error: unknown) => {
+    if (error instanceof ShowbyError && error.status < 500) {
+      setState({ kind: "ended", message: error.message, hint: error.hint });
+      return true;
+    }
+    return false;
+  };
+  const shown = (shared: Shared) => {
+    history.replaceState(null, "", `${SHARED_PATH}?link=${shared.share}`);
+    // Unchanged, the page keeps what it has, so nothing on it starts again.
+    setState((now) =>
+      now.kind === "shown" && JSON.stringify(now.shared) === JSON.stringify(shared)
+        ? now
+        : { kind: "shown", shared },
     );
   };
+  const load = () => {
+    setState({ kind: "loading" });
+    // The link's secret is spent once on a guest cookie for that link; a reload reads with it.
+    const read =
+      shareLink.send((secret) => guest.openShare(secret)) ??
+      guest.sharedAsk({ share: linkInAddress() });
+    read.then(shown, (error: unknown) => {
+      if (!ended(error)) setState({ kind: "unreachable", message: describe(error).message });
+    });
+  };
   useEffect(load, []);
+  // While open, it checks again when looked at and now and then, so an ended question shows at
+  // once. A failed check changes nothing: what the friend typed stays.
+  const link = state.kind === "shown" ? state.shared.share : null;
+  useEffect(() => {
+    if (link === null) return;
+    const check = () => {
+      if (document.visibilityState === "visible")
+        guest.sharedAsk({ share: link }).then(shown, ended);
+    };
+    const timer = setInterval(check, RECHECK_MS);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [link]);
 
   return (
     <div className="h-full overflow-y-auto">
@@ -121,9 +164,20 @@ function SharedAsk({
   onEnded: (error: { message: string; hint?: string }) => void;
 }) {
   const ask = useMemo(() => asAsk(shared), [shared]);
-  const transport = useMemo(() => new Transport(), []);
-  useEffect(() => () => transport.dispose(), [transport]);
-  const [focus, setFocus] = useState(0);
+  // The queue's own stage, for its full-size view; it holds the transport and the file in focus.
+  const stage = useStage(ask);
+  const { transport, focus, setFocus } = stage;
+  // Enter opens the full-size view, and the transport's keys work, as in the record.
+  useKeys((event, inText) => {
+    if (inText || stage.full !== null) return;
+    const action = actionFor(event, {
+      choices: 0,
+      files: ask.files.length,
+      inText,
+      mode: "review",
+    });
+    if (action && action.type !== "layout" && stage.handle(action)) event.preventDefault();
+  });
   // A picture or clip fits its own shape once known, so a wide one leaves no bars on a phone.
   const [shapes, setShapes] = useState<Record<number, number>>({});
   const clocked = ask.files.some((file) => file.kind === "clip" || file.kind === "sound");
@@ -159,8 +213,9 @@ function SharedAsk({
                 file={file}
                 url={guest.fileUrl(ask.id, index)}
                 playback={transport}
-                focused={focus === index}
+                focused={focus === index && stage.full === null}
                 visible
+                onOpen={() => stage.openFull(index)}
                 onShape={(width, height) =>
                   width > 0 &&
                   height > 0 &&
@@ -171,15 +226,29 @@ function SharedAsk({
                 }
               />
             </div>
-            {ask.files.length > 1 && (
-              <figcaption className="text-xs text-dim">
-                <span className="font-mono">{index + 1}</span> {file.label ?? file.name}
+            {(ask.files.length > 1 || hasFullView(file.kind)) && (
+              <figcaption className="flex items-center gap-2 text-xs text-dim">
+                {ask.files.length > 1 && (
+                  <span className="min-w-0 truncate">
+                    <span className="font-mono">{index + 1}</span> {file.label ?? file.name}
+                  </span>
+                )}
+                {hasFullView(file.kind) && (
+                  <button
+                    type="button"
+                    onClick={() => stage.openFull(index)}
+                    className="-my-2 ml-auto flex min-h-11 shrink-0 items-center gap-1.5 px-1 text-foreground"
+                  >
+                    <Maximize2 className="size-4" /> Full size
+                  </button>
+                )}
               </figcaption>
             )}
           </figure>
         ))}
         {clocked && <TransportBar transport={transport} />}
       </div>
+      <FullView stage={stage} />
       <OpinionForm shared={shared} onChange={onChange} onEnded={onEnded} />
     </>
   );
@@ -209,13 +278,36 @@ function OpinionForm({
     setBusy(true);
     setProblem(null);
     try {
-      const next = await guest.giveOpinion({ choice, ...(line ? { text: line } : {}) });
+      const next = await guest.giveOpinion({
+        share: shared.share,
+        choice,
+        ...(line ? { text: line } : {}),
+      });
       onChange(next);
-      setSaid("Sent. You can change it while the link works.");
+      setSaid("Sent. You can change it or take it back while the link works.");
     } catch (error) {
-      if (error instanceof ShowbyError && error.code === "unauthorized") {
-        onEnded({ message: error.message, hint: error.hint });
-      } else setProblem(describe(error).message);
+      failed(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const failed = (error: unknown) => {
+    if (error instanceof ShowbyError && error.code === "unauthorized") {
+      onEnded({ message: error.message, hint: error.hint });
+    } else setProblem(describe(error).message);
+  };
+
+  const takeBack = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      onChange(await guest.takeBackOpinion({ share: shared.share }));
+      setChoice(undefined);
+      setText("");
+      setSaid("Taken back. The person no longer sees your view; you can send a new one.");
+    } catch (error) {
+      failed(error);
     } finally {
       setBusy(false);
     }
@@ -303,6 +395,16 @@ function OpinionForm({
       >
         {given ? "Change my view" : "Send my view"}
       </button>
+      {given && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void takeBack()}
+          className="min-h-11 rounded-lg border border-line bg-raised px-4 text-[15px] hover:border-dim disabled:opacity-40"
+        >
+          Take back my view
+        </button>
+      )}
       {given && !said && (
         <p className="text-[13px] text-dim">You said: {sentWords(shared, given)}</p>
       )}
