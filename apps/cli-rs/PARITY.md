@@ -132,7 +132,7 @@ The eight remaining commands add no dependencies; reading media adds one. Pairin
 - `ctrlc` handles termination and interrupt signals so active wake commands can finish.
 - `rustix` on Unix supplies fcntl locks and setsid for detached workers.
 - `unicode-normalization` supplies NFC matching for names such as composed and decomposed accented file names.
-- `miniz_oxide` (pure Rust, no default features, with its `adler2` checksum) inflates a PNG's image data to find whether any pixel is visible, as the CLI does with zlib. Reading media added 149,208 bytes to the release binary: 2,538,544 before this work, 2,687,752 after.
+- `miniz_oxide` (pure Rust, no default features, with its `adler2` checksum) inflates a PNG's image data to find whether any pixel is visible, as the CLI does with zlib. This work added 149,592 bytes to the release binary: 2,538,544 before, 2,688,136 after.
 
 ## Original prototype measurements
 
