@@ -12,6 +12,10 @@ showby fame <id> [--json]
 showby fame how <id> "<how you made it>" [--project P] [--lane L]
 showby fame how <id> --clear [--project P] [--lane L]`;
 
+/** How a maker might write how, in the help and in the notice. */
+const HOW_EXAMPLE =
+  "One decision. Three full-size mockups, one per option. One --about line each; the note says what the pick decides and recommends one.";
+
 export const FAME_DETAILS = `With no id, lists the hall: each ask's id, question, project, what it shows and why the person
 marked it. With an id, prints that ask whole: its question, note, choices, files, what the person
 chose, why it is a model and how its maker made it. Read one before you make an ask like it;
@@ -205,6 +209,8 @@ export function noticeWords(entries: HallEntry[], at: Where): string {
         ...(entry.why ? [`  why: ${entry.why}`] : []),
         `  Write how you made it, in a few lines another agent can copy (the method, not the story),`,
         `  from lane ${where(at)}: showby fame how ${entry.ask.id} "<how you made it>"`,
+        `  Such as: showby fame how ${entry.ask.id} "${HOW_EXAMPLE}"`,
+        `  Write it, then stop: nothing else is asked of you for this ask.`,
       ].join("\n"),
     )
     .join("\n\n");

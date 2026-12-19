@@ -334,6 +334,9 @@ pub fn wanted(entries: &[Value]) -> Value {
     )
 }
 
+/// How a maker might write how.
+const HOW_EXAMPLE: &str = "One decision. Three full-size mockups, one per option. One --about line each; the note says what the pick decides and recommends one.";
+
 pub fn notice_words(entries: &[Value], at: &Value) -> String {
     entries
         .iter()
@@ -352,6 +355,8 @@ pub fn notice_words(entries: &[Value], at: &Value) -> String {
                 r#"  from lane {}: showby fame how {id} "<how you made it>""#,
                 pair(at)
             ));
+            lines.push(format!(r#"  Such as: showby fame how {id} "{HOW_EXAMPLE}""#));
+            lines.push("  Write it, then stop: nothing else is asked of you for this ask.".into());
             lines.join("\n")
         })
         .collect::<Vec<_>>()

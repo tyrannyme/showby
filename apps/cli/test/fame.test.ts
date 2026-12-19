@@ -135,6 +135,9 @@ describe("fame", () => {
     expect(await h.run(["answers"])).toBe(0);
     expect(h.out()).toContain("ask 2062 is in the hall of fame");
     expect(h.out()).toContain('showby fame how 2062 "<how you made it>"');
+    // Complete on its own, for an agent woken with a prompt that says only to run showby answers.
+    expect(h.out()).toContain('  Such as: showby fame how 2062 "One decision.');
+    expect(h.out()).toContain("Write it, then stop: nothing else is asked of you for this ask.");
     const s = harness(client);
     expect(await s.run(["status"])).toBe(0);
     expect(s.out()).toContain("ask 2062 is in the hall of fame");
