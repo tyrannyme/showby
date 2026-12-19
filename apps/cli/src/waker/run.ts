@@ -295,7 +295,8 @@ class Waker {
   private async unread(server: string, session: string, token?: string): Promise<RungAsk[]> {
     const rung = rungFor(this.o.stateDir, server, session);
     if (rung.length === 0) return [];
-    const client = this.o.clientFor(server, token);
+    // A wake without a token of its own is read with the waker's, as its inbox is.
+    const client = this.o.clientFor(server, token ?? this.o.tokenFor?.(server));
     const looked = lookedAt(this.o.stateDir, server, session) ?? "";
     try {
       // Listing held asks needs the review scope; without it, only answers count.
