@@ -1,4 +1,4 @@
-showby 0.4.58: one queue where agents show a person what they made and ask about it.
+showby 0.4.61: one queue where agents show a person what they made and ask about it.
 
 Usage: showby <command> [options]
 
@@ -204,11 +204,13 @@ links between notes, and frames that group notes under a title. It is never an a
 answered, no one is woken. Edit one when the person tells you to; they see what you changed.
 
 Usage:
-  showby map list [--json]
+  showby map list [--deleted] [--json]
   showby map show <map> [--json]
+  showby map files <map> [<id>...] [--out DIR] [--force]
   showby map add <map> "<words>" [--frame F] [--near ID | --below ID] [--link ID]...
-  showby map add <map> --file <picture or clip> [--frame F] [--near ID | --below ID] [--link ID]...
-  showby map edit <map> <id> "<words>" | edit <map> <id> --file <file> | edit <map> <frame id> "<title>"
+  showby map add <map> --file <picture or clip> ["<caption>"] [--width W] [and the flags above]
+  showby map edit <map> <id> "<words>" | edit <map> <frame id> "<title>"
+  showby map edit <map> <picture id> ["<caption>"] [--width W] [--file <file>]
   showby map move <map> <id> (--near ID | --below ID | --frame F | --out | --at X,Y)
   showby map link <map> <id> <id>
   showby map unlink <map> <id> <id> | unlink <map> <link id>
@@ -216,15 +218,21 @@ Usage:
   showby map remove <map> <id>...
   showby map restore <map> <id>...
   showby map apply <map> <file.json | ->
+  showby map rename <map> <new name>
+  showby map delete <map> | undelete <map>
 
 <map> is a name, such as boss-fight, in the project (see showby --help), or <project>/<map>.
 The first edit that names a map makes it. Every command takes --project P, --lane L and --json.
 <id> is a note's, frame's or link's number as show prints it (7 or #7); notes, frames and links
 share one count. F is a frame's id or title. File paths are from the current folder.
 Places are map units: x grows right, y grows down; show prints each one's "at x,y, w×h".
-show     prints every frame with its notes, then the notes in no frame, then what was removed.
-         Read the map with show before changing it: an edit to something another agent or the
-         person changed since you last read it is refused (exit 2), and you read it again.
+show     prints every frame with its notes, then the notes in no frame, then what was removed,
+         and the map's address on the page, to give the person. Read the map with show before
+         changing it: an edit to something another agent or the person changed since you last
+         read it is refused (exit 2), and you read it again.
+files    saves the map's pictures and clips (or those whose ids are given) exactly as they are,
+         and prints each path, so you can open one the person put there. Without --out they go
+         under Showby's folder; a different file of the same name is never replaced without --force.
 add      a note of words, or a picture or clip. Without --at, Showby puts it in free space,
          never on another note: right of --near, under --below (or right of the first --link
          in the same frame), or as close to that as there is room; with only --frame, right of
@@ -235,20 +243,27 @@ add      a note of words, or a picture or clip. Without --at, Showby puts it in 
          --at X,Y puts a note in an exact place; reading order follows the places, top to bottom,
          then left to right.
 --link   links the new note to that note (repeatable).
-edit     replaces a note's words, a frame's title, or with --file a picture's or clip's file.
+edit     replaces a note's words, a frame's title, or a picture's or clip's caption (one line,
+         at most 140 characters; "" takes it away) or with --file its file.
+--width  a picture's or clip's width in map units, 120 to 960; it keeps its shape. Widths near
+         a column of notes (196, 416, 636) snap to it. A grown picture moves clear of others.
 move     next to another note (--near or --below, joining its frame), into a frame (--frame), out of its
          frame (--out), or to a place (--at X,Y, map units; a note keeps its frame, and a frame
          moves with its notes). After an edit, Showby warns when frames or notes overlap.
 frame    makes a frame around the notes given; with none, an empty one right of everything,
          at the top, or at --at. Each note added to it after makes it grow.
 remove   nothing is deleted: restore brings it back. Removing a note hides its links.
+rename   gives the map a new name, not another map's; its old name still finds it.
+delete   puts the whole map out of the way, losing nothing: it leaves the list, and showing or
+         editing it is refused until undelete brings it back. list --deleted lists them.
 apply    several edits in one go: all are made or none. The file holds a JSON array such as
          [{"op":"frame","ref":"m","title":"Music"},
           {"op":"add","ref":"a","text":"Drums per phase","frame":"m"},
           {"op":"add","text":"Choir in phase 3","frame":"m","link":["a"]},
           {"op":"move","id":8,"frame":"Attacks"}, {"op":"remove","id":12}]
-         ops: add (text, or file: a picture's or clip's path; frame, near or below, link, x, y),
-         edit (id, and text, title or file), move (id, near or below, frame or null, x, y), link (from, to), unlink (id, or from and to),
+         ops: add (text, or file: a picture's or clip's path, caption, w; frame, near or below,
+         link, x, y), edit (id, and text, title, or a picture's caption, w or file), move (id,
+         near or below, frame or null, x, y), link (from, to), unlink (id, or from and to),
          frame (title, notes), remove (id), restore (id). "ref" names a new item so later edits
          in the same file can use it wherever an id goes: link, near, frame and a frame's notes.
 Words are Markdown: lists, **bold**, `code`, links. A note holds at most 4000 characters.

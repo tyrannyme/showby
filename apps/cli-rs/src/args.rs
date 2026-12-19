@@ -111,9 +111,15 @@ impl Args {
             "wake" => ("project lane", "json"),
             "pause" | "resume" | "unhold" => ("", ""),
             "focus" => ("", "off"),
-            c if c == "map" || c.starts_with("map ") => {
-                ("project lane file frame near below link at", "json out")
-            }
+            // files takes --out DIR, where move takes --out alone.
+            "map files" => (
+                "project lane file frame near below link at width out",
+                "json deleted force",
+            ),
+            c if c == "map" || c.starts_with("map ") => (
+                "project lane file frame near below link at width",
+                "json out deleted",
+            ),
             _ => {
                 return Err(Exit::error(format!(
                     "showby {cmd} is not implemented in the Rust prototype."

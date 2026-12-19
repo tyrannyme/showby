@@ -6,8 +6,10 @@ use std::{
     collections::HashSet,
     fs::{self, File},
     io,
+    path::{Path, PathBuf},
 };
 use unicode_normalization::UnicodeNormalization;
+use ureq::Body;
 
 pub fn state(a: &Value) -> String {
     let id = &a["id"];
@@ -32,6 +34,10 @@ pub fn state(a: &Value) -> String {
         "window" if quick => "on the person's quick page".into(),
         "window" => "in front of the person now".into(),
         "queued" => "waiting for room in the window".into(),
+        "snoozed" if a["waitsOnFriend"] == true => format!(
+            "put back until a friend the person asked gives their view, {} at the latest",
+            crate::js(&a["snoozedUntil"])
+        ),
         "snoozed" => format!(
             "put back until {}",
             a["snoozedUntil"].as_str().unwrap_or("later")
@@ -211,7 +217,11 @@ fn show(detail: &Value) {
     }
     println!("  history:");
     for entry in list(&detail["history"]) {
-        println!("    {}  {}", text(&entry["at"]), text(&entry["type"]));
+        println!(
+            "    {}  {}",
+            text(&entry["at"]),
+            history_words(&entry["type"])
+        );
     }
     let attached = !letters::attached_files(&a["verdict"]["answer"]).is_empty();
     if !list(&a["files"]).is_empty() || attached {
@@ -224,11 +234,22 @@ fn show(detail: &Value) {
     }
 }
 
-fn names(files: &[Value]) -> Vec<String> {
+/// Sharing in the record, in words that name no friend and show no view.
+fn history_words(kind: &Value) -> &str {
+    match text(kind) {
+        "ask.shared" => "the person asked a friend for their view",
+        "ask.unshared" => "a friend's link ended",
+        "ask.opinion" => "a friend gave their view",
+        "ask.opinion_removed" => "a friend took back their view",
+        other => other,
+    }
+}
+
+fn names(files: &[&str]) -> Vec<String> {
     let mut safe: Vec<String> = files
         .iter()
-        .map(|file| {
-            let s = text(&file["name"]).replace(['/', '\\'], "_");
+        .map(|name| {
+            let s = name.replace(['/', '\\'], "_");
             if s.is_empty() {
                 "file".into()
             } else if s.starts_with('.') {
@@ -257,6 +278,66 @@ fn names(files: &[Value]) -> Vec<String> {
     safe
 }
 
+fn same_bytes(path: &Path, blob: &Value) -> bool {
+    File::open(path)
+        .ok()
+        .and_then(|mut file| ask::sha256(&mut file).ok())
+        .is_some_and(|sha| sha == *blob)
+}
+
+/// Saves files exactly as they were sent into `dir`, under their names, and says where. A file
+/// already there with the same bytes is kept; a different one is never replaced without `force`.
+pub fn save_exact(
+    dir: &Path,
+    files: &[&Value],
+    read: impl Fn(usize) -> Result<Body>,
+    force: bool,
+    from: &str,
+) -> Result<Vec<PathBuf>> {
+    let names = names(&files.iter().map(|f| text(&f["name"])).collect::<Vec<_>>());
+    let mut paths = vec![];
+    let mut jobs = vec![];
+    for (i, f) in files.iter().enumerate() {
+        let path = dir.join(&names[i]);
+        if path.parent() != Some(dir) {
+            return Err(Exit::error("Showby returned an invalid file name."));
+        }
+        if !force && path.exists() {
+            if !same_bytes(&path, &f["blob"]) {
+                return Err(Exit::refused(format!(
+                    "{} already exists and differs from {from}, so nothing was saved. Choose an empty folder with --out, or add --force to replace it.",
+                    path.display()
+                )));
+            }
+        } else {
+            jobs.push((i, path.clone(), &f["blob"]));
+        }
+        paths.push(path);
+    }
+    fs::create_dir_all(dir)?;
+    for (i, path, blob) in jobs {
+        let mut body = read(i)?;
+        let mut out = if force {
+            File::create(&path)?
+        } else {
+            match File::create_new(&path) {
+                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                    if same_bytes(&path, blob) {
+                        continue;
+                    }
+                    return Err(Exit::refused(format!(
+                        "{} appeared during the download and was left untouched. Choose an empty folder with --out, or add --force to replace it.",
+                        path.display()
+                    )));
+                }
+                other => other?,
+            }
+        };
+        io::copy(&mut body.as_reader(), &mut out)?;
+    }
+    Ok(paths)
+}
+
 fn files(client: &Client, args: &Args, a: &Value) -> Result {
     let id = a["id"]
         .as_i64()
@@ -273,59 +354,22 @@ fn files(client: &Client, args: &Args, a: &Value) -> Result {
         .filter(|s| !s.is_empty())
         .map(config::absolute)
         .unwrap_or_else(|| config::home().join("files").join(id.to_string()));
-    let names = names(files);
-    let mut saved = vec![];
-    let mut jobs = vec![];
-    for f in files {
-        let i = f["index"].as_u64().unwrap_or(u64::MAX) as usize;
-        let name = names
-            .get(i)
-            .ok_or_else(|| Exit::error("Showby returned an invalid file index."))?;
-        let path = dir.join(name);
-        if path.parent() != Some(dir.as_path()) {
-            return Err(Exit::error("Showby returned an invalid file name."));
-        }
-        if !args.has("force") && path.exists() {
-            if !File::open(&path)
-                .ok()
-                .and_then(|mut file| ask::sha256(&mut file).ok())
-                .is_some_and(|sha| sha == f["blob"])
-            {
-                return Err(Exit::refused(format!(
-                    "{} already exists and differs from the file ask {id} sent, so nothing was saved. Choose an empty folder with --out, or add --force to replace it.",
-                    path.display()
-                )));
-            }
-        } else {
-            jobs.push((i, path.clone(), &f["blob"]));
-        }
-        saved.push(json!({"index":i,"path":path,"blob":f["blob"],"kind":f["kind"]}));
-    }
-    fs::create_dir_all(&dir)?;
-    for (index, path, blob) in jobs {
-        let mut body = client.download(id, index)?;
-        let mut out = if args.has("force") {
-            File::create(&path)?
-        } else {
-            match File::create_new(&path) {
-                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
-                    if File::open(&path)
-                        .ok()
-                        .and_then(|mut file| ask::sha256(&mut file).ok())
-                        .is_some_and(|sha| sha == *blob)
-                    {
-                        continue;
-                    }
-                    return Err(Exit::refused(format!(
-                        "{} appeared during the download and was left untouched. Choose an empty folder with --out, or add --force to replace it.",
-                        path.display()
-                    )));
-                }
-                other => other?,
-            }
-        };
-        io::copy(&mut body.as_reader(), &mut out)?;
-    }
+    let each: Vec<_> = files.iter().collect();
+    let paths = save_exact(
+        &dir,
+        &each,
+        |i| {
+            let index = files[i]["index"].as_u64().unwrap_or(u64::MAX) as usize;
+            client.download(id, index)
+        },
+        args.has("force"),
+        &format!("the file ask {id} sent"),
+    )?;
+    let saved: Vec<_> = files
+        .iter()
+        .zip(paths)
+        .map(|(f, path)| json!({"index":f["index"],"path":path,"blob":f["blob"],"kind":f["kind"]}))
+        .collect();
     let answer = save_attachments(client, id, &a["verdict"], Some(dir.join("answer")));
     let all_saved = answer.iter().all(|f| !text(&f["path"]).is_empty());
     if args.has("json") {
@@ -380,7 +424,7 @@ pub fn save_attachments(
             .join(ask.to_string())
             .join("answer")
     });
-    let names = names(files);
+    let names = names(&files.iter().map(|f| text(&f["name"])).collect::<Vec<_>>());
     files
         .iter()
         .enumerate()
@@ -392,11 +436,7 @@ pub fn save_attachments(
                 }
             }
             let path = dir.join(&names[index]);
-            let same = File::open(&path)
-                .ok()
-                .and_then(|mut f| ask::sha256(&mut f).ok())
-                .is_some_and(|sha| sha == file["blob"]);
-            let done = if same {
+            let done = if same_bytes(&path, &file["blob"]) {
                 Ok(())
             } else {
                 fs::create_dir_all(&dir)

@@ -68,6 +68,14 @@ fn output(value: &Value) -> Result {
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
+/// A value as a template literal prints it, with "undefined" for what is missing.
+fn js(v: &Value) -> String {
+    match v {
+        Value::Null => "undefined".into(),
+        Value::String(s) => s.clone(),
+        _ => v.to_string(),
+    }
+}
 fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }

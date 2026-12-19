@@ -158,17 +158,21 @@ impl Client {
         Ok(())
     }
     pub fn download(&self, id: i64, index: usize) -> Result<Body> {
-        let response = self.request("GET", &format!("files/{id}/{index}"), None)?;
-        if response.status().is_success() {
-            return Ok(response.into_body());
-        }
-        self.decode(response)?;
-        Err(Exit::error("Download failed."))
+        self.fetch(&format!("files/{id}/{index}"))
     }
 
     /// A file the person attached to an answer, by the answer's verdict id and its place.
     pub fn download_answer(&self, verdict: i64, index: usize) -> Result<Body> {
-        let response = self.request("GET", &format!("answers/{verdict}/{index}"), None)?;
+        self.fetch(&format!("answers/{verdict}/{index}"))
+    }
+
+    /// A map note's picture or clip.
+    pub fn download_map(&self, map: i64, note: i64) -> Result<Body> {
+        self.fetch(&format!("maps/{map}/{note}"))
+    }
+
+    fn fetch(&self, path: &str) -> Result<Body> {
+        let response = self.request("GET", path, None)?;
         if response.status().is_success() {
             return Ok(response.into_body());
         }

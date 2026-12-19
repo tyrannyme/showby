@@ -507,16 +507,43 @@ async function suite() {
       reply: respond({ held: { asks: [makeAsk({ state: "held", place: undefined })] } }),
     });
   }
+  // An ask put back until a friend gives their view says so, and sharing in the history is
+  // said in words that name no friend; a kind the CLI does not know prints as it came.
+  for (const flags of [[], ["--json"]])
+    await check(["show", "7", ...flags], {
+      reply: respond({
+        getAsk: {
+          ask: { ...ask, place: "snoozed", snoozedUntil: "tomorrow", waitsOnFriend: true },
+          history: [
+            "ask.created",
+            "ask.shared",
+            "ask.opinion",
+            "ask.opinion_removed",
+            "ask.unshared",
+            "ask.someday",
+          ].map((type, i) => ({ at: "then " + i, type })),
+          takes: [],
+        },
+      }),
+    });
   // Only the waiting asks are read, by state, page by page.
   const byState: Reply = (path, q) => {
     if (!path.endsWith("listAsks")) return undefined;
     if (q.state === "open")
       return json(
         q.before
-          ? { asks: [makeAsk({ id: 2, kind: "quick", place: "window" })] }
+          ? {
+              asks: [
+                makeAsk({ id: 2, kind: "quick", place: "window" }),
+                // Put back until a friend the person asked gives their view.
+                makeAsk({ id: 1, place: "snoozed", snoozedUntil: "tomorrow", waitsOnFriend: true }),
+                makeAsk({ id: 0, place: "snoozed", waitsOnFriend: true }),
+              ],
+            }
           : { asks: [ask, makeAsk({ id: 5, place: "snoozed", snoozedUntil: "soon" })], next: 3 },
       );
     if (q.state === "held") return json({ asks: [makeAsk({ id: 6, state: "held" })] });
+
     return json({ asks: [makeAsk({ id: 4, kind: "fyi", state: "unseen" })] });
   };
   for (const flags of [[], ["--json"]]) await check(["status", ...flags], { reply: byState });
@@ -784,19 +811,43 @@ async function suite() {
   }
 }
 // Maps are edited on the fresh server before each case, as the person and as another agent.
-const mapEdit = async (edits: unknown[], lane?: string) => {
+const mapCall = async (operation: string, input: Record<string, unknown>) => {
   const response = await app.fetch(
-    new Request(url + "/api/editMap", {
+    new Request(url + "/api/" + operation, {
       method: "POST",
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-      body: JSON.stringify({ project: "test", map: "plan", ...(lane ? { lane } : {}), edits }),
+      body: JSON.stringify({ project: "test", map: "plan", ...input }),
     }),
   );
-  const result = (await response.json()) as { ids: number[]; map: { rev: number } };
+  const result = await response.json();
   assert.equal(response.status, 200, JSON.stringify(result));
   return result;
 };
+const mapEdit = async (edits: unknown[], lane?: string, map = "plan") =>
+  (await mapCall("editMap", { map, ...(lane ? { lane } : {}), edits })) as {
+    ids: number[];
+    map: { id: number; rev: number };
+  };
+const putBlob = (bytes: Uint8Array) =>
+  app.fetch(
+    new Request(url + "/api/blobs/" + hash(bytes), {
+      method: "PUT",
+      headers: { authorization: "Bearer " + token },
+      body: bytes,
+    }),
+  );
 const mapReads = () => readFileSync(join(home, "map-reads.json"), "utf8");
+// Every file under a folder with a hash of its bytes, to compare what was saved byte for byte.
+const saved = (dir: string) =>
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true })
+        .map(String)
+        .toSorted()
+        .map((name) => {
+          const path = join(dir, name);
+          return statSync(path).isDirectory() ? name : [name, hash(readFileSync(path))];
+        })
+    : null;
 // A WebP of one kind of chunk, its size in the chunk's own words.
 const webpOf = (kind: string, body: number[]) =>
   concat("RIFF", u32le(30), "WEBP", kind, u32le(10), body, zeros(10));
@@ -859,13 +910,7 @@ async function maps() {
         join(cwd, "dot.gif"),
         Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"),
       );
-      await app.fetch(
-        new Request(url + "/api/blobs/" + hash(dot), {
-          method: "PUT",
-          headers: { authorization: "Bearer " + token },
-          body: dot,
-        }),
-      );
+      await putBlob(dot);
       await mapEdit([{ op: "add", file: { name: "dot.png", blob: hash(dot) } }]);
     },
   });
@@ -929,6 +974,209 @@ async function maps() {
     },
     after: mapReads,
   });
+
+  // A picture and a clip, captioned, on the plan: #9 and #10; #11 a removed picture.
+  const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+  const pictures = async () => {
+    await plan();
+    writeFileSync(join(cwd, "dot.gif"), gif);
+    await putBlob(dot);
+    await putBlob(gif);
+    await mapEdit([
+      { op: "add", file: { name: "dot.png", blob: hash(dot) }, caption: "A dot", x: 0, y: 900 },
+      { op: "add", file: { name: "Dot.PNG", blob: hash(gif) }, w: 300, x: 400, y: 900 },
+      { op: "add", file: { name: "gone.gif", blob: hash(gif) }, x: 800, y: 900 },
+    ]);
+    await mapEdit([{ op: "remove", id: 11 }]);
+  };
+  const where = () => [saved(join(home, "files")), saved(join(cwd, "here"))];
+  await check(["map", "show", "plan"], { setup: pictures });
+  await check(["map", "show", "plan", "--json"], { setup: pictures });
+  await check(["map", "files", "plan"], { setup: pictures, after: where });
+  await check(["map", "files", "plan", "--json"], { setup: pictures, after: where });
+  await check(["map", "files", "test/plan", "#11", "9", "--out", "here"], {
+    setup: pictures,
+    after: where,
+  });
+  await check(["map", "files", "plan", "--out=here", "--json"], { setup: pictures, after: where });
+  // A file of the same name is kept when its bytes are the same, refused when they differ,
+  // and replaced with --force.
+  const there = (bytes: Uint8Array) => async () => {
+    await pictures();
+    mkdirSync(join(cwd, "here"));
+    // dot.png and Dot.PNG share a name, so each is saved under its place.
+    writeFileSync(join(cwd, "here/0-dot.png"), bytes);
+  };
+  await check(["map", "files", "plan", "--out", "here"], { setup: there(dot), after: where });
+  await check(["map", "files", "plan", "--out", "here"], {
+    code: 2,
+    setup: there(gif),
+    after: where,
+  });
+  await check(["map", "files", "plan", "--out", "here", "--force"], {
+    setup: there(gif),
+    after: where,
+  });
+  await check(["map", "files", "plan", "2"], { code: 2, setup: pictures });
+  await check(["map", "files", "plan", "99"], { code: 2, setup: pictures });
+  await check(["map", "files", "plan"], { code: 2, setup: plan });
+  await check(["map", "files", "nothing"], { code: 1 });
+  await check(["map", "files", "plan", "x"], { code: 1, setup: pictures });
+  await check(["map", "files", "plan", "9"], {
+    code: 1,
+    setup: pictures,
+    reply: (path) => (path.startsWith("/api/maps/") ? fault("not_found", "Gone.", 404) : undefined),
+    after: where,
+  });
+  // Captions and widths on the command line.
+  await check(["map", "add", "plan", "--file", "dot.png", "A caption", "--width", "300"], {
+    setup: plan,
+  });
+  await check(["map", "add", "plan", "--file", "dot.png", "--width", "0x1A0", "--json"], {
+    setup: plan,
+  });
+  await check(["map", "add", "plan", "--file", "dot.png", "--width", "abc"], {
+    code: 1,
+    setup: plan,
+  });
+  await check(["map", "add", "plan", "--file", "dot.png", "x".repeat(141)], {
+    code: 1,
+    setup: plan,
+  });
+  await check(["map", "add", "plan", "Words", "--width", "300"], { code: 1, setup: plan });
+  await check(["map", "edit", "plan", "9", "  New caption  "], { setup: pictures });
+  await check(["map", "edit", "plan", "9", ""], { setup: pictures });
+  await check(["map", "edit", "plan", "#10", "--width", "420"], { setup: pictures });
+  await check(["map", "edit", "plan", "10", "Both", "--width", "900", "--file", "dot.gif"], {
+    setup: pictures,
+  });
+  await check(["map", "edit", "plan", "9", "--width", "-5"], { code: 1, setup: pictures });
+  await check(["map", "edit", "plan", "9", "--width=-5"], { code: 1, setup: pictures });
+  await check(["map", "edit", "plan", "9", "--width=", "Cap"], { code: 1, setup: pictures });
+  await check(["map", "edit", "plan", "2", "--width", "300"], { code: 1, setup: pictures });
+  await check(["map", "edit", "plan", "2", "Caption", "--file", "dot.png"], {
+    code: 1,
+    setup: pictures,
+  });
+  await check(["map", "edit", "plan", "9", "--json", "Cap"], { setup: pictures });
+  await check(["map", "apply", "plan", "edits.json"], {
+    setup: async () => {
+      await pictures();
+      writeFileSync(
+        join(cwd, "edits.json"),
+        JSON.stringify([
+          { op: "add", file: "dot.png", caption: " Applied ", w: 500 },
+          { op: "edit", id: 9, caption: "" },
+          { op: "edit", id: 10, w: 200.5 },
+          { op: "edit", id: 9, file: "dot.gif", caption: "New", w: 636 },
+        ]),
+      );
+    },
+  });
+  for (const text of [
+    '[{"op":"add","text":"x","caption":5,"w":0}]',
+    '[{"op":"edit","id":9,"caption":"' + "x".repeat(141) + '","w":100001}]',
+    '[{"op":"edit","id":9,"w":"wide"},{"op":"add","text":"x","w":-1}]',
+  ])
+    await check(["map", "apply", "plan", "bad.json"], {
+      code: 1,
+      setup: async () => {
+        await pictures();
+        writeFileSync(join(cwd, "bad.json"), text);
+      },
+    });
+  // Delete, undelete, and the list of deleted maps.
+  const other = () => mapEdit([{ op: "add", text: "Other" }], undefined, "other map");
+  const deleted = async () => {
+    await plan();
+    await other();
+    await mapCall("deleteMap", {});
+  };
+  await check(["map", "delete", "plan"], { setup: plan });
+  await check(["map", "delete", "test/plan", "--json", "--lane", "dev"], { setup: plan });
+  await check(["map", "delete", "plan"], { setup: deleted });
+  await check(["map", "delete", "nothing"], { code: 1 });
+  await check(["map", "undelete", "plan"], { setup: deleted });
+  await check(["map", "undelete", "plan", "--json"], { setup: deleted });
+  await check(["map", "undelete", "plan"], { setup: plan });
+  await check(["map", "list"], { setup: deleted });
+  await check(["map", "list", "--deleted"], { setup: deleted });
+  await check(["map", "list", "--deleted", "--json"], { setup: deleted });
+  await check(["map", "list", "--deleted"], { setup: plan });
+  await check(["map", "list", "--deleted", "--project", "other"], { setup: deleted });
+  await check(["map", "list"], {
+    setup: async () => {
+      await plan();
+      await mapCall("deleteMap", {});
+    },
+  });
+  await check(["map", "list", "--project", "test"], {
+    setup: async () => {
+      await plan();
+      await mapCall("deleteMap", { lane: "other" });
+    },
+  });
+  for (const args of [
+    ["show", "plan"],
+    ["show", "plan", "--json"],
+    ["add", "plan", "More"],
+    ["files", "plan"],
+    ["rename", "plan", "Song"],
+  ])
+    await check(["map", ...args], { code: 2, setup: deleted });
+  // Rename: the old name still finds it, and a read under it is found by the map's id.
+  await check(["map", "rename", "plan", "  Song  "], { setup: plan });
+  await check(["map", "rename", "test/plan", "Song and dance", "--json"], { setup: plan });
+  await check(["map", "rename", "plan", "other map"], {
+    code: 2,
+    setup: async () => {
+      await plan();
+      await other();
+    },
+  });
+  await check(["map", "rename", "plan", "other map"], { code: 2, setup: deleted });
+  await check(["map", "rename", "nothing", "Song"], { code: 1 });
+  const renamed = async () => {
+    await plan();
+    await mapCall("renameMap", { to: "Song" });
+  };
+  await check(["map", "show", "plan"], { setup: renamed, after: mapReads });
+  await check(["map", "show", "Song", "--json"], { setup: renamed, after: mapReads });
+  await check(["map", "add", "plan", "After"], { setup: renamed, after: mapReads });
+  // Read as "plan", renamed by the person, then changed by them: the read is found by its id,
+  // so the edit to what they changed is refused.
+  await check(["map", "edit", "Song", "1", "Mine"], {
+    code: 2,
+    setup: async () => {
+      const { map } = await mapEdit([{ op: "add", text: "Words" }], "lane");
+      writeFileSync(
+        join(home, "map-reads.json"),
+        JSON.stringify({
+          [url + " test/plan lane"]: map.rev,
+          [url + " map " + map.id + " lane"]: map.rev,
+        }),
+      );
+      await mapCall("renameMap", { to: "Song" });
+      await mapEdit([{ op: "edit", id: 1, text: "The person's" }], undefined, "Song");
+    },
+    after: mapReads,
+  });
+  await check(["map", "add", "Song", "Mine"], {
+    setup: async () => {
+      const { map } = await mapEdit([{ op: "add", text: "Words" }], "lane");
+      writeFileSync(
+        join(home, "map-reads.json"),
+        JSON.stringify({ [url + " map " + map.id + " lane"]: map.rev }),
+      );
+      await mapCall("renameMap", { to: "Song" });
+    },
+    after: mapReads,
+  });
+  // The address is the server's, without a trailing slash, with each part encoded.
+  await check(["map", "add", "Ünïcode & more!'()~ #?%", "Note"]);
+  await check(["map", "add", "space here/Ünï & more (1)", "Note", "--json"], {
+    env: { SHOWBY_URL: url + "/" },
+  });
   await check(["map", "add", "plan", "--file", "b.html"], { code: 2 });
   for (const [name, text] of [
     ["bad.json", "not json"],
@@ -959,7 +1207,21 @@ async function maps() {
     ["show", "x".repeat(61)],
     ["add", "plan"],
     ["add", "plan", "a", "b"],
-    ["add", "plan", "words", "--file", "dot.png"],
+    ["add", "plan", "--width", "300"],
+    ["list", "--deleted=yes"],
+    ["files"],
+    ["files", "plan", "--out"],
+    ["files", "plan", "--force=yes"],
+    ["move", "plan", "2", "--force"],
+    ["rename"],
+    ["rename", "plan"],
+    ["rename", "plan", "a", "b"],
+    ["rename", "plan", "a/b"],
+    ["rename", "plan", "a*"],
+    ["rename", "plan", "  "],
+    ["rename", "plan", "x".repeat(61)],
+    ["delete"],
+    ["undelete", "a*"],
     ["add", "plan", "x", "--near", "1", "--below", "2", "--at", "1,1"],
     ["add", "plan", "x", "--at", "1"],
     ["add", "plan", "x", "--at", "1,2,3"],

@@ -1,25 +1,30 @@
 // showby map: read and edit a shared canvas. The same requests and words as map.ts.
 use crate::{
-    Args, Exit, Result, Value, api::Client, args::number, args::numeric, ask, config, count, json,
-    list, output, schema, text,
+    Args, Exit, Result, Value, api::Client, args::number, args::numeric, ask, config, count, js,
+    json, list, output, record, schema, text,
 };
 use std::{fs, io::Read};
 
-const USAGE: &str = r#"showby map list [--json]
+const USAGE: &str = r#"showby map list [--deleted] [--json]
 showby map show <map> [--json]
+showby map files <map> [<id>...] [--out DIR] [--force]
 showby map add <map> "<words>" [--frame F] [--near ID | --below ID] [--link ID]...
-showby map add <map> --file <picture or clip> [--frame F] [--near ID | --below ID] [--link ID]...
-showby map edit <map> <id> "<words>" | edit <map> <id> --file <file> | edit <map> <frame id> "<title>"
+showby map add <map> --file <picture or clip> ["<caption>"] [--width W] [and the flags above]
+showby map edit <map> <id> "<words>" | edit <map> <frame id> "<title>"
+showby map edit <map> <picture id> ["<caption>"] [--width W] [--file <file>]
 showby map move <map> <id> (--near ID | --below ID | --frame F | --out | --at X,Y)
 showby map link <map> <id> <id>
 showby map unlink <map> <id> <id> | unlink <map> <link id>
 showby map frame <map> "<title>" [<id>...] [--at X,Y]
 showby map remove <map> <id>...
 showby map restore <map> <id>...
-showby map apply <map> <file.json | ->"#;
+showby map apply <map> <file.json | ->
+showby map rename <map> <new name>
+showby map delete <map> | undelete <map>"#;
 
-const COMMANDS: [&str; 10] = [
-    "show", "add", "edit", "move", "link", "unlink", "frame", "remove", "restore", "apply",
+const COMMANDS: [&str; 14] = [
+    "show", "files", "add", "edit", "move", "link", "unlink", "frame", "remove", "restore",
+    "apply", "rename", "delete", "undelete",
 ];
 
 fn usage(sub: &str) -> String {
@@ -37,15 +42,6 @@ fn trim(s: &str) -> &str {
 
 fn round(v: &Value) -> i64 {
     (v.as_f64().unwrap_or(0.) + 0.5).floor() as i64
-}
-
-/// A value as a template literal prints it, with "undefined" for what is missing.
-fn js(v: &Value) -> String {
-    match v {
-        Value::Null => "undefined".into(),
-        Value::String(s) => s.clone(),
-        _ => v.to_string(),
-    }
 }
 
 fn ref_of(value: &str, what: &str) -> Result<Value> {
@@ -72,6 +68,51 @@ fn at(value: &str, edit: &mut Value) -> Result {
     edit["x"] = json!((x + 0.5).floor() as i64);
     edit["y"] = json!((y + 0.5).floor() as i64);
     Ok(())
+}
+
+fn width(value: Option<&str>, edit: &mut Value) -> Result {
+    let Some(value) = value else {
+        return Ok(());
+    };
+    match numeric(value) {
+        Some(w) if w > 0. => {
+            edit["w"] = number(w);
+            Ok(())
+        }
+        _ => Err(Exit::error(format!(
+            r#"--width takes a width in map units, such as --width 416; got "{value}"."#
+        ))),
+    }
+}
+
+/// 1 to 60 characters with no "/" and no "*", as the protocol's MapName reads it.
+fn map_name(name: &str) -> bool {
+    let name = trim(name);
+    let n = name.encode_utf16().count();
+    (1..=60).contains(&n) && !name.contains(['/', '*'])
+}
+
+/// JavaScript's encodeURIComponent.
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' => (b as char).to_string(),
+            b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Where the map is on the person's page, to hand them.
+fn address(server: &str, project: &str, map: &str) -> String {
+    format!(
+        "{}/maps/{}/{}",
+        server.strip_suffix('/').unwrap_or(server),
+        encode(project),
+        encode(map)
+    )
 }
 
 fn reads() -> Value {
@@ -179,8 +220,12 @@ fn note_lines(note: &Value, map: &Value, all: &[&Value], removed: bool) -> Vec<S
             Some(d) if d != 0. => format!(" ({} s)", round(&file["duration"])),
             _ => String::new(),
         };
+        let caption = match text(&note["caption"]) {
+            "" => String::new(),
+            c => format!(": {c}"),
+        };
         vec![format!(
-            "{} {}{length}",
+            "{} {}{length}{caption}",
             text(&file["kind"]),
             text(&file["name"])
         )]
@@ -280,6 +325,12 @@ fn print_map(map: &Value) -> Vec<String> {
     if all.is_empty() && frames.is_empty() {
         out.extend(["".into(), "Nothing on it yet.".into()]);
     }
+    if all.iter().any(|n| n["file"].is_object()) {
+        out.push(String::new());
+        out.push(format!(
+            "To open its pictures and clips, save them: showby map files {name} [<id>...]"
+        ));
+    }
     let warnings = crowded(map);
     if !warnings.is_empty() {
         out.push(String::new());
@@ -352,7 +403,26 @@ fn describe(edit: &Value, id: &Value, map: &Value, refs: &[(String, Value)]) -> 
             format!("added note #{id} {at}{linked}")
         }
         "edit" if frame.is_some() => format!(r#"renamed frame #{id} to "{}""#, title(id)),
-        "edit" => format!("changed note #{id}"),
+        "edit" => {
+            let mut parts = vec![];
+            if edit["file"].is_object() {
+                parts.push(format!("gave #{id} a new file"));
+            }
+            match edit.get("caption").map(text) {
+                Some("") => parts.push(format!("took #{id}'s caption away")),
+                Some(c) => parts.push(format!(r#"captioned #{id} "{c}""#)),
+                None => {}
+            }
+            if edit.get("w").is_some() {
+                let w = js(note.map_or(&Value::Null, |n| &n["w"]));
+                parts.push(format!("made #{id} {w} wide, now {at}"));
+            }
+            if parts.is_empty() {
+                format!("changed note #{id}")
+            } else {
+                parts.join("; ")
+            }
+        }
         "move" if frame.is_some() => format!("moved frame #{id} with its notes"),
         "move" => format!("moved note #{id}, now {at}"),
         "link" => {
@@ -467,6 +537,13 @@ fn field(shape: &str, v: Option<&Value>) -> std::result::Result<Value, String> {
     };
     match shape {
         "ref" => string(1, 40),
+        "caption" => string(0, 140),
+        "w" => match v.and_then(Value::as_f64) {
+            None => Err(expected("number")),
+            Some(n) if n <= 0. => Err("Too small: expected number to be >0".into()),
+            Some(n) if n > 1e5 => Err("Too big: expected number to be <=100000".into()),
+            Some(_) => Ok(v.unwrap().clone()),
+        },
         "text" => string(1, 4000),
         "title" => string(1, 80),
         "x" | "y" => match v.and_then(Value::as_f64) {
@@ -515,8 +592,10 @@ fn check_edit(input: &Value) -> std::result::Result<Value, String> {
         ));
     };
     let fields: &[&str] = match edit.get("op").and_then(Value::as_str).unwrap_or_default() {
-        "add" => &["ref", "text", "file?", "frame", "near", "below", "link 20", "x", "y"],
-        "edit" => &["id!", "text", "title", "file?"],
+        "add" => &[
+            "ref", "text", "file?", "caption", "w", "frame", "near", "below", "link 20", "x", "y",
+        ],
+        "edit" => &["id!", "text", "title", "file?", "caption", "w"],
         "move" => &["id!", "x", "y", "near", "below", "frame?"],
         "link" => &["ref", "from!", "to!"],
         "unlink" => &["id", "from", "to"],
@@ -540,7 +619,7 @@ fn check_edit(input: &Value) -> std::result::Result<Value, String> {
             continue;
         }
         let shape = match key {
-            "ref" | "x" | "y" | "text" | "title" => key,
+            "ref" | "x" | "y" | "text" | "title" | "caption" | "w" => key,
             "frame" if spec.ends_with('?') => "id?",
             _ => "id",
         };
@@ -594,19 +673,52 @@ pub fn run(argv: &[String]) -> Result {
             None
         };
         let client = Client::connect()?;
-        let response = match &project {
-            Some(p) => client.post("listMaps", json!({"project": p}))?,
-            None => client.empty("listMaps")?,
+        let input = |deleted: bool| {
+            let mut input = json!({});
+            if let Some(p) = &project {
+                input["project"] = p.clone();
+            }
+            if deleted {
+                input["deleted"] = json!(true);
+            }
+            input
         };
+        let deleted = args.has("deleted");
+        let response = client.post("listMaps", input(deleted))?;
         let maps = list(&response["maps"]);
         if args.has("json") {
             return output(&json!({"maps": maps}));
         }
+        let within = project
+            .as_ref()
+            .map_or(String::new(), |p| format!(" in {}", text(p)));
+        if deleted {
+            if maps.is_empty() {
+                println!("No deleted maps{within}.");
+            }
+            for m in maps {
+                let named = format!("{}/{}", text(&m["project"]), text(&m["name"]));
+                println!(
+                    "{named}: {}; deleted by {} at {}; bring it back with: showby map undelete {named}",
+                    count(m["notes"].as_u64().unwrap_or(0) as usize, "note"),
+                    by(&m["deleted"]["by"]),
+                    js(&m["deleted"]["at"])
+                );
+            }
+            return Ok(());
+        }
         if maps.is_empty() {
-            let within = project.map_or(String::new(), |p| format!(" in {}", text(&p)));
-            println!(
-                r#"No maps{within} yet. The first edit that names one makes it, such as: showby map add plan "First note""#
-            );
+            let gone = list(&client.post("listMaps", input(true))?["maps"]).len();
+            if gone > 0 {
+                println!(
+                    "No maps{within}, but {}; list them with: showby map list --deleted",
+                    count(gone, "deleted one")
+                );
+            } else {
+                println!(
+                    r#"No maps{within} yet. The first edit that names one makes it, such as: showby map add plan "First note""#
+                );
+            }
         }
         for m in maps {
             let n = |k: &str| m[k].as_u64().unwrap_or(0) as usize;
@@ -651,19 +763,134 @@ pub fn run(argv: &[String]) -> Result {
         _ => name,
     };
     let at_place = config::location(&args)?;
-    let map = trim(map);
-    if map.is_empty() || map.chars().count() > 60 || map.contains(['/', '*']) {
+    if !map_name(map) {
         return Err(Exit::error(format!(
             r#""{map}" is not a map name: 1 to 60 characters with no "/" or "*"."#
         )));
     }
+    let map = trim(map);
     let (project, lane) = (text(&at_place["project"]), text(&at_place["lane"]));
     let place = json!({"project": project, "map": map});
     let client = Client::connect()?;
     let key = format!("{} {project}/{map} {lane}", client.url);
+    let by_id = |id: &Value| format!("{} map {id} {lane}", client.url);
+    let url = |map: &Value| address(&client.url, project, text(map));
+
+    if sub == "rename" {
+        if words.len() != 1 || !map_name(&words[0]) {
+            return Err(Exit::error(format!(
+                r#"showby map rename needs one new name: 1 to 60 characters with no "/" or "*". {}"#,
+                usage(sub)
+            )));
+        }
+        let mut input = place;
+        input["lane"] = json!(lane);
+        input["to"] = json!(trim(&words[0]));
+        let mut renamed = client.post("renameMap", input)?;
+        let at = url(&renamed["name"]);
+        if args.has("json") {
+            renamed["url"] = json!(at);
+            return output(&renamed);
+        }
+        println!(
+            "Renamed {project}/{map} to {}/{}; the old name still finds it.\nat {at}",
+            text(&renamed["project"]),
+            text(&renamed["name"])
+        );
+        return Ok(());
+    }
+
+    if sub == "files" {
+        let view = client.post("getMap", place)?;
+        let named = format!("{}/{}", text(&view["project"]), text(&view["name"]));
+        let notes = list(&view["notes"]);
+        let media: Vec<&Value> = if words.is_empty() {
+            notes
+                .iter()
+                .filter(|n| n["file"].is_object() && n["removed"] != true)
+                .collect()
+        } else {
+            let mut media = vec![];
+            for word in words {
+                let id = ref_of(word, "a picture's")?;
+                match notes.iter().find(|n| n["id"] == id) {
+                    Some(note) if note["file"].is_object() => media.push(note),
+                    _ => {
+                        return Err(Exit::refused(format!(
+                            "#{id} on {named} is not a picture or clip. Read the map to see what is there: showby map show {named}"
+                        )));
+                    }
+                }
+            }
+            media
+        };
+        if media.is_empty() {
+            return Err(Exit::refused(format!(
+                "{named} has no pictures or clips; its notes' words are all there is (showby map show {named})."
+            )));
+        }
+        let map_id = view["id"].as_i64().unwrap_or_default();
+        let dir = match args.get("out") {
+            Some(out) => config::absolute(out),
+            None => config::home().join("files").join(format!("map-{map_id}")),
+        };
+        let files: Vec<&Value> = media.iter().map(|n| &n["file"]).collect();
+        let paths = record::save_exact(
+            &dir,
+            &files,
+            |i| client.download_map(map_id, media[i]["id"].as_i64().unwrap_or_default()),
+            args.has("force"),
+            &format!("the file on {named}"),
+        )?;
+        let saved: Vec<Value> = media
+            .iter()
+            .zip(paths)
+            .map(|(n, path)| {
+                let f = &n["file"];
+                let mut one = json!({"id": n["id"], "path": path, "name": f["name"], "kind": f["kind"], "blob": f["blob"]});
+                if !text(&n["caption"]).is_empty() {
+                    one["caption"] = n["caption"].clone();
+                }
+                one
+            })
+            .collect();
+        if args.has("json") {
+            return output(&json!({"map": named, "dir": dir, "files": saved}));
+        }
+        println!(
+            "saved {} of map {named} as they are:",
+            count(saved.len(), "file")
+        );
+        for file in &saved {
+            println!("  #{}: {}", file["id"], text(&file["path"]));
+        }
+        return Ok(());
+    }
+
+    if sub == "delete" || sub == "undelete" {
+        let deleting = sub == "delete";
+        let mut input = place;
+        input["lane"] = json!(lane);
+        let summary = client.post(if deleting { "deleteMap" } else { "undeleteMap" }, input)?;
+        if args.has("json") {
+            return output(&summary);
+        }
+        let named = format!("{project}/{map}");
+        if deleting {
+            println!(
+                "Deleted {named}, losing nothing; bring it back with: showby map undelete {named}"
+            );
+        } else {
+            println!(
+                "Brought back {named} with its {}; delete it again with: showby map delete {named}",
+                count(summary["notes"].as_u64().unwrap_or(0) as usize, "note")
+            );
+        }
+        return Ok(());
+    }
 
     if sub == "show" {
-        let view = client.post("getMap", place).map_err(|e| {
+        let mut view = client.post("getMap", place).map_err(|e| {
             if e.kind == "not_found" && !args.has("json") {
                 Exit::refused(format!(
                     r#"There is no map {project}/{map} yet. Its first edit makes it, such as: showby map add {project}/{map} "First note""#
@@ -673,10 +900,16 @@ pub fn run(argv: &[String]) -> Result {
             }
         })?;
         remember(&key, &view["rev"]);
+        remember(&by_id(&view["id"]), &view["rev"]);
+        let at = url(&view["name"]);
         if args.has("json") {
+            view["url"] = json!(at);
             return output(&view);
         }
-        println!("{}", print_map(&view).join("\n"));
+        if text(&view["name"]) != map {
+            println!("{map} is now called {}.", text(&view["name"]));
+        }
+        println!("{}\n\nOn the page: {at}", print_map(&view).join("\n"));
         return Ok(());
     }
 
@@ -700,22 +933,26 @@ pub fn run(argv: &[String]) -> Result {
                     words.join(" ")
                 )));
             }
-            if words.is_empty() == args.get("file").is_none() {
-                return Err(Exit::error(if words.is_empty() {
-                    format!(
-                        "showby map add needs the note's words, or --file. {}",
-                        usage(sub)
-                    )
-                } else {
-                    "A note is words or a file, not both. Add the words as a note of their own with --link to the picture.".into()
-                }));
+            if words.is_empty() && args.get("file").is_none() {
+                return Err(Exit::error(format!(
+                    "showby map add needs the note's words, or --file. {}",
+                    usage(sub)
+                )));
             }
+            if args.has("width") && args.get("file").is_none() {
+                return Err(Exit::error(
+                    "Only a picture or clip has a width; a note of words is 196.",
+                ));
+            }
+            let file = args.get("file").map(|f| upload(&client, f)).transpose()?;
             let mut edit = json!({"op": "add"});
+            // With a file, the words are its caption.
             if let Some(words) = words.first() {
-                edit["text"] = json!(words);
+                edit[if file.is_some() { "caption" } else { "text" }] = json!(words);
             }
-            if let Some(file) = args.get("file") {
-                edit["file"] = upload(&client, file)?;
+            if let Some(file) = file {
+                edit["file"] = file;
+                width(args.get("width"), &mut edit)?;
             }
             for (k, what) in [
                 ("frame", "a frame"),
@@ -738,26 +975,43 @@ pub fn run(argv: &[String]) -> Result {
         "edit" => {
             need(1, "the id of what to change")?;
             let id = ref_of(&words[0], "a note")?;
-            if let Some(file) = args.get("file") {
-                edits.push(json!({"op": "edit", "id": id, "file": upload(&client, file)?}));
-            } else {
-                need(2, "the new words, in quotes")?;
-                if words.len() > 2 {
-                    return Err(Exit::error(format!(
-                        r#"Put the new words in one pair of quotes: showby map edit {name} {} "{}""#,
-                        words[0],
-                        words[1..].join(" ")
-                    )));
-                }
-                let view = client.post("getMap", place.clone())?;
-                let is_frame = list(&view["frames"]).iter().any(|f| f["id"] == id);
-                let is_file = list(&view["notes"])
-                    .iter()
-                    .any(|n| n["id"] == id && n["file"].is_object());
-                let mut edit = json!({"op": "edit", "id": id});
-                edit[if is_frame || is_file { "title" } else { "text" }] = json!(words[1]);
-                edits.push(edit);
+            if words.len() > 2 {
+                return Err(Exit::error(format!(
+                    r#"Put the new words in one pair of quotes: showby map edit {name} {} "{}""#,
+                    words[0],
+                    words[1..].join(" ")
+                )));
             }
+            let words = words.get(1);
+            let media = args.has("file") || args.has("width");
+            let view = if media {
+                None
+            } else {
+                Some(client.post("getMap", place.clone())?)
+            };
+            if view.is_some() {
+                need(2, "the new words, in quotes")?;
+            }
+            let file = args.get("file").map(|f| upload(&client, f)).transpose()?;
+            let has = |key: &str, test: &dyn Fn(&Value) -> bool| {
+                view.as_ref()
+                    .is_some_and(|v| list(&v[key]).iter().any(|i| i["id"] == id && test(i)))
+            };
+            let mut edit = json!({"op": "edit", "id": id});
+            if media || has("notes", &|n| n["file"].is_object()) {
+                if let Some(words) = words {
+                    edit["caption"] = json!(words);
+                }
+                if let Some(file) = file {
+                    edit["file"] = file;
+                }
+                width(args.get("width"), &mut edit)?;
+            } else if has("frames", &|_| true) {
+                edit["title"] = json!(words);
+            } else {
+                edit["text"] = json!(words);
+            }
+            edits.push(edit);
         }
         "move" => {
             need(1, "the id of what to move")?;
@@ -859,7 +1113,14 @@ pub fn run(argv: &[String]) -> Result {
         }
     }
 
-    let read = reads()[&key].clone();
+    let saved = reads();
+    // Read under its old name before a rename, the read is found by the map's id.
+    let mut read = saved[&key].clone();
+    if read.is_null() {
+        if let Ok(view) = client.post("getMap", place.clone()) {
+            read = saved[&by_id(&view["id"])].clone();
+        }
+    }
     let me = format!("{project}/{lane}");
     let mut input = place;
     input["lane"] = json!(lane);
@@ -878,8 +1139,12 @@ pub fn run(argv: &[String]) -> Result {
         .fold(0., f64::max);
     if read.is_null() || read.as_f64().is_some_and(|r| others <= r) {
         remember(&key, &view["rev"]);
+        remember(&by_id(&view["id"]), &view["rev"]);
     }
+    let at = url(&view["name"]);
     if args.has("json") {
+        let mut result = result.clone();
+        result["url"] = json!(at);
         return output(&result);
     }
     let ids = list(&result["ids"]);
@@ -894,6 +1159,6 @@ pub fn run(argv: &[String]) -> Result {
     for warning in crowded(view) {
         eprintln!("{warning}");
     }
-    println!("on {project}/{map}, as {me}");
+    println!("on {project}/{}, as {me}: {at}", text(&view["name"]));
     Ok(())
 }
