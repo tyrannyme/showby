@@ -154,7 +154,7 @@ pub fn read(args: &Args) -> Result<Value> {
             "There is no file {display}. Start one with: showby theme new <id> --scheme light|dark"
         )));
     }
-    let source = fs::read_to_string(&path)?;
+    let source = config::read_text(&path)?;
     if path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))

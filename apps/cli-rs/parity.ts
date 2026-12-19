@@ -842,6 +842,16 @@ async function maps() {
     ["bad.json", '[{"op":"add","file":{"name":"a","blob":"zz","width":0}},null]'],
   ])
     await check(["map", "apply", "plan", name!], { code: 1, setup: file(name!, text!) });
+  for (const text of malformed)
+    await check(["map", "apply", "plan", "bad.json"], {
+      code: 1,
+      setup: async () => {
+        await plan();
+        writeFileSync(join(cwd, "bad.json"), text);
+      },
+    });
+  for (const text of ["\ufeff[]", "\ufeffnope", "[,"])
+    await check(["map", "apply", "plan", "-"], { code: 1, stdin: text, setup: plan });
   for (const args of [
     [],
     ["wrong"],
@@ -1768,6 +1778,7 @@ async function plugins() {
     "{",
     "{}",
     JSON.stringify({ ...manifest, id: "A", kinds: [{ price: -1 }] }),
+    ...malformed,
   ]) {
     await check(["plugin", "add", "."], {
       code: 1,
@@ -1938,6 +1949,33 @@ async function probeTimeouts() {
   }
 }
 
+// Malformed JSON, as files are written: each reader must fail in the words Bun's JSON.parse uses.
+const malformed: (string | Buffer)[] = [
+  '[{"op":"add","text":"Fi',
+  '[{"op":"add","text":"x",}]',
+  '[{"op":"add","text":"x"},]',
+  '[{"op:"add"}]',
+  "",
+  "  \n",
+  "not json",
+  "\ufeff[]",
+  '{"op":"add"}}',
+  '{"a":tru}',
+  '["\\x"]',
+  '["\\u12"]',
+  '["\\u00zz"]',
+  "[1e]",
+  "[1.e5]",
+  "[-]",
+  "{'a':1}",
+  "[\u00a0]",
+  "[\u0001]",
+  '["a\nb"]',
+  "[1;]",
+  "[1]//",
+  Buffer.from([0x5b, 0xff, 0x5d]),
+  Buffer.from([0x22, 0xc3, 0x22]),
+];
 const writeFixture = (file: string, data: unknown) => () => {
   writeFileSync(join(cwd, file), typeof data === "string" ? data : JSON.stringify(data));
 };
@@ -2024,8 +2062,11 @@ async function themes() {
     { ...calm, tokens: { accent: "rgb(1,2)", foreground: "color-mix(red, blue)", space: "10" } },
   ])
     await check(["theme", "add", "bad.json"], { setup: writeFixture("bad.json", input), code: 2 });
-  for (const bad of ["{", {}, { ...calm, id: "Bad", scheme: "bad", tokens: { space: 5 } }])
-    await check(["theme", "check", "bad.json"], { setup: writeFixture("bad.json", bad), code: 1 });
+  for (const bad of ["{", {}, { ...calm, id: "Bad", scheme: "bad", tokens: { space: 5 } }, ...malformed])
+    await check(["theme", "check", "bad.json"], {
+      setup: Buffer.isBuffer(bad) ? () => writeFileSync(join(cwd, "bad.json"), bad) : writeFixture("bad.json", bad),
+      code: 1,
+    });
   await check(["theme", "check", "empty.css", "--scheme", "dark"], {
     code: 1,
     setup: writeFixture("empty.css", ".body { --accent: red }"),

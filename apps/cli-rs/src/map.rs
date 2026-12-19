@@ -830,7 +830,9 @@ pub fn run(argv: &[String]) -> Result {
             } else {
                 bytes = fs::read(ask::check_file(&words[0])?)?;
             }
-            let parsed = schema::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| {
+            // Read as a Blob's text, which drops a byte order mark.
+            let text = String::from_utf8_lossy(&bytes);
+            let parsed = schema::parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|e| {
                 Exit::error(format!(
                     r#"The edits are not JSON ({e}). Give a JSON array of edits, as "showby map --help" shows."#
                 ))

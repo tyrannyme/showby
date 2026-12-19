@@ -37,7 +37,7 @@ fn add(args: &Args) -> Result {
     }
     let dir = config::absolute(args.first());
     let path = dir.join("showby.json");
-    let manifest = fs::read_to_string(&path)
+    let manifest = config::read_text(&path)
         .map_err(|err| {
             if err.kind() == std::io::ErrorKind::NotFound {
                 format!(

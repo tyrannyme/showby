@@ -35,6 +35,11 @@ pub fn home() -> PathBuf {
     data.join("showby")
 }
 
+/// A file's text as the CLI reads it: bad UTF-8 becomes U+FFFD, and a byte order mark stays.
+pub fn read_text(path: &Path) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&fs::read(path)?).into_owned())
+}
+
 pub fn absolute(path: &str) -> PathBuf {
     let mut out = PathBuf::new();
     for part in env::current_dir()
