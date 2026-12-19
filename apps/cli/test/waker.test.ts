@@ -621,6 +621,36 @@ describe("waker", () => {
     expect(runs).toEqual([7]);
   });
 
+  test("without a live feed and nothing left to follow, it waits for a new wake before connecting again", async () => {
+    const stateDir = tempDir();
+    // The answer comes at once, and its wake then waits the quiet out before its batch runs.
+    addWake(stateDir, wake());
+    const client = inboxWith([makeLetter()]);
+    let opened = 0;
+    const lines: string[] = [];
+    const controller = new AbortController();
+    const done = runWaker({
+      stateDir,
+      clientFor: () => client,
+      openLive: () => (opened++, noLive()),
+      log: { write: (text) => lines.push(text) },
+      signal: controller.signal,
+      scanMs: 20,
+      exec: async () => 0,
+    });
+    await Bun.sleep(400);
+    const inboxes = client.calls.filter((c) => c.method === "inbox").length;
+    expect(opened).toBe(1);
+    expect(lines.filter((l) => l.includes("would not open")).length).toBe(1);
+    // A new wake gets a check of its own, and the live feed is tried again.
+    addWake(stateDir, wake({ askId: 8 }));
+    await until(() => opened > 1);
+    controller.abort();
+    await done;
+    expect(opened).toBe(2);
+    expect(inboxes).toBeLessThan(5);
+  });
+
   test("with a live feed it reads the inbox only when told something changed", async () => {
     const stateDir = tempDir();
     const token = "live-token-31";

@@ -349,6 +349,11 @@ class Link {
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private polling = false;
   private listened = false;
+  /**
+   * Nothing to follow and no socket: wait for a new wake or hold before connecting again, rather
+   * than reconnecting at once over and over.
+   */
+  private idle = false;
 
   constructor(
     private readonly w: Waker,
@@ -393,7 +398,12 @@ class Link {
     const keys = new Set(seen);
     const fresh = [...keys].some((key) => !this.known.has(key));
     this.known = keys;
-    if (fresh) this.poke();
+    if (!fresh) return;
+    this.poke();
+    if (this.idle) {
+      this.idle = false;
+      this.connect();
+    }
   }
 
   private later(ms: number, then: () => void): void {
@@ -476,18 +486,19 @@ class Link {
     this.w.say(
       `${this.server} answers but its live feed would not open; following its inbox by long-polling for now`,
     );
-    await this.poll(Date.now() + SAFETY_MS);
-    this.connect();
+    if (await this.poll(Date.now() + SAFETY_MS)) this.idle = true;
+    else this.connect();
   }
 
-  private async poll(until: number): Promise<void> {
+  /** Long-polls until then; true when it stopped early because nothing was left to follow. */
+  private async poll(until: number): Promise<boolean> {
     this.polling = true;
     try {
       while (!this.done && Date.now() < until) {
         // One long-poll per waiting wake: a lane's inbox answers at once while it holds any
         // unread letter, and the waker acks none, so polling the lane would spin.
         const lanes = this.lanes(true);
-        if (lanes.length === 0 && this.holds().length === 0) return;
+        if (lanes.length === 0 && this.holds().length === 0) return !this.done;
         const started = Date.now();
         const answered = await Promise.all([
           ...lanes.map((at) => this.read(at, POLL_SECONDS)),
@@ -499,6 +510,7 @@ class Link {
         else if (Date.now() - started < 100)
           await sleep(lanes.length > 0 ? 500 : POLL_SECONDS * 1000, this.w.o.signal);
       }
+      return false;
     } finally {
       this.polling = false;
     }

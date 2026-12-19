@@ -1669,12 +1669,7 @@ async function follow(cli: string[], mode: "socket" | "poll" | "change-server" |
     assert.equal(await proc.exited, 0);
     return {
       stdout: await proc.stdout.text(),
-      // In poll mode the reference reconnects at once whenever it has nothing left to poll, and
-      // says the same line each time, as fast as the server answers, until its next scan:
-      // compare the lines it says, each once.
-      stderr: socket
-        ? await proc.stderr.text()
-        : [...new Set((await proc.stderr.text()).split("\n"))].toSorted(),
+      stderr: await proc.stderr.text(),
       requests: [...new Set(requests.map((r) => JSON.stringify(r)))].toSorted(),
       result: readFileSync(join(cwd, "result"), "utf8"),
     };
