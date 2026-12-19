@@ -62,9 +62,11 @@ function chosenOnly(verdict: Verdict): Verdict {
   const chosen =
     answer.kind === "choice"
       ? { kind: answer.kind, choice: answer.choice }
-      : answer.kind === "custom"
-        ? { kind: answer.kind, control: answer.control, value: answer.value }
-        : { kind: answer.kind };
+      : answer.kind === "picks"
+        ? { kind: answer.kind, picks: answer.picks }
+        : answer.kind === "custom"
+          ? { kind: answer.kind, control: answer.control, value: answer.value }
+          : { kind: answer.kind };
   return {
     id: verdict.id,
     askId: verdict.askId,

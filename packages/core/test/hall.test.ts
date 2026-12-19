@@ -74,6 +74,22 @@ describe("the hall of fame", () => {
     expect(own.views).toEqual([expect.objectContaining({ label: "Sam", text: "Too dark" })]);
   });
 
+  test("an agent reads every pick of an ask that takes several, and still no words", () => {
+    const r = rig();
+    const { ask } = r.ask({
+      project: "game",
+      lane: "art",
+      files: [],
+      choices: [{ label: "Islands" }, { label: "Ring" }, { label: "Rivers" }],
+      multi: true,
+    });
+    r.core.answer(PERSON, { id: ask.id, verdict: { kind: "picks", picks: [0, 2], text: "Mine" } });
+    r.core.putInHall(PERSON, { id: ask.id, why: "Clear." });
+    const [one] = r.core.hall(OTHER_AGENT, { id: ask.id }).entries;
+    expect(one!.ask.multi).toBe(true);
+    expect(one!.ask.verdict?.answer).toEqual({ kind: "picks", picks: [0, 2] });
+  });
+
   test("the person puts an answered ask in with a why, changes it, and takes it out", () => {
     const r = rig();
     const ask = answered(r);

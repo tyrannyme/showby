@@ -8,8 +8,34 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Labels as an agent reads them: `"Islands", "Rivers"`.
+pub fn quoted(labels: &Value) -> String {
+    list(labels)
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The labels of the picks, in the order of the choices.
+pub fn pick_labels(choices: &Value, picks: &Value) -> Value {
+    list(picks)
+        .iter()
+        .map(|pick| {
+            let n = pick.as_u64().unwrap_or(0);
+            match choices[n as usize]["label"].as_str() {
+                Some(label) => json!(label),
+                None => json!(format!("choice {}", n + 1)),
+            }
+        })
+        .collect()
+}
+
+/// The verdict in words; `label` is the chosen label, or for several picks, their labels.
 pub fn verdict(answer: &Value, label: &Value) -> String {
     match text(&answer["kind"]) {
+        "picks" if label.is_array() => format!("chose {}", quoted(label)),
+        "picks" => format!("chose {}", quoted(&pick_labels(&Value::Null, &answer["picks"]))),
         "choice" => {
             let fallback = json!(format!(
                 "choice {}",
@@ -40,7 +66,9 @@ fn summary(letter: &Value) -> String {
             letter["reason"].as_str().unwrap_or("no reason given")
         )
     } else {
-        verdict(&letter["verdict"]["answer"], &letter["choiceLabel"])
+        let picked = &letter["pickLabels"];
+        let label = if picked.is_array() { picked } else { &letter["choiceLabel"] };
+        verdict(&letter["verdict"]["answer"], label)
     }
 }
 
@@ -58,6 +86,15 @@ pub fn attached_files(answer: &Value) -> &[Value] {
 fn view_words(view: &Value) -> String {
     let label = text(&view["label"]);
     let pick = match &view["choice"] {
+        _ if view["picks"].is_array() => {
+            let named = &view["pickLabels"];
+            let named = if named.is_array() {
+                named.clone()
+            } else {
+                pick_labels(&Value::Null, &view["picks"])
+            };
+            format!(" picked {}", quoted(&named))
+        }
         Value::Null => String::new(),
         Value::String(s) if s == "none" => " picked none of these".into(),
         choice => {

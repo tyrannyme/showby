@@ -101,7 +101,9 @@ describe("asking advice", () => {
       expect(askAdvice("Which?", two, note)[0]).toContain("--about");
     expect(askAdvice("Which?", two, "Both keep the lists. I'd pick A.")).toEqual([]);
     // Quoted, so a label with a comma reads as one.
-    expect(choiceList([{ label: "Yes, relay it" }, { label: "No" }])).toBe('"Yes, relay it", "No"');
+    expect(choiceList({ choices: [{ label: "Yes, relay it" }, { label: "No" }] })).toBe(
+      '"Yes, relay it", "No"',
+    );
   });
 });
 

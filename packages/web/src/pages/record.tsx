@@ -29,7 +29,7 @@ import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
 import { bytes, clock, relative } from "@/lib/format";
-import { actionFor, choiceKey, choiceName } from "@/lib/keys";
+import { actionFor, choiceKey, choiceName, pickWords } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import {
   noMatch,
@@ -94,6 +94,7 @@ function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): str
   if (answer.kind === "text" && !answer.text) return files === 1 ? "A file" : `${files} files`;
   if (answer.kind === "choice")
     return `${choiceKey(answer.choice)}: ${choiceName(ask, answer.choice) || "?"}${line}`;
+  if (answer.kind === "picks") return `${pickWords(ask, answer.picks)}${line}`;
   if (answer.kind === "none") return `None of these${line}`;
   if (answer.kind === "text") return `“${answer.text}”`;
   if (answer.kind === "custom") return `${answer.control}: ${JSON.stringify(answer.value)}${line}`;

@@ -187,6 +187,8 @@ export interface AskRequest {
   paths: string[];
   fileLabels: (string | undefined)[];
   choices: Choice[];
+  /** The person may pick any number of the choices. */
+  multi?: boolean;
   note?: string;
   thing?: string;
   after?: number;
@@ -236,6 +238,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   if (request.after !== undefined) input.after = request.after;
   if (request.again) input.again = true;
   if (request.choices.length > 0) input.choices = request.choices;
+  if (request.multi) input.multi = true;
 
   // The wake command is kept out of `input` on purpose: it never leaves this machine.
   const result = await client.ask(input).catch((error: unknown) => {
@@ -254,10 +257,17 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
     throw error;
   });
   const created = result.ask;
-  if (input.kind === "fyi" && created.kind !== "fyi") {
-    // A Showby from before fyis reads this as an ask; take it back at once.
+  // A Showby from before fyis reads one as an ask, and one from before several picks lets the
+  // person pick one; take it back at once.
+  const tooOld =
+    input.kind === "fyi" && created.kind !== "fyi"
+      ? "an fyi"
+      : input.multi && !created.multi
+        ? "an ask with several picks"
+        : undefined;
+  if (tooOld) {
     const withdrawn = await client.withdraw({ id: created.id }).catch(() => undefined);
-    const reason = `The Showby at ${server.url} is too old to take an fyi.`;
+    const reason = `The Showby at ${server.url} is too old to take ${tooOld}.`;
     if (withdrawn?.id !== created.id || withdrawn.state !== "withdrawn") {
       throw new Exit(
         EXIT.refused,
@@ -266,7 +276,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
     }
     throw new Exit(
       EXIT.refused,
-      `${reason} The CLI withdrew ask ${created.id}. Update the server, then send the fyi again.`,
+      `${reason} The CLI withdrew ask ${created.id}. Update the server, then send it again.`,
     );
   }
   for (const warning of result.warnings) line(ctx.stderr, `warning: ${warning}`);
@@ -305,7 +315,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   if (!request.json) {
     line(ctx.stdout, askState(created), `  lane: ${where(created)}`);
     if (created.choices.length > 0) {
-      line(ctx.stdout, `  choices: ${choiceList(created.choices)}`);
+      line(ctx.stdout, `  choices: ${choiceList(created)}`);
     }
     for (const id of result.replaced) line(ctx.stdout, `  replaces ask ${id}`);
     if (wakePath) {
@@ -380,6 +390,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     about: { type: "string", multiple: true },
     note: { type: "string" },
     quick: { type: "boolean" },
+    multi: { type: "boolean" },
     again: { type: "boolean" },
     wake: { type: "string" },
     "no-wake": { type: "boolean" },
@@ -392,6 +403,12 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     throw new Exit(
       EXIT.error,
       "A quick ask shows one file at most, so it has no --options. Give its two answers with --choice, or none for Yes and No.",
+    );
+  }
+  if (quick && values.multi) {
+    throw new Exit(
+      EXIT.error,
+      "A quick ask takes one of two answers, so it has no --multi. To let the person pick several, ask without --quick.",
     );
   }
   if (!question?.trim() || (!quick && names.length === 0 && (values.choice ?? []).length === 0)) {
@@ -425,6 +442,12 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     : [];
   for (const [i, label] of (values.choice ?? []).entries())
     choices.push(described({ label }, about.choices[i]));
+  if (values.multi && choices.length < 2) {
+    throw new Exit(
+      EXIT.error,
+      `--multi lets the person pick several choices, but this ask has ${count(choices.length, "choice")}. Offer at least two with --choice, or the files with --options.`,
+    );
+  }
   if (!quick) {
     for (const warning of askAdvice(question, choices, values.note))
       line(ctx.stderr, `warning: ${warning}`);
@@ -444,6 +467,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     paths,
     fileLabels,
     choices,
+    multi: values.multi ?? false,
     note: values.note,
     thing: values.thing,
     after,

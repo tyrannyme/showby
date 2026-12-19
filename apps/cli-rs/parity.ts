@@ -591,6 +591,45 @@ async function suite() {
       },
       after: () => existsSync(join(home, "files/9/answer/notes.txt")),
     });
+  // Several picks read as every pick's label, a friend's too; without labels, by number.
+  const picked = {
+    ...letter,
+    id: 4,
+    askId: 10,
+    choiceLabel: undefined,
+    pickLabels: ["Islands", "Rivers"],
+    verdict: {
+      ...letter.verdict,
+      id: 4,
+      answer: { kind: "picks", picks: [0, 2], text: "Rivers most" },
+      views: [
+        { label: "Aris", picks: [1], pickLabels: ["Ring"] },
+        { label: "Bo", picks: [0] },
+      ],
+    },
+  };
+  const unnamed = { ...picked, id: 5, askId: 11, pickLabels: undefined };
+  for (const flags of [["--peek"], ["--json", "--peek"]])
+    await check(["answers", ...flags], {
+      reply: respond({ inbox: { letters: [picked, unnamed] } }),
+    });
+  for (const flags of [[], ["--json"]])
+    await check(["show", "10", ...flags], {
+      reply: respond({
+        getAsk: {
+          ask: {
+            ...ask,
+            id: 10,
+            state: "answered",
+            choices: [{ label: "Islands" }, { label: "Ring" }, { label: "Rivers" }],
+            multi: true,
+            verdict: picked.verdict,
+          },
+          history: [],
+          takes: [],
+        },
+      }),
+    });
   // An error the client does not recognise says only its status.
   for (const error of [
     { code: "forbidden", hint: "A hint." },
@@ -1560,6 +1599,18 @@ async function wakes() {
   // --again asks though the ask repeats one; the server refuses a repeat without it.
   await check(["ask", "Q", "--choice", "Y", "--again", "--no-wake"]);
   await check(["ask", "Q", "--quick", "--again", "--no-wake", "--json"]);
+  // --multi lets the person pick several; it needs two choices, and is never quick.
+  await check(["ask", "Which apply?", "--choice", "A", "--choice", "B", "--multi", "--no-wake"]);
+  await check(["ask", "Which?", "--choice", "A", "--multi", "--no-wake"], { code: 1 });
+  await check(["ask", "Keep?", "--quick", "--multi", "--no-wake"], { code: 1 });
+  // A Showby from before several picks makes an ask of one choice, which is taken back.
+  await check(["ask", "Which apply?", "--choice", "A", "--choice", "B", "--multi", "--no-wake"], {
+    reply: respond({
+      ask: { ask: makeAsk({ id: 3 }), replaced: [], warnings: [] },
+      withdraw: makeAsk({ id: 3, state: "withdrawn" }),
+    }),
+    code: 2,
+  });
   await check(["ask", "Q", "--choice", "Y", "--no-wake"], {
     reply: respond({ ask: fault("repeated", "This ask shows a file already in ask 4.") }),
     code: 2,
@@ -1751,6 +1802,12 @@ async function wakes() {
     answers[3],
     { ...letter, verdict: views },
     { ...letter, choiceLabel: undefined, verdict: { ...letter.verdict, answer: { kind: "none" } } },
+    {
+      ...letter,
+      choiceLabel: undefined,
+      pickLabels: ["Yes", "Maybe"],
+      verdict: { ...letter.verdict, answer: { kind: "picks", picks: [0, 2], text: "Both" } },
+    },
   ];
   for (const [i, kept_] of kept.entries())
     await check(once, {
@@ -2003,6 +2060,15 @@ async function hall() {
     state: "answered",
     verdict: answered({ kind: "custom", control: "rate", value: { stars: 4 } }),
   });
+  const several = makeAsk({
+    id: 8,
+    question: "Which apply?",
+    state: "answered",
+    place: undefined,
+    multi: true,
+    choices: [{ label: "Islands" }, { label: "Ring" }, { label: "Rivers" }],
+    verdict: answered({ kind: "picks", picks: [0, 2] }),
+  });
   const entry = (a: unknown, extra: Record<string, unknown> = {}) => ({
     since: "2026-01-02T03:04:05.000Z",
     ...extra,
@@ -2019,6 +2085,7 @@ async function hall() {
     entry(words, { why: "Each plan in two lines.", ...how }),
     entry(unanswered),
     entry(custom, { why: "Odd." }),
+    entry(several, { why: "Pick any." }),
   ];
   for (const flags of [[], ["--json"]]) {
     await check(["fame", ...flags], { reply: respond({ hall: { entries } }) });

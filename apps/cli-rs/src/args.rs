@@ -85,7 +85,7 @@ impl Args {
         let (strings, switches) = match cmd {
             "ask" => (
                 "project lane thing after choice label about note wake",
-                "options quick again no-wake wait json",
+                "options quick multi again no-wake wait json",
             ),
             "fyi" => ("project lane thing after label", "json"),
             "try" => ("project lane", "wait json"),

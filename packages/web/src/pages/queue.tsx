@@ -1,4 +1,10 @@
-import { ShowbyError, type Ask, type ShowbyClient, type VerdictInput } from "@showby/protocol";
+import {
+  ShowbyError,
+  type Ask,
+  type ShowbyClient,
+  togglePick,
+  type VerdictInput,
+} from "@showby/protocol";
 import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -53,6 +59,7 @@ import { Key } from "@/components/key";
 import { Linked } from "@/components/linked";
 import { Note } from "@/components/note";
 import { Opinions, PickedBy } from "@/components/opinions";
+import { PickBox } from "@/components/pick-box";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import {
   FirstRun,
@@ -92,7 +99,7 @@ import {
   requestedMove,
   type Cause,
 } from "@/lib/front";
-import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
+import { actionFor, choiceKey, choiceName, KEYS, pickWords, picksOf } from "@/lib/keys";
 import {
   eligible,
   moveFocus,
@@ -155,10 +162,8 @@ function verdictWords(ask: Ask, verdict: VerdictInput): string {
   const line =
     ("text" in verdict && verdict.text ? `, “${verdict.text}”` : "") +
     (files ? `, ${files === 1 ? "a file" : `${files} files`}` : "");
-  if (verdict.kind === "choice") {
-    const letter = choiceKey(verdict.choice);
-    const name = choiceName(ask, verdict.choice);
-    return `${name && name !== letter ? `${letter}, ${name}` : letter}${line}`;
+  if (verdict.kind === "choice" || verdict.kind === "picks") {
+    return `${pickWords(ask, picksOf(verdict))}${line}`;
   }
   if (verdict.kind === "none") return `none of these${line}`;
   if (verdict.kind === "text") return line.slice(2);
@@ -633,6 +638,8 @@ function useAnswers(
     onDraft(value);
   });
   const attach = useAttachments(ask.id);
+  // On an ask that takes several picks, a choice is picked or unpicked, and sent with the rest.
+  const [picks, setPicks] = useState<number[]>([]);
   const submit = async (verdict: VerdictInput, which?: string) => {
     if (busy) return;
     dictation.abort();
@@ -654,8 +661,13 @@ function useAnswers(
     }
   };
   const line = text.trim() ? { text: text.trim() } : {};
+  const sendPicks = () => {
+    if (picks.length > 0) void submit({ kind: "picks", picks, ...line }, "picks");
+  };
   return {
     ask,
+    picks,
+    sendPicks,
     stage,
     input,
     text,
@@ -683,8 +695,11 @@ function useAnswers(
       setText(value);
       onDraft(value);
     },
-    choose: (index: number) =>
-      void submit({ kind: "choice", choice: index, ...line }, `choice:${index}`),
+    choose: (index: number) => {
+      if (!ask.multi)
+        return void submit({ kind: "choice", choice: index, ...line }, `choice:${index}`);
+      setPicks((now) => togglePick(now, index));
+    },
     none: () => void submit({ kind: "none", ...line }, "none"),
     // From the full-size view too, which gives way to the sheet.
     notNow: () => {
@@ -696,8 +711,11 @@ function useAnswers(
       setPuttingBack(false);
       void submit({ kind: "not_now", minutes }, "notNow");
     },
+    // The line goes with the picks when there are any.
     sendText: () => {
-      if (text.trim() || attach.list.length > 0) void submit({ kind: "text", ...line }, "text");
+      if (picks.length > 0) sendPicks();
+      else if (text.trim() || attach.list.length > 0)
+        void submit({ kind: "text", ...line }, "text");
     },
   };
 }
@@ -777,6 +795,8 @@ function AskScreen({
     event.preventDefault();
     if (quiet() && answers(action)) return;
     if (action.type === "openChoice") return fold.move(action.by);
+    // On an ask that takes several picks, Enter sends them once there are any.
+    if (action.type === "full" && a.picks.length > 0) return a.sendPicks();
     // Enter shows the open choice on the stage first, then goes full size as before.
     if (action.type === "full" && fold.showOpen()) return;
     if (stage.handle(action)) return;
@@ -860,6 +880,20 @@ function AskScreen({
     >
       <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
       <Choices a={a} fold={fold} desk />
+      {ask.multi && (
+        <DeskRow
+          k={KEYS.submit}
+          next={a.picks.length > 0}
+          onClick={a.sendPicks}
+          disabled={busy || a.picks.length === 0}
+          pressed={pressed === "picks"}
+          icon={<Send />}
+          tall
+          className="font-medium disabled:cursor-default disabled:opacity-50"
+        >
+          {picksWords(a.picks.length)}
+        </DeskRow>
+      )}
       {choices && (
         <DeskRow
           k={KEYS.none}
@@ -951,7 +985,7 @@ function AskScreen({
               {choices && (
                 <span className="flex items-center gap-1.5">
                   <Key>Alt</Key>
-                  <Key>{choiceKey(0)}</Key> with a choice
+                  <Key>{choiceKey(0)}</Key> {ask.multi ? "pick" : "with a choice"}
                 </span>
               )}
               <span className="flex items-center gap-1.5">
@@ -982,6 +1016,18 @@ function AskScreen({
             <p className="text-[13px] text-dim">No named choices. Answer with a line or a file.</p>
           )}
           <Choices a={a} fold={fold} box={choicesBox} compact={sideways} />
+          {ask.multi && (
+            <button
+              type="button"
+              onClick={a.sendPicks}
+              disabled={busy || a.picks.length === 0}
+              data-pressed={pressed === "picks" ? "" : undefined}
+              className="answer press flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-lg bg-key px-4 font-semibold text-key-foreground disabled:opacity-40"
+            >
+              <Send className="size-4" />
+              {picksWords(a.picks.length)}
+            </button>
+          )}
         </>
       )}
       <label
@@ -1035,7 +1081,7 @@ function AskScreen({
       <DictationProblem dictation={a.dictation} />
       {typing && choices && (
         <div className={cn("flex items-center gap-2", tapped && "tap-in")}>
-          <span className="mr-0.5 shrink-0 text-xs text-dim">or with</span>
+          <span className="mr-0.5 shrink-0 text-xs text-dim">{ask.multi ? "pick" : "or with"}</span>
           {ask.choices.map((_, index) => (
             <button
               key={index}
@@ -1044,8 +1090,12 @@ function AskScreen({
               onMouseDown={keepFocus}
               onClick={() => a.choose(index)}
               disabled={busy}
+              aria-pressed={ask.multi ? a.picks.includes(index) : undefined}
               data-pressed={pressed === `choice:${index}` ? "" : undefined}
-              className="answer press flex min-h-[52px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-sm disabled:cursor-progress"
+              className={cn(
+                "answer press flex min-h-[52px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border bg-raised px-2 text-sm disabled:cursor-progress",
+                a.picks.includes(index) ? "border-foreground" : "border-line",
+              )}
             >
               <span className="font-mono text-[13px] font-semibold text-key">
                 {choiceKey(index)}
@@ -1409,14 +1459,19 @@ function FoldedChoices({
         className={cn(
           "answer flex shrink-0 items-start rounded-lg border",
           open ? "border-dim bg-line/50" : "border-line bg-raised",
-          desk && "has-[[data-choice]:hover]:border-dim",
+          a.picks.includes(index)
+            ? "border-foreground"
+            : desk && "has-[[data-choice]:hover]:border-dim",
         )}
       >
         <button
           type="button"
           data-choice={index}
           onClick={() => fold.settled() && a.choose(index)}
+          // A click picks without taking the focus, so Enter still sends, and a line keeps it.
+          onMouseDown={ask.multi ? keepFocus : undefined}
           disabled={a.busy}
+          aria-pressed={ask.multi ? a.picks.includes(index) : undefined}
           className="press flex min-w-0 flex-1 flex-col text-left disabled:cursor-progress"
         >
           <span
@@ -1440,6 +1495,7 @@ function FoldedChoices({
             >
               {choiceKey(index)}
             </span>
+            {ask.multi && <PickBox picked={a.picks.includes(index)} />}
             <span className={cn("min-w-0 truncate", open && "font-medium")}>{name}</span>
             <span className="ml-auto flex min-w-0 shrink-0 items-center gap-2 text-xs text-dim">
               <PickedBy ask={ask} choice={index} className="max-w-40 min-w-0 text-[13px]" />
@@ -1510,11 +1566,18 @@ function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compa
         data-choice={index}
         data-pressed={a.pressed === `choice:${index}` ? "" : undefined}
         onClick={() => a.choose(index)}
+        onMouseDown={ask.multi ? keepFocus : undefined}
         disabled={a.busy}
+        aria-pressed={ask.multi ? a.picks.includes(index) : undefined}
         className={cn(
-          "answer press flex w-full shrink-0 items-center rounded-lg border border-line bg-raised text-left active:border-dim active:bg-line disabled:cursor-progress",
+          "answer press flex w-full shrink-0 items-center rounded-lg border bg-raised text-left active:border-dim active:bg-line disabled:cursor-progress",
+          a.picks.includes(index)
+            ? "border-foreground"
+            : desk
+              ? "border-line hover:border-dim"
+              : "border-line",
           desk
-            ? "min-h-[52px] gap-3 px-3 hover:border-dim"
+            ? "min-h-[52px] gap-3 px-3"
             : compact
               ? "min-h-[52px] gap-3 px-3"
               : "min-h-[52px] gap-3.5 pr-2.5 pl-4",
@@ -1534,6 +1597,7 @@ function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compa
         >
           {choiceKey(index)}
         </span>
+        {ask.multi && <PickBox picked={a.picks.includes(index)} />}
         {/* A choice is read before it is picked: a long one wraps, never cut short. */}
         <span
           className={cn(
@@ -1562,6 +1626,11 @@ function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compa
       </button>
     );
   });
+}
+
+/** The button that sends several picks: "Send 2 picks", or what to do while none is picked. */
+function picksWords(n: number): string {
+  return n === 0 ? "Pick any, then send" : `Send ${n} ${n === 1 ? "pick" : "picks"}`;
 }
 
 /** One line until the text breaks or wraps, then a box growing up to `lines`. Shift+Enter breaks the line. */

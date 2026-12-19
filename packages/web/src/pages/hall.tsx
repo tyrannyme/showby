@@ -12,7 +12,7 @@ import { Failed, Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
 import { can, useHall, useMe } from "@/lib/data";
 import { valueWords } from "@/lib/empty";
-import { choiceKey, choiceName } from "@/lib/keys";
+import { choiceKey, choiceName, pickWords, picksOf } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import { useDeck } from "@/lib/use-layout";
 
@@ -40,6 +40,7 @@ function chosen(ask: Ask): { key?: string; words: string } {
   if (answer.kind === "choice") {
     return { key: choiceKey(answer.choice), words: choiceName(ask, answer.choice) };
   }
+  if (answer.kind === "picks") return { words: pickWords(ask, answer.picks) };
   if (answer.kind === "none")
     return { words: answer.text ? `None: ${answer.text}` : "None of these" };
   if (answer.kind === "text") return { words: answer.text ?? "Answered with files" };
@@ -71,8 +72,7 @@ function Picture({ url, name }: { url: string; name: string }) {
 }
 
 function Files({ ask, wide }: { ask: Ask; wide: boolean }) {
-  const pick = ask.verdict?.answer.kind === "choice" ? ask.verdict.answer.choice : undefined;
-  const picked = pick === undefined ? undefined : ask.choices[pick]?.file;
+  const picked = picksOf(ask.verdict?.answer).map((pick) => ask.choices[pick]?.file);
   const labelOf = (index: number) => {
     const at = ask.choices.findIndex((choice) => choice.file === index);
     return at < 0
@@ -98,7 +98,7 @@ function Files({ ask, wide }: { ask: Ask; wide: boolean }) {
         const url = client.fileUrl(ask.id, index);
         const box = cn(
           "relative overflow-hidden rounded-[3px] border-2 bg-stage",
-          index === picked ? "border-ok" : "border-transparent",
+          picked.includes(index) ? "border-ok" : "border-transparent",
           wide ? "h-[108px] w-[186px]" : "h-[124px] w-[220px]",
         );
         const media =
@@ -134,7 +134,7 @@ function Files({ ask, wide }: { ask: Ask; wide: boolean }) {
             <figcaption
               className={cn(
                 "mt-1 max-w-[186px] truncate text-[13px] whitespace-pre",
-                index === picked ? "text-foreground" : "text-dim",
+                picked.includes(index) ? "text-foreground" : "text-dim",
               )}
             >
               {labelOf(index)}

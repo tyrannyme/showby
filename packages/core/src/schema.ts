@@ -248,6 +248,8 @@ const MIGRATIONS: Step[][] = [
   [`ALTER TABLE maps ADD COLUMN deleted_at TEXT`, `ALTER TABLE maps ADD COLUMN deleted_by TEXT`],
   // The hall of fame: asks the person marked as models, why, and how their makers made them.
   HALL_TABLES,
+  // An ask the person may answer with any number of its choices.
+  [`ALTER TABLE asks ADD COLUMN multi INTEGER NOT NULL DEFAULT 0`],
 ];
 
 /** The schema version this code expects. */

@@ -51,7 +51,7 @@ fn shows_words(ask: &Value) -> String {
     let choices = if labels == ["yes", "no"] {
         "yes or no".into()
     } else {
-        count(choices.len(), "choice")
+        count(choices.len(), "choice") + if ask["multi"] == true { ", pick any" } else { "" }
     };
     let files = if files.is_empty() {
         "words only".into()
@@ -126,6 +126,7 @@ fn chosen_words(ask: &Value) -> String {
                 .as_str()
                 .map_or_else(|| format!("choice {}", n + 1), str::to_owned)
         }
+        "picks" => letters::quoted(&letters::pick_labels(&ask["choices"], &answer["picks"])),
         "text" => "an answer in words".into(),
         _ => letters::verdict(answer, &Value::Null),
     }

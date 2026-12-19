@@ -5,6 +5,8 @@ import {
   type FriendView,
   hallWords,
   type Letter,
+  pickLabels,
+  quoted,
   type VerdictInput,
 } from "@showby/protocol";
 
@@ -12,10 +14,11 @@ export function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : plural}`;
 }
 
-export function choiceList(choices: readonly { label: string; description?: string }[]): string {
-  return choices
+export function choiceList(ask: Pick<Ask, "choices" | "multi">): string {
+  const list = ask.choices
     .map((c) => JSON.stringify(c.label) + (c.description ? ` (${c.description})` : ""))
     .join(", ");
+  return ask.multi ? `${list}; the person may pick several` : list;
 }
 
 /** One line saying where an ask stands, e.g. "ask 12 is open, in the window". */
@@ -43,10 +46,16 @@ function placeWords(ask: Ask): string {
 }
 
 /** The verdict in words an agent acts on without guessing. */
-export function verdictWords(answer: VerdictInput, choiceLabel?: string): string {
+export function verdictWords(
+  answer: VerdictInput,
+  choiceLabel?: string,
+  picked?: readonly string[],
+): string {
   switch (answer.kind) {
     case "choice":
       return `chose ${JSON.stringify(choiceLabel ?? `choice ${answer.choice + 1}`)}`;
+    case "picks":
+      return `chose ${quoted(picked ?? pickLabels([], answer.picks))}`;
     case "none":
       return "none of these";
     case "text":
@@ -65,7 +74,7 @@ export function letterSummary(letter: Letter): string {
     return `returned by the reviewer: ${letter.reason ?? "no reason given"}`;
   }
   const answer = letter.verdict?.answer;
-  return answer ? verdictWords(answer, letter.choiceLabel) : "answered";
+  return answer ? verdictWords(answer, letter.choiceLabel, letter.pickLabels) : "answered";
 }
 
 /**
@@ -73,8 +82,9 @@ export function letterSummary(letter: Letter): string {
  * so it is never read as the answer: `friend Aris picked "Not yet": "Too dark"`.
  */
 export function viewWords(view: FriendView): string {
-  const pick =
-    view.choice === undefined
+  const pick = view.picks
+    ? ` picked ${quoted(view.pickLabels ?? pickLabels([], view.picks))}`
+    : view.choice === undefined
       ? ""
       : view.choice === "none"
         ? " picked none of these"
@@ -150,7 +160,7 @@ export function formatAsk(ask: Ask): string {
   ];
   if (ask.thing) lines.push(`  thing: ${ask.thing}`);
   if (ask.note) lines.push(`  note: ${ask.note}`);
-  if (ask.choices.length > 0) lines.push(`  choices: ${choiceList(ask.choices)}`);
+  if (ask.choices.length > 0) lines.push(`  choices: ${choiceList(ask)}`);
   for (const file of ask.files) {
     const label = file.label ? `${file.label}: ` : "";
     // The length, never the price: a clip's price adds a few seconds for looking at it.
@@ -163,12 +173,13 @@ export function formatAsk(ask: Ask): string {
   if (ask.verdict) {
     const { answer } = ask.verdict;
     const label = answer.kind === "choice" ? ask.choices[answer.choice]?.label : undefined;
+    const picked = answer.kind === "picks" ? pickLabels(ask.choices, answer.picks) : undefined;
     // A line written beside a choice is part of the answer: on the same line, so it is never missed.
     const line =
       answer.kind !== "text" && answer.kind !== "not_now" && answer.text
         ? `, and wrote: ${JSON.stringify(answer.text)}`
         : "";
-    lines.push(`  verdict: ${verdictWords(answer, label)}${line}`);
+    lines.push(`  verdict: ${verdictWords(answer, label, picked)}${line}`);
     for (const [index, file] of attachedFiles(answer).entries()) {
       lines.push(`  attached ${index}: ${attachedLine(file)}`);
     }

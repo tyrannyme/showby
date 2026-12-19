@@ -294,6 +294,9 @@ describe("loop and lane history", () => {
         outcome({ ...base, state: "answered", verdict: verdict({ kind: "choice", choice: 1 }) }),
       ).toBe("Right");
       expect(
+        outcome({ ...base, state: "answered", verdict: verdict({ kind: "picks", picks: [0, 1] }) }),
+      ).toBe("Left, Right");
+      expect(
         outcome({
           ...base,
           state: "answered",

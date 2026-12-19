@@ -303,6 +303,9 @@ fn question<'a>(cmd: &str, args: &'a Args) -> Result<&'a str> {
         _ if args.has("quick") && args.has("options") => Err(Exit::error(
             "A quick ask shows one file at most, so it has no --options. Give its two answers with --choice, or none for Yes and No.",
         )),
+        _ if args.has("quick") && args.has("multi") => Err(Exit::error(
+            "A quick ask takes one of two answers, so it has no --multi. To let the person pick several, ask without --quick.",
+        )),
         _ if js_trim(q).is_empty() || (!files && !args.has("choice") && !args.has("quick")) => {
             Err(Exit::error(
                 r#"showby ask needs a question and at least one file, such as: showby ask "Which logo?" a.png b.png
@@ -486,6 +489,13 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     for (i, label) in args.all("choice").iter().enumerate() {
         choices.push(described(json!({"label":label}), choice_about.get(i)));
     }
+    let multi = cmd == "ask" && args.has("multi");
+    if multi && choices.len() < 2 {
+        return Err(Exit::error(format!(
+            "--multi lets the person pick several choices, but this ask has {}. Offer at least two with --choice, or the files with --options.",
+            count(choices.len(), "choice")
+        )));
+    }
     let quick = cmd == "ask" && args.has("quick");
     if cmd == "ask" && !quick {
         advice(q, &choices, args.get("note"));
@@ -541,6 +551,9 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     if !choices.is_empty() {
         input["choices"] = Value::Array(choices);
     }
+    if multi {
+        input["multi"] = json!(true);
+    }
     let mut result = client.post("ask", input).map_err(|e| {
         // A Showby from before quick asks refuses the kind it does not know.
         if quick && e.kind == "invalid" && e.message.contains("kind") {
@@ -556,12 +569,21 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     let id = created["id"]
         .as_i64()
         .ok_or_else(|| Exit::error("Showby returned an invalid ask."))?;
-    if fyi && created["kind"] != "fyi" {
+    // A Showby from before fyis reads one as an ask, and one from before several picks lets the
+    // person pick one; take it back at once.
+    let too_old = if fyi && created["kind"] != "fyi" {
+        Some("an fyi")
+    } else if multi && created["multi"] != true {
+        Some("an ask with several picks")
+    } else {
+        None
+    };
+    if let Some(what) = too_old {
         let withdrawn = client.post("withdraw", json!({"id":id}));
-        let reason = format!("The Showby at {} is too old to take an fyi.", client.url);
+        let reason = format!("The Showby at {} is too old to take {what}.", client.url);
         if withdrawn.is_ok_and(|a| a["id"] == id && a["state"] == "withdrawn") {
             return Err(Exit::refused(format!(
-                "{reason} The CLI withdrew ask {id}. Update the server, then send the fyi again."
+                "{reason} The CLI withdrew ask {id}. Update the server, then send it again."
             )));
         }
         return Err(Exit::refused(format!(

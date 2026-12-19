@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Letter, Verdict } from "@showby/protocol";
 import { formatAsk, formatLetter, historyWords } from "../src/print.ts";
-import { lineOf } from "../src/waker/run.ts";
+import { lineOf, wakeEnv } from "../src/waker/run.ts";
 import { makeAsk } from "./helpers.ts";
 
 const at = "2026-01-01T00:00:00.000Z";
@@ -101,5 +101,55 @@ describe("friends' views sent with an answer", () => {
     const old = Old.parse(JSON.parse(JSON.stringify(letter)));
     expect(old.verdict!.answer).toEqual(letter.verdict!.answer);
     expect(old.verdict).not.toHaveProperty("views");
+  });
+});
+
+describe("several picks", () => {
+  const choices = [{ label: "Islands" }, { label: "Ring" }, { label: "Rivers" }];
+  const answer = { kind: "picks" as const, picks: [0, 2], text: "Rivers most" };
+  const letter: Letter = {
+    id: 4,
+    project: "game",
+    lane: "main",
+    askId: 8,
+    question: "Which apply?",
+    kind: "verdict",
+    pickLabels: ["Islands", "Rivers"],
+    at,
+    verdict: {
+      id: 2,
+      askId: 8,
+      at,
+      answer,
+      views: [{ label: "Aris", picks: [1], pickLabels: ["Ring"], at }],
+    },
+  };
+  const wake = {
+    askId: 8,
+    project: "game",
+    lane: "main",
+    server: "http://x",
+    letter,
+  } as Parameters<typeof lineOf>[0];
+
+  test("show, answers and the hall name every pick, in the order of the choices", () => {
+    const ask = makeAsk({ state: "answered", choices, multi: true, verdict: letter.verdict });
+    expect(formatAsk(ask)).toContain(
+      '  choices: "Islands", "Ring", "Rivers"; the person may pick several',
+    );
+    expect(formatAsk(ask)).toContain(
+      '  verdict: chose "Islands", "Rivers", and wrote: "Rivers most"',
+    );
+    expect(formatLetter(letter)).toStartWith(
+      'ask 8: chose "Islands", "Rivers"\n  note: Rivers most',
+    );
+    expect(formatLetter(letter)).toContain('  friend Aris picked "Ring"');
+  });
+
+  test("a wake reads them on the ask's line, and SHOWBY_CHOICE has one per line", () => {
+    expect(lineOf(wake)).toBe(
+      '8 in game/main: "Islands", "Rivers", and wrote "Rivers most"; sent with friends\' views from Aris',
+    );
+    expect(wakeEnv([wake], {}).SHOWBY_CHOICE).toBe("Islands\nRivers");
   });
 });

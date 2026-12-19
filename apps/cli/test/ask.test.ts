@@ -216,6 +216,23 @@ describe("ask", () => {
     expect(labelled.files.map((f) => f.label)).toEqual(["warm", "cool"]);
   });
 
+  test("--multi lets the person pick several of two choices or more, and never on a quick ask", async () => {
+    const client = askClient();
+    const h = harness(client);
+    expect(await h.run(["ask", "Which apply?", "--choice", "A", "--choice", "B", "--multi"])).toBe(
+      2,
+    );
+    // The fake server knows nothing of several picks, so the ask is taken back.
+    expect(h.err()).toContain("too old to take an ask with several picks");
+    expect(client.calls.find((c) => c.method === "ask")?.args[0]).toMatchObject({ multi: true });
+    expect(await h.run(["ask", "Which?", "--choice", "A", "--multi"])).toBe(1);
+    expect(h.err()).toContain(
+      "--multi lets the person pick several choices, but this ask has 1 choice.",
+    );
+    expect(await h.run(["ask", "Keep?", "--quick", "--multi"])).toBe(1);
+    expect(h.err()).toContain("so it has no --multi");
+  });
+
   test("--about describes the file, --label or --choice just before it", async () => {
     const cwd = files({ "1.png": "1", "2.png": "2" });
     const client = askClient();

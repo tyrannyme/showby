@@ -120,6 +120,18 @@ fn note_of(letter: &Value) -> String {
     }
 }
 
+/// SHOWBY_CHOICE: the chosen label, or each pick's on a line of its own.
+fn choice_of(letter: &Value) -> String {
+    match letter["choiceLabel"].as_str() {
+        Some(label) => label.into(),
+        None => crate::list(&letter["pickLabels"])
+            .iter()
+            .map(|label| text(label))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
 /// One line for an ask in SHOWBY_ASKS: `7 in p/l: "Yes", and wrote "Ship it"`.
 fn line_of(w: &Value) -> String {
     let at = format!("{} in {}", w["askId"], pair(w));
@@ -147,13 +159,17 @@ fn line_of(w: &Value) -> String {
     } else {
         format!("; sent with friends' views from {}", names.join(", "))
     };
+    let wrote = if note.is_empty() {
+        String::new()
+    } else {
+        format!(", and wrote \"{note}\"")
+    };
     if let Some(choice) = letter["choiceLabel"].as_str().filter(|c| !c.is_empty()) {
-        let wrote = if note.is_empty() {
-            String::new()
-        } else {
-            format!(", and wrote \"{note}\"")
-        };
         return format!("{at}: \"{choice}\"{wrote}{views}");
+    }
+    if letter["pickLabels"].is_array() {
+        let picked = crate::letters::quoted(&letter["pickLabels"]);
+        return format!("{at}: {picked}{wrote}{views}");
     }
     if note.is_empty() {
         format!("{at}: answered{views}")
@@ -409,10 +425,8 @@ impl Commands {
             .env("SHOWBY_URL", text(&w["server"]))
             .env("SHOWBY_LETTER", letter)
             // Each answer's own choice and words are in SHOWBY_ASKS; one choice cannot speak for several.
-            .env(
-                "SHOWBY_CHOICE",
-                one["choiceLabel"].as_str().unwrap_or_default(),
-            )
+            // Several picks are one label per line, so a script written for one choice still compares whole lines.
+            .env("SHOWBY_CHOICE", choice_of(one))
             .env(
                 "SHOWBY_NOTE",
                 if one.is_null() {

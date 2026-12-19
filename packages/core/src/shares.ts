@@ -11,8 +11,10 @@ import {
   readShareSecret,
   SHARE_SECRET,
   type Opinion,
+  inOrder,
   type OpinionInput,
   type Output,
+  pickLabels,
   SHARE,
   type ShareLink,
   ShowbyError,
@@ -79,6 +81,7 @@ interface AskFacts {
   question: string;
   note: string | null;
   choices: string;
+  multi: number;
   state: AskState;
   kind: string;
 }
@@ -113,6 +116,7 @@ function toOpinion(row: ShareRow): Opinion {
     share: row.id,
     label: row.label,
     choice: given.choice,
+    picks: given.picks,
     text: given.text,
     at: row.opinion_at!,
   });
@@ -183,6 +187,7 @@ export function createShares(deps: ShareDeps) {
       question: ask.question,
       note: ask.note,
       choices: JSON.parse(ask.choices) as Choice[],
+      multi: ask.multi === 1 || undefined,
       files: deps.files(ask.id),
       label: share.label,
       expiresAt: share.expires_at,
@@ -256,13 +261,29 @@ export function createShares(deps: ShareDeps) {
           "This question has no choices: say what you think in a line.",
         );
       }
-      if (typeof input.choice === "number" && !choices[input.choice]) {
+      const multi = ask.multi === 1;
+      if (multi ? typeof input.choice === "number" : input.picks !== undefined) {
         throw new ShowbyError(
           "invalid",
-          `There is no choice ${input.choice}; the choices are 0 to ${choices.length - 1}.`,
+          multi
+            ? "This question takes any number of picks: give them as picks, not one choice."
+            : "This question takes one choice, not several picks.",
         );
       }
-      const opinion = present({ choice: input.choice, text: input.text });
+      const wrong = [input.choice, ...(input.picks ?? [])].find(
+        (pick) => typeof pick === "number" && !choices[pick],
+      );
+      if (wrong !== undefined) {
+        throw new ShowbyError(
+          "invalid",
+          `There is no choice ${wrong}; the choices are 0 to ${choices.length - 1}.`,
+        );
+      }
+      if (input.picks !== undefined && input.choice !== undefined) {
+        throw new ShowbyError("invalid", "Give picks or none of these, not both.");
+      }
+      const picks = input.picks && inOrder(input.picks);
+      const opinion = present({ choice: input.choice, picks, text: input.text });
       sql.run(
         "UPDATE shares SET opinion = ?, opinion_at = ? WHERE id = ?",
         JSON.stringify(opinion),
@@ -344,9 +365,10 @@ export function createShares(deps: ShareDeps) {
     viewsFor(askId: number): FriendView[] {
       const choices = JSON.parse(askFacts(askId).choices) as Choice[];
       return opinionRows(askId).map((row) => {
-        const { label, choice, text, at } = toOpinion(row);
+        const { label, choice, picks, text, at } = toOpinion(row);
         const choiceLabel = typeof choice === "number" ? choices[choice]?.label : undefined;
-        return present({ label, choice, choiceLabel, text, at });
+        const labels = picks && pickLabels(choices, picks);
+        return present({ label, choice, choiceLabel, picks, pickLabels: labels, text, at });
       });
     },
 
@@ -361,14 +383,14 @@ export function createShares(deps: ShareDeps) {
       return rows
         .filter((row) => deps.notThrown(row.parent))
         .map((row) => {
-          const { share, label, choice, text, at } = toOpinion(row);
+          const { share, label, choice, picks, text, at } = toOpinion(row);
           const choices = JSON.parse(row.choices) as Choice[];
           const pick =
             choice === "none"
               ? "None of these"
               : typeof choice === "number"
                 ? choices[choice]?.label
-                : undefined;
+                : picks && pickLabels(choices, picks).join(", ");
           return present({
             share,
             askId: row.ask_id,

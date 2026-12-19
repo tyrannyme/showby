@@ -59,9 +59,11 @@ export const OpinionInput = z
   .object({
     share: z.number().int().optional(),
     choice: OpinionChoice.optional(),
+    /** On an ask that takes several picks, in place of one choice. */
+    picks: z.array(z.number().int().nonnegative()).min(1).max(26).optional(),
     text: z.string().trim().min(1).max(SHARE.lineMax).optional(),
   })
-  .refine((opinion) => opinion.choice !== undefined || opinion.text !== undefined, {
+  .refine((o) => o.choice !== undefined || o.picks !== undefined || o.text !== undefined, {
     message: "An opinion needs a choice, a line or both.",
   });
 export type OpinionInput = z.infer<typeof OpinionInput>;
@@ -74,6 +76,8 @@ export const Shared = z.object({
   question: z.string(),
   note: z.string().optional(),
   choices: z.array(Choice),
+  /** The friend may pick any number of the choices. */
+  multi: z.boolean().optional(),
   files: z.array(TakeFile),
   /** The name the person gave this friend. */
   label: z.string(),

@@ -60,6 +60,11 @@ export function answerRow(ask: Ask): AnswerRow | null {
       tone = "chosen";
       file = ask.choices[answer.choice]?.file ?? 0;
       break;
+    case "picks":
+      word = answer.picks.map((pick) => choiceName(ask, pick)).join(", ");
+      tone = "chosen";
+      file = ask.choices[answer.picks[0]!]?.file ?? 0;
+      break;
     case "none":
       word = "None of these";
       tone = "none";

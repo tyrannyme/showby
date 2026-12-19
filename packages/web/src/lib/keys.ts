@@ -1,5 +1,7 @@
 // The keyboard map, and the keys sheet built from it (keySheet), so the two cannot drift.
 
+import type { VerdictInput } from "@showby/protocol";
+
 export type KeyAction =
   | { type: "choice"; index: number }
   | { type: "none" }
@@ -114,6 +116,23 @@ export function choiceName(
   if (!choice) return "";
   if (choice.label !== choiceKey(index) || choice.file === undefined) return choice.label;
   return ask.files[choice.file]?.name ?? choice.label;
+}
+
+/** The choices an answer picked: its one choice, its several picks, or none. */
+export function picksOf(answer?: VerdictInput): readonly number[] {
+  if (answer?.kind === "choice") return [answer.choice];
+  return answer?.kind === "picks" ? answer.picks : [];
+}
+
+/** "B, Redo", or "A, Islands · C, Rivers": picks in the words the choices use. */
+export function pickWords(ask: Parameters<typeof choiceName>[0], picks: readonly number[]): string {
+  return picks
+    .map((index) => {
+      const letter = choiceKey(index);
+      const name = choiceName(ask, index);
+      return name && name !== letter ? `${letter}, ${name}` : letter;
+    })
+    .join(" · ");
 }
 
 function letterIndex(press: KeyPress): number {

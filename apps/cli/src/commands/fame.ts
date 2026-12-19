@@ -1,6 +1,13 @@
 // The hall of fame: asks the person marked as models of a good ask. An agent reads them before
 // it makes an ask of the same kind, and the lane that made one writes how it made it.
-import { type Ask, FILE_NOUNS, type HallEntry, type ShowbyClient } from "@showby/protocol";
+import {
+  type Ask,
+  FILE_NOUNS,
+  type HallEntry,
+  pickLabels,
+  quoted,
+  type ShowbyClient,
+} from "@showby/protocol";
 import { id, parse } from "../args.ts";
 import { resolveWhere, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
@@ -39,7 +46,7 @@ export function showsWords(ask: Ask): string {
   const choices =
     labels.length === 2 && labels[0] === "yes" && labels[1] === "no"
       ? "yes or no"
-      : count(ask.choices.length, "choice");
+      : count(ask.choices.length, "choice") + (ask.multi ? ", pick any" : "");
   return [files.length > 0 ? files.join(", ") : "words only", choices].join(", ");
 }
 
@@ -74,6 +81,7 @@ function chosenWords(ask: Ask): string {
   if (!answer) return "not answered";
   if (answer.kind === "choice")
     return ask.choices[answer.choice]?.label ?? `choice ${answer.choice + 1}`;
+  if (answer.kind === "picks") return quoted(pickLabels(ask.choices, answer.picks));
   if (answer.kind === "text") return "an answer in words";
   return verdictWords(answer);
 }

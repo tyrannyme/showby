@@ -49,14 +49,19 @@ pub fn state(a: &Value) -> String {
 }
 
 pub fn labels(a: &Value) -> String {
-    list(&a["choices"])
+    let list = list(&a["choices"])
         .iter()
         .map(|c| match text(&c["description"]) {
             "" => c["label"].to_string(),
             about => format!("{} ({about})", c["label"]),
         })
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(", ");
+    if a["multi"] == true {
+        format!("{list}; the person may pick several")
+    } else {
+        list
+    }
 }
 
 /// Every ask of the lane in one state, page by page.
@@ -191,7 +196,12 @@ fn show(detail: &Value) {
         println!("  returned: {reason}");
     }
     if let Some(answer) = a["verdict"].get("answer") {
-        let label = &a["choices"][answer["choice"].as_u64().unwrap_or(0) as usize]["label"];
+        let picked = letters::pick_labels(&a["choices"], &answer["picks"]);
+        let label = if answer["kind"] == "picks" {
+            &picked
+        } else {
+            &a["choices"][answer["choice"].as_u64().unwrap_or(0) as usize]["label"]
+        };
         // A line written beside a choice is part of the answer: on the same line, so it is never missed.
         let kind = answer["kind"].as_str().unwrap_or("");
         let line = match answer["text"].as_str() {

@@ -35,6 +35,10 @@ export function outcome(ask) {
       const label = ask.choices[answer.choice]?.label ?? `choice ${answer.choice + 1}`;
       return text ? `${label}: ${text}` : label;
     }
+    case "picks": {
+      const labels = answer.picks.map((pick) => ask.choices[pick]?.label ?? `choice ${pick + 1}`);
+      return text ? `${labels.join(", ")}: ${text}` : labels.join(", ");
+    }
     case "none":
       return text ? `None of these: ${text}` : "None of these";
     case "text":

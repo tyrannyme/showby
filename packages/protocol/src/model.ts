@@ -114,6 +114,29 @@ export type AnswerFile = z.infer<typeof AnswerFile>;
 
 const Attached = z.array(AnswerFile).min(1).max(ANSWER_MAX_FILES).optional();
 
+/** Choices by index, on an ask that takes several picks. Kept in the order of the choices. */
+const Picks = z.array(z.number().int().nonnegative()).min(1).max(26);
+
+/** Picks as they are kept: each once, in the order of the choices. */
+export function inOrder(picks: readonly number[]): number[] {
+  return [...new Set(picks)].sort((x, y) => x - y);
+}
+
+/** Picks with this choice picked, or unpicked when it was. */
+export function togglePick(picks: readonly number[], choice: number): number[] {
+  return inOrder(picks.includes(choice) ? picks.filter((p) => p !== choice) : [...picks, choice]);
+}
+
+/** The labels of the picks, in the order of the choices. */
+export function pickLabels(choices: readonly { label: string }[], picks: readonly number[]) {
+  return picks.map((pick) => choices[pick]?.label ?? `choice ${pick + 1}`);
+}
+
+/** Labels as an agent reads them: `"Islands", "Rivers"`. */
+export function quoted(labels: readonly string[]): string {
+  return labels.map((label) => JSON.stringify(label)).join(", ");
+}
+
 export const VerdictInput = z
   .discriminatedUnion("kind", [
     z.object({
@@ -122,6 +145,8 @@ export const VerdictInput = z
       text: Line.optional(),
       files: Attached,
     }),
+    /** Every choice the person picked, on an ask that takes several. */
+    z.object({ kind: z.literal("picks"), picks: Picks, text: Line.optional(), files: Attached }),
     z.object({ kind: z.literal("none"), text: Line.optional(), files: Attached }),
     /** A written answer: a line, files, or both. */
     z.object({ kind: z.literal("text"), text: Line.optional(), files: Attached }),
@@ -158,6 +183,9 @@ export const FriendView = z.object({
   choice: OpinionChoice.optional(),
   /** The label of the choice the friend picked. */
   choiceLabel: z.string().optional(),
+  /** On an ask that takes several picks: the friend's, and their labels. */
+  picks: Picks.optional(),
+  pickLabels: z.array(z.string()).optional(),
   text: z.string().optional(),
   at: z.string(),
 });
@@ -180,6 +208,8 @@ export const Opinion = z.object({
   label: z.string(),
   /** One of the ask's choices by index, or "none" for none of these. */
   choice: OpinionChoice.optional(),
+  /** On an ask that takes several picks: the friend's. */
+  picks: Picks.optional(),
   text: z.string().optional(),
   at: z.string(),
 });
@@ -203,6 +233,8 @@ export const Ask = z.object({
   note: z.string().optional(),
   thing: z.string().optional(),
   choices: z.array(Choice),
+  /** The person may pick any number of the choices, not one. */
+  multi: z.boolean().optional(),
   files: z.array(TakeFile),
   state: AskState,
   place: Place.optional(),
@@ -245,6 +277,8 @@ export const AskInput = z.object({
   thing: z.string().trim().min(1).max(200).optional(),
   after: z.number().int().optional(),
   choices: z.array(Choice).max(26).optional(),
+  /** Let the person pick any number of the choices: at least two, not on a quick ask. */
+  multi: z.boolean().optional(),
   files: z.array(FileInput).max(26),
   /** Ask even though it repeats a recent ask: the same file, or a quick ask of the same shape. */
   again: z.boolean().optional(),
@@ -299,6 +333,8 @@ export const Letter = z.object({
   choiceLabel: z.string().optional(),
   /** The chosen option's description, when it has one. */
   choiceDescription: z.string().optional(),
+  /** The labels of the picks, on an ask that takes several. */
+  pickLabels: z.array(z.string()).optional(),
   reason: z.string().optional(),
   at: z.string(),
 });

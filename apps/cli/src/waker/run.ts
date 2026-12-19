@@ -3,7 +3,7 @@
 // It never acks; the woken agent does.
 import { spawn } from "node:child_process";
 import { matchesPattern } from "@showby/core";
-import { PATHS, type Letter, type ShowbyClient } from "@showby/protocol";
+import { PATHS, type Letter, quoted, type ShowbyClient } from "@showby/protocol";
 import { selectedUrl } from "../config.ts";
 import type { Out } from "../context.ts";
 import {
@@ -907,7 +907,9 @@ export function lineOf(wake: Wake): string {
   const names = (letter.verdict?.views ?? []).map((view) => view.label);
   // Only the names: the views themselves are in SHOWBY_LETTER, so the line stays one answer.
   const views = names.length > 0 ? `; sent with friends' views from ${names.join(", ")}` : "";
-  if (choice) return `${where}: "${choice}"${note ? `, and wrote "${note}"` : ""}${views}`;
+  const wrote = note ? `, and wrote "${note}"` : "";
+  if (choice) return `${where}: "${choice}"${wrote}${views}`;
+  if (letter.pickLabels) return `${where}: ${quoted(letter.pickLabels)}${wrote}${views}`;
   return `${where}: ${note ? `wrote "${note}"` : "answered"}${views}`;
 }
 
@@ -934,7 +936,8 @@ export function wakeEnv(
           : ""
         : JSON.stringify(batch.flatMap((w) => (w.letter ? [w.letter] : []))),
     // Each answer's own choice and words are in SHOWBY_ASKS; one choice cannot speak for several.
-    SHOWBY_CHOICE: one?.choiceLabel ?? "",
+    // Several picks are one label per line, so a script written for one choice still compares whole lines.
+    SHOWBY_CHOICE: one?.choiceLabel ?? one?.pickLabels?.join("\n") ?? "",
     SHOWBY_NOTE: noteOf(one),
     SHOWBY_HELD: distinct(batch.flatMap((w) => (w.held === undefined ? [] : [w.held]))),
     // A command that asks again must not take on the default wake of whoever started the waker.

@@ -7,23 +7,23 @@ import { cn } from "cn";
 import { UserRound } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { relative } from "@/lib/format";
-import { choiceKey, choiceName } from "@/lib/keys";
+import { pickWords } from "@/lib/keys";
 import { toggleSendViews, useSendsViews } from "@/lib/send-views";
 
 type Asked = Pick<Ask, "choices" | "files">;
 
-/** "B, Redo" or "none of these": what a friend picked, in the words the choices use. */
-export function pickedWords(ask: Asked, choice: Opinion["choice"]): string | null {
-  if (choice === undefined) return null;
-  if (choice === "none") return "none of these";
-  const letter = choiceKey(choice);
-  const name = choiceName(ask, choice);
-  return name && name !== letter ? `${letter}, ${name}` : letter;
+/** "B, Redo", "A, Islands · C, Rivers" or "none of these": what a friend picked, in the words the choices use. */
+export function pickedWords(ask: Asked, given: Pick<Opinion, "choice" | "picks">): string | null {
+  if (given.picks) return pickWords(ask, given.picks);
+  if (given.choice === undefined) return null;
+  return given.choice === "none" ? "none of these" : pickWords(ask, [given.choice]);
 }
 
 /** "Aris" or "Aris, Sam": the friends who picked this choice, or null when none did. */
 export function pickedBy(ask: Pick<Ask, "opinions">, choice: OpinionChoice): string | null {
-  const names = (ask.opinions ?? []).filter((each) => each.choice === choice).map((e) => e.label);
+  const picked = (each: Opinion) =>
+    each.choice === choice || (typeof choice === "number" && !!each.picks?.includes(choice));
+  const names = (ask.opinions ?? []).filter(picked).map((e) => e.label);
   return names.length > 0 ? names.join(", ") : null;
 }
 
@@ -87,7 +87,9 @@ export function Opinions({
         {opinions.map((opinion) => (
           <li key={opinion.share} className="break-words">
             <span className="font-medium">{opinion.label}</span>
-            {opinion.choice !== undefined && <> picked {pickedWords(ask, opinion.choice)}</>}
+            {(opinion.choice !== undefined || opinion.picks) && (
+              <> picked {pickedWords(ask, opinion)}</>
+            )}
             <span className="text-xs text-dim"> · {relative(opinion.at)}</span>
             {opinion.text && <span className="mt-0.5 block">“{opinion.text}”</span>}
           </li>

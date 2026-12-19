@@ -6,6 +6,7 @@ import {
   createClient,
   type Opinion,
   type OpinionChoice,
+  togglePick,
   SHARE,
   SHARED_PATH,
   type Shared,
@@ -17,6 +18,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FullView } from "@/components/full-view";
 import { Note } from "@/components/note";
 import { pickedWords } from "@/components/opinions";
+import { PickBox } from "@/components/pick-box";
 import { useKeys, useStage } from "@/components/stage";
 import { TransportBar } from "@/components/take";
 import { BuiltinViewer } from "@/components/viewers";
@@ -254,6 +256,8 @@ function SharedAsk({
   );
 }
 
+type Picked = OpinionChoice | number[] | undefined;
+
 function OpinionForm({
   shared,
   onChange,
@@ -264,14 +268,17 @@ function OpinionForm({
   onEnded: (error: { message: string; hint?: string }) => void;
 }) {
   const given = shared.opinion;
-  const [choice, setChoice] = useState<OpinionChoice | undefined>(given?.choice);
+  // On an ask that takes several picks, the picks stand where one choice would.
+  const [choice, setChoice] = useState<Picked>(given?.picks ?? given?.choice);
   const [text, setText] = useState(given?.text ?? "");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const line = text.trim();
   const ready = (choice !== undefined || line !== "") && !busy;
-  const changed = choice !== given?.choice || line !== (given?.text ?? "");
+  const changed =
+    JSON.stringify(choice) !== JSON.stringify(given?.picks ?? given?.choice) ||
+    line !== (given?.text ?? "");
 
   const send = async () => {
     if (!ready) return;
@@ -280,7 +287,7 @@ function OpinionForm({
     try {
       const next = await guest.giveOpinion({
         share: shared.share,
-        choice,
+        ...(Array.isArray(choice) ? { picks: choice } : { choice }),
         ...(line ? { text: line } : {}),
       });
       onChange(next);
@@ -314,9 +321,15 @@ function OpinionForm({
   };
 
   const pick = (value: OpinionChoice) => {
-    setChoice((current) => (current === value ? undefined : value));
+    setChoice((current) => {
+      if (!shared.multi || value === "none") return current === value ? undefined : value;
+      const next = togglePick(Array.isArray(current) ? current : [], value);
+      return next.length > 0 ? next : undefined;
+    });
     setSaid(null);
   };
+  const isPicked = (value: OpinionChoice) =>
+    Array.isArray(choice) ? typeof value === "number" && choice.includes(value) : choice === value;
   const row =
     "answer press flex w-full min-h-[52px] items-center gap-3 rounded-lg border bg-raised px-3 text-left";
   return (
@@ -327,24 +340,32 @@ function OpinionForm({
         void send();
       }}
     >
-      <h2 className="text-[15px] font-medium">What would you pick?</h2>
+      <h2 className="text-[15px] font-medium">
+        What would you pick?
+        {shared.multi && <span className="font-normal text-dim"> Pick any that apply.</span>}
+      </h2>
       {shared.choices.length > 0 && (
-        <div role="radiogroup" aria-label="Choices" className="flex flex-col gap-2">
+        <div
+          role={shared.multi ? "group" : "radiogroup"}
+          aria-label="Choices"
+          className="flex flex-col gap-2"
+        >
           {shared.choices.map((each, index) => (
             <button
               key={index}
               type="button"
-              role="radio"
-              aria-checked={choice === index}
+              role={shared.multi ? "checkbox" : "radio"}
+              aria-checked={isPicked(index)}
               onClick={() => pick(index)}
               className={cn(
                 row,
-                choice === index ? "border-foreground" : "border-line hover:border-dim",
+                isPicked(index) ? "border-foreground" : "border-line hover:border-dim",
               )}
             >
               <span className="w-3 shrink-0 font-mono text-[15px] font-semibold text-key">
                 {choiceKey(index)}
               </span>
+              {shared.multi && <PickBox picked={isPicked(index)} />}
               <span className="min-w-0 flex-1 py-2.5 leading-snug [overflow-wrap:anywhere]">
                 {each.label}
                 {each.description && (
@@ -356,12 +377,12 @@ function OpinionForm({
           <button
             type="button"
             role="radio"
-            aria-checked={choice === "none"}
+            aria-checked={isPicked("none")}
             onClick={() => pick("none")}
             className={cn(
               row,
               "min-h-11",
-              choice === "none" ? "border-foreground" : "border-line hover:border-dim",
+              isPicked("none") ? "border-foreground" : "border-line hover:border-dim",
             )}
           >
             <Ban className="size-4 text-dim" />
@@ -418,7 +439,7 @@ function OpinionForm({
 }
 
 function sentWords(shared: Shared, opinion: Opinion): string {
-  const picked = pickedWords({ choices: shared.choices, files: shared.files }, opinion.choice);
+  const picked = pickedWords({ choices: shared.choices, files: shared.files }, opinion);
   const line = opinion.text ? `“${opinion.text}”` : null;
   return [picked, line].filter(Boolean).join(", ");
 }

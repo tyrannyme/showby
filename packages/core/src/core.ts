@@ -14,6 +14,8 @@ import {
   FYI_MAX_FILES,
   POSTER_MAX_BYTES,
   POSTER_TYPES,
+  inOrder,
+  pickLabels,
   QUICK,
   REPEAT,
   type Ask,
@@ -78,6 +80,7 @@ interface AskRow {
   note: string | null;
   thing: string | null;
   choices: string;
+  multi: number;
   state: AskState;
   price: number;
   created_at: string;
@@ -619,6 +622,7 @@ export function createCore(deps: CoreDeps) {
       lane,
       question,
       choices: JSON.parse(row.choices) as Choice[],
+      multi: row.multi === 1 || undefined,
       files,
       state,
       price,
@@ -645,10 +649,10 @@ export function createCore(deps: CoreDeps) {
     const { question, thing, choices } = askRow(askId);
     const verdict = verdictById(row.verdict_id);
     const choiceLabel = row.choice_label;
+    const answer = verdict?.answer;
+    const listed = JSON.parse(choices) as Choice[];
     const choiceDescription =
-      verdict?.answer.kind === "choice"
-        ? (JSON.parse(choices) as Choice[])[verdict.answer.choice]?.description
-        : undefined;
+      answer?.kind === "choice" ? listed[answer.choice]?.description : undefined;
     return present({
       id,
       project,
@@ -661,6 +665,7 @@ export function createCore(deps: CoreDeps) {
       verdict,
       choiceLabel,
       choiceDescription,
+      pickLabels: answer?.kind === "picks" ? pickLabels(listed, answer.picks) : undefined,
       reason,
     });
   }
@@ -746,8 +751,33 @@ export function createCore(deps: CoreDeps) {
   }
 
   function checkVerdict(row: AskRow, verdict: VerdictInput): string | undefined {
+    const choices = JSON.parse(row.choices) as Choice[];
+    const multi = row.multi === 1;
+    if (verdict.kind === "picks" || (verdict.kind === "choice" && multi)) {
+      if (!multi) {
+        throw new ShowbyError("invalid", `Ask ${row.id} takes one choice, not several picks.`, {
+          hint: 'Answer with { "kind": "choice", "choice": <index> }.',
+        });
+      }
+      if (verdict.kind === "choice") {
+        throw new ShowbyError(
+          "invalid",
+          `Ask ${row.id} takes any number of picks, not one choice.`,
+          {
+            hint: 'Answer with { "kind": "picks", "picks": [<index>, ...] }.',
+          },
+        );
+      }
+      const wrong = verdict.picks.find((pick) => !choices[pick]);
+      if (wrong !== undefined) {
+        throw new ShowbyError(
+          "invalid",
+          `Ask ${row.id} has no choice ${wrong}; its choices are 0 to ${choices.length - 1}.`,
+        );
+      }
+      return undefined;
+    }
     if (verdict.kind === "choice") {
-      const choices = JSON.parse(row.choices) as Choice[];
       const choice = choices[verdict.choice];
       if (!choice) {
         throw new ShowbyError(
@@ -839,8 +869,8 @@ export function createCore(deps: CoreDeps) {
     );
     const replaces = replaced[0]?.id ?? null;
     const id = sql.all<{ id: number }>(
-      `INSERT INTO asks (kind, project, lane, question, note, thing, choices, state, price, created_at, queued_at, snoozed_until, replaces)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO asks (kind, project, lane, question, note, thing, choices, multi, state, price, created_at, queued_at, snoozed_until, replaces)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       input.kind,
       input.project,
       input.lane,
@@ -848,6 +878,7 @@ export function createCore(deps: CoreDeps) {
       input.note ?? null,
       input.thing ?? null,
       JSON.stringify(made.choices),
+      input.multi ? 1 : 0,
       made.state,
       made.price,
       now,
@@ -902,7 +933,7 @@ export function createCore(deps: CoreDeps) {
         },
       );
     }
-    if (input.note !== undefined || (input.choices?.length ?? 0) > 0) {
+    if (input.note !== undefined || (input.choices?.length ?? 0) > 0 || input.multi) {
       throw new ShowbyError("invalid", "An fyi has no note and no choices: it is only a line.", {
         hint: "To ask the person something, use showby ask.",
       });
@@ -1089,6 +1120,19 @@ export function createCore(deps: CoreDeps) {
       if (input.kind === "fyi") return postFyi(input, files, now);
       const quick = input.kind === "quick";
       const choices = quick ? quickChoices(input, files) : (input.choices ?? []);
+      if (input.multi && (quick || choices.length < 2)) {
+        throw new ShowbyError(
+          "invalid",
+          quick
+            ? "A quick ask takes one of two answers, never several picks."
+            : `An ask that takes several picks needs at least two choices; this one has ${choices.length}.`,
+          {
+            hint: quick
+              ? "Ask without --quick to let the person pick several."
+              : "Offer each option with --choice, or each file with --options.",
+          },
+        );
+      }
       if (files.length === 0 && choices.length === 0) {
         throw new ShowbyError("invalid", "An ask with no files must offer choices.", {
           hint: 'Add the file the question is about, or offer the answers with --choice, such as --choice Yes --choice No. To tell the person something with nothing to answer, send an fyi: showby fyi "<line>"',
@@ -1278,6 +1322,7 @@ export function createCore(deps: CoreDeps) {
         return askById(row.id, now);
       }
       const choiceLabel = checkVerdict(row, verdict);
+      if (verdict.kind === "picks") verdict.picks = inOrder(verdict.picks);
       // The views standing now, only when the person chose to send them; never part of the answer.
       const views = input.withViews ? shares.viewsFor(row.id) : [];
       const verdictId = sql.all<{ id: number }>(

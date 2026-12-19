@@ -41,7 +41,7 @@ address, or if tailscale serve forwards to it.
   },
   ask: {
     usage:
-      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]\n           [--quick] [--again] [--wake COMMAND | --no-wake] [--wait] [--json]',
+      'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]\n           [--multi] [--quick] [--again] [--wake COMMAND | --no-wake] [--wait] [--json]',
     about: "show the person files and ask one question about them",
     details: `--project P      the project; see the end of showby --help for where it comes from otherwise
 --lane L         the lane within the project
@@ -53,6 +53,10 @@ address, or if tailscale serve forwards to it.
 --about TEXT     what picking the option just before it means, shown under its label: put it
                  right after a --choice, or after a file or its --label with --options.
                  One short line, at most ${DESCRIPTION_MAX_CHARS} characters. Each option's meaning goes here.
+--multi          let the person pick any number of the choices, for "which of these apply".
+                 Needs two choices or more (--choice or --options); not with --quick. For one
+                 decision leave it out. A limit, such as "pick up to two", goes in the question.
+                 The answer names every pick: chose "Islands", "Rivers".
 --note TEXT      the context the options share and what the answer decides. Do not describe
                  the options one by one in the note ("A: …, B: …"); give each its --about.
                  Markdown works: lists, **bold**, code, links, tables. Line breaks are kept.
@@ -72,8 +76,8 @@ address, or if tailscale serve forwards to it.
                  Without it, the ask takes SHOWBY_WAKE, then in a T3 Code thread that thread, then
                  the default from showby wake, if any.
                  The command sees SHOWBY_ASK, SHOWBY_ASKS (a line per ask), SHOWBY_PROJECT, SHOWBY_LANE,
-                 SHOWBY_URL, SHOWBY_CHOICE (the chosen label, or empty), SHOWBY_NOTE (the words) and
-                 SHOWBY_LETTER (JSON).
+                 SHOWBY_URL, SHOWBY_CHOICE (the chosen label, with --multi each pick's on a line
+                 of its own, or empty), SHOWBY_NOTE (the words) and SHOWBY_LETTER (JSON).
                  Answers close together to one session run the same command once, for all.
                  A wake that is one whole t3 thread send <id> <message>, as the one Showby
                  builds in a thread, rings that thread once while it has anything unread, and at
