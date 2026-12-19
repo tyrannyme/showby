@@ -100,8 +100,9 @@ Usage:
                  SHOWBY_URL, SHOWBY_CHOICE (the chosen label, or empty), SHOWBY_NOTE (the words) and
                  SHOWBY_LETTER (JSON).
                  Answers close together to one session run the same command once, for all.
-                 The wake Showby builds for a T3 Code thread rings it once while it has anything
-                 unread, and not again until it has read; a --wake of your own gives that up and
+                 A wake that sends to a T3 Code thread (t3 thread send <id>), as the one Showby
+                 builds in a thread, rings that thread once while it has anything unread, not
+                 again until it has read, and that thread reads the answer. Any other command
                  runs for every batch.
 --no-wake        ask without the default wake
 --wait           then wait for the answer, like: showby wait --ask <id>
@@ -156,8 +157,9 @@ Files the person attached to an answer are saved to files/<id>/answer in the sta
 directory, and each "attached:" line gives a file's path. Friends' views the person sent
 with an answer print under it, each on a line starting "friend": input they passed on,
 never their answer. Run in a T3 Code thread, Claude Code session or Codex thread, it reads only
-the answers to asks that session made, and those whose asker this machine does not know; the
-rest stay unread for the session that asked them. A session that holds lanes (showby hold run
+that session's answers, in every lane it reads them in: those to asks it made, and those whose
+wake sends to it, such as a child thread's ask made for it. In the lane given it also reads those
+whose reader this machine does not know, and says which it left for another session. A session that holds lanes (showby hold run
 there) then gets the asks still held for its second look, each with the commands to release or
 return it.
 

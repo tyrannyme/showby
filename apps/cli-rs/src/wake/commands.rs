@@ -248,14 +248,19 @@ impl Commands {
         // Listing held asks needs the review scope; without it, only answers count.
         let held: Vec<i64> = client
             .empty("held")
-            .map(|v| list(&v["asks"]).iter().filter_map(|a| a["id"].as_i64()).collect())
+            .map(|v| {
+                list(&v["asks"])
+                    .iter()
+                    .filter_map(|a| a["id"].as_i64())
+                    .collect()
+            })
             .unwrap_or_default();
         let mut unread = vec![];
         for ask in rung {
             let id = ask["askId"].as_i64().unwrap_or_default();
             if held.contains(&id) && text(&ask["at"]) > looked.as_str() {
                 unread.push(ask);
-            } else if store::asker_of(server, id).as_deref() == Some(session) {
+            } else if store::reader_of(server, id).as_deref() == Some(session) {
                 let query = json!({"project":ask["project"],"lane":ask["lane"],"ask":id});
                 match client.post("inbox", query).and_then(letters::letters) {
                     Ok(found) if !found.is_empty() => unread.push(ask),

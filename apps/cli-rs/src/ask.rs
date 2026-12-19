@@ -574,16 +574,25 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     let command = args
         .get("wake")
         .map(String::from)
-        .or_else(|| fallback.as_ref().map(|(command, ..)| command.clone()))
+        .or_else(|| fallback.as_ref().map(|(command, _)| command.clone()))
         .filter(|s| !s.is_empty());
-    let from = fallback.as_ref().map(|(_, from, _)| from.as_str());
-    let doorbell = fallback.as_ref().is_some_and(|(.., doorbell)| *doorbell);
-    let asker = session.as_ref().map(|s| s.id.as_str());
-    if let Some(asker) = asker {
-        wake::remember_asker(&client.url, created["id"].as_i64().unwrap_or(0), asker)?;
+    let from = fallback.as_ref().map(|(_, from)| from.as_str());
+    // The thread the wake sends to reads the answer, and is rung once while it has anything
+    // unread; without one, the session that asked reads it.
+    let thread = command.as_deref().and_then(wake::thread_of);
+    let asker = session.as_ref().map(|s| s.id.clone());
+    let reader = thread.as_ref().map(|t| format!("t3:{t}")).or(asker.clone());
+    // A token from the environment is this agent's own; the waker and the reader read with it.
+    let token = client
+        .token
+        .clone()
+        .filter(|t| Some(t) == config::var("SHOWBY_TOKEN").as_ref());
+    if let Some(reader) = &reader {
+        wake::remember_reader(&client.url, created, reader, token.as_deref())?;
     }
+    let doorbell = thread.is_some();
     let wake = command
-        .map(|cmd| wake::add(&client, created, &cmd, asker, doorbell))
+        .map(|cmd| wake::add(&client, created, &cmd, reader.as_deref(), doorbell))
         .transpose()?;
     if !args.has("json") {
         println!("{}\n  lane: {}", record::state(created), pair(created));
@@ -601,6 +610,11 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
                 "runs when the answer arrives"
             };
             println!("  wake: {from}{when} ({})", path.display());
+            if reader != asker
+                && let Some(thread) = &thread
+            {
+                println!("  read by: T3 Code thread ({thread}), which the wake sends to");
+            }
         }
         if sample {
             println!(

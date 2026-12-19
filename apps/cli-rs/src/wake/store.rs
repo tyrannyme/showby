@@ -18,13 +18,42 @@ fn asker_path(server: &str, id: i64) -> PathBuf {
     dir().join("askers").join(key(server, id))
 }
 
-/// Remembers the session that made an ask, with or without a wake.
-pub fn remember_asker(server: &str, id: i64, session: &str) -> Result {
-    config::save(&asker_path(server, id), &json!(session))
+fn digest(s: &str) -> String {
+    digest_bytes(s.as_bytes())[..12].to_string()
 }
 
-/// The session that made an ask on this machine, if one is known.
-pub fn asker_of(server: &str, id: i64) -> Option<String> {
+fn readers_dir(server: &str, session: &str) -> PathBuf {
+    dir()
+        .join("readers")
+        .join(format!("{}-{}", digest(server), digest(session)))
+}
+
+/// Remembers the session that reads an ask's answer, and that it reads the ask's lane.
+pub fn remember_reader(server: &str, ask: &Value, session: &str, token: Option<&str>) -> Result {
+    config::save(
+        &asker_path(server, ask["id"].as_i64().unwrap_or(0)),
+        &json!(session),
+    )?;
+    // One file per lane and token, so asks made at once never overwrite each other's.
+    let mut lane = json!({"project": ask["project"], "lane": ask["lane"]});
+    if let Some(token) = token {
+        lane["token"] = json!(token);
+    }
+    let name = format!("{}.json", digest(&lane.to_string()));
+    config::save(&readers_dir(server, session).join(name), &lane)
+}
+
+/// Every lane a session asked in, or was asked for in, on this machine.
+pub fn reader_lanes(server: &str, session: &str) -> Vec<Value> {
+    let root = readers_dir(server, session);
+    entries(&root)
+        .iter()
+        .filter_map(|name| config::load(&root.join(name)))
+        .collect()
+}
+
+/// The session that reads an ask's answer on this machine, if one is known.
+pub fn reader_of(server: &str, id: i64) -> Option<String> {
     config::load(&asker_path(server, id)).and_then(|v| v.as_str().map(String::from))
 }
 

@@ -14,25 +14,21 @@ fn read() -> Value {
 }
 
 /// The wake an ask carries when it names none: SHOWBY_WAKE, then the session it was made in,
-/// then its lane's default, then its project's. Returns the command, where it came from, and
-/// whether it is the session's own doorbell.
-pub fn default_for(
-    at: &Value,
-    session: Option<&super::Session>,
-) -> Option<(String, String, bool)> {
+/// then its lane's default, then its project's. Returns the command and where it came from.
+pub fn default_for(at: &Value, session: Option<&super::Session>) -> Option<(String, String)> {
     if let Some(command) = config::var("SHOWBY_WAKE") {
-        return Some((command, "SHOWBY_WAKE".into(), false));
+        return Some((command, "SHOWBY_WAKE".into()));
     }
     if let Some(session) = session
         && let Some(wake) = &session.wake
     {
-        return Some((wake.clone(), format!("this {}", session.name), true));
+        return Some((wake.clone(), format!("this {}", session.name)));
     }
     let defaults = read();
     for key in [pair(at), text(&at["project"]).to_owned()] {
         let command = text(&defaults[&key]);
         if !command.is_empty() {
-            return Some((command.into(), format!("the default for {key}"), false));
+            return Some((command.into(), format!("the default for {key}")));
         }
     }
     None
@@ -105,7 +101,9 @@ pub fn run(args: &Args) -> Result {
             return Ok(());
         }
         config::save(&file(), &defaults)?;
-        println!("{scope} have no default wake now. An ask made in a T3 Code thread still wakes that thread, and --wake names a wake for any ask.");
+        println!(
+            "{scope} have no default wake now. An ask made in a T3 Code thread still wakes that thread, and --wake names a wake for any ask."
+        );
         return Ok(());
     }
     Err(Exit::error(

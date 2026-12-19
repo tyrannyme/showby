@@ -17,6 +17,76 @@ fn var(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// The T3 Code thread a wake command sends to, when it names exactly one: `t3 thread send <id> …`,
+/// as Showby builds it or an agent writes it, with the id bare or quoted. An id still holding a
+/// variable, such as `$T3CODE_THREAD_ID`, is not known for certain, so it names none.
+pub fn thread_of(command: &str) -> Option<String> {
+    let mut ids: Vec<String> = vec![];
+    let mut at = 0;
+    // Where "thread send" stands as two words, the id starts after the whitespace that follows.
+    while let Some(found) = command[at..].find("thread") {
+        let start = at + found;
+        at = start + "thread".len();
+        let before = command[..start].chars().next_back();
+        if before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+            continue;
+        }
+        let rest = &command[at..];
+        let Some(after) = rest
+            .strip_prefix(char::is_whitespace)
+            .map(str::trim_start)
+            .and_then(|r| r.strip_prefix("send"))
+        else {
+            continue;
+        };
+        if !after.starts_with(char::is_whitespace) {
+            continue;
+        }
+        let after = after.trim_start();
+        let id = match after.chars().next() {
+            // A single-quoted id may hold '\'' for a quote, as Showby quotes one for sh.
+            Some('\'') => single_quoted(&after[1..]),
+            Some('"') => after[1..]
+                .split('"')
+                .next()
+                .filter(|_| after[1..].contains('"'))
+                .map(String::from),
+            Some(_) => after
+                .split(|c: char| c.is_whitespace() || "'\";&|".contains(c))
+                .next()
+                .filter(|id| !id.is_empty())
+                .map(String::from),
+            None => None,
+        };
+        let Some(id) = id else { continue };
+        let id = js_trim(&id).to_owned();
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    match ids.as_slice() {
+        [id] if !id.is_empty() && !id.contains(['$', '%', '`']) => Some(id.clone()),
+        _ => None,
+    }
+}
+
+/// The text up to the closing quote, with each '\'' read as a quote; none if it never closes.
+fn single_quoted(text: &str) -> Option<String> {
+    let mut word = String::new();
+    let mut rest = text;
+    loop {
+        let end = rest.find('\'')?;
+        word.push_str(&rest[..end]);
+        match rest[end..].strip_prefix("'\\''") {
+            Some(more) => {
+                word.push('\'');
+                rest = more;
+            }
+            None => return Some(word),
+        }
+    }
+}
+
 /// A word for `sh -c`, or for `cmd /c` on Windows.
 fn quote(word: &str) -> String {
     if cfg!(windows) {

@@ -27,26 +27,36 @@ pub fn admin(cmd: &str, err: Exit) -> Exit {
 }
 
 /// Like an ask's wake, a hold's stays on this machine, and keeps the token of the agent that set it.
-/// Held in a T3 Code thread without --wake, the thread is rung, as for its own asks.
+/// Held in a T3 Code thread without --wake, the thread is rung, as for its own asks; a wake that
+/// sends to a T3 Code thread rings that thread once while it has anything unread.
 fn hold_wake(client: &Client, pattern: &str, args: &Args) -> Result {
     let session = crate::wake::session();
-    let doorbell = if args.has("wake") || args.has("no-wake") {
+    let own = if args.has("wake") || args.has("no-wake") {
         None
     } else {
         session.as_ref().and_then(|s| s.wake.clone())
     };
-    let Some(command) = args.get("wake").map(String::from).or(doorbell.clone()) else {
+    let Some(command) = args.get("wake").map(String::from).or(own) else {
         return Ok(());
     };
-    let id = session.as_ref().map(|s| s.id.as_str());
-    let path = crate::wake::set_hold(client, pattern, &command, id, doorbell.is_some())?;
-    match (&session, doorbell) {
-        (Some(session), Some(_)) => println!(
-            "  wake: this {}, rung for each ask held here, unless it was rung for something it has not read ({})",
-            session.name,
+    let thread = crate::wake::thread_of(&command);
+    let holder = thread
+        .as_ref()
+        .map(|t| format!("t3:{t}"))
+        .or(session.map(|s| s.id));
+    let path = crate::wake::set_hold(
+        client,
+        pattern,
+        &command,
+        holder.as_deref(),
+        thread.is_some(),
+    )?;
+    match thread {
+        Some(thread) => println!(
+            "  wake: T3 Code thread ({thread}), rung for each ask held here, unless it was rung for something it has not read ({})",
             path.display()
         ),
-        _ => println!(
+        None => println!(
             "  wake: runs for each ask held here, including any held now ({})",
             path.display()
         ),

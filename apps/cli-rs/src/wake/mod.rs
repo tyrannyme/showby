@@ -6,9 +6,10 @@ mod defaults;
 mod live;
 mod store;
 
+pub use asker::thread_of;
 pub use asker::{Session, session};
 pub use defaults::{default_for, run as defaults};
-pub use store::{asker_of, remember_asker, set_looked};
+pub use store::{reader_lanes, reader_of, remember_reader, set_looked};
 
 use crate::{Exit, Result, Value, api::Client, config, count, json, letters, list, pair, text};
 use commands::Commands;

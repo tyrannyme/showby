@@ -23,6 +23,7 @@ import {
   listFinished,
   listWaiting,
   lockWaker,
+  rememberReader,
   rungFor,
   setHoldWake,
   setLooked,
@@ -741,7 +742,12 @@ async function suite() {
     await check(["hold", "bad", ...args], { code: 1 });
   // Held in a T3 Code thread, the thread is rung; a --wake of its own keeps the session only.
   const thread = { T3CODE_THREAD_ID: "thread-a", T3CODE_CLI_PATH: "/opt/t3 code/t3" };
-  for (const args of [[], ["--wake", "echo mine"], ["--no-wake"]])
+  for (const args of [
+    [],
+    ["--wake", "echo mine"],
+    ["--no-wake"],
+    ["--wake", "/bin/t3 thread send parent 'look'"],
+  ])
     await check(["hold", "test/*", ...args], { lock: true, env: thread, after: holds });
   await check(["hold", "test/*", "--no-wake", "--wake", "x"], { code: 1 });
   const held = () => {
@@ -1416,6 +1422,32 @@ async function wakes() {
       setup: defaults({ test: "echo project" }),
       after: () => [storedWake(), asker()],
     });
+  // A wake that sends to one T3 Code thread makes that thread the reader, and its doorbell.
+  const readers = () => {
+    const dir = join(home, "wakes/readers");
+    if (!existsSync(dir)) return null;
+    return readdirSync(dir, { recursive: true })
+      .map(String)
+      .toSorted()
+      .map((name) =>
+        name.endsWith(".json") ? [name, readFileSync(join(dir, name), "utf8").trim()] : [name],
+      );
+  };
+  for (const [wakeArg, extra] of [
+    ["/bin/t3 thread send parent 'Run showby answers'", thread],
+    ['t3 thread send "thread:delegated-task:p" go', thread],
+    ["t3 thread  send\t'it'\\''s' hi", {}],
+    ["t3 thread send a x; t3 thread send b y", thread],
+    ['t3 thread send "$T3CODE_THREAD_ID" hi', thread],
+    ["t3 thread send ; t3 thread send q", thread],
+    ["xthread send a", thread],
+    ["/bin/t3 thread send parent 'x'", { ...thread, SHOWBY_TOKEN: token }],
+  ] as const)
+    await check(["ask", "Q", "--choice", "Y", "--wake", wakeArg], {
+      lock: true,
+      env: extra,
+      after: () => [storedWake(), asker(), readers()],
+    });
   // In a session, answers reads only its own answers and those whose asker is not known.
   const askers = () => {
     mkdirSync(join(home, "wakes/askers"), { recursive: true });
@@ -1472,6 +1504,52 @@ async function wakes() {
       reply: respond({ inbox: { letters: four }, ack: { acked: 1 }, held }),
       after: () => (existsSync(join(home, "wakes/rung")) ? looked() : 0),
     });
+  // In a session, answers reads every lane it reads answers in, with each lane's own token; the
+  // child that asked for its parent is told who reads the answer.
+  const family = () => {
+    rememberReader(home, url, { id: 7, project: "test", lane: "lane" }, "t3:parent");
+    rememberReader(
+      home,
+      url,
+      { id: 9, project: "pastel", lane: "kid" },
+      "t3:parent",
+      "child-token",
+    );
+    rememberReader(home, url, { id: 10, project: "pastel", lane: "kid" }, "t3:other");
+  };
+  const byLane: Reply = (path, q) =>
+    path.endsWith("inbox")
+      ? json({
+          letters:
+            q.lane === "kid"
+              ? [9, 10].map((id) => ({ ...letter, id, askId: id, project: "pastel", lane: "kid" }))
+              : [
+                  { ...letter, id: 7, askId: 7 },
+                  { ...letter, id: 8, askId: 8 },
+                ],
+        })
+      : path.endsWith("ack")
+        ? json({ acked: 1 })
+        : undefined;
+  for (const [args, who] of [
+    [[], "parent"],
+    [["--json"], "parent"],
+    [["--peek"], "parent"],
+    [["--project", "pastel", "--lane", "kid"], "child"],
+    [["--project", "pastel", "--lane", "kid", "--json"], "child"],
+    [[], ""],
+  ] as const)
+    await check(["answers", ...args], {
+      env: who ? { T3CODE_THREAD_ID: who } : {},
+      setup: family,
+      reply: byLane,
+    });
+  await check(["answers"], {
+    env: { T3CODE_THREAD_ID: "parent" },
+    setup: family,
+    reply: (path, q) =>
+      q.lane === "kid" ? fault("forbidden", "Not your lane.", 403) : byLane(path, q),
+  });
   await check(["ask", "Q", "--choice", "Y", "--wake", "x", "--no-wake"], { code: 1 });
   // --again asks though the ask repeats one; the server refuses a repeat without it.
   await check(["ask", "Q", "--choice", "Y", "--again", "--no-wake"]);

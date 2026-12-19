@@ -158,19 +158,21 @@ fn show(letter: &Value, saved: &[Value]) -> String {
     lines.join("\n")
 }
 
+/// Prints the letters, then acks them; `by` gives the client that read each, since a lane may be
+/// read with its ask's own token. `nothing` names where nothing was found.
 fn deliver(
-    client: &Client,
+    by: &[&Client],
     args: &Args,
-    at: &Value,
+    nothing: &str,
     mut letters: Vec<Value>,
     mut extra: Value,
     waiting: bool,
 ) -> Result {
-    let ids: Vec<_> = letters.iter().map(|l| l["id"].clone()).collect();
     // Each file attached to an answer is saved first, so the agent reads it from disk.
     let saved: Vec<Vec<Value>> = letters
         .iter()
-        .map(|l| {
+        .zip(by)
+        .map(|(l, client)| {
             record::save_attachments(
                 client,
                 l["askId"].as_i64().unwrap_or(0),
@@ -179,6 +181,7 @@ fn deliver(
             )
         })
         .collect();
+    let ids: Vec<Value> = letters.iter().map(|l| l["id"].clone()).collect();
     if args.has("json") {
         for (letter, kept) in letters.iter_mut().zip(&saved) {
             letter["summary"] = json!(summary(letter));
@@ -200,12 +203,27 @@ fn deliver(
                 .join("\n\n")
         )?;
     } else if !waiting {
-        println!("no answers yet in {}", pair(at));
+        println!("no answers yet in {nothing}");
     }
     // A failed write must leave letters in the inbox.
     io::stdout().flush()?;
-    if !args.has("peek") && !ids.is_empty() {
-        client.post("ack", json!({"ids":ids}))?;
+    if args.has("peek") {
+        return Ok(());
+    }
+    // One ack per client, in the order each first read a letter.
+    let mut done: Vec<&Option<String>> = vec![];
+    for client in by {
+        if done.contains(&&client.token) {
+            continue;
+        }
+        done.push(&client.token);
+        let mine: Vec<&Value> = ids
+            .iter()
+            .zip(by)
+            .filter(|(_, c)| c.token == client.token)
+            .map(|(id, _)| id)
+            .collect();
+        client.post("ack", json!({"ids":mine}))?;
     }
     Ok(())
 }
@@ -265,31 +283,76 @@ pub fn read(cmd: &str, args: &Args) -> Result {
     if cmd == "answers" {
         let at = config::location(args)?;
         let client = Client::connect()?;
-        let inbox = client.post("inbox", at.clone())?;
-        // In a session, an answer to an ask another session made on this machine is left for it.
         let session = wake::session().map(|s| s.id);
-        let (mine, others): (Vec<Value>, Vec<Value>) =
-            letters(inbox)?.into_iter().partition(|letter| {
+        // Outside a session, the lane given. In one, that lane and every lane it reads answers in,
+        // each with the token its ask was made with, if that was its own.
+        let mut lanes = vec![(at.clone(), client.clone())];
+        for each in session
+            .as_deref()
+            .map_or(vec![], |me| wake::reader_lanes(&client.url, me))
+        {
+            let token = each["token"].as_str().map(String::from);
+            let own = token.is_some() && token != client.token;
+            let place = json!({"project":each["project"],"lane":each["lane"]});
+            if !own && lanes.iter().any(|(l, _)| *l == place) {
+                continue;
+            }
+            let reader = if own {
+                Client::new(client.url.clone(), token)
+            } else {
+                client.clone()
+            };
+            lanes.push((place, reader));
+        }
+        let (mut mine, mut by, mut left): (Vec<Value>, Vec<&Client>, Vec<Value>) =
+            (vec![], vec![], vec![]);
+        for (i, (place, reader)) in lanes.iter().enumerate() {
+            let found = match reader.post("inbox", place.clone()).and_then(letters) {
+                Ok(found) => found,
+                Err(e) if i > 0 => {
+                    let said = e.server_message.clone().unwrap_or(e.message);
+                    eprintln!("Could not read lane {}: {said}", pair(place));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            for letter in found {
+                if mine.iter().any(|l| l["id"] == letter["id"]) {
+                    continue;
+                }
                 let id = letter["askId"].as_i64().unwrap_or(0);
-                session.as_ref().is_none_or(|me| {
-                    wake::asker_of(&client.url, id).is_none_or(|asker| &asker == me)
-                })
-            });
-        let left: Vec<Value> = others.iter().map(|l| l["askId"].clone()).collect();
+                let owner = session
+                    .as_ref()
+                    .and_then(|_| wake::reader_of(&client.url, id));
+                // In the lane given, an answer whose reader is not known is read as before;
+                // elsewhere, only this session's own. Another session's is left for it.
+                if owner == session || (i == 0 && owner.is_none()) {
+                    mine.push(letter);
+                    by.push(reader);
+                } else if let Some(owner) = owner.filter(|_| i == 0) {
+                    left.push(json!({"askId": letter["askId"], "session": owner}));
+                }
+            }
+        }
         let held = session.as_deref().and_then(|me| held_for(&client, me));
         let mut extra = if left.is_empty() {
             json!({})
         } else {
-            json!({"leftForOtherSessions": left})
+            let ids: Vec<&Value> = left.iter().map(|l| &l["askId"]).collect();
+            json!({"leftForOtherSessions": ids, "leftFor": left})
         };
         if let Some(held) = &held {
             extra["held"] = json!(held);
         }
         let mine_count = mine.len();
-        deliver(&client, args, &at, mine, extra, false)?;
+        let places: Vec<String> = lanes.iter().map(|(l, _)| pair(l)).collect();
+        deliver(&by, args, &places.join(", "), mine, extra, false)?;
         if let Some(held) = held.as_ref().filter(|h| !h.is_empty() && !args.has("json")) {
             let gap = if mine_count > 0 { "\n" } else { "" };
-            println!("{gap}{} held for your second look:", count(held.len(), "ask"));
+            println!(
+                "{gap}{} held for your second look:",
+                count(held.len(), "ask")
+            );
             for ask in held {
                 let id = &ask["id"];
                 println!(
@@ -299,17 +362,23 @@ pub fn read(cmd: &str, args: &Args) -> Result {
             }
         }
         if !args.has("json") && !left.is_empty() {
-            let (asks, them) = if left.len() == 1 {
-                ("ask", "it")
+            if let [one] = left.as_slice() {
+                println!(
+                    "Left 1 answer unread: ask {} is read by another session, {}.",
+                    one["askId"],
+                    text(&one["session"])
+                );
             } else {
-                ("asks", "them")
-            };
-            let ids: Vec<String> = left.iter().map(Value::to_string).collect();
-            println!(
-                "Left {} unread ({asks} {}): another session asked {them}, and reads {them} itself.",
-                count(left.len(), "answer"),
-                ids.join(", ")
-            );
+                let each: Vec<String> = left
+                    .iter()
+                    .map(|l| format!("ask {} ({})", l["askId"], text(&l["session"])))
+                    .collect();
+                println!(
+                    "Left {} unread, each read by another session: {}.",
+                    count(left.len(), "answer"),
+                    each.join(", ")
+                );
+            }
         }
         // Listed, the held asks its doorbell covered are read; later ones ring it again.
         if let Some(me) = &session
@@ -402,7 +471,8 @@ fn wait(
         };
         let found = letters(client.post("inbox", query)?)?;
         if !found.is_empty() {
-            return deliver(client, args, &at, found, extra, true);
+            let by = vec![client; found.len()];
+            return deliver(&by, args, &pair(&at), found, extra, true);
         }
         if let Some(ask) = current {
             let id = ask["id"]
@@ -429,7 +499,7 @@ fn wait(
             thread::sleep(Duration::from_secs_f64(remaining().clamp(0., 0.5)));
         }
     }
-    deliver(client, args, &at, vec![], extra, true)?;
+    deliver(&[], args, &pair(&at), vec![], extra, true)?;
     let what = if at["ask"].is_number() {
         format!("ask {}", at["ask"])
     } else {
