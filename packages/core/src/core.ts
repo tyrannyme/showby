@@ -1995,21 +1995,35 @@ const SHARING_EVENTS = new Set([
   "ask.opinion_removed",
 ]);
 
-/** An output with every friend's name, link and view taken out, wherever it sits: an ask's fields,
- * and the data of a sharing event (keeping only when the ask is put back until). */
-function withoutViews(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutViews);
-  if (value === null || typeof value !== "object") return value;
-  const record = value as Record<string, unknown>;
-  const kept: Record<string, unknown> = {};
-  for (const [key, each] of Object.entries(record)) {
-    if (PERSON_ONLY.has(key)) continue;
-    if (key === "data" && SHARING_EVENTS.has(record.type as string)) {
-      const until = (each as { until?: unknown } | null)?.until;
-      if (until !== undefined) kept.data = { until };
-      continue;
-    }
-    kept[key] = withoutViews(each);
+/** An output with every friend's name, link and view taken out of where they sit: each ask it
+ * holds (alone, in a list, or in an ask's detail) and the data of each sharing event, of which only
+ * when the ask is put back until is kept. An answer's value and other free data are never looked in. */
+function withoutViews(output: unknown): unknown {
+  if (!isPlain(output)) return output;
+  if ("question" in output && "choices" in output) return askWithoutViews(output);
+  const kept = { ...output };
+  if (isPlain(output.ask)) kept.ask = askWithoutViews(output.ask);
+  if (Array.isArray(output.asks)) kept.asks = output.asks.map(askWithoutViews);
+  for (const key of ["events", "history"]) {
+    const list = output[key];
+    if (Array.isArray(list)) kept[key] = list.map(eventWithoutViews);
   }
   return kept;
+}
+
+function askWithoutViews(ask: Record<string, unknown>): Record<string, unknown> {
+  const kept = { ...ask };
+  for (const key of PERSON_ONLY) delete kept[key];
+  return kept;
+}
+
+function eventWithoutViews(event: Record<string, unknown>): Record<string, unknown> {
+  if (!SHARING_EVENTS.has(event.type as string)) return event;
+  const { data, ...kept } = event;
+  const until = isPlain(data) ? data.until : undefined;
+  return until === undefined ? kept : { ...kept, data: { until } };
+}
+
+function isPlain(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

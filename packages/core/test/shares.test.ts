@@ -275,6 +275,34 @@ describe("sharing an ask", () => {
     expect(answered).not.toHaveProperty("opinions");
   });
 
+  test("without answer, a plugin's answer reaches the agent whole, whatever its keys are called", () => {
+    const r = rig();
+    const agent: Actor = { scopes: ["ask", "watch"] };
+    const stars = { id: "stars", name: "Stars", answers: true };
+    r.core.putPlugin(PERSON, {
+      manifest: { id: "review", name: "Review", version: "1.0.0", controls: [stars] },
+      files: [],
+    });
+    r.core.setPluginEnabled(PERSON, { id: "review", enabled: true });
+    const ask = r.ask({}, agent).ask;
+    const value = { shares: 3, opinions: ["tight"], sharedBefore: ["x"], kept: true };
+    r.core.answer(PERSON, {
+      id: ask.id,
+      verdict: { kind: "custom", control: "review/stars", value },
+    });
+    const answers = (read: unknown) =>
+      JSON.stringify(read).match(/"value":\{[^}]*\}/g) ?? ["no answer"];
+    const reads = [
+      r.core.getAsk(agent, { id: ask.id }),
+      r.core.listAsks(agent, undefined),
+      r.core.events(agent, undefined),
+      r.core.inbox(agent, { lane: "lane-a" }),
+    ];
+    for (const read of reads) {
+      for (const each of answers(read)) expect(each).toBe(`"value":${JSON.stringify(value)}`);
+    }
+  });
+
   test("shared again under the same name, the ask shows and sends one view per friend: the newest", () => {
     const r = rig();
     const { ask, made, guest } = shared(r);
