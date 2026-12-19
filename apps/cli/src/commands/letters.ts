@@ -77,7 +77,8 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   if (!values.json && letters.length === 0) line(ctx.stdout, `no answers yet in ${where(at)}`);
   else await printLetters(ctx, client, letters, values.json ?? false, extra);
   if (!values.json && held && held.length > 0) {
-    line(ctx.stdout, `${count(held.length, "ask")} held for your second look:`);
+    const gap = letters.length > 0 ? "\n" : "";
+    line(ctx.stdout, `${gap}${count(held.length, "ask")} held for your second look:`);
     for (const ask of held) {
       line(
         ctx.stdout,

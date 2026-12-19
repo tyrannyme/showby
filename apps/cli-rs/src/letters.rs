@@ -285,9 +285,11 @@ pub fn read(cmd: &str, args: &Args) -> Result {
         if let Some(held) = &held {
             extra["held"] = json!(held);
         }
+        let mine_count = mine.len();
         deliver(&client, args, &at, mine, extra, false)?;
         if let Some(held) = held.as_ref().filter(|h| !h.is_empty() && !args.has("json")) {
-            println!("{} held for your second look:", count(held.len(), "ask"));
+            let gap = if mine_count > 0 { "\n" } else { "" };
+            println!("{gap}{} held for your second look:", count(held.len(), "ask"));
             for ask in held {
                 let id = &ask["id"];
                 println!(

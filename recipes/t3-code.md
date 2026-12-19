@@ -1,6 +1,6 @@
 # T3 Code
 
-Checked with T3 Code (`t3` v0.1.16-nightly.20261211.6068) and Showby 0.4.20 on Linux, 2026-12-13. The wake Showby builds by itself (section 2) was checked on 2026-12-19 against `t3` v0.1.17-nightly.20261219.6451's help and this machine's wake records, and run against a stand-in `t3` that records what it is sent, not a real thread.
+Checked with T3 Code (`t3` v0.1.16-nightly.20261211.6068) and Showby 0.4.20 on Linux, 2026-12-13. The wake Showby builds by itself (section 2) was checked on 2026-12-19 against `t3` v0.1.17-nightly.20261219.6451's help and this machine's wake records, and run against a stand-in `t3` that records what it is sent, not a real thread. Ringing once while anything is unread was checked on 2026-12-19 the same way, with a scratch server, both clients and a stand-in `t3`, not a real thread.
 
 ## 1. Paste this into the agent's instructions
 
