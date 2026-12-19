@@ -8,16 +8,21 @@ import { selectedUrl } from "../config.ts";
 import type { Out } from "../context.ts";
 import {
   addWake,
+  askerOf,
   claim,
   hasWake,
   keyOf,
   listHoldWakes,
   listWaiting,
   lockWaker,
+  lookedAt,
   recover,
+  rungFor,
+  setRung,
   settle,
   wakeKey,
   type Claim,
+  type RungAsk,
   type Stored,
   type Wake,
 } from "./store.ts";
@@ -85,6 +90,8 @@ class Waker {
   private readonly links = new Map<string, Link>();
   /** Keys being run right now, so the scan does not start them twice. */
   private readonly running = new Set<string>();
+  /** Doorbell batches being rung right now: a session is rung by one at a time. */
+  private readonly ringing = new Set<string>();
   /** Wakes started and not yet settled; each runs on its own, so a slow one holds up no other. */
   private readonly inflight = new Set<Promise<void>>();
 
@@ -194,7 +201,10 @@ class Waker {
       const key = batchKey(stored.wake);
       batches.set(key, [...(batches.get(key) ?? []), stored]);
     }
-    for (const batch of batches.values()) if (flush || this.ripe(batch)) this.start(batch);
+    for (const [key, batch] of batches) {
+      if (this.ringing.has(key)) continue;
+      if (flush || this.ripe(batch)) this.start(batch, key);
+    }
   }
 
   /** A retry that is due runs at once and takes every answer waiting with it. */
@@ -221,7 +231,9 @@ class Waker {
   }
 
   /** Runs the batch without waiting for it, so a slow one holds up no other. */
-  private start(batch: Stored[]): void {
+  private start(batch: Stored[], key: string): void {
+    const bell = batch[0]?.wake.doorbell ? key : undefined;
+    if (bell) this.ringing.add(bell);
     for (const stored of batch) this.running.add(stored.key);
     const run: Promise<void> = this.handle(batch)
       .catch((error) =>
@@ -229,6 +241,7 @@ class Waker {
       )
       .finally(() => {
         for (const stored of batch) this.running.delete(stored.key);
+        if (bell) this.ringing.delete(bell);
         this.inflight.delete(run);
       });
     this.inflight.add(run);
@@ -251,10 +264,68 @@ class Waker {
     if (claims.length > 0) await this.runClaimed(claims);
   }
 
+  /**
+   * A session rung for something it has not read yet is not rung again: these wait with it, and
+   * `showby answers` prints them all when it looks. A ring that failed never counted.
+   */
+  private async silence(claims: Claim[], session: string): Promise<boolean> {
+    const first = claims[0]?.wake as Wake;
+    const unread = await this.unread(first.server, session, first.token);
+    if (unread.length === 0) return false;
+    const wakes = claims.map((held) => held.wake);
+    setRung(this.o.stateDir, first.server, session, covered(unread, wakes));
+    const now = new Date().toISOString();
+    for (const held of claims) {
+      held.wake.silent = true;
+      held.wake.finishedAt = now;
+      delete held.wake.nextAt;
+      settle(this.o.stateDir, held, "done");
+    }
+    this.say(
+      `did not ring for ${asksOf(wakes)}: ${session} has not read what it was rung for, and reads these with it`,
+    );
+    return true;
+  }
+
+  /**
+   * What a session was rung for and has not read, as Showby says now: an ask still held that
+   * `showby answers` has not listed there since, or an answer to its own ask not yet read. When
+   * Showby cannot say, it rings.
+   */
+  private async unread(server: string, session: string, token?: string): Promise<RungAsk[]> {
+    const rung = rungFor(this.o.stateDir, server, session);
+    if (rung.length === 0) return [];
+    const client = this.o.clientFor(server, token);
+    const looked = lookedAt(this.o.stateDir, server, session) ?? "";
+    try {
+      // Listing held asks needs the review scope; without it, only answers count.
+      const held = await client.held().then(
+        ({ asks }) => new Set(asks.map((ask) => ask.id)),
+        () => new Set<number>(),
+      );
+      const unread: RungAsk[] = [];
+      for (const ask of rung) {
+        if (held.has(ask.askId) && ask.at > looked) unread.push(ask);
+        else if (askerOf(this.o.stateDir, server, ask.askId) === session) {
+          const where = { project: ask.project, lane: ask.lane, ask: ask.askId };
+          if ((await client.inbox(where)).letters.length > 0) unread.push(ask);
+        }
+      }
+      return unread;
+    } catch (error) {
+      this.say(
+        `could not tell whether ${session} read what it was rung for, so it rings: ${message(error)}`,
+      );
+      return [];
+    }
+  }
+
   private async runClaimed(claims: Claim[]): Promise<void> {
     const wakes = claims.map((held) => held.wake);
     const first = wakes[0] as Wake;
     const what = `${first.held === undefined ? "" : "the holder of "}${asksOf(wakes)}`;
+    const bell = first.doorbell ? first.session : undefined;
+    if (bell && (await this.silence(claims, bell))) return;
     const exec = this.o.exec ?? ((batch: Wake[]) => shellExec(batch, this.o.env));
     let code: number;
     try {
@@ -272,6 +343,8 @@ class Waker {
         settle(this.o.stateDir, held, "done");
         this.result.ran++;
       }
+      // Rung: nothing it was rung for before was unread, so the ring covers these alone.
+      if (bell) setRung(this.o.stateDir, first.server, bell, covered([], wakes));
       this.say(`woke ${what}`);
       return;
     }
@@ -304,8 +377,20 @@ class Waker {
   }
 }
 
-/** Wakes with the same command, run the same way, are one batch. */
+/** What a ring covers: the asks still unread, and these, once each. */
+function covered(unread: RungAsk[], wakes: Wake[]): RungAsk[] {
+  const at = new Date().toISOString();
+  const asks = [...unread];
+  for (const { askId, project, lane } of wakes)
+    if (!asks.some((ask) => ask.askId === askId)) asks.push({ askId, project, lane, at });
+  return asks;
+}
+
+/** Wakes with the same command, run the same way, are one batch; a session's doorbell rings once
+ * for its answers and its held asks alike. */
 function batchKey(wake: Wake): string {
+  if (wake.doorbell && wake.session)
+    return JSON.stringify([wake.server, wake.token ?? "", "doorbell", wake.session]);
   return JSON.stringify([
     wake.server,
     wake.command,
@@ -616,6 +701,8 @@ class Link {
           createdAt: new Date().toISOString(),
           held: hold.pattern,
           ...(hold.token ? { token: hold.token } : {}),
+          ...(hold.session ? { session: hold.session } : {}),
+          ...(hold.doorbell ? { doorbell: true } : {}),
         };
         if (hasWake(this.w.o.stateDir, keyOf(wake))) continue;
         addWake(this.w.o.stateDir, wake);

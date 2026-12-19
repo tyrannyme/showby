@@ -1,7 +1,7 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type Letter, ShowbyError } from "@showby/protocol";
+import { type Ask, type Letter, ShowbyError } from "@showby/protocol";
 import { saveLogin, tokenFor } from "../src/config.ts";
 import { askingSession } from "../src/waker/asker.ts";
 import { liveUrl, runWaker, type LiveSocket } from "../src/waker/run.ts";
@@ -10,7 +10,9 @@ import {
   listFinished,
   listWaiting,
   lockWaker,
+  rememberAsker,
   setHoldWake,
+  setLooked,
   splitLane,
   wakeKey,
   wakerRunning,
@@ -1153,6 +1155,226 @@ describe("waker", () => {
         exec: async (batch) => (runs.push(batch), 0),
       });
       expect(runs.map((batch) => batch.map((w) => w.askId).toSorted())).toEqual([[30, 31]]);
+    });
+  });
+
+  describe("a session's doorbell", () => {
+    const BELL = "ring-the-thread";
+    /** A Showby in memory: held asks, and letters until they are read. */
+    function showby() {
+      const asks = new Map<number, Ask>();
+      let letters: Letter[] = [];
+      const ask = (id: number, state: Ask["state"]) =>
+        asks.set(id, makeAsk({ id, state, project: "p", lane: "l" }));
+      return {
+        hold: (id: number) => ask(id, "held"),
+        release: (id: number) => ask(id, "open"),
+        answer(id: number) {
+          ask(id, "answered");
+          letters.push(makeLetter({ id, askId: id, project: "p", lane: "l" }));
+        },
+        read: (id?: number) =>
+          (letters = letters.filter((l) => id !== undefined && l.askId !== id)),
+        client: fakeClient({
+          held: () => ({ asks: [...asks.values()].filter((a) => a.state === "held") }),
+          inbox: (input: { project: string; lane: string; ask?: number }) => ({
+            letters: letters.filter(
+              (l) =>
+                l.project === input.project &&
+                l.lane === input.lane &&
+                (input.ask === undefined || l.askId === input.ask),
+            ),
+          }),
+          getAsk: (input: { id: number }) => ({
+            ask: asks.get(input.id) ?? makeAsk({ id: input.id, project: "p", lane: "l" }),
+            files: [],
+            events: [],
+          }),
+        }),
+      };
+    }
+    /** A thread's own ask, made with its doorbell. */
+    function asked(stateDir: string, askId: number, session: string) {
+      rememberAsker(stateDir, SERVER, askId, session);
+      addWake(
+        stateDir,
+        wake({ askId, project: "p", lane: "l", command: BELL, session, doorbell: true }),
+      );
+    }
+    function holds(stateDir: string, session: string) {
+      setHoldWake(stateDir, {
+        server: SERVER,
+        pattern: "p/*",
+        command: BELL,
+        cwd: tempDir(),
+        createdAt: new Date().toISOString(),
+        session,
+        doorbell: true,
+      });
+    }
+    function waker(stateDir: string, client: ReturnType<typeof showby>["client"], code = () => 0) {
+      const rings: Array<{ session?: string; asks: number[] }> = [];
+      const run = () =>
+        runWaker({
+          stateDir,
+          clientFor: () => client,
+          once: true,
+          backoffMs: 1,
+          exec: async (batch) => (
+            rings.push({ session: batch[0]?.session, asks: batch.map((w) => w.askId) }),
+            code()
+          ),
+        });
+      return { rings, run };
+    }
+
+    test("the screenshot: eight events while the thread reads nothing ring it once; read, the next rings again", async () => {
+      const stateDir = tempDir();
+      const s = showby();
+      holds(stateDir, "t3:x");
+      for (const id of [2133, 2146, 2162]) asked(stateDir, id, "t3:x");
+      const w = waker(stateDir, s.client);
+      const events: Array<() => void> = [
+        () => s.hold(2133),
+        () => s.answer(2133),
+        () => s.hold(2146),
+        () => s.answer(2146),
+        () => s.hold(2155),
+        () => s.hold(2158),
+        () => s.answer(2162),
+        () => s.hold(2163),
+      ];
+      for (const event of events) {
+        event();
+        await w.run();
+      }
+      expect(w.rings).toEqual([{ session: "t3:x", asks: [2133] }]);
+      // Each later one is settled without a ring, and says so.
+      const silent = listFinished(stateDir, "done").filter((d) => d.wake.silent);
+      expect(silent.map((d) => d.wake.askId).toSorted()).toEqual([
+        2133, 2146, 2146, 2155, 2158, 2162, 2163,
+      ]);
+
+      // Reading only the answers is not reading everything: the held asks wait.
+      s.read();
+      s.hold(2170);
+      await w.run();
+      expect(w.rings).toHaveLength(1);
+      // showby answers listed the held asks too: now the next one rings.
+      await Bun.sleep(2);
+      setLooked(stateDir, SERVER, "t3:x");
+      s.hold(2171);
+      await w.run();
+      expect(w.rings).toEqual([
+        { session: "t3:x", asks: [2133] },
+        { session: "t3:x", asks: [2171] },
+      ]);
+    });
+
+    test("a held ask released or returned by other means is read, without showby answers", async () => {
+      const stateDir = tempDir();
+      const s = showby();
+      holds(stateDir, "t3:x");
+      const w = waker(stateDir, s.client);
+      s.hold(1);
+      await w.run();
+      s.release(1);
+      s.hold(2);
+      await w.run();
+      expect(w.rings.map((r) => r.asks)).toEqual([[1], [2]]);
+    });
+
+    test("an answer read with showby wait --ask counts as read, so the next answer rings", async () => {
+      const stateDir = tempDir();
+      const s = showby();
+      for (const id of [1, 2, 3]) asked(stateDir, id, "t3:x");
+      const w = waker(stateDir, s.client);
+      s.answer(1);
+      await w.run();
+      s.answer(2);
+      await w.run();
+      expect(w.rings.map((r) => r.asks)).toEqual([[1]]);
+      // The agent waited for each by id and read it; nothing is left unread.
+      s.read(1);
+      s.read(2);
+      s.answer(3);
+      await w.run();
+      expect(w.rings.map((r) => r.asks)).toEqual([[1], [3]]);
+    });
+
+    test("two threads at once are each rung once, for their own", async () => {
+      const stateDir = tempDir();
+      const s = showby();
+      for (const id of [1, 3]) asked(stateDir, id, "t3:a");
+      for (const id of [2, 4]) asked(stateDir, id, "t3:b");
+      const w = waker(stateDir, s.client);
+      for (const id of [1, 2, 3, 4]) {
+        s.answer(id);
+        await w.run();
+      }
+      expect(w.rings).toEqual([
+        { session: "t3:a", asks: [1] },
+        { session: "t3:b", asks: [2] },
+      ]);
+    });
+
+    test("a ring that failed did not ring: its retry rings, with what came meanwhile", async () => {
+      const stateDir = tempDir();
+      const s = showby();
+      for (const id of [1, 2, 3]) asked(stateDir, id, "t3:x");
+      let code = 1;
+      const w = waker(stateDir, s.client, () => code);
+      s.answer(1);
+      await w.run();
+      code = 0;
+      s.answer(2);
+      await Bun.sleep(5);
+      await w.run();
+      s.answer(3);
+      await w.run();
+      expect(w.rings.map((r) => r.asks)).toEqual([[1], [1, 2]]);
+    });
+
+    test("when Showby cannot say what was read, it rings", async () => {
+      const stateDir = tempDir();
+      const s = showby();
+      for (const id of [1, 2]) asked(stateDir, id, "t3:x");
+      s.answer(1);
+      await waker(stateDir, s.client).run();
+      s.answer(2);
+      const broken = fakeClient({
+        held: () => ({ asks: [] }),
+        getAsk: (input: { id: number }) => ({
+          ask: makeAsk({ id: input.id, state: "answered", project: "p", lane: "l" }),
+          files: [],
+          events: [],
+        }),
+        inbox: (input: { ask?: number }) => {
+          if (input.ask === 1) throw new Error("offline");
+          return { letters: [makeLetter({ id: 2, askId: 2, project: "p", lane: "l" })] };
+        },
+      });
+      const w = waker(stateDir, broken);
+      await w.run();
+      expect(w.rings.map((r) => r.asks)).toEqual([[2]]);
+    });
+
+    test("a wake of its own still runs for every batch, however much is unread", async () => {
+      const stateDir = tempDir();
+      const s = showby();
+      for (const id of [1, 2]) {
+        rememberAsker(stateDir, SERVER, id, "t3:x");
+        addWake(
+          stateDir,
+          wake({ askId: id, project: "p", lane: "l", command: "mine", session: "t3:x" }),
+        );
+      }
+      const w = waker(stateDir, s.client);
+      s.answer(1);
+      await w.run();
+      s.answer(2);
+      await w.run();
+      expect(w.rings.map((r) => r.asks)).toEqual([[1], [2]]);
     });
   });
 });

@@ -7,6 +7,8 @@
 //   wakes/dropped/<key>.json         its ask was withdrawn, or another wake follows it
 //   wakes/holds/<key>.json           a hold's wake, which makes a wake for each ask it holds
 //   wakes/askers/<key>               the session that made an ask, so only it reads the answer
+//   wakes/rung/<key>.json            the asks a session's doorbell covers until it reads them
+//   wakes/rung/<key>.looked          when `showby answers` last listed that session's held asks
 //
 // Nothing is deleted but a hold's wake, which is a setting. A claim left by a waker that died goes back to waiting.
 // Files are owner-only, since a wake may keep the token its agent asked with.
@@ -51,6 +53,10 @@ export interface Wake {
   held?: string;
   /** The session that asked; a batch never holds two sessions' answers. */
   session?: string;
+  /** Showby built it to ring the session: it rings once while the session has anything unread. */
+  doorbell?: boolean;
+  /** Settled without ringing, since its session still had something unread it was rung for. */
+  silent?: boolean;
 }
 
 /** Wakes whoever holds `pattern` when one of its asks is held. */
@@ -61,6 +67,10 @@ export interface HoldWake {
   cwd: string;
   createdAt: string;
   token?: string;
+  /** The session that held; `showby answers` there lists the asks it holds. */
+  session?: string;
+  /** Showby built it to ring the session, as an ask's doorbell. */
+  doorbell?: boolean;
 }
 
 export function wakesDir(stateDir: string): string {
@@ -135,6 +145,44 @@ export function rememberAsker(stateDir: string, server: string, askId: number, s
 export function askerOf(stateDir: string, server: string, askId: number): string | undefined {
   return attempt(
     () => JSON.parse(readFileSync(askerPath(stateDir, server, askId), "utf8")),
+    undefined,
+  );
+}
+
+/** An ask a session was rung for, or covered by its ring while it had not read; and since when. */
+export interface RungAsk {
+  askId: number;
+  project: string;
+  lane: string;
+  at: string;
+}
+
+const rungPath = (stateDir: string, server: string, session: string, what: "json" | "looked") =>
+  join(wakesDir(stateDir), "rung", `${digest(server)}-${digest(session)}.${what}`);
+
+/** The asks a session's doorbell covers. Only the waker writes them. */
+export function rungFor(stateDir: string, server: string, session: string): RungAsk[] {
+  return attempt(
+    () => JSON.parse(readFileSync(rungPath(stateDir, server, session, "json"), "utf8")),
+    [],
+  );
+}
+
+export function setRung(stateDir: string, server: string, session: string, asks: RungAsk[]) {
+  mkdirSync(join(wakesDir(stateDir), "rung"), { recursive: true });
+  writeAtomic(rungPath(stateDir, server, session, "json"), asks);
+}
+
+/** `showby answers` listed the session's held asks then: those it was rung for before are read.
+ * A file of its own, so it never races the waker's. */
+export function setLooked(stateDir: string, server: string, session: string): void {
+  mkdirSync(join(wakesDir(stateDir), "rung"), { recursive: true });
+  writeAtomic(rungPath(stateDir, server, session, "looked"), new Date().toISOString());
+}
+
+export function lookedAt(stateDir: string, server: string, session: string): string | undefined {
+  return attempt(
+    () => JSON.parse(readFileSync(rungPath(stateDir, server, session, "looked"), "utf8")),
     undefined,
   );
 }

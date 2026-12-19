@@ -1,8 +1,10 @@
+import { matchesPattern } from "@showby/core";
 import { type Ask, type Letter, ShowbyError, type ShowbyClient } from "@showby/protocol";
 import { parse } from "../args.ts";
 import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import {
+  askRow,
   attachedFiles,
   count,
   formatLetter,
@@ -11,7 +13,7 @@ import {
 } from "../print.ts";
 import { connect } from "../session.ts";
 import { askingSession } from "../waker/asker.ts";
-import { askerOf } from "../waker/store.ts";
+import { askerOf, listHoldWakes, setLooked } from "../waker/store.ts";
 import { saveAttachments } from "./asks.ts";
 
 /** Saves each file attached to the letters' answers, so the agent reads them from disk. */
@@ -67,9 +69,23 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   };
   const letters = all.filter((letter) => !others(letter));
   const left = all.filter(others).map((letter) => letter.askId);
-  const extra = left.length > 0 ? { leftForOtherSessions: left } : undefined;
+  const held = session ? await heldFor(ctx, client, stateDir, server.url, session) : undefined;
+  const extra = {
+    ...(left.length > 0 ? { leftForOtherSessions: left } : {}),
+    ...(held ? { held } : {}),
+  };
   if (!values.json && letters.length === 0) line(ctx.stdout, `no answers yet in ${where(at)}`);
   else await printLetters(ctx, client, letters, values.json ?? false, extra);
+  if (!values.json && held && held.length > 0) {
+    line(ctx.stdout, `${count(held.length, "ask")} held for your second look:`);
+    for (const ask of held) {
+      line(
+        ctx.stdout,
+        askRow(ask),
+        `         showby release ${ask.id}, or showby return ${ask.id} --reason "<why>"`,
+      );
+    }
+  }
   if (!values.json && left.length > 0) {
     const [asks, them] = left.length === 1 ? ["ask", "it"] : ["asks", "them"];
     line(
@@ -78,7 +94,35 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
     );
   }
   if (!values.peek) await ackPrinted(client, letters);
+  // Listed, the held asks its doorbell covered are read; later ones ring it again.
+  if (session && held && !values.peek) setLooked(stateDir, server.url, session);
   return EXIT.done;
+}
+
+/** The asks held now for this session's second look, by the patterns it holds on this machine. */
+async function heldFor(
+  ctx: Context,
+  client: ShowbyClient,
+  stateDir: string,
+  server: string,
+  session: string,
+): Promise<Ask[] | undefined> {
+  const patterns = listHoldWakes(stateDir)
+    .filter((hold) => hold.server === server && hold.session === session)
+    .map((hold) => hold.pattern);
+  if (patterns.length === 0) return undefined;
+  try {
+    const { asks } = await client.held();
+    return asks.filter((ask) =>
+      patterns.some((p) => matchesPattern(p, `${ask.project}/${ask.lane}`)),
+    );
+  } catch (error) {
+    line(
+      ctx.stderr,
+      `Could not list the asks held for your second look: ${(error as Error).message} showby held lists them with a token that has the "review" scope.`,
+    );
+    return undefined;
+  }
 }
 
 /**

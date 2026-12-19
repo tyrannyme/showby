@@ -374,16 +374,21 @@ describe("ask", () => {
     // Quoted for the shell the waker runs it with: sh, or cmd on Windows.
     expect(own.wake?.command).toBe(
       process.platform === "win32"
-        ? '"/opt/t3 code/t3" thread send "thread-a" "Showby has an answer for you. Run showby answers and carry on."'
-        : "'/opt/t3 code/t3' thread send 'thread-a' 'Showby has an answer for you. Run showby answers and carry on.'",
+        ? '"/opt/t3 code/t3" thread send "thread-a" "Showby has something for you. Run showby answers and do what it says."'
+        : "'/opt/t3 code/t3' thread send 'thread-a' 'Showby has something for you. Run showby answers and do what it says.'",
     );
     expect(own.wake?.session).toBe("t3:thread-a");
+    expect(own.wake?.doorbell).toBe(true);
     expect(own.asker).toBe("t3:thread-a");
-    expect(own.out).toContain("wake: this T3 Code thread (thread-a), runs when the answer arrives");
+    expect(own.out).toContain(
+      "wake: this T3 Code thread (thread-a), rung when the answer arrives, unless it was rung for something it has not read",
+    );
 
     // --wake and SHOWBY_WAKE still come first, and the asker is remembered all the same.
     const flag = await woken(["--wake", "wake-flag"], thread);
     expect(flag.wake).toMatchObject({ command: "wake-flag", session: "t3:thread-a" });
+    // A wake of its own is run per batch, as before: it is no doorbell.
+    expect(flag.wake?.doorbell).toBeUndefined();
     expect((await woken([], { ...thread, SHOWBY_WAKE: "wake-env" })).wake?.command).toBe(
       "wake-env",
     );

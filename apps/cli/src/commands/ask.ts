@@ -195,6 +195,8 @@ export interface AskRequest {
   wake?: string;
   /** Where the wake came from when the ask did not name one. */
   wakeFrom?: string;
+  /** The wake is the session's own doorbell, rung once while it has anything unread. */
+  doorbell?: boolean;
   /** The session the ask was made in, which alone reads its answer. */
   session?: string;
   json: boolean;
@@ -283,6 +285,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
       cwd: resolve(ctx.cwd),
       createdAt: new Date().toISOString(),
       ...(request.session ? { session: request.session } : {}),
+      ...(request.doorbell ? { doorbell: true } : {}),
       // A token from the environment is this agent's own; the waker reads and wakes with it.
       ...(server.token && server.token === ctx.env.SHOWBY_TOKEN ? { token: server.token } : {}),
     });
@@ -304,7 +307,10 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
     for (const id of result.replaced) line(ctx.stdout, `  replaces ask ${id}`);
     if (wakePath) {
       const from = request.wakeFrom ? `${request.wakeFrom}, ` : "";
-      line(ctx.stdout, `  wake: ${from}runs when the answer arrives (${wakePath})`);
+      const when = request.doorbell
+        ? "rung when the answer arrives, unless it was rung for something it has not read"
+        : "runs when the answer arrives";
+      line(ctx.stdout, `  wake: ${from}${when} (${wakePath})`);
     }
   }
   return { created, client, server, summary };
@@ -439,6 +445,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     again: values.again ?? false,
     wake: values.wake ?? fallback?.command,
     wakeFrom: fallback?.from,
+    doorbell: fallback?.doorbell,
     session: session?.id,
     json: values.json ?? false,
   });

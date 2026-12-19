@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { type Ask, type Letter, ShowbyError } from "@showby/protocol";
 import { DEFAULT_SERVER } from "../src/config.ts";
-import { rememberAsker } from "../src/waker/store.ts";
+import { lookedAt, rememberAsker, setHoldWake } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, makeLetter, tempDir } from "./helpers.ts";
 
 describe("answers", () => {
@@ -40,6 +40,73 @@ describe("answers", () => {
     expect(await outside.h.run(["answers"])).toBe(0);
     expect(outside.acked()).toEqual({ ids: [7, 8, 9, 10] });
     expect(outside.h.out()).not.toContain("Left");
+  });
+
+  test("in a session that holds lanes it lists, fresh, the asks still held for its second look", async () => {
+    const home = tempDir();
+    rememberAsker(home, DEFAULT_SERVER, 7, "t3:thread-a");
+    const hold = (pattern: string, session: string) =>
+      setHoldWake(home, {
+        server: DEFAULT_SERVER,
+        pattern,
+        command: "ring",
+        cwd: home,
+        createdAt: "",
+        session,
+      });
+    hold("crew/*", "t3:thread-a");
+    hold("other/*", "t3:thread-b");
+    // 2133 was held and is answered now: it is no longer in the held list, so it is not shown.
+    const held = [
+      makeAsk({
+        id: 2155,
+        state: "held",
+        project: "crew",
+        lane: "a",
+        question: "Is the hum gone?",
+      }),
+      makeAsk({ id: 2158, state: "held", project: "crew", lane: "b" }),
+      makeAsk({ id: 2160, state: "held", project: "other", lane: "a" }),
+    ];
+    const read = (env: Record<string, string>) => {
+      const client = fakeClient({
+        inbox: () => ({ letters: [makeLetter({ id: 1, askId: 7 })] }),
+        ack: (input: { ids: number[] }) => ({ acked: input.ids.length }),
+        held: () => ({ asks: held }),
+      });
+      const h = harness(client, { env: { SHOWBY_HOME: home, ...env } });
+      return { h, client };
+    };
+    const a = read({ T3CODE_THREAD_ID: "thread-a" });
+    expect(await a.h.run(["answers"])).toBe(0);
+    const out = a.h.out();
+    expect(out).toContain("ask 7: ");
+    expect(out).toContain("2 asks held for your second look:");
+    expect(out).toContain("2155  held window  crew/a  Is the hum gone?");
+    expect(out).toContain('showby release 2155, or showby return 2155 --reason "<why>"');
+    expect(out).toContain("showby release 2158");
+    expect(out).not.toContain("2160");
+    expect(out.indexOf("ask 7: ")).toBeLessThan(out.indexOf("held for your second look"));
+    expect(lookedAt(home, DEFAULT_SERVER, "t3:thread-a")).toBeString();
+
+    const json = read({ T3CODE_THREAD_ID: "thread-a" });
+    expect(await json.h.run(["answers", "--json"])).toBe(0);
+    const parsed = JSON.parse(json.h.out());
+    expect(parsed.held.map((ask: Ask) => ask.id)).toEqual([2155, 2158]);
+    expect(parsed.letters.map((l: Letter) => l.askId)).toEqual([7]);
+
+    // Outside a session, or in one that holds nothing, the held asks are not asked for.
+    for (const env of [{}, { T3CODE_THREAD_ID: "thread-c" }] as Record<string, string>[]) {
+      const other = read(env);
+      expect(await other.h.run(["answers"])).toBe(0);
+      expect(other.client.calls.some((c) => c.method === "held")).toBe(false);
+      expect(other.h.out()).not.toContain("second look");
+    }
+    // --peek reads without marking anything read, held asks included.
+    const peekHome = read({ T3CODE_THREAD_ID: "thread-b" });
+    expect(await peekHome.h.run(["answers", "--peek"])).toBe(0);
+    expect(peekHome.h.out()).toContain("1 ask held for your second look:");
+    expect(lookedAt(home, DEFAULT_SERVER, "t3:thread-b")).toBeUndefined();
   });
 
   test("each letter is printed before it is acked, and when printing fails nothing is acked", async () => {

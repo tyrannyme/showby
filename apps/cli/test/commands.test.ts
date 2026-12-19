@@ -81,6 +81,34 @@ describe("hold, unhold and held", () => {
     expect(listHoldWakes(home)).toEqual([]);
   });
 
+  test("hold in a T3 Code thread rings that thread, a --wake of its own runs as given, and --no-wake keeps none", async () => {
+    const thread = { T3CODE_THREAD_ID: "thread-a", T3CODE_CLI_PATH: "/bin/t3" };
+    const s = settingsClient();
+    const home = tempDir();
+    const at = (env: Record<string, string> = {}) =>
+      harness(s.client, { env: { SHOWBY_HOME: home, ...thread, ...env } });
+    const own = at();
+    expect(await own.run(["hold", "intern/*"])).toBe(0);
+    expect(own.out()).toContain(
+      "wake: this T3 Code thread (thread-a), rung for each ask held here, unless it was rung for something it has not read",
+    );
+    expect(listHoldWakes(home)).toMatchObject([
+      {
+        pattern: "intern/*",
+        command:
+          "'/bin/t3' thread send 'thread-a' 'Showby has something for you. Run showby answers and do what it says.'",
+        session: "t3:thread-a",
+        doorbell: true,
+      },
+    ]);
+    expect(await at().run(["hold", "intern/*", "--wake", "my-holder"])).toBe(0);
+    expect(listHoldWakes(home)).toMatchObject([{ command: "my-holder", session: "t3:thread-a" }]);
+    expect(listHoldWakes(home)[0]?.doorbell).toBeUndefined();
+    expect(await at().run(["hold", "game/*", "--no-wake"])).toBe(0);
+    expect(listHoldWakes(home).map((hold) => hold.pattern)).toEqual(["intern/*"]);
+    expect(await at().run(["hold", "game/*", "--no-wake", "--wake", "x"])).toBe(1);
+  });
+
   test("held lists the held lane patterns, then the asks, and only the asks for a review-only token", async () => {
     const h = harness(settingsClient({ heldLanes: ["intern/*"] }).client);
     expect(await h.run(["held"])).toBe(0);

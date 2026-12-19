@@ -16,8 +16,9 @@ function quote(word: string, platform: NodeJS.Platform): string {
   return `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
-/** What a woken thread is told; `showby answers` there prints its own answers whole. */
-const WAKE_WORDS = "Showby has an answer for you. Run showby answers and carry on.";
+/** What a woken thread is told, once while it has anything unread; `showby answers` there prints
+ * its answers whole and the asks held for its second look. */
+const WAKE_WORDS = "Showby has something for you. Run showby answers and do what it says.";
 
 /**
  * A T3 Code thread is woken by sending it WAKE_WORDS. Claude Code and Codex are only known as
