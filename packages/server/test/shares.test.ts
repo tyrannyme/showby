@@ -105,7 +105,7 @@ describe("a shared link over HTTP", () => {
     expect(view).toMatchObject({ askId: ask.id, label: "Sam", question: "Which logo?" });
     expect(view.choices[1]).toEqual({ label: "Redo", description: "Start over" });
     const cookie = friend.sets[0]!;
-    expect(cookie).toStartWith(`${GUEST_COOKIE}=sbg_`);
+    expect(cookie).toStartWith(`${GUEST_COOKIE}_${made.share.id}=sbg_`);
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("Path=/api;");
     expect(cookie).toContain("Secure");
@@ -165,6 +165,60 @@ describe("a shared link over HTTP", () => {
     );
     expect(socket).toBeInstanceOf(Response);
     expect((socket as Response).status).toBe(401);
+  });
+
+  test("two links in one browser: each tab's calls land on its own ask, in either order and after a reload", async () => {
+    const r = rig();
+    const first = await askWithPicture(r.person, "logo");
+    const second = await askWithPicture(r.person, "icon");
+    const third = await askWithPicture(r.person, "mark");
+    const a = await r.person.shareAsk({ id: first.id, label: "Sam" });
+    const b = await r.person.shareAsk({ id: second.id, label: "Sam" });
+    const friend = browser(r.app);
+    const tabA = (await friend.client.openShare(secretOf(a.url))).share;
+    const tabB = (await friend.client.openShare(secretOf(b.url))).share;
+    await friend.client.giveOpinion({ share: tabA, text: "For the logo" });
+    await friend.client.giveOpinion({ share: tabB, text: "For the icon" });
+    await friend.client.giveOpinion({ share: tabA, text: "For the logo, changed" });
+    // A reload of each tab asks by the link in its address.
+    expect((await friend.client.sharedAsk({ share: tabA })).askId).toBe(first.id);
+    expect((await friend.client.sharedAsk({ share: tabB })).askId).toBe(second.id);
+    const textOf = async (id: number) =>
+      (await r.person.getAsk({ id })).ask.opinions?.map((each) => each.text);
+    expect(await textOf(first.id)).toEqual(["For the logo, changed"]);
+    expect(await textOf(second.id)).toEqual(["For the icon"]);
+    // Both asks' files, and no other; a call naming no link, or one it does not hold, is refused.
+    expect((await friend.send(`${PAGE}/api/files/${first.id}/0`)).status).toBe(200);
+    expect((await friend.send(`${PAGE}/api/files/${second.id}/0`)).status).toBe(200);
+    expect((await friend.send(`${PAGE}/api/files/${third.id}/0`)).status).toBe(401);
+    expect((await refused(friend.client.sharedAsk())).code).toBe("unauthorized");
+    const other = await r.person.shareAsk({ id: third.id, label: "Kim" });
+    for (const call of [
+      () => friend.client.giveOpinion({ share: other.share.id, text: "x" }),
+      () => friend.client.takeBackOpinion({ share: other.share.id }),
+    ]) {
+      expect((await refused(call())).code).toBe("unauthorized");
+    }
+    expect(await textOf(third.id)).toBeUndefined();
+    // Ending one link leaves the other tab working, and says why in the ended one.
+    await r.person.revokeShare({ id: tabA });
+    expect((await refused(friend.client.sharedAsk({ share: tabA }))).message).toContain("turned");
+    expect((await friend.client.takeBackOpinion({ share: tabB })).opinion).toBeUndefined();
+  });
+
+  test("a link opened before the upgrade keeps its bare cookie working", async () => {
+    const r = rig();
+    const ask = await askWithPicture(r.person, "logo");
+    const made = await r.person.shareAsk({ id: ask.id, label: "Sam" });
+    const opened = r.core.openShare(secretOf(made.url));
+    if ("error" in opened) throw opened.error;
+    const friend = browser(r.app);
+    friend.jar.set(GUEST_COOKIE, { value: opened.secret, path: "/api" });
+    expect((await friend.client.sharedAsk()).askId).toBe(ask.id);
+    expect(
+      (await friend.client.giveOpinion({ share: made.share.id, text: "Still" })).opinion,
+    ).toMatchObject({ text: "Still" });
+    expect((await friend.send(`${PAGE}/api/files/${ask.id}/0`)).status).toBe(200);
   });
 
   test("a revoked link stops at once, and the friend is told plainly with none of the ask", async () => {

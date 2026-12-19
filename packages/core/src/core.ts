@@ -608,7 +608,7 @@ export function createCore(deps: CoreDeps) {
     const files = sql
       .all<FileRow>("SELECT * FROM ask_files WHERE ask_id = ? ORDER BY idx", row.id)
       .map(toFile);
-    const { opinions, shares: links } = shares.fieldsFor(row.id, row.state);
+    const sharing = shares.fieldsFor(row);
     const { id, kind, project, lane, question, state, price, note, thing, replaces } = row;
     return present({
       id,
@@ -630,8 +630,7 @@ export function createCore(deps: CoreDeps) {
       replacedBy: row.replaced_by,
       returnReason: row.return_reason,
       verdict: verdictById(row.verdict_id),
-      opinions,
-      shares: links,
+      ...sharing,
     });
   }
 
@@ -1188,11 +1187,7 @@ export function createCore(deps: CoreDeps) {
       }
       sql.run("UPDATE asks SET state = 'withdrawn' WHERE id = ?", row.id);
       emitAsk("ask.withdrawn", now, row.id, row);
-      // Friends' opinions are for the person: an agent that may only ask never reads them.
-      const { opinions, ...withdrawn } = askById(row.id, now);
-      return permits(["answer", "review", "watch"], actor.scopes)
-        ? { ...withdrawn, ...(opinions ? { opinions } : {}) }
-        : withdrawn;
+      return askById(row.id, now);
     },
 
     inbox(actor, input) {
@@ -1352,6 +1347,7 @@ export function createCore(deps: CoreDeps) {
     revokeShare: (_actor, input, now) => shares.handlers.revokeShare(input, now),
     sharedAsk: (actor) => shares.handlers.sharedAsk(actor),
     giveOpinion: (actor, input, now) => shares.handlers.giveOpinion(actor, input, now),
+    takeBackOpinion: (actor, _input, now) => shares.handlers.takeBackOpinion(actor, now),
 
     held(_actor, _input, now) {
       const view = windowNow(now);
@@ -1964,7 +1960,14 @@ export function createCore(deps: CoreDeps) {
       }
       requireScope(actor, operation.scope, name);
       const parsed = parse(operation.input as Parameters<typeof parse>[0], input);
-      return sql.transaction(() => {
+      // A guest's page names its link; a call meant for another link never lands on this one.
+      const named = (parsed as { share?: number } | undefined)?.share;
+      if (named !== undefined && named !== actor.shareId) {
+        throw new ShowbyError("unauthorized", "This page shows a question only from its link.", {
+          hint: "Open the link you were sent again.",
+        });
+      }
+      const output = sql.transaction(() => {
         // Checked again atomically with the write, so nothing outlives a sign-out or revocation.
         if (actor.shareId !== undefined) {
           const ended = shares.whyEnded(actor.shareId);
@@ -1974,8 +1977,39 @@ export function createCore(deps: CoreDeps) {
         wakeSnoozed(now);
         return handler(actor, parsed, now);
       });
+      // Friends' views are the person's: they reach an agent only as views sent with an answer.
+      return actor.shareId !== undefined || permits("answer", actor.scopes)
+        ? output
+        : withoutViews(output);
     };
   }
 
   return Object.assign(core, operations as Operations);
+}
+
+const PERSON_ONLY = new Set(["opinions", "shares", "sharedBefore"]);
+const SHARING_EVENTS = new Set([
+  "ask.shared",
+  "ask.unshared",
+  "ask.opinion",
+  "ask.opinion_removed",
+]);
+
+/** An output with every friend's name, link and view taken out, wherever it sits: an ask's fields,
+ * and the data of a sharing event (keeping only when the ask is put back until). */
+function withoutViews(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutViews);
+  if (value === null || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  const kept: Record<string, unknown> = {};
+  for (const [key, each] of Object.entries(record)) {
+    if (PERSON_ONLY.has(key)) continue;
+    if (key === "data" && SHARING_EVENTS.has(record.type as string)) {
+      const until = (each as { until?: unknown } | null)?.until;
+      if (until !== undefined) kept.data = { until };
+      continue;
+    }
+    kept[key] = withoutViews(each);
+  }
+  return kept;
 }

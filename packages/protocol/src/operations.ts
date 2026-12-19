@@ -45,7 +45,7 @@ import {
   DeviceLabel,
 } from "./devices.ts";
 import { EmptyPage, EmptyWordsInput, SetBackdropInput } from "./backdrop-schema.ts";
-import { GUEST, OpinionInput, ShareLabel, ShareMade, Shared } from "./shares.ts";
+import { GUEST, GuestInput, OpinionInput, ShareLabel, ShareMade, Shared } from "./shares.ts";
 import {
   DeleteMapInput,
   EditMapInput,
@@ -142,8 +142,9 @@ export const OPERATIONS = {
   // Sharing one ask with a friend (shares.ts). The friend's page holds a guest cookie, never a scope.
   shareAsk: op("answer", z.object({ id: z.number().int(), label: ShareLabel }), ShareMade),
   revokeShare: op("answer", Id, z.object({ revoked: z.boolean() })),
-  sharedAsk: op(GUEST, None, Shared),
+  sharedAsk: op(GUEST, GuestInput, Shared),
   giveOpinion: op(GUEST, OpinionInput, Shared),
+  takeBackOpinion: op(GUEST, GuestInput, Shared),
 
   // Second look
   held: op("review", None, z.object({ asks: z.array(Ask) })),

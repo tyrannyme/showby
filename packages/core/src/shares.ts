@@ -120,6 +120,17 @@ function toOpinion(row: ShareRow): Opinion {
   });
 }
 
+/** One view per friend: the newest, whatever link it came through, in the order links were made. */
+function newestPerName(rows: ShareRow[]): ShareRow[] {
+  const newest = new Map<string, ShareRow>();
+  for (const row of rows) {
+    const name = row.label.toLowerCase();
+    const kept = newest.get(name);
+    if (!kept || row.opinion_at! > kept.opinion_at!) newest.set(name, row);
+  }
+  return [...newest.values()].sort((a, b) => a.id - b.id);
+}
+
 export function createShares(deps: ShareDeps) {
   const { sql } = deps;
 
@@ -127,6 +138,10 @@ export function createShares(deps: ShareDeps) {
     sql.all<AskFacts>("SELECT * FROM asks WHERE id = ?", id)[0] as AskFacts;
   const shareRow = (id: number) =>
     sql.all<ShareRow>("SELECT * FROM shares WHERE id = ?", id)[0] as ShareRow | undefined;
+  const opinionRows = (askId: number) =>
+    newestPerName(
+      sql.all<ShareRow>("SELECT * FROM shares WHERE ask_id = ? AND opinion IS NOT NULL", askId),
+    );
 
   /** Why a link no longer works, or null while it does. */
   function whyEnded(share: ShareRow | undefined, now: string): ShowbyError | null {
@@ -134,6 +149,11 @@ export function createShares(deps: ShareDeps) {
     const ask = askFacts(share.ask_id);
     if (ask?.state === "answered") {
       return ended("The question this link showed has been answered, so the link has ended.");
+    }
+    if (ask?.state === "superseded") {
+      return ended(
+        "The question this link showed was replaced by a newer version, so this link has ended.",
+      );
     }
     if (ask?.state !== "open") {
       return ended("The question this link showed was taken back, so the link has ended.");
@@ -159,6 +179,7 @@ export function createShares(deps: ShareDeps) {
   function view(share: ShareRow): Output<"sharedAsk"> {
     const ask = askFacts(share.ask_id);
     return present({
+      share: share.id,
       askId: ask.id,
       question: ask.question,
       note: ask.note,
@@ -277,6 +298,25 @@ export function createShares(deps: ShareDeps) {
       }
       return view(shareRow(share.id)!);
     },
+
+    takeBackOpinion(actor: Actor, now: string) {
+      const share = guestRow(actor);
+      if (share.opinion === null) return view(share);
+      const ask = askFacts(share.ask_id);
+      sql.run("UPDATE shares SET opinion = NULL, opinion_at = NULL WHERE id = ?", share.id);
+      deps.emit("ask.opinion_removed", now, ask.id, ask, { share: share.id, label: share.label });
+      // With no view left, the ask waits on its friends again, as it did before the first came:
+      // until the latest snooze a live link set, if that is still ahead. A "not now" given stands.
+      const until = liveLinks(ask.id, now)
+        .map((link) => shareSnoozeEnd(link.created_at))
+        .sort()
+        .at(-1);
+      if (ask.snoozed_until === null && until && until > now && opinionRows(ask.id).length === 0) {
+        sql.run("UPDATE asks SET snoozed_until = ? WHERE id = ?", until, ask.id);
+        deps.emit("ask.snoozed", now, ask.id, ask, { until });
+      }
+      return view(shareRow(share.id)!);
+    },
   };
 
   /** A guest's access from its cookie, or why it has none. */
@@ -329,16 +369,11 @@ export function createShares(deps: ShareDeps) {
     /** The friends' views standing on an ask, as an answer sends them: with each pick's label. */
     viewsFor(askId: number): FriendView[] {
       const choices = JSON.parse(askFacts(askId).choices) as Choice[];
-      return sql
-        .all<ShareRow>(
-          "SELECT * FROM shares WHERE ask_id = ? AND opinion IS NOT NULL ORDER BY id",
-          askId,
-        )
-        .map((row) => {
-          const { label, choice, text, at } = toOpinion(row);
-          const choiceLabel = typeof choice === "number" ? choices[choice]?.label : undefined;
-          return present({ label, choice, choiceLabel, text, at });
-        });
+      return opinionRows(askId).map((row) => {
+        const { label, choice, text, at } = toOpinion(row);
+        const choiceLabel = typeof choice === "number" ? choices[choice]?.label : undefined;
+        return present({ label, choice, choiceLabel, text, at });
+      });
     },
 
     /** Every view standing now, oldest first: on open asks, through links that still work. */
@@ -373,16 +408,37 @@ export function createShares(deps: ShareDeps) {
         });
     },
 
-    /** The ask's opinions, and its links while it is open. */
-    fieldsFor(askId: number, state: AskState) {
-      const rows = sql.all<ShareRow>(
-        "SELECT * FROM shares WHERE ask_id = ? AND opinion IS NOT NULL ORDER BY id",
-        askId,
-      );
-      const links = state === "open" ? liveLinks(askId, deps.now()) : [];
+    /** The ask's opinions; while it is open, its links, whether it waits on them, and the friends
+     * whose links ended when it replaced a shared ask and who have no link to it yet. */
+    fieldsFor(ask: {
+      id: number;
+      state: AskState;
+      created_at: string;
+      snoozed_until: string | null;
+    }) {
+      const rows = opinionRows(ask.id);
+      const open = ask.state === "open";
+      const links = open ? liveLinks(ask.id, deps.now()) : [];
+      const named = new Set(links.map((link) => link.label.toLowerCase()));
+      const before = open
+        ? sql
+            .all<ShareRow>(
+              `SELECT * FROM shares WHERE ask_id IN (SELECT id FROM asks WHERE replaced_by = ?)
+               AND (revoked_at IS NULL OR revoked_at > ?) AND expires_at > ? ORDER BY id`,
+              ask.id,
+              ask.created_at,
+              ask.created_at,
+            )
+            .filter((row) => deps.notThrown(row.parent) && !named.has(row.label.toLowerCase()))
+            .map((row) => row.label)
+        : [];
       return {
         opinions: rows.length > 0 ? rows.map(toOpinion) : undefined,
         shares: links.length > 0 ? links.map(toLink) : undefined,
+        sharedBefore: before.length > 0 ? [...new Set(before)] : undefined,
+        waitsOnFriend: links.some((link) => shareSnoozeEnd(link.created_at) === ask.snoozed_until)
+          ? true
+          : undefined,
       };
     },
   };

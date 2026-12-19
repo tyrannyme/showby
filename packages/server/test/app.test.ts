@@ -65,6 +65,7 @@ describe("operations", () => {
         "shareAsk",
         "sharedAsk",
         "giveOpinion",
+        "takeBackOpinion",
         ...SERVER_OPERATIONS,
       ]);
       for (const name of Object.keys(OPERATIONS)) {

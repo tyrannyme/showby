@@ -42,7 +42,10 @@ export function readShareSecret(text: string): string {
   return chars.match(new RegExp(`.{${group}}`, "g"))!.join("-");
 }
 
-/** The guest's cookie. It is sent only to /api, and never counts as signed in. */
+/**
+ * The guest's cookies, one per link (`showby_guest_<link>`), so two links in one browser never
+ * meet. Sent only to /api, and never counted as signed in. Links opened before have the bare name.
+ */
 export const GUEST_COOKIE = "showby_guest";
 export const GUEST_PREFIX = "sbg_";
 /** The scope of an operation only a guest may call, with the cookie its link gave it. */
@@ -51,8 +54,12 @@ export const GUEST = "guest" as const;
 /** The friend's name, shown on their opinion. */
 export const ShareLabel = z.string().trim().min(1).max(40);
 
+/** Every guest call names the link its page was opened with; a page from before may not. */
+export const GuestInput = z.object({ share: z.number().int().optional() }).optional();
+
 export const OpinionInput = z
   .object({
+    share: z.number().int().optional(),
     choice: OpinionChoice.optional(),
     text: z.string().trim().min(1).max(SHARE.lineMax).optional(),
   })
@@ -63,6 +70,8 @@ export type OpinionInput = z.infer<typeof OpinionInput>;
 
 /** What a friend sees: the ask and nothing around it. */
 export const Shared = z.object({
+  /** The link, so the page names it on each call: one browser may hold several. */
+  share: z.number().int(),
   askId: z.number().int(),
   question: z.string(),
   note: z.string().optional(),

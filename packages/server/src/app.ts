@@ -128,17 +128,29 @@ export function createApp(deps: AppDeps): App {
     return actor;
   }
 
-  /** A friend's page: its guest cookie's access, or why it has none. Never a session or a token. */
+  /** A friend's page: the access of the guest cookie for the link it names, or why it has none.
+   * A call naming no link (a page from before) is taken only from a browser holding one link.
+   * Never a session or a token. */
   function guestOf(
     request: Request,
+    share?: number,
   ): { actor: Actor; askId: number } | { error: ShowbyError } | null {
     if (deps.open || closed) return null;
-    const secret = readCookie(request, GUEST_COOKIE);
-    return secret ? core.guest(secret) : null;
+    const cookies = guestCookies(request);
+    let error: { error: ShowbyError } | null = null;
+    for (const { name, secret } of share === undefined && cookies.length > 1 ? [] : cookies) {
+      const own = share === undefined || name === `${GUEST_COOKIE}_${share}`;
+      if (!own && name !== GUEST_COOKIE) continue;
+      const found = core.guest(secret);
+      if (!("error" in found)) {
+        if (share === undefined || found.actor.shareId === share) return found;
+      } else if (own) error = found;
+    }
+    return error;
   }
 
-  function requireGuest(request: Request): Actor {
-    const found = guestOf(request) ?? {
+  function requireGuest(request: Request, share?: number): Actor {
+    const found = guestOf(request, share) ?? {
       error: new ShowbyError("unauthorized", "This page shows a question only from its link.", {
         hint: "Open the link you were sent again.",
       }),
@@ -147,10 +159,14 @@ export function createApp(deps: AppDeps): App {
     return found.actor;
   }
 
-  /** A take's file: for those who read asks, or for the guest whose link shows this ask. */
+  /** A take's file: for those who read asks, or for a guest holding a link to this ask. */
   function requireReader(request: Request, askId: number) {
-    const guest = guestOf(request);
-    if (guest && "actor" in guest && guest.askId === askId) return;
+    if (!deps.open && !closed) {
+      for (const { secret } of guestCookies(request)) {
+        const guest = core.guest(secret);
+        if ("actor" in guest && guest.askId === askId) return;
+      }
+    }
     requireActor(request, ["answer", "review", "watch"]);
   }
 
@@ -337,7 +353,9 @@ export function createApp(deps: AppDeps): App {
     const made = core.openShare(secret);
     if ("error" in made) throw made.error;
     return Response.json(core.sharedAsk(made.actor, undefined), {
-      headers: { "Set-Cookie": guestCookie(made.secret, isHttps(request)) },
+      headers: {
+        "Set-Cookie": guestCookie(made.secret, made.actor.shareId!, isHttps(request)),
+      },
     });
   });
 
@@ -730,13 +748,12 @@ export function createApp(deps: AppDeps): App {
     // Checked before the body is read, so a stranger cannot make the server read one, and again
     // after, so a slow body cannot outlast a sign-out. The core checks once more in its transaction.
     // A guest operation is the friend's page's alone, by its guest cookie; nothing else takes that.
-    const caller = () =>
-      OPERATIONS[operation].scope === GUEST
-        ? requireGuest(c.req.raw)
-        : requireActor(c.req.raw, null);
-    caller();
+    const guest = OPERATIONS[operation].scope === GUEST;
+    if (guest && guestCookies(c.req.raw).length === 0) requireGuest(c.req.raw);
+    if (!guest) requireActor(c.req.raw, null);
     const input = await readJson(c.req.raw);
-    const actor = caller();
+    const share = isRecord(input) && typeof input.share === "number" ? input.share : undefined;
+    const actor = guest ? requireGuest(c.req.raw, share) : requireActor(c.req.raw, null);
     if (operation === "me") return Response.json(me(actor));
     return Response.json(await run(operation, actor, input, c.req.raw));
   });
@@ -899,9 +916,10 @@ function grantOf(actor: Actor, label: string): Grant {
 }
 
 /** Sent only to /api, so it never rides along on the page itself. */
-function guestCookie(secret: string, secure: boolean): string {
+/** One cookie per link, so a second link opened in the same browser never replaces the first. */
+function guestCookie(secret: string, share: number, secure: boolean): string {
   const maxAge = SHARE.days * 24 * 60 * 60;
-  return `${GUEST_COOKIE}=${encodeURIComponent(secret)}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
+  return `${GUEST_COOKIE}_${share}=${encodeURIComponent(secret)}; HttpOnly; SameSite=Lax; Path=/api; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 }
 
 const ENDING_OPERATIONS = new Set<OperationName>(["revokeSession", "revokeToken", "removePasskey"]);
@@ -1012,6 +1030,19 @@ function constantTimeEqual(a: string, b: string): boolean {
 function readBearer(request: Request): string | null {
   const match = /^Bearer\s+(\S+)\s*$/i.exec(request.headers.get("authorization") ?? "");
   return match?.[1] ?? null;
+}
+
+/** The guest cookies a request carries, the bare one from before included; at most 20 are read. */
+function guestCookies(request: Request): { name: string; secret: string }[] {
+  const found: { name: string; secret: string }[] = [];
+  for (const part of (request.headers.get("cookie") ?? "").split(";")) {
+    const at = part.indexOf("=");
+    const name = part.slice(0, at).trim();
+    if (at < 0 || !(name === GUEST_COOKIE || name.startsWith(`${GUEST_COOKIE}_`))) continue;
+    const secret = readCookie(request, name);
+    if (secret && found.length < 20) found.push({ name, secret });
+  }
+  return found;
 }
 
 function readCookie(request: Request, name: string): string | null {

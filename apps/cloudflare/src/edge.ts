@@ -55,7 +55,8 @@ function credential(request: Request): string | null {
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const at = part.indexOf("=");
     const name = at > 0 ? part.slice(0, at).trim() : "";
-    if (name === SESSION_COOKIE || name === GUEST_COOKIE) {
+    // A friend's browser holds one guest cookie per link (`showby_guest_<link>`).
+    if (name === SESSION_COOKIE || name === GUEST_COOKIE || name.startsWith(`${GUEST_COOKIE}_`)) {
       found.push(`${name} ${part.slice(at + 1).trim()}`);
     }
   }

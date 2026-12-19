@@ -120,6 +120,13 @@ test("a friend's guest cookie is a credential of its own, and beside a session i
   await get({ cookie: "showby_session=sbs_abc; showby_guest=sbg_friend", range: "bytes=0-3" });
   await get(phone);
   expect(calls.origin).toBe(3);
+  // A cookie per link is a credential like the bare one: kept for itself, lent to no one.
+  const other = { cookie: "showby_guest_7=sbg_other", range: "bytes=0-3" };
+  await get(other);
+  await Promise.all(work);
+  await get(other);
+  await get({ cookie: "showby_guest_7=sbg_other; showby_guest_8=sbg_more", range: "bytes=0-3" });
+  expect(calls.origin).toBe(5);
 });
 
 test("a page, a refusal, a reply that sets a cookie, or a type that is not inert is never kept", async () => {

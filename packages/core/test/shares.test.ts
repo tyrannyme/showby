@@ -228,15 +228,114 @@ describe("sharing an ask", () => {
     expect("error" in r.core.guest(secretOf(made.url))).toBe(true);
   });
 
-  test("an agent that may only ask never reads a friend's opinion, even withdrawing", () => {
+  test("without answer, no operation shows a friend's name, link or view; one sent with the answer stays", () => {
     const r = rig();
-    const agent: Actor = { scopes: ["ask"] };
+    const agent: Actor = { scopes: ["ask", "watch"] };
     const ask = r.ask({ thing: "a", choices: [{ label: "A" }] }, agent).ask;
     const made = r.core.shareAsk(PERSON, { id: ask.id, label: "Sam" });
     const opened = r.core.openShare(secretOf(made.url));
     if ("error" in opened) throw opened.error;
-    r.core.giveOpinion(opened.actor, { text: "Fine" });
-    expect(r.core.withdraw(agent, { id: ask.id })).not.toHaveProperty("opinions");
+    const told = JSON.stringify(r.core.getAsk(agent, { id: ask.id }));
+    // Put back on a friend, without who: the agent may say so.
+    expect(told).toContain('"waitsOnFriend":true');
+    r.core.giveOpinion(opened.actor, { choice: 0, text: "Fine" });
+    const replaced = r.ask({ thing: "a", choices: [{ label: "A" }] }, agent);
+    expect(r.core.getAsk(PERSON, { id: replaced.ask.id }).ask.sharedBefore).toEqual(["Sam"]);
+    const reads = () => [
+      replaced,
+      r.core.getAsk(agent, { id: ask.id }),
+      r.core.getAsk(agent, { id: replaced.ask.id }),
+      r.core.listAsks(agent, undefined),
+      r.core.events(agent, undefined),
+      r.core.lastAnswers(agent, undefined),
+    ];
+    for (const read of reads()) {
+      expect(JSON.stringify(read)).not.toMatch(/Sam|Fine|opinions|shares|sharedBefore/);
+    }
+    const again = r.core.shareAsk(PERSON, { id: replaced.ask.id, label: "Sam" });
+    const guest = r.core.openShare(secretOf(again.url));
+    if ("error" in guest) throw guest.error;
+    r.core.giveOpinion(guest.actor, { text: "Fine" });
+    expect(JSON.stringify(r.core.withdraw(agent, { id: replaced.ask.id }))).not.toMatch(/Sam|Fine/);
+    // A view the person sent with the answer is the agent's to read.
+    const third = r.ask({ thing: "b", choices: [{ label: "A" }] }, agent).ask;
+    const link = r.core.shareAsk(PERSON, { id: third.id, label: "Sam" });
+    const friend = r.core.openShare(secretOf(link.url));
+    if ("error" in friend) throw friend.error;
+    r.core.giveOpinion(friend.actor, { text: "Fine" });
+    r.core.answer(PERSON, {
+      id: third.id,
+      verdict: { kind: "choice", choice: 0 },
+      withViews: true,
+    });
+    const answered = r.core.getAsk(agent, { id: third.id }).ask;
+    expect(answered.verdict?.views).toEqual([
+      expect.objectContaining({ label: "Sam", text: "Fine" }),
+    ]);
+    expect(answered).not.toHaveProperty("opinions");
+  });
+
+  test("shared again under the same name, the ask shows and sends one view per friend: the newest", () => {
+    const r = rig();
+    const { ask, made, guest } = shared(r);
+    r.core.giveOpinion(guest, { text: "First" });
+    r.core.revokeShare(PERSON, { id: made.share.id });
+    const fresh = r.core.openShare(
+      secretOf(r.core.shareAsk(PERSON, { id: ask.id, label: "sam" }).url),
+    );
+    if ("error" in fresh) throw fresh.error;
+    expect(r.core.getAsk(PERSON, { id: ask.id }).ask.opinions?.map((o) => o.text)).toEqual([
+      "First",
+    ]);
+    r.advance(60);
+    r.core.giveOpinion(fresh.actor, { text: "Second" });
+    expect(r.core.getAsk(PERSON, { id: ask.id }).ask.opinions?.map((o) => o.text)).toEqual([
+      "Second",
+    ]);
+    r.core.answer(PERSON, { id: ask.id, verdict: { kind: "choice", choice: 0 }, withViews: true });
+    expect(r.core.getAsk(PERSON, { id: ask.id }).ask.verdict?.views?.map((v) => v.text)).toEqual([
+      "Second",
+    ]);
+  });
+
+  test("a friend takes back their view: it is gone, and with none left the ask waits on them again", () => {
+    const r = rig();
+    const { ask, made, guest } = shared(r);
+    const waited = r.core.getAsk(PERSON, { id: ask.id }).ask.snoozedUntil;
+    r.advance(60);
+    r.core.giveOpinion(guest, { choice: 1 });
+    expect(r.core.getAsk(PERSON, { id: ask.id }).ask.place).toBe("window");
+    const back = r.core.takeBackOpinion(guest, undefined);
+    expect(back.opinion).toBeUndefined();
+    const after = r.core.getAsk(PERSON, { id: ask.id });
+    expect(after.ask.opinions).toBeUndefined();
+    expect(after.ask.snoozedUntil).toBe(waited);
+    expect(after.ask.waitsOnFriend).toBe(true);
+    expect(after.history.at(-2)).toMatchObject({ type: "ask.opinion_removed" });
+    // Another friend's view keeps it in front; so does a not now the person gave, as it stands.
+    const aris = r.core.openShare(
+      secretOf(r.core.shareAsk(PERSON, { id: ask.id, label: "Aris" }).url),
+    );
+    if ("error" in aris) throw aris.error;
+    r.core.giveOpinion(guest, { text: "Keep" });
+    r.core.giveOpinion(aris.actor, { text: "Redo" });
+    r.core.takeBackOpinion(guest, { share: made.share.id });
+    expect(r.core.getAsk(PERSON, { id: ask.id }).ask.snoozedUntil).toBeUndefined();
+    // A page naming another link is refused, whatever its cookie holds.
+    expect(refusal(() => r.core.takeBackOpinion(guest, { share: made.share.id + 1 })).code).toBe(
+      "unauthorized",
+    );
+  });
+
+  test("an ask replaced while shared tells the friend so, and names the friends to the person until shared again", () => {
+    const r = rig();
+    const { ask, guest, cookie } = shared(r);
+    const next = r.ask({ thing: "logo", choices: [{ label: "Keep" }, { label: "Redo" }] }).ask;
+    expect(next.replaces).toBe(ask.id);
+    ends(r, guest, cookie, "replaced by a newer version");
+    expect(next.sharedBefore).toEqual(["Sam"]);
+    r.core.shareAsk(PERSON, { id: next.id, label: "Sam" });
+    expect(r.core.getAsk(PERSON, { id: next.id }).ask.sharedBefore).toBeUndefined();
   });
 });
 

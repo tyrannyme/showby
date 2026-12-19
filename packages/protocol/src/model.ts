@@ -215,10 +215,14 @@ export const Ask = z.object({
   replacedBy: z.number().int().optional(),
   returnReason: z.string().optional(),
   verdict: Verdict.optional(),
-  /** Friends' opinions, the newest from each link, oldest link first. */
+  /** Friends' opinions, the newest from each friend, oldest link first. Only for `answer`. */
   opinions: z.array(Opinion).optional(),
-  /** The links that still show it. */
+  /** The links that still show it. Only for `answer`. */
   shares: z.array(ShareLink).optional(),
+  /** Friends whose links ended when this ask replaced a shared one. Only for `answer`. */
+  sharedBefore: z.array(z.string()).optional(),
+  /** Put back until a friend's view comes, or `snoozedUntil`. Says nothing about who or what. */
+  waitsOnFriend: z.boolean().optional(),
 });
 export type Ask = z.infer<typeof Ask>;
 
@@ -314,6 +318,7 @@ export const EVENT_TYPES = [
   "ask.shared",
   "ask.unshared",
   "ask.opinion",
+  "ask.opinion_removed",
   "map.changed",
   "map.seen",
 ] as const;
