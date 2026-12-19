@@ -43,9 +43,11 @@ export const hue = (color: FrameColor) => HUES[color];
 export const PAD = MAPS.framePad;
 export const TOP = MAPS.frameTop;
 
-export const SCALES = [0.25, 0.33, 0.5, 0.67, 0.85, 1, 1.25, 1.5, 2];
-const MIN = SCALES[0]!;
-const MAX = SCALES.at(-1)!;
+/** The zoom's range: far enough out to see a map of a few dozen notes whole on a phone. */
+const MIN = 0.1;
+const MAX = 2;
+/** Each zoom key's step: the scales are powers of this, so 100% is always one of them. */
+const STEP = 1.2;
 
 export const clampScale = (scale: number) => Math.min(MAX, Math.max(MIN, scale));
 
@@ -124,9 +126,38 @@ export function zoomAt(place: Place, scale: number, at: { x: number; y: number }
 
 /** The next zoom step in or out. */
 export function stepScale(scale: number, by: 1 | -1): number {
-  const steps =
-    by > 0 ? SCALES.filter((s) => s > scale + 0.001) : SCALES.filter((s) => s < scale - 0.001);
-  return (by > 0 ? steps[0] : steps.at(-1)) ?? scale;
+  const k = Math.log(scale) / Math.log(STEP);
+  return clampScale(STEP ** (by > 0 ? Math.floor(k + 0.01) + 1 : Math.ceil(k - 0.01) - 1));
+}
+
+type Wheel = { deltaX: number; deltaY: number; deltaMode: number };
+
+/** A wheel event's movement in pixels, whether it counts in pixels, lines or pages. */
+export function wheelPixels(event: Wheel) {
+  const k = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 800 : 1;
+  return { x: event.deltaX * k, y: event.deltaY * k };
+}
+
+/**
+ * How much one wheel event zooms by: a touchpad's pinch sends many small deltas and follows the
+ * fingers; a mouse's notch sends one large one, capped so each notch is the same small step.
+ */
+export const wheelZoom = (event: Wheel) =>
+  Math.exp(-Math.max(-12, Math.min(12, wheelPixels(event).y)) * 0.01);
+
+/**
+ * The place `t` of the way (0 to 1) from `from` to `to`: the scale changes evenly to the eye and
+ * the point at `mid` (screen pixels) moves straight, so a zoom about the middle keeps it still.
+ */
+export function between(from: Place, to: Place, t: number, mid: { x: number; y: number }): Place {
+  const scale = from.scale * (to.scale / from.scale) ** t;
+  const point = (p: Place) => ({ x: (mid.x - p.x) / p.scale, y: (mid.y - p.y) / p.scale });
+  const [a, b] = [point(from), point(to)];
+  return {
+    x: mid.x - (a.x + (b.x - a.x) * t) * scale,
+    y: mid.y - (a.y + (b.y - a.y) * t) * scale,
+    scale,
+  };
 }
 
 /** The place that brings `box` into the room, moving as little as it can. */

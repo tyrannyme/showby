@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MapView } from "@showby/protocol";
 import {
+  between,
   bringInto,
   changeMeta,
   fit,
@@ -10,6 +11,8 @@ import {
   readingOrder,
   spread,
   stepScale,
+  wheelPixels,
+  wheelZoom,
   zoomAt,
 } from "./map-view.ts";
 
@@ -71,9 +74,46 @@ describe("the map page", () => {
   test("zoom keeps the point under the pointer; the steps go in and out", () => {
     const place = zoomAt({ x: 0, y: 0, scale: 1 }, 2, { x: 100, y: 100 });
     expect(place).toEqual({ x: -100, y: -100, scale: 2 });
-    expect(stepScale(1, 1)).toBe(1.25);
-    expect(stepScale(1, -1)).toBe(0.85);
+  });
+
+  test("each zoom key steps by 1.2, lands on 100%, and stops at the ends", () => {
+    expect(stepScale(1, 1)).toBeCloseTo(1.2);
+    expect(stepScale(1, -1)).toBeCloseTo(1 / 1.2);
+    expect(stepScale(1.2, 1)).toBeCloseTo(1.44);
+    expect(stepScale(stepScale(1, 1), -1)).toBeCloseTo(1);
+    // From between two steps, to the next one either way.
+    expect(stepScale(1.1, 1)).toBeCloseTo(1.2);
+    expect(stepScale(1.1, -1)).toBeCloseTo(1);
     expect(stepScale(2, 1)).toBe(2);
+    expect(stepScale(1.9, 1)).toBe(2);
+    expect(stepScale(0.1, -1)).toBe(0.1);
+  });
+
+  test("a mouse's notch zooms a small even step; a touchpad's pinch follows the fingers", () => {
+    const notch = (deltaY: number, deltaMode = 0) => wheelZoom({ deltaX: 0, deltaY, deltaMode });
+    expect(notch(-100)).toBeCloseTo(Math.exp(0.12));
+    expect(notch(-120)).toBe(notch(-100));
+    expect(notch(-3, 1)).toBe(notch(-100));
+    expect(notch(100)).toBeCloseTo(1 / notch(-100));
+    expect(notch(-4)).toBeCloseTo(Math.exp(0.04));
+    expect(wheelPixels({ deltaX: 1, deltaY: 3, deltaMode: 1 })).toEqual({ x: 16, y: 48 });
+  });
+
+  test("a glide keeps the middle still while it zooms, and ends where it goes", () => {
+    const mid = { x: 200, y: 100 };
+    const from = { x: 0, y: 0, scale: 1 };
+    const to = zoomAt(from, 2, mid);
+    const half = between(from, to, 0.5, mid);
+    expect(half.scale).toBeCloseTo(Math.SQRT2);
+    expect(zoomAt(from, half.scale, mid).x).toBeCloseTo(half.x);
+    expect(between(from, to, 1, mid)).toEqual(to);
+    expect(between(from, { x: 50, y: 0, scale: 1 }, 0.5, mid)).toEqual({ x: 25, y: 0, scale: 1 });
+  });
+
+  test("fit shows a map of a few dozen notes whole on a phone", () => {
+    expect(fit({ x: 0, y: 0, w: 2200, h: 1600 }, { width: 412, height: 700 }).scale).toBeCloseTo(
+      356 / 2200,
+    );
   });
 
   test("bringing a note into view moves the map only as far as it must", () => {

@@ -58,12 +58,12 @@ import {
   TOP,
   zoomAt,
   type Box,
-  type Place,
 } from "@/lib/map-view";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { useMapEdits } from "@/lib/use-map-edits";
 import { itemAt, useMapGestures, type Mover } from "@/lib/use-map-gestures";
 import { useMapLayout } from "@/lib/use-map-layout";
+import { useMapPlace } from "@/lib/use-map-place";
 
 /** The lane at each side of the phone's map where the marks for changes out of view sit. */
 const EDGE = 28;
@@ -341,7 +341,11 @@ function Loaded({
   const [, navigate] = useLocation();
   const room = useRef<HTMLDivElement>(null);
   const size = useSize(room);
-  const [place, setPlace] = useState<Place | null>(null);
+  const world = useRef<HTMLDivElement>(null);
+  const reading = useRef<HTMLButtonElement>(null);
+  const mover = useMapPlace(world, reading);
+  const { place, set: setPlace } = mover;
+  const mid = { x: size.width / 2, y: size.height / 2 };
   const [selected, setSelected] = useState<number[]>([]);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [picker, setPicker] = useState<
@@ -358,7 +362,6 @@ function Loaded({
   const [boxing, setBoxing] = useState<Box | null>(null);
   const [search, setSearch] = useState<{ q: string; at: number } | null>(null);
   const [several, setSeveral] = useState(false);
-  const world = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   // Pictures and clips to add, chosen from the device: how a phone, with no drop or paste, adds one.
   const adding = useRef<HTMLInputElement>(null);
@@ -472,16 +475,18 @@ function Loaded({
   function select(ids: number[], into = true) {
     setSelected(ids);
     const item = ids[0] === undefined ? undefined : byId.get(ids[0]);
-    if (!into || !item || !place) return;
-    setPlace(bringInto(place, boxOf(item), size));
+    const at = mover.goal();
+    if (!into || !item || !at) return;
+    mover.glideTo(bringInto(at, boxOf(item), size), mid);
   }
 
   /** Select what an edit just added, and bring it into view. */
   function show(done: { ids: number[]; map: MapView } | null) {
     const added = done && done.map.notes.find((n) => n.id === done.ids[0]);
-    if (!added || !place) return;
+    const at = mover.now();
+    if (!added || !at) return;
     setSelected(done.ids);
-    setPlace(bringInto(place, { x: added.x, y: added.y, w: added.w, h: added.h }, size));
+    setPlace(bringInto(at, { x: added.x, y: added.y, w: added.w, h: added.h }, size));
   }
 
   function pickChange(change: MapChange) {
@@ -758,7 +763,8 @@ function Loaded({
   function nudge(dx: number, dy: number) {
     const from = nudged.current?.from ?? moversOf(selected);
     if (from.length === 0) {
-      setPlace({ ...view, x: view.x - dx * 2, y: view.y - dy * 2 });
+      const at = mover.goal() ?? view;
+      setPlace({ ...at, x: at.x - dx * 2, y: at.y - dy * 2 });
       return;
     }
     const next = new Map(moving);
@@ -946,13 +952,13 @@ function Loaded({
       case "nudge":
         nudge(action.dx, action.dy);
         return true;
-      case "zoom":
-        setPlace(
-          zoomAt(view, stepScale(view.scale, action.by), { x: size.width / 2, y: size.height / 2 }),
-        );
+      case "zoom": {
+        const at = mover.goal() ?? view;
+        mover.glideTo(zoomAt(at, stepScale(at.scale, action.by), mid), mid);
         return true;
+      }
       case "fit":
-        setPlace(fit(bounds, size));
+        mover.glideTo(fit(bounds, size), mid);
         return true;
       case "openMap":
         setPicker("map");
@@ -1010,9 +1016,8 @@ function Loaded({
 
   const { handlers, toMap } = useMapGestures({
     room,
-    view,
     ready: place !== null,
-    setPlace,
+    place: mover,
     setMoving,
     grab(id, shift) {
       const item = byId.get(id) ?? map.links.find((l) => l.id === id);
@@ -1414,11 +1419,12 @@ function Loaded({
           <div className="ml-auto flex items-center gap-1">
             <button
               type="button"
+              ref={reading}
               onClick={() => act({ type: "fit" })}
               title={`Zoom out ${MAP_KEYS.zoomOut}, in ${MAP_KEYS.zoomIn}; fit the map ${MAP_KEYS.fit}`}
               className="flex h-[30px] items-center rounded-sm px-2 font-mono text-xs hover:bg-raised hover:text-foreground"
             >
-              {Math.round(view.scale * 100)}%
+              {`${Math.round(view.scale * 100)}%`}
             </button>
             <KeysFoot
               context={{ mode: "review", choices: 0, files: 0 }}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from "react";
-import { zoomAt, type Box, type Place } from "./map-view";
+import { wheelPixels, wheelZoom, zoomAt, type Box, type Place } from "./map-view";
 
 type Point = { x: number; y: number };
 export type Mover = { id: number; x: number; y: number };
@@ -36,7 +36,8 @@ type Gesture =
 
 /**
  * Pointers on the map's room: a drag on the empty map pans it, two fingers pinch it, and the wheel
- * pans it or, with Ctrl or a touchpad's pinch, zooms where the pointer is. A press on an item asks
+ * pans it or, with Ctrl or a touchpad's pinch, zooms where the pointer is. The map moves by
+ * `place.show` while a gesture runs and `place.settle` ends it. A press on an item asks
  * `grab`, which says what moves with it and from where; the drag shows in `setMoving` and ends in
  * `drop`. With Shift, a drag on the empty map draws a box (`boxed`, in map units, `done` at the
  * end). A selected picture's corner (`data-resize`) sizes it (`sized`). A press and release on the
@@ -45,9 +46,8 @@ type Gesture =
  */
 export function useMapGestures({
   room,
-  view,
+  place,
   ready,
-  setPlace,
   setMoving,
   grab,
   drop,
@@ -57,9 +57,12 @@ export function useMapGestures({
   held,
 }: {
   room: RefObject<HTMLElement | null>;
-  view: Place;
+  place: {
+    now: () => Place | null;
+    show: (place: Place, wheel?: boolean) => void;
+    settle: () => void;
+  };
   ready: boolean;
-  setPlace: (place: Place) => void;
   setMoving: (moving: Map<number, Point>) => void;
   /** What moves with the item, or null when nothing does; false when the press did its work. */
   grab: (id: number, shift: boolean) => Mover[] | null | false;
@@ -76,6 +79,7 @@ export function useMapGestures({
   const fired = useRef(false);
   const latest = useRef(held);
   latest.current = held;
+  const view = () => place.now() ?? { x: 0, y: 0, scale: 1 };
   const letGo = () => {
     if (press.current) clearTimeout(press.current.timer);
     press.current = null;
@@ -88,12 +92,18 @@ export function useMapGestures({
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
       const rect = element.getBoundingClientRect();
+      const at = view();
       if (event.ctrlKey || event.metaKey) {
-        const scale = view.scale * Math.exp(-event.deltaY * 0.01);
-        setPlace(
-          zoomAt(view, scale, { x: event.clientX - rect.left, y: event.clientY - rect.top }),
-        );
-      } else setPlace({ ...view, x: view.x - event.deltaX, y: view.y - event.deltaY });
+        const scale = at.scale * wheelZoom(event);
+        const zoomed = zoomAt(at, scale, {
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top,
+        });
+        place.show(zoomed, true);
+      } else {
+        const by = wheelPixels(event);
+        place.show({ ...at, x: at.x - by.x, y: at.y - by.y }, true);
+      }
     };
     // After a long press, lifting the finger must not click: that would blur what it opened.
     const lift = (event: TouchEvent) => {
@@ -125,7 +135,7 @@ export function useMapGestures({
         d: Math.hypot(a.x - b.x, a.y - b.y),
         cx: (a.x + b.x) / 2,
         cy: (a.y + b.y) / 2,
-        from: view,
+        from: view(),
       };
       return;
     }
@@ -159,7 +169,7 @@ export function useMapGestures({
     }
     gesture.current = event.shiftKey
       ? { kind: "box", sx, sy, moved: false }
-      : { kind: "pan", sx, sy, from: view, moved: false };
+      : { kind: "pan", sx, sy, from: view(), moved: false };
     hold();
   }
 
@@ -189,18 +199,19 @@ export function useMapGestures({
         x: g.cx - rect.left,
         y: g.cy - rect.top,
       });
-      setPlace({ ...zoomed, x: zoomed.x + cx - g.cx, y: zoomed.y + cy - g.cy });
+      place.show({ ...zoomed, x: zoomed.x + cx - g.cx, y: zoomed.y + cy - g.cy });
       return;
     }
     const dx = event.clientX - g.sx;
     const dy = event.clientY - g.sy;
     if (!g.moved && Math.hypot(dx, dy) < dragSlop(event.pointerType)) return;
     g.moved = true;
-    if (g.kind === "pan") setPlace({ ...g.from, x: g.from.x + dx, y: g.from.y + dy });
+    if (g.kind === "pan") place.show({ ...g.from, x: g.from.x + dx, y: g.from.y + dy });
     else if (g.kind === "box") boxed(boxBetween(g, event), false);
-    else if (g.kind === "resize") sized(g.id, g.w + dx / view.scale, false);
+    else if (g.kind === "resize") sized(g.id, g.w + dx / view().scale, false);
     else {
-      const at = (m: Mover) => ({ x: m.x + dx / view.scale, y: m.y + dy / view.scale });
+      const { scale } = view();
+      const at = (m: Mover) => ({ x: m.x + dx / scale, y: m.y + dy / scale });
       setMoving(new Map(g.movers.map((m) => [m.id, at(m)])));
     }
   }
@@ -216,13 +227,14 @@ export function useMapGestures({
     pointers.current.delete(event.pointerId);
     letGo();
     const g = gesture.current;
+    if (g?.kind === "pinch" || g?.kind === "pan") place.settle();
     if (pointers.current.size > 0) {
       if (g?.kind === "pinch") gesture.current = null;
       return;
     }
     gesture.current = null;
     if (g?.kind === "resize")
-      sized(g.id, g.moved ? g.w + (event.clientX - g.sx) / view.scale : null, true);
+      sized(g.id, g.moved ? g.w + (event.clientX - g.sx) / view().scale : null, true);
     if (!g || g.kind === "pinch" || g.kind === "resize" || !g.moved) {
       if (g?.kind === "pan" || g?.kind === "box") tap();
       return;
@@ -233,9 +245,10 @@ export function useMapGestures({
 
   const toMap = (clientX: number, clientY: number) => {
     const rect = room.current!.getBoundingClientRect();
+    const at = view();
     return {
-      x: (clientX - rect.left - view.x) / view.scale,
-      y: (clientY - rect.top - view.y) / view.scale,
+      x: (clientX - rect.left - at.x) / at.scale,
+      y: (clientY - rect.top - at.y) / at.scale,
     };
   };
 
