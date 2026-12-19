@@ -1,6 +1,6 @@
 // The hall of fame: asks the person marked as models of a good ask. An agent reads them before
 // it makes an ask of the same kind, and the lane that made one writes how it made it.
-import type { Ask, HallEntry, ShowbyClient } from "@showby/protocol";
+import { type Ask, FILE_NOUNS, type HallEntry, type ShowbyClient } from "@showby/protocol";
 import { id, parse } from "../args.ts";
 import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
@@ -26,21 +26,14 @@ how      only for the lane that made the ask: write or replace how you made it, 
          line each; the note says what the pick decides and recommends one. Every picture checked
          at full size and as a thumbnail before asking."`;
 
-const NOUNS: Record<string, [string, string]> = {
-  picture: ["picture", "pictures"],
-  clip: ["clip", "clips"],
-  sound: ["sound", "sounds"],
-  page: ["page", "pages"],
-};
-
 /** What an ask shows, in a few words: "7 pictures, 7 choices", "1 clip, yes or no". */
 export function showsWords(ask: Ask): string {
   const kinds = new Map<string, number>();
   for (const file of ask.files) {
-    const kind = Object.hasOwn(NOUNS, file.kind) ? file.kind : "file";
+    const kind = Object.hasOwn(FILE_NOUNS, file.kind) ? file.kind : "file";
     kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
   }
-  const files = [...kinds].map(([kind, n]) => count(n, ...(NOUNS[kind] ?? ["file", "files"])));
+  const files = [...kinds].map(([kind, n]) => count(n, ...(FILE_NOUNS[kind] ?? ["file", "files"])));
   const labels = ask.choices.map((choice) => choice.label.toLowerCase());
   const choices =
     labels.length === 2 && labels[0] === "yes" && labels[1] === "no"
@@ -55,7 +48,7 @@ function filesWords(ask: Ask): string {
   const kinds = new Map<string, typeof ask.files>();
   for (const file of ask.files) kinds.set(file.kind, [...(kinds.get(file.kind) ?? []), file]);
   const parts = [...kinds].map(([kind, list]) => {
-    const [one, many] = NOUNS[kind] ?? [`${kind} file`, `${kind} files`];
+    const [one, many] = FILE_NOUNS[kind] ?? [`${kind} file`, `${kind} files`];
     const lengths = list.flatMap((file) => (file.duration === undefined ? [] : [file.duration]));
     const length =
       lengths.length === 0

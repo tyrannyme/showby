@@ -37,7 +37,8 @@ export function firstWords(text: string, words = 5, characters = 32): string {
 }
 
 /** A custom control's value as a short word. */
-function valueWords(value: unknown): string {
+/** A plugin answer's value in a few plain words. */
+export function valueWords(value: unknown): string {
   if (typeof value === "string") return firstWords(value);
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (value === null || value === undefined) return "answered";

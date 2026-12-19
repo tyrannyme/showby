@@ -8,8 +8,6 @@ import { Key } from "@/components/key";
 import { useKeys } from "@/components/stage";
 import { client } from "@/lib/client";
 import { describe, keys, queryClient } from "@/lib/data";
-
-export { useHall } from "@/lib/data";
 import { actionFor, KEYS } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 

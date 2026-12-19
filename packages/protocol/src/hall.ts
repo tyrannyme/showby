@@ -23,6 +23,14 @@ export const HallHow = z
     `How it was made is a few lines of at most ${HALL.howMax} characters: the method, not the story.`,
   );
 
+/** The noun for each kind of file, one and many, as the hall says what an ask shows. */
+export const FILE_NOUNS: Record<string, [string, string]> = {
+  picture: ["picture", "pictures"],
+  clip: ["clip", "clips"],
+  sound: ["sound", "sounds"],
+  page: ["page", "pages"],
+};
+
 /** What each `hall.changed` event's `change` means, in the record's words. */
 export const HALL_CHANGES: Record<string, string> = {
   in: "put in the hall of fame",

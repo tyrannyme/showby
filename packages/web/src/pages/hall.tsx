@@ -1,31 +1,27 @@
 // The hall of fame: the asks the person marked as models of a good ask, newest first. Each card
 // shows the ask as it was made and answered, why the person put it in, and how its maker made it.
-import type { Ask, HallEntry } from "@showby/protocol";
+import { type Ask, FILE_NOUNS, type HallEntry } from "@showby/protocol";
 import { cn } from "cn";
 import { FileText, Trophy } from "lucide-react";
+import { useState } from "react";
 import { Link } from "wouter";
 import { PlainTop } from "@/components/deck";
-import { dayOf, useHall } from "@/components/hall";
+import { dayOf } from "@/components/hall";
 import { ProjectIcon } from "@/components/project-icon";
 import { Failed, Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
+import { can, useHall, useMe } from "@/lib/data";
+import { valueWords } from "@/lib/empty";
 import { choiceKey, choiceName } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import { useDeck } from "@/lib/use-layout";
-
-const NOUNS: Record<string, [string, string]> = {
-  picture: ["picture", "pictures"],
-  clip: ["clip", "clips"],
-  sound: ["sound", "sounds"],
-  page: ["page", "pages"],
-};
 
 /** "7 pictures · 7 choices", as `showby fame` says it. */
 function shows(ask: Ask): string {
   const kinds = new Map<string, number>();
   for (const file of ask.files) kinds.set(file.kind, (kinds.get(file.kind) ?? 0) + 1);
   const files = [...kinds].map(([kind, n]) => {
-    const [one, many] = NOUNS[kind] ?? ["file", "files"];
+    const [one, many] = FILE_NOUNS[kind] ?? ["file", "files"];
     return `${n} ${n === 1 ? one : many}`;
   });
   const labels = ask.choices.map((choice) => choice.label.toLowerCase());
@@ -47,10 +43,32 @@ function chosen(ask: Ask): { key?: string; words: string } {
   if (answer.kind === "none")
     return { words: answer.text ? `None: ${answer.text}` : "None of these" };
   if (answer.kind === "text") return { words: answer.text ?? "Answered with files" };
-  return { words: `${answer.control}` };
+  return { words: valueWords(answer.value) };
 }
 
 const label = "text-[11px] tracking-[0.08em] text-dim uppercase";
+
+/** A picture, or its file's name on the card's backing when it does not load. */
+function Picture({ url, name }: { url: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <span className="flex size-full items-center justify-center px-2 text-center text-xs break-all text-dim">
+        {name}
+      </span>
+    );
+  }
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+      className="size-full object-cover"
+    />
+  );
+}
 
 function Files({ ask, wide }: { ask: Ask; wide: boolean }) {
   const pick = ask.verdict?.answer.kind === "choice" ? ask.verdict.answer.choice : undefined;
@@ -85,13 +103,7 @@ function Files({ ask, wide }: { ask: Ask; wide: boolean }) {
         );
         const media =
           file.kind === "picture" ? (
-            <img
-              src={url}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              className="size-full object-cover"
-            />
+            <Picture url={url} name={file.name} />
           ) : file.kind === "clip" ? (
             <video
               src={url}
@@ -134,7 +146,7 @@ function Files({ ask, wide }: { ask: Ask; wide: boolean }) {
   );
 }
 
-function Card({ entry, wide }: { entry: HallEntry; wide: boolean }) {
+function Card({ entry, wide, open }: { entry: HallEntry; wide: boolean; open: boolean }) {
   const { ask } = entry;
   const pick = chosen(ask);
   const how = (
@@ -164,9 +176,12 @@ function Card({ entry, wide }: { entry: HallEntry; wide: boolean }) {
         wide && "lg:col-span-2",
       )}
     >
-      <Link href={`/record/${ask.id}`} className="absolute inset-0 rounded-md">
-        <span className="sr-only">Open ask {ask.id}</span>
-      </Link>
+      {/* The Record is only for a device that may watch: elsewhere a card opens nothing. */}
+      {open && (
+        <Link href={`/record/${ask.id}`} className="absolute inset-0 rounded-md">
+          <span className="sr-only">Open ask {ask.id}</span>
+        </Link>
+      )}
       <header className="pointer-events-none relative min-w-0">
         <div className="flex min-w-0 items-center gap-2.5 text-[13px] text-dim">
           <span className="font-mono text-foreground">#{ask.id}</span>
@@ -214,6 +229,7 @@ function Card({ entry, wide }: { entry: HallEntry; wide: boolean }) {
 export function HallPage() {
   const deck = useDeck();
   const hall = useHall();
+  const watch = can(useMe().data?.scopes, "watch");
   const entries = hall.data;
   const lead =
     "Asks you marked as models of a good ask. Agents read them before they make one like it.";
@@ -225,7 +241,7 @@ export function HallPage() {
     <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-2 lg:gap-5 lg:p-8">
       {deck && <p className="text-sm text-dim">{lead}</p>}
       {entries.map((entry, i) => (
-        <Card key={entry.ask.id} entry={entry} wide={i === 0} />
+        <Card key={entry.ask.id} entry={entry} wide={i === 0} open={watch} />
       ))}
     </div>
   ) : (
@@ -237,17 +253,19 @@ export function HallPage() {
         Agents read the hall before they make an ask of the same kind, and the agent that made it
         writes how it did.
       </p>
-      <p className="text-dim">
-        To put one in, open an answered ask in the{" "}
-        <Link
-          href="/record?state=answered"
-          className="text-foreground underline underline-offset-[3px]"
-        >
-          Record
-        </Link>{" "}
-        and press <span className="font-mono text-foreground">H</span>, or tap Put in the hall of
-        fame.
-      </p>
+      {watch && (
+        <p className="text-dim">
+          To put one in, open an answered ask in the{" "}
+          <Link
+            href="/record?state=answered"
+            className="text-foreground underline underline-offset-[3px]"
+          >
+            Record
+          </Link>{" "}
+          and press <span className="font-mono text-foreground">H</span>, or tap Put in the hall of
+          fame.
+        </p>
+      )}
     </div>
   );
   if (deck) {
