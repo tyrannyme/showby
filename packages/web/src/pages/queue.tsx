@@ -836,6 +836,13 @@ function AskScreen({
     },
   };
   const [tall, setTall] = useState(false);
+  // A line past one row puts the controls on a row below, so the words get the field's width.
+  // It stays so until the line is sent or cleared: the wider field may fit the words on one row again.
+  const [spread, setSpread] = useState(false);
+  useEffect(() => {
+    if (tall) setSpread(true);
+    else if (!withText) setSpread(false);
+  }, [tall, withText]);
   const deskAnswers = (
     <div
       data-waiting={a.waiting ? "" : undefined}
@@ -861,15 +868,16 @@ function AskScreen({
         className={cn(
           "answer flex w-full cursor-text items-center gap-3 rounded-lg border px-3 has-disabled:cursor-progress",
           choices ? "min-h-11" : "min-h-[52px]",
-          attached && "flex-wrap gap-y-0 pt-2",
+          (attached || spread) && "flex-wrap gap-y-0",
+          attached && "pt-2",
           // A field, set into the column, never one of the answer buttons around it.
           typing ? "field-open" : "field-rest border-line hover:border-dim",
-          tall && "items-start py-1",
+          spread && "items-start py-1",
         )}
       >
         {/* What is attached sits in the line's box, a pasted picture as a small thumbnail. */}
         <AttachedList attach={a.attach} className="basis-full" />
-        <Key className={cn("h-6 min-w-6 text-xs", tall && "mt-2")}>{KEYS.text}</Key>
+        <Key className={cn("h-6 min-w-6 text-xs", spread && "mt-2")}>{KEYS.text}</Key>
         <LineField
           a={a}
           onTall={setTall}
@@ -879,32 +887,29 @@ function AskScreen({
           }
           className="min-w-0 flex-1 cursor-text bg-transparent py-[9px] text-[15px] leading-[22px] outline-none placeholder:text-dim"
         />
-        <AttachButton
-          attach={a.attach}
-          disabled={a.busy}
-          className={cn("size-8 rounded-sm", tall && "mb-1 self-end")}
-        />
-        <MicButton
-          dictation={a.dictation}
-          onClick={a.dictate}
-          disabled={a.busy}
-          className={cn("size-8 rounded-sm", tall && "mb-1 self-end")}
-        />
-        {(withText || attached) && (
-          <button
-            type="button"
-            onPointerDown={keepFocus}
-            onMouseDown={keepFocus}
-            onClick={a.sendText}
-            disabled={busy}
-            className={cn(
-              "shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground",
-              tall && "mb-1.5 self-end",
-            )}
-          >
-            Send
-          </button>
-        )}
+        <span
+          className={cn("flex shrink-0 items-center gap-3", spread && "basis-full justify-end")}
+        >
+          <AttachButton attach={a.attach} disabled={a.busy} className="size-8 rounded-sm" />
+          <MicButton
+            dictation={a.dictation}
+            onClick={a.dictate}
+            disabled={a.busy}
+            className="size-8 rounded-sm"
+          />
+          {(withText || attached) && (
+            <button
+              type="button"
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={a.sendText}
+              disabled={busy}
+              className="shrink-0 rounded-sm px-1.5 py-1 text-xs text-dim hover:text-foreground"
+            >
+              Send
+            </button>
+          )}
+        </span>
       </label>
       <DictationProblem dictation={a.dictation} />
       <DeskRow
@@ -973,7 +978,8 @@ function AskScreen({
         data-tapped={tapped ? "" : undefined}
         className={cn(
           showField ? "answer flex items-center gap-2 rounded-lg border pr-1.5 pl-3.5" : "sr-only",
-          attached && "flex-wrap gap-y-0 pt-2",
+          (attached || spread) && "flex-wrap gap-y-0",
+          attached && "pt-2",
           typing ? "field-open min-h-[52px]" : "min-h-12 border-line bg-raised",
           tall && "items-end py-1",
         )}
@@ -987,29 +993,33 @@ function AskScreen({
           placeholder={choices ? "A line, alone or with a choice" : "Your answer"}
           className="min-w-0 flex-1 bg-transparent py-2.5 text-base leading-6 outline-none placeholder:text-dim"
         />
-        <AttachButton attach={a.attach} disabled={a.busy} className="size-10 rounded-lg" />
-        <MicButton
-          dictation={a.dictation}
-          onClick={a.dictate}
-          disabled={a.busy}
-          className="size-10 rounded-lg"
-        />
-        {(typing || (attached && !choices)) && (
-          <button
-            type="button"
-            onPointerDown={keepFocus}
-            onMouseDown={keepFocus}
-            onClick={a.sendText}
-            disabled={busy || (!withText && !attached)}
-            className={cn(
-              "flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-key px-3 text-sm font-semibold text-key-foreground disabled:cursor-progress",
-              !busy && "disabled:opacity-40",
-            )}
-          >
-            <Send className="size-4" />
-            Send
-          </button>
-        )}
+        <span
+          className={cn("flex shrink-0 items-center gap-2", spread && "basis-full justify-end")}
+        >
+          <AttachButton attach={a.attach} disabled={a.busy} className="size-10 rounded-lg" />
+          <MicButton
+            dictation={a.dictation}
+            onClick={a.dictate}
+            disabled={a.busy}
+            className="size-10 rounded-lg"
+          />
+          {(typing || (attached && !choices)) && (
+            <button
+              type="button"
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={a.sendText}
+              disabled={busy || (!withText && !attached)}
+              className={cn(
+                "flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-key px-3 text-sm font-semibold text-key-foreground disabled:cursor-progress",
+                !busy && "disabled:opacity-40",
+              )}
+            >
+              <Send className="size-4" />
+              Send
+            </button>
+          )}
+        </span>
       </label>
       <DictationProblem dictation={a.dictation} />
       {typing && choices && (
@@ -1196,16 +1206,19 @@ function AskScreen({
                   <Along tight index={screen.index} count={screen.strip.length} onMove={onMove} />
                 </ColumnTop>
                 {top}
-                <div className="arrive min-h-0 flex-1 overflow-y-auto">
-                  <ColumnQuestion ask={ask} id passOn>
-                    {onShare && <ShareButton ask={ask} onShare={onShare} />}
-                  </ColumnQuestion>
-                  <div className="flex flex-col gap-3 px-5 pt-3 pb-3 empty:hidden">
-                    <PluginPanels slot="ask.below" ask={ask} />
-                    <PluginPanels slot="queue.side" />
+                {/* One scrolling column: a long note or many choices scroll together, never squeezed. */}
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                  <div className="arrive flex-1">
+                    <ColumnQuestion ask={ask} id passOn>
+                      {onShare && <ShareButton ask={ask} onShare={onShare} />}
+                    </ColumnQuestion>
+                    <div className="flex flex-col gap-3 px-5 pt-3 pb-3 empty:hidden">
+                      <PluginPanels slot="ask.below" ask={ask} />
+                      <PluginPanels slot="queue.side" />
+                    </div>
                   </div>
+                  {deskAnswers}
                 </div>
-                {deskAnswers}
               </>
             }
           />
@@ -1218,11 +1231,14 @@ function AskScreen({
 function Choices({ a, desk, compact }: { a: Answers; desk?: boolean; compact?: boolean }) {
   const { ask } = a;
   if (ask.choices.length === 0) return null;
-  // Many choices scroll in their own box, so the question, the take and the other answers stay in view.
+  // On the desk the whole column scrolls. On a phone many choices scroll in their own box,
+  // so the take and the other answers stay in view.
   return (
     <div
       className={cn(
-        "-mx-1 flex max-h-[calc(var(--vv-height,100dvh)*0.45)] shrink-0 flex-col overflow-y-auto overscroll-contain px-1",
+        "flex shrink-0 flex-col",
+        !desk &&
+          "-mx-1 max-h-[calc(var(--vv-height,100dvh)*0.45)] overflow-y-auto overscroll-contain px-1",
         compact ? "gap-1.5" : "gap-2",
       )}
     >
@@ -1246,7 +1262,7 @@ function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compa
         onClick={() => a.choose(index)}
         disabled={a.busy}
         className={cn(
-          "answer press flex w-full items-center rounded-lg border border-line bg-raised text-left active:border-dim active:bg-line disabled:cursor-progress",
+          "answer press flex w-full shrink-0 items-center rounded-lg border border-line bg-raised text-left active:border-dim active:bg-line disabled:cursor-progress",
           desk
             ? "min-h-[52px] gap-3 px-3 hover:border-dim"
             : compact
