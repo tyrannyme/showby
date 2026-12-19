@@ -194,6 +194,7 @@ describe("the keys sheet", () => {
       "rate",
       "move",
       "menu",
+      "rail",
       "keys",
       "dictate",
       "share",

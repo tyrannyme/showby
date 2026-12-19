@@ -20,6 +20,7 @@ export type KeyAction =
   | { type: "reword" }
   | { type: "return" }
   | { type: "menu" }
+  | { type: "rail" }
   | { type: "keys" }
   | { type: "dictate" }
   | { type: "undo" }
@@ -67,6 +68,7 @@ export const KEYS = {
   previous: "[",
   next: "]",
   menu: "-",
+  rail: "{",
   keys: "?",
   release: "R",
   reword: "E",
@@ -161,6 +163,8 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
       return { type: "text" };
     case "-":
       return { type: "menu" };
+    case "{":
+      return { type: "rail" };
     case "?":
       return { type: "keys" };
   }
@@ -316,6 +320,7 @@ const press = (key: string, action: Press["action"], extra: Partial<Press> = {})
   ...extra,
 });
 const dictatePress: KeyPress = { key: "D", ctrlKey: true, shiftKey: true, code: "KeyD" };
+const rail = press("{", "rail", { press: { key: "{", shiftKey: true } });
 /** The same, typed while the line has focus. */
 const typed = (key: string, action: Press["action"]): Press => press(key, action, { inText: true });
 
@@ -442,6 +447,7 @@ export function keySheet(context: SheetContext): SheetGroup[] {
         ? []
         : [row([KEYS.previous, KEYS.next], move, [press("[", "move"), press("]", "move")])]),
       row([KEYS.menu], "menu: places, projects", [press("-", "menu")]),
+      row([KEYS.rail], "put the rail away, and back", [rail]),
       row([KEYS.keys], "this sheet", [press("?", "keys", { press: { key: "?", shiftKey: true } })]),
     ],
   });
@@ -473,6 +479,7 @@ export type MapAction =
   | { type: "download" }
   | { type: "replace" }
   | { type: "menu" }
+  | { type: "rail" }
   | { type: "keys" };
 
 export const MAP_KEYS = {
@@ -551,6 +558,8 @@ export function mapActionFor(pressed: KeyPress, inText: boolean): MapAction | nu
       return { type: "fit" };
     case "-":
       return { type: "menu" };
+    case "{":
+      return { type: "rail" };
     case "?":
       return { type: "keys" };
   }
@@ -637,6 +646,7 @@ export function mapSheet(): SheetGroup[] {
         ]),
         one([MAP_KEYS.fit], "fit the map", [[k("0"), "fit"]]),
         one([KEYS.menu], "menu: places, projects", [[k("-"), "menu"]]),
+        one([KEYS.rail], "put the rail away, and back", [[k("{", { shiftKey: true }), "rail"]]),
         one([KEYS.keys], "this sheet", [[k("?", { shiftKey: true }), "keys"]]),
       ],
     },

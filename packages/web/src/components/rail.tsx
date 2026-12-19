@@ -1,10 +1,47 @@
 import type { Me } from "@showby/protocol";
 import { cn } from "cn";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useState } from "react";
 import { Link } from "wouter";
+import { keep, kept } from "@/lib/data";
+import { actionFor, KEYS } from "@/lib/keys";
 import { MenuButton, usePlaces } from "./deck";
+import { Key } from "./key";
+import { useKeys } from "./stage";
+
+/** Kept per device: "away" while the person has put the rail away. */
+const RAIL = "showby.rail";
 
 export function Rail({ me, pages }: { me: Me; pages: { id: string; name: string }[] }) {
   const { places } = usePlaces(me, pages);
+  const [away, setAway] = useState(() => kept(RAIL) === "away");
+  const toggle = () => {
+    keep(RAIL, away ? null : "away");
+    setAway(!away);
+  };
+  useKeys((event, inText) => {
+    if (event.repeat) return;
+    const action = actionFor(event, { choices: 0, files: 0, inText, mode: "review" });
+    if (action?.type !== "rail") return;
+    event.preventDefault();
+    toggle();
+  });
+  if (away) {
+    // The thinnest way back, with one dot while anything the rail counts is waiting.
+    const waiting = places.some((place) => place.count);
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        title={`Bring the rail back (${KEYS.rail})`}
+        aria-label={waiting ? "Bring the rail back: something is waiting" : "Bring the rail back"}
+        className="flex w-5 shrink-0 flex-col items-center gap-2 border-r border-line bg-surface pt-4 text-dim hover:bg-raised hover:text-foreground"
+      >
+        <PanelLeftOpen className="size-3.5" />
+        {waiting && <span className="size-1.5 rounded-full bg-foreground" />}
+      </button>
+    );
+  }
   return (
     <div className="flex w-16 shrink-0 flex-col border-r border-line bg-surface 2xl:w-52">
       <div className="flex h-12 shrink-0 items-center justify-center gap-1 px-1.5 2xl:justify-start">
@@ -41,6 +78,17 @@ export function Rail({ me, pages }: { me: Me; pages: { id: string; name: string 
           </Link>
         ))}
       </nav>
+      <button
+        type="button"
+        onClick={toggle}
+        title={`Put the rail away (${KEYS.rail})`}
+        aria-label="Put the rail away"
+        className="mx-1.5 mt-auto mb-1.5 flex h-10 items-center justify-center gap-3 rounded-md text-[13px] text-dim hover:bg-raised/60 hover:text-foreground 2xl:justify-start 2xl:px-3.5"
+      >
+        <PanelLeftClose className="size-4 shrink-0" />
+        <span className="hidden flex-1 text-left 2xl:inline">Put away</span>
+        <Key className="hidden 2xl:inline-flex">{KEYS.rail}</Key>
+      </button>
     </div>
   );
 }

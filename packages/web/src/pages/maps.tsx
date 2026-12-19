@@ -696,6 +696,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         file.current?.click();
         return true;
       case "menu":
+      case "rail":
       case "keys":
         return false;
     }
