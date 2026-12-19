@@ -5,6 +5,7 @@ mod ask;
 mod backdrop;
 mod config;
 mod letters;
+mod map;
 mod notify;
 mod plugin;
 mod projects;
@@ -117,6 +118,9 @@ fn run(name: &str, argv: &[String]) -> Result {
         reason = "ring keeps the prototype small and supports conventional TLS key exchange"
     )]
     let _ = rustls::crypto::ring::default_provider().install_default();
+    if name == "map" {
+        return map::run(argv);
+    }
     let argv = if name == "project" {
         if argv.first().is_none_or(|s| s != "icon") {
             return Err(Exit::error(

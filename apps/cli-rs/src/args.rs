@@ -18,6 +18,9 @@ impl Args {
     pub fn get(&self, key: &str) -> Option<&str> {
         self.all(key).last().map(String::as_str)
     }
+    pub fn set(&mut self, key: &str, value: &str) {
+        self.flags.insert(key.into(), vec![value.into()]);
+    }
     pub fn first(&self) -> &str {
         self.words.first().map_or("", String::as_str)
     }
@@ -104,6 +107,9 @@ impl Args {
             "project" => ("project", "person clear json"),
             "pause" | "resume" | "hold" | "unhold" => ("", ""),
             "focus" => ("", "off"),
+            c if c == "map" || c.starts_with("map ") => {
+                ("project lane file frame near below link at", "json out")
+            }
             _ => {
                 return Err(Exit::error(format!(
                     "showby {cmd} is not implemented in the Rust prototype."

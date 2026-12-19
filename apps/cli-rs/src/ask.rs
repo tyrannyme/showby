@@ -104,7 +104,7 @@ pub fn upload(client: &Client, path: &Path) -> Result<(Value, bool)> {
     upload_file(client, path, false)
 }
 
-fn upload_file(client: &Client, path: &Path, progress: bool) -> Result<(Value, bool)> {
+pub fn upload_file(client: &Client, path: &Path, progress: bool) -> Result<(Value, bool)> {
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
     let name = path.file_name().unwrap_or_default().to_string_lossy();

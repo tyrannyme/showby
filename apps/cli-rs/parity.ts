@@ -142,19 +142,20 @@ const setupWake = () => {
 type Scenario = {
   code?: number;
   env?: Record<string, string | undefined>;
-  setup?: () => void;
+  setup?: () => void | Promise<void>;
+  stdin?: string;
   after?: () => unknown;
   reply?: Reply;
   lock?: boolean;
   open?: boolean;
 };
-function spawn(cli: string[], args: string[], extra: Scenario["env"] = {}) {
+function spawn(cli: string[], args: string[], extra: Scenario["env"] = {}, stdin?: string) {
   return Bun.spawn([...cli, ...args], {
     cwd,
     env: { ...env, ...extra },
     stdout: "pipe",
     stderr: "pipe",
-    stdin: "ignore",
+    stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
   });
 }
 function reset(open = false) {
@@ -182,9 +183,9 @@ async function run(cli: string[], args: string[], s: Scenario) {
   const sql = reset(s.open);
   const unlock = s.lock ? lockWaker(home) : undefined;
   try {
-    s.setup?.();
+    await s.setup?.();
     intercept = s.reply ?? (() => undefined);
-    const proc = spawn(cli, args, s.env);
+    const proc = spawn(cli, args, s.env, s.stdin);
     const timer = setTimeout(() => proc.kill("SIGKILL"), 15000);
     try {
       const [code, stdout, stderr] = await Promise.all([
@@ -511,12 +512,207 @@ async function suite() {
   await downloads();
   await wakes();
   await parts();
+  await maps();
   for (const mode of ["socket", "poll", "change-server"] as const) {
     const reference = await follow(ts, mode);
     const actual = await follow(rust, mode);
     assert.deepStrictEqual(actual, reference);
     passed++;
   }
+}
+// Maps are edited on the fresh server before each case, as the person and as another agent.
+const mapEdit = async (edits: unknown[], lane?: string) => {
+  const response = await app.fetch(
+    new Request(url + "/api/editMap", {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ project: "test", map: "plan", ...(lane ? { lane } : {}), edits }),
+    }),
+  );
+  const result = (await response.json()) as { ids: number[]; map: { rev: number } };
+  assert.equal(response.status, 200, JSON.stringify(result));
+  return result;
+};
+const mapReads = () => readFileSync(join(home, "map-reads.json"), "utf8");
+async function maps() {
+  const dot = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  // Frame #1 "Music" holds #2 and #3, linked by #4; #5 is loose, #6 overlaps it, #7 and #8 are removed.
+  const plan = async () => {
+    writeFileSync(join(cwd, "dot.png"), dot);
+    await mapEdit([
+      { op: "frame", ref: "m", title: "Music" },
+      { op: "add", ref: "a", text: "Drums per phase\n- one\n- two", frame: "m" },
+      { op: "add", text: "Choir", frame: "m", link: ["a"] },
+    ]);
+    await mapEdit([{ op: "add", text: "Loose **words**", x: 900, y: 600 }], "other");
+    await mapEdit([
+      { op: "add", text: "On top", x: 950, y: 620 },
+      { op: "add", text: "Gone", x: 2000, y: 0 },
+      { op: "frame", title: "Old", x: 3000, y: 0 },
+    ]);
+    await mapEdit([
+      { op: "remove", id: 7 },
+      { op: "remove", id: 8 },
+    ]);
+  };
+  await check(["map", "list"]);
+  await check(["map", "list", "--project", "other"]);
+  await check(["map", "list", "--json"], { setup: plan });
+  await check(["map", "list"], { setup: plan });
+  await check(["map", "show", "plan"], { setup: plan, after: mapReads });
+  await check(["map", "show", "test/plan", "--json"], { setup: plan, after: mapReads });
+  await check(["map", "show", "nothing"], { code: 2 });
+  await check(["map", "show", "nothing", "--json"], { code: 1 });
+  await check(["map", "show", "plan"], {
+    setup: async () => {
+      await mapEdit([{ op: "frame", title: "Empty" }]);
+      await mapEdit([{ op: "remove", id: 1 }]);
+    },
+  });
+  await check(["map", "add", "plan", "First note"], { after: mapReads });
+  await check(
+    ["map", "add", "test/plan", "  Two  ", "--frame", "Music", "--link", "2", "--link=#3"],
+    {
+      setup: plan,
+    },
+  );
+  await check(["map", "add", "plan", "--file", "dot.png", "--below", "#2"], { setup: plan });
+  await check(["map", "add", "plan", "Placed", "--at", "950.5,-3", "--json"], { setup: plan });
+  await check(["map", "add", "plan", "Near", "--near", "5", "--lane", "dev"], { setup: plan });
+  await check(["map", "edit", "plan", "2", "New words"], { setup: plan });
+  await check(["map", "edit", "plan", "#1", "Renamed"], { setup: plan });
+  // A note of words takes no file; a picture's note takes a new one.
+  await check(["map", "edit", "plan", "2", "--file", "dot.png"], { setup: plan, code: 1 });
+  await check(["map", "edit", "plan", "9", "--file", "dot.gif"], {
+    setup: async () => {
+      await plan();
+      writeFileSync(
+        join(cwd, "dot.gif"),
+        Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"),
+      );
+      await app.fetch(
+        new Request(url + "/api/blobs/" + hash(dot), {
+          method: "PUT",
+          headers: { authorization: "Bearer " + token },
+          body: dot,
+        }),
+      );
+      await mapEdit([{ op: "add", file: { name: "dot.png", blob: hash(dot) } }]);
+    },
+  });
+  await check(["map", "move", "plan", "2", "--out"], { setup: plan });
+  await check(["map", "move", "plan", "5", "--frame", "1"], { setup: plan });
+  await check(["map", "move", "plan", "3", "--at", "0,0"], { setup: plan });
+  await check(["map", "move", "plan", "1", "--at", "900,560"], { setup: plan });
+  await check(["map", "move", "plan", "2", "--near", "5", "--json"], { setup: plan });
+  await check(["map", "link", "plan", "2", "5"], { setup: plan });
+  await check(["map", "unlink", "plan", "4"], { setup: plan });
+  await check(["map", "unlink", "plan", "3", "#2"], { setup: plan });
+  await check(["map", "frame", "plan", "Ideas", "5", "#6", "--at", "600,0"], { setup: plan });
+  await check(["map", "frame", "plan", "Empty"], { setup: plan });
+  await check(["map", "remove", "plan", "2", "5"], { setup: plan });
+  await check(["map", "restore", "plan", "7", "8"], { setup: plan });
+  const edits = [
+    { op: "frame", ref: "s", title: " Sound " },
+    { op: "add", ref: "d", text: "Drums", frame: "s", extra: true },
+    { op: "add", text: "Bass", frame: "s", link: ["d", 2] },
+    { op: "add", file: "dot.png", near: "d" },
+    { op: "move", id: 5, frame: null },
+    { op: "link", from: 2, to: 6 },
+    { op: "unlink", id: 4 },
+    { op: "edit", id: 1, title: "Beat" },
+    { op: "remove", id: 3 },
+    { op: "restore", id: 7 },
+  ];
+  const file = (name: string, text: string) => async () => {
+    await plan();
+    writeFileSync(join(cwd, name), text);
+  };
+  await check(["map", "apply", "plan", "edits.json"], {
+    setup: file("edits.json", JSON.stringify(edits)),
+  });
+  await check(["map", "apply", "plan", "-", "--json"], {
+    setup: plan,
+    stdin: JSON.stringify({ op: "add", text: "One from stdin" }),
+  });
+  // Read, then the person changes #2: this agent's edit to it is refused until it reads again.
+  await check(["map", "edit", "plan", "1", "Mine"], {
+    code: 2,
+    setup: async () => {
+      const { map } = await mapEdit([{ op: "add", text: "Words" }], "lane");
+      writeFileSync(
+        join(home, "map-reads.json"),
+        JSON.stringify({ [url + " test/plan lane"]: map.rev }),
+      );
+      await mapEdit([{ op: "edit", id: 1, text: "The person's" }]);
+    },
+    after: mapReads,
+  });
+  // A change by someone else to another note keeps the old read.
+  await check(["map", "add", "plan", "More"], {
+    setup: async () => {
+      const { map } = await mapEdit([{ op: "add", text: "Words" }], "lane");
+      writeFileSync(
+        join(home, "map-reads.json"),
+        JSON.stringify({ [url + " test/plan lane"]: map.rev }),
+      );
+      await mapEdit([{ op: "add", text: "The person's" }]);
+    },
+    after: mapReads,
+  });
+  await check(["map", "add", "plan", "--file", "b.html"], { code: 2 });
+  for (const [name, text] of [
+    ["bad.json", "not json"],
+    ["bad.json", "[]"],
+    ["bad.json", '[{"op":"add","text":"Fine"},{"op":"zap"}]'],
+    ["bad.json", '{"op":"add","text":" ","ref":5,"frame":0,"x":"1","link":[1,""]}'],
+    ["bad.json", '[{"op":"frame","notes":"x"},{"op":"link","from":1.5}]'],
+    ["bad.json", '[{"op":"add","file":{"name":"a","blob":"zz","width":0}},null]'],
+  ])
+    await check(["map", "apply", "plan", name!], { code: 1, setup: file(name!, text!) });
+  for (const args of [
+    [],
+    ["wrong"],
+    ["--json"],
+    ["show"],
+    ["show", "a/b/c"],
+    ["show", "a*"],
+    ["show", "x".repeat(61)],
+    ["add", "plan"],
+    ["add", "plan", "a", "b"],
+    ["add", "plan", "words", "--file", "dot.png"],
+    ["add", "plan", "x", "--near", "1", "--below", "2", "--at", "1,1"],
+    ["add", "plan", "x", "--at", "1"],
+    ["add", "plan", "x", "--at", "1,2,3"],
+    ["add", "plan", "x", "--at", "a,2"],
+    ["add", "plan", "x", "--link", "abc"],
+    ["add", "plan", "x", "--near", "Music"],
+    ["add", "plan", "x", "--bad"],
+    ["add", "plan", "x", "--frame"],
+    ["add", "plan", "x", "--out=yes"],
+    ["add", "plan", "--file", "missing.png"],
+    ["add", "plan", "--file", "."],
+    ["edit", "plan"],
+    ["edit", "plan", "2"],
+    ["edit", "plan", "2", "a", "b"],
+    ["move", "plan"],
+    ["move", "plan", "2"],
+    ["move", "plan", "2", "--out", "--frame", "1"],
+    ["link", "plan", "2"],
+    ["unlink", "plan"],
+    ["unlink", "plan", "x"],
+    ["frame", "plan"],
+    ["frame", "plan", "T", "x"],
+    ["remove", "plan"],
+    ["restore", "plan", "2", "y"],
+    ["apply", "plan"],
+    ["apply", "plan", "missing.json"],
+  ])
+    await check(["map", ...args], { code: 1 });
+  await check(["map", "add", "plan", "x", "--project", "a*b"], { code: 1 });
 }
 async function downloads() {
   const bytes = Buffer.from("The file.");

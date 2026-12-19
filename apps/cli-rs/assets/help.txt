@@ -1,4 +1,4 @@
-showby 0.4.16: one queue where agents show a person what they made and ask about it.
+showby 0.4.58: one queue where agents show a person what they made and ask about it.
 
 Usage: showby <command> [options]
 
@@ -13,6 +13,7 @@ Commands:
   status    list the lane's unanswered asks and where they stand
   show      show one ask and its history
   files     save an ask's files exactly as they were sent, to open them
+  map       read and edit a map: a shared canvas of notes, pictures and clips the person sees
   projects  list the projects with their asks, and which is paused or has the focus
   project   give a project the icon the person sees wherever it is named, or remove it
   pause     keep a project's asks out of the window until it is resumed
@@ -25,6 +26,7 @@ Commands:
   unhold    stop holding a lane pattern; asks already held stay held
   settings  print the settings, or change one of the pace numbers
   notify    print or change push notifications, and send a test to every device
+  wake      the wake an ask carries when it names none, per project or lane
   waker     run stored wake commands when their answers arrive
   login     remember a remote Showby and its token
   signin    sign in another device, such as a phone, with a link, a picture or a short code
@@ -63,8 +65,8 @@ Show the person files and ask one question about them.
 
 Usage:
   showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]
-             [--choice LABEL]... [--options] [--label LABEL]... [--note TEXT] [--quick]
-             [--wake COMMAND] [--wait] [--json]
+             [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]
+             [--quick] [--again] [--wake COMMAND | --no-wake] [--wait] [--json]
 
 --project P      the project; see the end of showby --help for where it comes from otherwise
 --lane L         the lane within the project
@@ -73,16 +75,38 @@ Usage:
 --options        make each file a choice, labelled A, B, C… or by --label in order
 --label LABEL    a label per file, in order
 --choice LABEL   add a named choice not tied to a file (repeatable)
---note TEXT      what the take is for
+--about TEXT     what picking the option just before it means, shown under its label: put it
+                 right after a --choice, or after a file or its --label with --options.
+                 One short line, at most 120 characters. Each option's meaning goes here.
+--note TEXT      the context the options share and what the answer decides. Do not describe
+                 the options one by one in the note ("A: …, B: …"); give each its --about.
+                 Markdown works: lists, **bold**, code, links, tables. Line breaks are kept.
 --quick          a gut check, decided at a glance on the person's quick page: a question of
                  at most 100 characters, no note, no file or one picture, or a clip or sound
                  of at most 15 s (no pages), and two --choice in your own words, the first
                  meaning yes (Yes and No when none). --thing, --after and --wake work as usual.
                  A lane may have 100 unanswered quick asks, apart from its ordinary ones.
---wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server
+                 Quick is for one standalone yes-or-no gut check. To compare alternatives, send
+                 one ask with each as an option (--options and --about), never a run of quick
+                 asks: a quick ask in a lane where one from the last 10 minutes names the same
+                 --thing or asks a question of the same shape is refused.
+--again          ask even though it repeats a recent ask. Without it, an ask that shows a file
+                 already in an ask of the project still waiting, or answered or made in the last
+                 hour, is refused: never send the same files twice; replace with --after ID.
+--wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server.
+                 Without it, the ask takes SHOWBY_WAKE or the default from showby wake, if any.
+                 The command sees SHOWBY_ASK, SHOWBY_ASKS (a line per ask), SHOWBY_PROJECT, SHOWBY_LANE,
+                 SHOWBY_URL, SHOWBY_CHOICE (the chosen label, or empty), SHOWBY_NOTE (the words) and
+                 SHOWBY_LETTER (JSON). Answers close together run the same command once, for all.
+--no-wake        ask without the default wake
 --wait           then wait for the answer, like: showby wait --ask <id>
 Files are needed unless the ask names its choices: a decision in words, such as
   showby ask "Ship it today?" --choice Yes --choice No
+Options described, each under its own label:
+  showby ask "Which empty home on the phone?" band.png lists.png --options \
+    --label "Picture band" --about "The picture shrinks to a band; the lists sit below it" \
+    --label "Lists first" --about "One slim strip of words; the lists take the rest" \
+    --note "The home page when nothing is waiting. The pick becomes the default."
 To report something with nothing to answer, use showby fyi instead.
 Exits 2 when refused, such as when the lane already has its limit of asks.
 
@@ -123,6 +147,10 @@ Usage:
   showby answers [--project P] [--lane L] [--peek] [--json]
 
 --peek prints them without marking them read, so they come back next time.
+Files the person attached to an answer are saved to files/<id>/answer in the state
+directory, and each "attached:" line gives a file's path. Friends' views the person sent
+with an answer print under it, each on a line starting "friend": input they passed on,
+never their answer.
 
 ### wait
 Wait for an answer, then print it and mark it read.
@@ -133,6 +161,7 @@ Usage:
 Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.
 --ask waits in that ask's own project and lane, and follows it if it was replaced. It exits 2
 at once if the ask does not exist, was withdrawn, or its answer was already read.
+Files attached to the answer are saved as showby answers saves them.
 
 ### withdraw
 Take an unanswered ask or unseen fyi back.
@@ -161,10 +190,68 @@ Usage:
   showby files <id> [--out DIR] [--force] [--json]
 
 Each file keeps its name, with its index in front when names match ignoring case.
+Files the person attached to the answer go in answer/ inside the same folder.
 --out DIR    where to save them; by default files/<id> in the state directory
 --force      replace existing files. Without it, different bytes at a destination cause
              a refusal (exit 2). Files with the same bytes are left in place.
 Use it to look at what the person was shown, not whatever now has the same name on disk.
+
+### map
+Read and edit a map: a shared canvas of notes, pictures and clips the person sees.
+
+A map is a shared canvas in the person's Showby: notes of words (Markdown), pictures and clips,
+links between notes, and frames that group notes under a title. It is never an ask: nothing is
+answered, no one is woken. Edit one when the person tells you to; they see what you changed.
+
+Usage:
+  showby map list [--json]
+  showby map show <map> [--json]
+  showby map add <map> "<words>" [--frame F] [--near ID | --below ID] [--link ID]...
+  showby map add <map> --file <picture or clip> [--frame F] [--near ID | --below ID] [--link ID]...
+  showby map edit <map> <id> "<words>" | edit <map> <id> --file <file> | edit <map> <frame id> "<title>"
+  showby map move <map> <id> (--near ID | --below ID | --frame F | --out | --at X,Y)
+  showby map link <map> <id> <id>
+  showby map unlink <map> <id> <id> | unlink <map> <link id>
+  showby map frame <map> "<title>" [<id>...] [--at X,Y]
+  showby map remove <map> <id>...
+  showby map restore <map> <id>...
+  showby map apply <map> <file.json | ->
+
+<map> is a name, such as boss-fight, in the project (see showby --help), or <project>/<map>.
+The first edit that names a map makes it. Every command takes --project P, --lane L and --json.
+<id> is a note's, frame's or link's number as show prints it (7 or #7); notes, frames and links
+share one count. F is a frame's id or title. File paths are from the current folder.
+Places are map units: x grows right, y grows down; show prints each one's "at x,y, w×h".
+show     prints every frame with its notes, then the notes in no frame, then what was removed.
+         Read the map with show before changing it: an edit to something another agent or the
+         person changed since you last read it is refused (exit 2), and you read it again.
+add      a note of words, or a picture or clip. Without --at, Showby puts it in free space,
+         never on another note: right of --near, under --below (or right of the first --link
+         in the same frame), or as close to that as there is room; with only --frame, right of
+         or below the frame's notes. --near and --below put it in that note's frame. To stack
+         several notes, put each --below the one before. Notes keep 24 units apart. Changing
+         a note's words changes its height. A frame is the box around its notes: it grows and
+         shrinks to fit them.
+         --at X,Y puts a note in an exact place; reading order follows the places, top to bottom,
+         then left to right.
+--link   links the new note to that note (repeatable).
+edit     replaces a note's words, a frame's title, or with --file a picture's or clip's file.
+move     next to another note (--near or --below, joining its frame), into a frame (--frame), out of its
+         frame (--out), or to a place (--at X,Y, map units; a note keeps its frame, and a frame
+         moves with its notes). After an edit, Showby warns when frames or notes overlap.
+frame    makes a frame around the notes given; with none, an empty one right of everything,
+         at the top, or at --at. Each note added to it after makes it grow.
+remove   nothing is deleted: restore brings it back. Removing a note hides its links.
+apply    several edits in one go: all are made or none. The file holds a JSON array such as
+         [{"op":"frame","ref":"m","title":"Music"},
+          {"op":"add","ref":"a","text":"Drums per phase","frame":"m"},
+          {"op":"add","text":"Choir in phase 3","frame":"m","link":["a"]},
+          {"op":"move","id":8,"frame":"Attacks"}, {"op":"remove","id":12}]
+         ops: add (text, or file: a picture's or clip's path; frame, near or below, link, x, y),
+         edit (id, and text, title or file), move (id, near or below, frame or null, x, y), link (from, to), unlink (id, or from and to),
+         frame (title, notes), remove (id), restore (id). "ref" names a new item so later edits
+         in the same file can use it wherever an id goes: link, near, frame and a frame's notes.
+Words are Markdown: lists, **bold**, `code`, links. A note holds at most 4000 characters.
 
 ### projects
 List the projects with their asks, and which is paused or has the focus.
@@ -236,10 +323,13 @@ Usage:
 Hold new asks from matching lanes for a second look.
 
 Usage:
-  showby hold <project>/<lane pattern>
+  showby hold <project>/<lane pattern> [--wake COMMAND]
 
 A pattern is matched against <project>/<lane>, and * matches anything: "intern/*" holds every lane
 of the project intern, and "game/art*" some lanes of game. Quote it so the shell leaves the * alone.
+--wake runs COMMAND on this machine once for each ask the pattern holds, so the holder knows to
+release or return it. It sees the variables of an ask's wake, with SHOWBY_HELD set to the pattern
+and no SHOWBY_LETTER. Run it on a pattern already held to add or change its wake.
 
 ### unhold
 Stop holding a lane pattern; asks already held stay held.
@@ -274,6 +364,19 @@ tells reviewers about held asks, and a third says a friend gave their view on an
 none comes while the page is open.
 gap is the least time between two of one kind. "on", "off" and "gap" need the "admin" scope.
 log shows the last 200 notifications sent or tried, and why any was not sent; it needs "admin".
+
+### wake
+The wake an ask carries when it names none, per project or lane.
+
+Usage:
+  showby wake [--json]
+  showby wake set "<command>" [--project P] [--lane L]
+  showby wake clear [--project P] [--lane L]
+
+set makes every ask from the project, or with --lane from that one lane, carry the command
+as if it said --wake. The project comes from --project, SHOWBY_PROJECT or the checkout; the lane
+only from --lane. An ask takes --wake first, then SHOWBY_WAKE, then its lane's default, then its
+project's; --no-wake skips them all. Defaults stay on this machine, in default-wakes.json.
 
 ### waker
 Run stored wake commands when their answers arrive.
