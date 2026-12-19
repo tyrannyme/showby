@@ -118,6 +118,9 @@ export function choiceName(
   return ask.files[choice.file]?.name ?? choice.label;
 }
 
+/** Said wherever an ask that takes several picks lists its choices. */
+export const PICK_ANY = "pick any";
+
 /** The choices an answer picked: its one choice, its several picks, or none. */
 export function picksOf(answer?: VerdictInput): readonly number[] {
   if (answer?.kind === "choice") return [answer.choice];

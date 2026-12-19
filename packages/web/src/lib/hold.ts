@@ -42,6 +42,8 @@ export function createHolds({
   let given: readonly Held[] = [];
   let gone: ReadonlySet<number> = new Set();
   let cancel: (() => void) | undefined;
+  /** The picks of answers taken back, by ask, until the ask's screen has them again. */
+  const picked = new Map<number, readonly number[]>();
   const listeners = new Set<() => void>();
 
   const change = (next: readonly Held[]) => {
@@ -97,8 +99,17 @@ export function createHolds({
     /** Takes back the last answer held, and gives it back to put the ask as it was. */
     undo(): Held | undefined {
       const last = held.at(-1);
+      if (last?.verdict.kind === "picks") picked.set(last.ask.id, last.verdict.picks);
       if (last) change(held.slice(0, -1));
       return last;
+    },
+    /** What was picked on an ask whose answer was taken back, so it comes back picked. */
+    picksBack(id: number): readonly number[] {
+      return picked.get(id) ?? [];
+    },
+    /** The ask's screen has its picks again. */
+    forgetPicks(id: number) {
+      picked.delete(id);
     },
     /** Sends every held answer now, as when the page goes away. */
     release(via: ShowbyClient = client) {

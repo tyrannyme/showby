@@ -12,7 +12,7 @@ import { Failed, Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
 import { can, useHall, useMe } from "@/lib/data";
 import { valueWords } from "@/lib/empty";
-import { choiceKey, choiceName, pickWords, picksOf } from "@/lib/keys";
+import { choiceKey, choiceName, PICK_ANY, pickWords, picksOf } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import { useDeck } from "@/lib/use-layout";
 
@@ -29,7 +29,7 @@ function shows(ask: Ask): string {
   const choices =
     n === 2 && labels[0] === "yes" && labels[1] === "no"
       ? "yes or no"
-      : `${n} ${n === 1 ? "choice" : "choices"}${ask.multi ? ", pick any" : ""}`;
+      : `${n} ${n === 1 ? "choice" : "choices"}${ask.multi ? `, ${PICK_ANY}` : ""}`;
   return [files.length > 0 ? files.join(" · ") : "words only", choices].join(" · ");
 }
 

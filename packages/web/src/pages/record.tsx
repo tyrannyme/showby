@@ -29,7 +29,7 @@ import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
 import { bytes, clock, relative } from "@/lib/format";
-import { actionFor, choiceKey, choiceName, pickWords } from "@/lib/keys";
+import { actionFor, choiceKey, choiceName, PICK_ANY, pickWords } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import {
   noMatch,
@@ -629,7 +629,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
     <>
       {ask.choices.length > 0 &&
         part(
-          "Choices",
+          ask.multi ? `Choices · ${PICK_ANY}` : "Choices",
           <ol className={cn(!deck && "flex flex-col gap-1")}>
             {ask.choices.map((choice, i) => (
               <li key={i} className={deck ? row : "flex gap-2"}>

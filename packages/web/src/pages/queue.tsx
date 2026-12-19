@@ -639,7 +639,9 @@ function useAnswers(
   });
   const attach = useAttachments(ask.id);
   // On an ask that takes several picks, a choice is picked or unpicked, and sent with the rest.
-  const [picks, setPicks] = useState<number[]>([]);
+  // Undo brings them back as they were.
+  const [picks, setPicks] = useState<readonly number[]>(() => holds.picksBack(ask.id));
+  useEffect(() => holds.forgetPicks(ask.id), [ask.id]);
   const submit = async (verdict: VerdictInput, which?: string) => {
     if (busy) return;
     dictation.abort();
@@ -662,7 +664,7 @@ function useAnswers(
   };
   const line = text.trim() ? { text: text.trim() } : {};
   const sendPicks = () => {
-    if (picks.length > 0) void submit({ kind: "picks", picks, ...line }, "picks");
+    if (picks.length > 0) void submit({ kind: "picks", picks: [...picks], ...line }, "picks");
   };
   return {
     ask,
@@ -802,7 +804,8 @@ function AskScreen({
     if (stage.handle(action)) return;
     const { type } = action;
     if (type === "choice") choose(action.index);
-    else if (type === "none" && (ask.choices.length > 0 || text.trim())) none();
+    // None of these waits until nothing is picked, so it never drops picks unseen.
+    else if (type === "none" && (ask.choices.length > 0 || text.trim()) && !a.picks.length) none();
     else if (type === "notNow") notNow();
     else if (type === "text") input.current?.focus();
     else if (type === "submitText") a.sendText();
@@ -880,30 +883,18 @@ function AskScreen({
     >
       <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
       <Choices a={a} fold={fold} desk />
-      {ask.multi && (
-        <DeskRow
-          k={KEYS.submit}
-          next={a.picks.length > 0}
-          onClick={a.sendPicks}
-          disabled={busy || a.picks.length === 0}
-          pressed={pressed === "picks"}
-          icon={<Send />}
-          tall
-          className="font-medium disabled:cursor-default disabled:opacity-50"
-        >
-          {picksWords(a.picks.length)}
-        </DeskRow>
-      )}
+      <SendPicks a={a} desk />
       {choices && (
         <DeskRow
           k={KEYS.none}
           onClick={a.none}
-          disabled={busy}
+          disabled={busy || a.picks.length > 0}
           pressed={pressed === "none"}
           icon={<Ban />}
           tall
+          className={a.picks.length > 0 ? "disabled:cursor-default disabled:opacity-50" : undefined}
         >
-          None of these
+          {a.picks.length > 0 ? "None of these: unpick first" : "None of these"}
         </DeskRow>
       )}
       <label
@@ -1016,18 +1007,7 @@ function AskScreen({
             <p className="text-[13px] text-dim">No named choices. Answer with a line or a file.</p>
           )}
           <Choices a={a} fold={fold} box={choicesBox} compact={sideways} />
-          {ask.multi && (
-            <button
-              type="button"
-              onClick={a.sendPicks}
-              disabled={busy || a.picks.length === 0}
-              data-pressed={pressed === "picks" ? "" : undefined}
-              className="answer press flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-lg bg-key px-4 font-semibold text-key-foreground disabled:opacity-40"
-            >
-              <Send className="size-4" />
-              {picksWords(a.picks.length)}
-            </button>
-          )}
+          <SendPicks a={a} />
         </>
       )}
       <label
@@ -1110,7 +1090,7 @@ function AskScreen({
           {[
             choices && {
               icon: <Ban />,
-              label: sideways ? "None" : "None of these",
+              label: a.picks.length > 0 ? "Unpick first" : sideways ? "None" : "None of these",
               k: KEYS.none,
               act: a.none,
               which: "none",
@@ -1129,13 +1109,16 @@ function AskScreen({
                   key={cell.k}
                   type="button"
                   onClick={cell.act}
-                  disabled={busy}
+                  disabled={busy || (cell.which === "none" && a.picks.length > 0)}
                   data-pressed={cell.which && pressed === cell.which ? "" : undefined}
                   className={cn(
                     "answer press relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line bg-raised px-1 text-foreground active:border-dim active:bg-line disabled:cursor-progress [&_svg]:size-[19px]",
                     sideways
                       ? "min-h-[52px] text-[11.5px] [&_svg]:size-[17px]"
                       : "min-h-14 text-[12.5px]",
+                    cell.which === "none" &&
+                      a.picks.length > 0 &&
+                      "disabled:cursor-default disabled:opacity-50",
                   )}
                 >
                   <Key className="absolute top-1 right-1">{cell.k}</Key>
@@ -1628,9 +1611,30 @@ function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compa
   });
 }
 
-/** The button that sends several picks: "Send 2 picks", or what to do while none is picked. */
-function picksWords(n: number): string {
-  return n === 0 ? "Pick any, then send" : `Send ${n} ${n === 1 ? "pick" : "picks"}`;
+/** The button that sends several picks: "Send 2 picks", the page's primary button once one is
+ * picked, and plainly off, saying what to do, while none is. */
+function SendPicks({ a, desk }: { a: Answers; desk?: boolean }) {
+  if (!a.ask.multi) return null;
+  const n = a.picks.length;
+  return (
+    <button
+      type="button"
+      onClick={a.sendPicks}
+      disabled={a.busy || n === 0}
+      data-pressed={a.pressed === "picks" ? "" : undefined}
+      className={cn(
+        "answer press flex min-h-[52px] w-full shrink-0 items-center gap-2 rounded-lg",
+        desk ? "px-3 text-[15px]" : "justify-center px-4",
+        n > 0
+          ? "bg-key font-semibold text-key-foreground disabled:cursor-progress"
+          : "cursor-default border border-line bg-raised text-dim",
+      )}
+    >
+      {desk && <Key className="mr-1 h-6 min-w-6 text-xs">{KEYS.submit}</Key>}
+      <Send className="size-4" />
+      {n === 0 ? "Pick any, then send" : `Send ${n} ${n === 1 ? "pick" : "picks"}`}
+    </button>
+  );
 }
 
 /** One line until the text breaks or wraps, then a box growing up to `lines`. Shift+Enter breaks the line. */

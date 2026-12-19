@@ -106,3 +106,19 @@ describe("held answers", () => {
     expect(seen).toEqual([true, false]);
   });
 });
+
+test("undo of several picks keeps them for the ask's screen, until it has them again", () => {
+  const holds = createHolds({ later: () => () => {} });
+  const ask = { id: 7 } as Ask;
+  const send = () => Promise.resolve();
+  holds.hold({ ask, verdict: { kind: "picks", picks: [0, 2] }, label: "#7", send });
+  expect(holds.picksBack(7)).toEqual([]);
+  holds.undo();
+  expect(holds.picksBack(7)).toEqual([0, 2]);
+  holds.forgetPicks(7);
+  expect(holds.picksBack(7)).toEqual([]);
+  // An answer of one choice brings nothing back picked.
+  holds.hold({ ask, verdict: { kind: "choice", choice: 1 }, label: "#7", send });
+  holds.undo();
+  expect(holds.picksBack(7)).toEqual([]);
+});
