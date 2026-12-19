@@ -49,6 +49,19 @@ export function nextFit(
   return fit.width === box.width ? fit : { ...fit, width: box.width };
 }
 
+/**
+ * What `nextFit` reads from the box. Its width is the box's own, set by what holds it: the width
+ * inside it loses a scrollbar's width exactly when the full choices overflow, so measuring that
+ * would unfold, find a new width, go back to full and overflow again, forever.
+ */
+export function measure(element: {
+  scrollHeight: number;
+  clientHeight: number;
+  offsetWidth: number;
+}): { scroll: number; client: number; width: number } {
+  return { scroll: element.scrollHeight, client: element.clientHeight, width: element.offsetWidth };
+}
+
 /** How long a press on a row is ignored after a row opened, while the rows below still move. */
 export const SETTLE_MS = 500;
 

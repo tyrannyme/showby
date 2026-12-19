@@ -86,7 +86,7 @@ import {
   useProjects,
 } from "@/lib/data";
 import { relative } from "@/lib/format";
-import { FULL, moveOpen, nextFit, openFor, ownFile, settled } from "@/lib/unfold";
+import { FULL, measure, moveOpen, nextFit, openFor, ownFile, settled } from "@/lib/unfold";
 import { returnsWords } from "@/lib/put-back";
 import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
 import { useDictation } from "@/lib/dictation";
@@ -1318,12 +1318,7 @@ function useFold(
   useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
-    const measured = {
-      scroll: element.scrollHeight,
-      client: element.clientHeight,
-      width: element.clientWidth,
-    };
-    setFit((current) => nextFit(current, measured, described));
+    setFit((current) => nextFit(current, measure(element), described));
   });
   // The open choice follows the file the stage shows; ↑ and ↓ move it without the stage.
   const [open, setOpen] = useState(() => openFor(ask, stage.focus, 0));

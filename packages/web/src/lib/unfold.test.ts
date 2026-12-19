@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FULL, moveOpen, nextFit, openFor, ownFile, SETTLE_MS, settled } from "./unfold";
+import { FULL, measure, moveOpen, nextFit, openFor, ownFile, SETTLE_MS, settled } from "./unfold";
 
 const pictures = {
   choices: [{ file: 0 }, { file: 1 }, { file: 2 }],
@@ -52,6 +52,25 @@ describe("when the column unfolds", () => {
   test("a new width measures again from full", () => {
     const fit = nextFit({ ...FULL, width: 380 }, box(1300, 900), true);
     expect(nextFit(fit, box(900, 900, 420), true)).toEqual({ ...FULL, width: 420 });
+  });
+
+  test("a scrollbar that comes and goes with the overflow settles, never flips forever", () => {
+    // A column 500 wide whose scrollbar takes 10 of it while the full choices overflow.
+    const column = (fit: { unfold: boolean }) => ({
+      scrollHeight: fit.unfold ? 700 : 900,
+      clientHeight: 800,
+      clientWidth: fit.unfold ? 500 : 490,
+      offsetWidth: 500,
+    });
+    let fit = FULL;
+    const seen = [fit];
+    for (let draw = 0; draw < 10; draw++) {
+      const next = nextFit(fit, measure(column(fit)), true);
+      if (next === fit) break;
+      seen.push((fit = next));
+    }
+    expect(fit.unfold).toBe(true);
+    expect(seen.length).toBeLessThan(4);
   });
 });
 
