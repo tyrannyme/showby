@@ -10,6 +10,7 @@ import {
   attachedFiles,
   count,
   formatAsk,
+  historyWords,
   type SavedAttachment,
 } from "../print.ts";
 import { connect } from "../session.ts";
@@ -78,7 +79,9 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
   line(ctx.stdout, formatAsk(detail.ask));
   if (detail.takes.length > 1) line(ctx.stdout, `  takes: ${detail.takes.join(" → ")}`);
   line(ctx.stdout, "  history:");
-  for (const entry of detail.history) line(ctx.stdout, `    ${entry.at}  ${entry.type}`);
+  for (const entry of detail.history) {
+    line(ctx.stdout, `    ${entry.at}  ${historyWords(entry.type)}`);
+  }
   const attached = attachedFiles(detail.ask.verdict?.answer).length > 0;
   if (detail.ask.files.length > 0 || attached) {
     const what = attached ? "files sent and attached" : "files sent";

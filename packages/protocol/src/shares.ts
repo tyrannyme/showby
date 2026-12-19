@@ -97,8 +97,6 @@ export function shareSnoozeEnd(createdAt: string): string {
 }
 
 /** The friends an ask put away by sharing waits on, or none when another snooze holds it. */
-export function waitsOn(ask: Pick<Ask, "snoozedUntil" | "shares">): string[] {
-  const links = ask.shares ?? [];
-  const shared = links.some((link) => shareSnoozeEnd(link.createdAt) === ask.snoozedUntil);
-  return shared ? links.map((link) => link.label) : [];
+export function waitsOn(ask: Pick<Ask, "waitsOnFriend" | "shares">): string[] {
+  return ask.waitsOnFriend ? (ask.shares ?? []).map((link) => link.label) : [];
 }

@@ -29,7 +29,9 @@ function placeWords(ask: Ask): string {
   const words: Record<string, string> = {
     window: ask.kind === "quick" ? "on the person's quick page" : "in front of the person now",
     queued: "waiting for room in the window",
-    snoozed: `put back until ${ask.snoozedUntil ?? "later"}`,
+    snoozed: ask.waitsOnFriend
+      ? `put back until a friend the person asked gives their view, ${ask.snoozedUntil} at the latest`
+      : `put back until ${ask.snoozedUntil ?? "later"}`,
     paused: `waiting while project ${ask.project} is paused or another project has the focus`,
   };
   return Object.hasOwn(words, ask.place ?? "") ? words[ask.place!]! : String(ask.place);
@@ -174,4 +176,16 @@ export function askRow(ask: Ask): string {
   const place = ask.place ? ` ${ask.place}` : "";
   const kind = ask.kind === "fyi" ? "fyi " : "";
   return `${String(ask.id).padStart(5)}  ${kind}${ask.state}${place}  ${ask.project}/${ask.lane}  ${ask.question}`;
+}
+
+/** Sharing in the record, in words that name no friend and show no view. */
+const SHARING: Record<string, string> = {
+  "ask.shared": "the person asked a friend for their view",
+  "ask.unshared": "a friend's link ended",
+  "ask.opinion": "a friend gave their view",
+  "ask.opinion_removed": "a friend took back their view",
+};
+
+export function historyWords(type: string): string {
+  return SHARING[type] ?? type;
 }

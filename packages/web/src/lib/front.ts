@@ -63,7 +63,7 @@ export function answers(action: KeyAction): boolean {
 
 /** What happened to an ask that left the front without the person; null when its new version says it. */
 export function goneWords(
-  ask: Pick<Ask, "id" | "state" | "place" | "snoozedUntil" | "shares">,
+  ask: Pick<Ask, "id" | "state" | "place" | "waitsOnFriend" | "shares">,
 ): string | null {
   const id = `#${ask.id}`;
   if (ask.state === "superseded") return null;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Letter, Verdict } from "@showby/protocol";
-import { formatAsk, formatLetter } from "../src/print.ts";
+import { askState, formatAsk, formatLetter, historyWords } from "../src/print.ts";
 import { lineOf } from "../src/waker/run.ts";
 import { makeAsk } from "./helpers.ts";
 
@@ -41,6 +41,13 @@ describe("show", () => {
     });
     expect(formatAsk(words)).toEndWith('  verdict: answered in words: "Darker"');
   });
+});
+
+test("an ask put back on a friend says so and until when, naming no one; its sharing reads as words", () => {
+  const until = "2026-01-02T00:00:00.000Z";
+  const ask = makeAsk({ place: "snoozed", snoozedUntil: until, waitsOnFriend: true });
+  expect(askState(ask)).toContain(`until a friend the person asked gives their view, ${until}`);
+  expect(historyWords("ask.opinion")).toBe("a friend gave their view");
 });
 
 describe("friends' views sent with an answer", () => {

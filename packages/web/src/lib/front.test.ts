@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { shareSnoozeEnd } from "@showby/protocol";
 import { afterChange, answers, goneWords, notSentWords, requestedMove } from "./front.ts";
 
 describe("when the ask in front changes", () => {
@@ -79,7 +78,7 @@ describe("the words", () => {
         state: "open",
         place: "snoozed",
         shares,
-        snoozedUntil: shareSnoozeEnd(made),
+        waitsOnFriend: true,
       }),
     ).toBe("#17 waits on Sam, and comes back with the first view.");
     expect(goneWords({ id: 17, state: "open", place: "paused" })).toBe(
