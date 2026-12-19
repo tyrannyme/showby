@@ -223,7 +223,8 @@ export function KeysFoot({
           aria-hidden={sheet.leaving || undefined}
           data-instant={instant ? "" : undefined}
           data-leaving={sheet.leaving ? "" : undefined}
-          className="keys-sheet fixed bottom-4 z-40 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-md border border-line bg-raised px-[18px] py-4 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          // Its rows wrap, even where the line it opens from keeps to one line.
+          className="keys-sheet fixed bottom-4 z-40 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-md border border-line bg-raised px-[18px] py-4 text-[13px] whitespace-normal shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
           style={{ right: column - 8, width: `min(560px, calc(100vw - ${column + 8}px))` }}
         >
           <div className="mb-3 flex items-baseline">
