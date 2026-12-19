@@ -130,7 +130,9 @@ export async function startSample(mode: Sample = "open", port = 0) {
       }),
       files: files.map(([media, name, label]) => {
         const [file, mime, kind, duration] = MEDIA[media];
-        return { name, label, mime, kind, duration, blob: blob[file]! };
+        // A clip's still, as `showby ask` sends one when ffmpeg is installed.
+        const poster = kind === "clip" ? blob[file.replace(".webm", "-poster.jpg")] : undefined;
+        return { name, label, mime, kind, duration, blob: blob[file]!, poster };
       }),
     });
     if (fyi === "seen") seen = made.id;

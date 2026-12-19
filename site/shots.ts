@@ -32,7 +32,8 @@ export async function run(
  * `make` with a way to open a page at a path and a scratch folder; then stops
  * them all and removes the folder. `as` "remote" opens a remote Showby signed
  * in, and "signed-out" the same one signed out. `again` starts the sample over
- * at the same address, so pages keep what they stored. /site/ serves the site's
+ * at the same address, so pages keep what they stored. `remote` gives the remote one, to seed
+ * more on it through its client. /site/ serves the site's
  * folder, /work/ the scratch folder, and the app's fonts and icon are at their
  * site paths, for pages the scripts render themselves, such as the Open Graph card.
  */
@@ -43,6 +44,7 @@ export async function shoot(
     base: string;
     work: string;
     again: () => Promise<void>;
+    remote: () => ReturnType<typeof startSample>;
   }) => Promise<void>,
 ): Promise<void> {
   for (const tool of tools) {
@@ -65,7 +67,8 @@ export async function shoot(
     },
   });
   let local = await startSample();
-  let remote: ReturnType<typeof startSample> | undefined;
+  let started: ReturnType<typeof startSample> | undefined;
+  const remote = () => (started ??= startSample("remote"));
   const browser = await launch();
   try {
     const open = async (viewport: Viewport, path = "/", as?: "remote" | "signed-out") => {
@@ -73,7 +76,7 @@ export async function shoot(
       let base = local.url;
       if (/^\/(site|work)\//.test(path)) base = files.url.origin;
       else if (as) {
-        const { url, cookie } = await (remote ??= startSample("remote"));
+        const { url, cookie } = await remote();
         const [name, value] = cookie!.split("=") as [string, string];
         await page.send("Network.clearBrowserCookies");
         if (as === "remote") await page.send("Network.setCookie", { name, value, url });
@@ -86,12 +89,12 @@ export async function shoot(
       await local.stop();
       local = await startSample("open", Number(new URL(local.url).port));
     };
-    await make({ open, base: local.url, work, again });
+    await make({ open, base: local.url, work, again, remote });
   } finally {
     await browser.close();
     files.stop(true);
     await local.stop();
-    await (await remote)?.stop();
+    await (await started)?.stop();
     rmSync(work, { recursive: true, force: true });
   }
 }
@@ -184,6 +187,7 @@ export async function key(page: Page, name: string, alt = false): Promise<void> 
     Escape: ["Escape", 27],
     " ": ["Space", 32],
     "/": ["Slash", 191],
+    "\\": ["Backslash", 220],
   };
   const [code, keyCode] = named[name] ?? [
     /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : `Digit${name}`,
