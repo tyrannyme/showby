@@ -304,13 +304,18 @@ fn write_how(client: &Client, args: &Args) -> Result {
     Ok(())
 }
 
-/// The lane's asks in the hall whose maker has not said how it made them. A Showby from before
-/// the hall knows no such operation: then there is nothing to say.
+/// How long after an ask goes in the hall its maker is told to write how.
+const NOTICE_DAYS: i64 = 14;
+
+/// The lane's asks put in the hall in the last NOTICE_DAYS whose maker has not said how it made
+/// them: a lane that never writes is not told forever. A Showby from before the hall knows no
+/// such operation: then there is nothing to say.
 pub fn notice(client: &Client, at: &Value) -> Vec<Value> {
+    let since = crate::config::now() - NOTICE_DAYS * 86_400_000;
     client.post("hall", at.clone()).map_or(vec![], |found| {
         list(&found["entries"])
             .iter()
-            .filter(|e| text(&e["how"]).is_empty())
+            .filter(|e| text(&e["how"]).is_empty() && crate::config::millis(&e["since"]) > since)
             .cloned()
             .collect()
     })

@@ -2054,7 +2054,18 @@ async function hall() {
   ])
     await check(args, { code: 1 });
   // answers and status say so, every time, until the maker writes how.
-  const notice = { hall: { entries: [entry(ask, { why: "Clear." }), entry(jump), entries[0]] } };
+  // Told while the ask went in less than 14 days ago; the jump went in long ago.
+  const recent = { since: new Date(Date.now() - 13 * 86_400_000).toISOString() };
+  const notice = {
+    hall: {
+      entries: [
+        entry(ask, { why: "Clear.", ...recent }),
+        entry(jump),
+        entry(worlds, { ...recent, why: "Seven real directions." }),
+        entry(words, recent),
+      ],
+    },
+  };
   for (const flags of [[], ["--json"]]) {
     for (const inbox of [[], [letter]])
       await check(["answers", "--peek", ...flags], {

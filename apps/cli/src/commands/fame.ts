@@ -188,11 +188,17 @@ async function writeHow(
   return EXIT.done;
 }
 
-/** The lane's asks in the hall whose maker has not said how it made them, with what to run. */
+/** How long after an ask goes in the hall its maker is told to write how. */
+const NOTICE_DAYS = 14;
+
+/** The lane's asks put in the hall in the last NOTICE_DAYS whose maker has not said how it made
+ * them, with what to run. */
 export async function hallNotice(client: ShowbyClient, at: Where): Promise<HallEntry[]> {
   // A Showby from before the hall knows no such operation: then there is nothing to say.
   const { entries } = await client.hall(at).catch(() => ({ entries: [] as HallEntry[] }));
-  return entries.filter((entry) => !entry.how);
+  // A lane that never writes is not told forever.
+  const since = Date.now() - NOTICE_DAYS * 86_400_000;
+  return entries.filter((entry) => !entry.how && Date.parse(entry.since) > since);
 }
 
 /** For --json: the ask, why, and the command that writes how. */

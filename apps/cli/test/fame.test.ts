@@ -128,7 +128,7 @@ describe("fame", () => {
   test("answers and status in the maker's lane say the ask is in the hall until the how is written", async () => {
     const client = fakeClient({
       inbox: () => ({ letters: [] }),
-      hall: () => ({ entries: [entry()] }),
+      hall: () => ({ entries: [entry({ since: new Date().toISOString() })] }),
       listAsks: () => ({ asks: [] }),
     });
     const h = harness(client);
@@ -144,6 +144,17 @@ describe("fame", () => {
     const j = harness(client);
     await j.run(["answers", "--json"]);
     expect(JSON.parse(j.out()).hallOfFame[0]).toMatchObject({ askId: 2062 });
+
+    // Put in more than 14 days ago: the lane is told no more.
+    const old = new Date(Date.now() - 15 * 86_400_000).toISOString();
+    const late = harness(
+      fakeClient({
+        inbox: () => ({ letters: [] }),
+        hall: () => ({ entries: [entry({ since: old })] }),
+      }),
+    );
+    expect(await late.run(["answers"])).toBe(0);
+    expect(late.out()).not.toContain("hall of fame");
 
     const written = fakeClient({
       inbox: () => ({ letters: [] }),
