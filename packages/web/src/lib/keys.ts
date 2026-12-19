@@ -4,6 +4,7 @@ import type { VerdictInput } from "@showby/protocol";
 
 export type KeyAction =
   | { type: "choice"; index: number }
+  | { type: "pickAll" }
   | { type: "none" }
   | { type: "notNow" }
   | { type: "text" }
@@ -48,10 +49,13 @@ export interface KeyContext {
   inText: boolean;
   /** The queue answers; the second look releases and returns. */
   mode: "queue" | "review";
+  /** The ask takes several picks: `*` picks every choice, or unpicks them all. */
+  multi?: boolean;
 }
 
 export const KEYS = {
   none: "0",
+  pickAll: "*",
   notNow: "⌫",
   text: "/",
   submit: "↵",
@@ -211,6 +215,7 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
   if (press.key === "@") return { type: "share" };
   if (context.mode === "queue") {
     if (press.key === "0") return { type: "none" };
+    if (press.key === "*" && context.multi && context.choices > 1) return { type: "pickAll" };
     if (press.key === "&") return { type: "sendViews" };
     if (press.key === "Backspace") return { type: "notNow" };
     const index = letterIndex(press);
@@ -347,6 +352,8 @@ export interface SheetContext {
   views?: boolean;
   /** The choices are short rows with one open (lib/unfold.ts). */
   unfold?: boolean;
+  /** The ask takes several picks. */
+  multi?: boolean;
   /** The record of an answered ask, which the person can put in the hall of fame. */
   hall?: boolean;
 }
@@ -393,6 +400,13 @@ export function keySheet(context: SheetContext): SheetGroup[] {
                 letters.map((letter) => press(letter.toLowerCase(), "choice")),
                 { answer: true },
               ),
+              ...(context.multi
+                ? [
+                    row([KEYS.pickAll], "pick all, or unpick all", [
+                      press("*", "pickAll", { press: { key: "*", shiftKey: true } }),
+                    ]),
+                  ]
+                : []),
               row([KEYS.none], "none of these", [press("0", "none")]),
             ]
           : []),

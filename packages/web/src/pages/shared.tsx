@@ -6,6 +6,7 @@ import {
   createClient,
   type Opinion,
   type OpinionChoice,
+  pickAll,
   togglePick,
   SHARE,
   SHARED_PATH,
@@ -18,7 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FullView } from "@/components/full-view";
 import { Note } from "@/components/note";
 import { pickedWords } from "@/components/opinions";
-import { PickBox } from "@/components/pick-box";
+import { PickAll, PickBox } from "@/components/pick-box";
 import { useKeys, useStage } from "@/components/stage";
 import { TransportBar } from "@/components/take";
 import { BuiltinViewer } from "@/components/viewers";
@@ -340,10 +341,23 @@ function OpinionForm({
         void send();
       }}
     >
-      <h2 className="text-[15px] font-medium">
-        What would you pick?
-        {shared.multi && <span className="font-normal text-dim"> Pick any that apply.</span>}
-      </h2>
+      <div className="flex items-center gap-2">
+        <h2 className="flex-1 text-[15px] font-medium">
+          What would you pick?
+          {shared.multi && <span className="font-normal text-dim"> Pick any that apply.</span>}
+        </h2>
+        {shared.multi && shared.choices.length > 1 && (
+          <PickAll
+            all={Array.isArray(choice) && choice.length === shared.choices.length}
+            className="-my-3 -mr-2.5"
+            onClick={() => {
+              const next = pickAll(Array.isArray(choice) ? choice : [], shared.choices.length);
+              setChoice(next.length > 0 ? next : undefined);
+              setSaid(null);
+            }}
+          />
+        )}
+      </div>
       {shared.choices.length > 0 && (
         <div
           role={shared.multi ? "group" : "radiogroup"}

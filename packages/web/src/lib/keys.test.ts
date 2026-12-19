@@ -150,6 +150,7 @@ describe("the keys sheet", () => {
     { mode: "queue", choices: 2, files: 1, share: true },
     { mode: "queue", choices: 2, files: 1, views: true },
     { mode: "review", choices: 2, files: 1, readOnly: true, hall: true },
+    { mode: "queue", choices: 10, files: 10, multi: true },
   ] as const;
 
   test("every key the sheet lists does what it says in the page's own map", () => {
@@ -174,12 +175,21 @@ describe("the keys sheet", () => {
 
   test("no action the queue answers to is missing from its sheet", () => {
     const listed = new Set(
-      keySheet({ mode: "queue", choices: 3, files: 3, share: true, views: true, unfold: true })
+      keySheet({
+        mode: "queue",
+        choices: 3,
+        files: 3,
+        share: true,
+        views: true,
+        unfold: true,
+        multi: true,
+      })
         .flatMap((group) => group.rows)
         .flatMap((row) => row.presses.map((each) => each.action)),
     );
     const every: KeyAction["type"][] = [
       "choice",
+      "pickAll",
       "none",
       "notNow",
       "text",
@@ -232,6 +242,15 @@ describe("the keys sheet", () => {
     expect(one.some((row) => row.keys[0] === "&")).toBe(false);
     const viewed = keySheet({ mode: "queue", choices: 2, files: 1, views: true });
     expect(viewed[0]!.rows.some((row) => row.keys[0] === "&")).toBe(true);
+    // Pick all shows only on an ask that takes several picks, and * does nothing elsewhere.
+    expect(one.some((row) => row.keys[0] === "*")).toBe(false);
+    const several = keySheet({ mode: "queue", choices: 3, files: 1, multi: true })[0]!.rows;
+    expect(several[1]).toMatchObject({ keys: ["*"], what: "pick all, or unpick all" });
+    const star = { key: "*", shiftKey: true };
+    expect(actionFor(star, { mode: "queue", choices: 3, files: 1, inText: false })).toBeNull();
+    expect(
+      actionFor(star, { mode: "queue", choices: 3, files: 1, inText: true, multi: true }),
+    ).toBeNull();
     const rows = keySheet({ mode: "queue", choices: 3, files: 3 })[0]!.rows;
     expect(rows[0]).toMatchObject({ keys: ["A", "B", "C"], answer: true, what: "choose" });
   });

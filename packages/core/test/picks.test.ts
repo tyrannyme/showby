@@ -1,5 +1,6 @@
 // Asks that take several picks: how they are made, answered, read back and shared.
 import { describe, expect, test } from "bun:test";
+import { pickAll, togglePick } from "@showby/protocol";
 import { PERSON } from "../src/index.ts";
 import { refusal, rig, type Rig } from "./helpers.ts";
 
@@ -33,6 +34,15 @@ describe("asks that take several picks", () => {
     const [letter] = r.core.inbox(PERSON, { lane: "lane-a" }).letters;
     expect(letter!.pickLabels).toEqual(["Islands", "Rivers"]);
     expect(letter!.choiceLabel).toBeUndefined();
+  });
+
+  test("Pick all picks every choice from none or some, and unpicks them all once all are picked", () => {
+    expect(pickAll([], 3)).toEqual([0, 1, 2]);
+    expect(pickAll([2], 3)).toEqual([0, 1, 2]);
+    expect(pickAll([0, 1, 2], 3)).toEqual([]);
+    // By hand after it, as before it: unpicking one leaves the rest, and Pick all picks it back.
+    expect(togglePick(pickAll([], 3), 1)).toEqual([0, 2]);
+    expect(pickAll([0, 2], 3)).toEqual([0, 1, 2]);
   });
 
   test("one choice is refused on an ask that takes several, and several on one that takes one", () => {

@@ -55,10 +55,16 @@ export function afterChange(change: FrontChange): AfterChange | null {
   };
 }
 
-/** The keys that give an answer, as against those that look, play or move. */
+/** The keys that give an answer or pick, as against those that look, play or move. */
 export function answers(action: KeyAction): boolean {
   const { type } = action;
-  return type === "choice" || type === "none" || type === "notNow" || type === "submitText";
+  return (
+    type === "choice" ||
+    type === "pickAll" ||
+    type === "none" ||
+    type === "notNow" ||
+    type === "submitText"
+  );
 }
 
 /** What happened to an ask that left the front without the person; null when its new version says it. */

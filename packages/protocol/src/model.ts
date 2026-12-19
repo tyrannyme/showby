@@ -127,6 +127,11 @@ export function togglePick(picks: readonly number[], choice: number): number[] {
   return inOrder(picks.includes(choice) ? picks.filter((p) => p !== choice) : [...picks, choice]);
 }
 
+/** Every one of `count` choices picked, or none once every one is: "Pick all", then "Unpick all". */
+export function pickAll(picks: readonly number[], count: number): number[] {
+  return picks.length >= count ? [] : Array.from({ length: count }, (_, index) => index);
+}
+
 /** The labels of the picks, in the order of the choices. */
 export function pickLabels(choices: readonly { label: string }[], picks: readonly number[]) {
   return picks.map((pick) => choices[pick]?.label ?? `choice ${pick + 1}`);

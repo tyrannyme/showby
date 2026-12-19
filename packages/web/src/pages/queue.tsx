@@ -2,6 +2,7 @@ import {
   ShowbyError,
   type Ask,
   type ShowbyClient,
+  pickAll,
   togglePick,
   type VerdictInput,
 } from "@showby/protocol";
@@ -59,7 +60,7 @@ import { Key } from "@/components/key";
 import { Linked } from "@/components/linked";
 import { Note } from "@/components/note";
 import { Opinions, PickedBy } from "@/components/opinions";
-import { PickBox } from "@/components/pick-box";
+import { PickAll, PickBox } from "@/components/pick-box";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import {
   FirstRun,
@@ -702,6 +703,8 @@ function useAnswers(
         return void submit({ kind: "choice", choice: index, ...line }, `choice:${index}`);
       setPicks((now) => togglePick(now, index));
     },
+    /** Picks every choice, or unpicks them all once every one is picked. It never sends. */
+    pickAll: () => setPicks((now) => pickAll(now, ask.choices.length)),
     none: () => void submit({ kind: "none", ...line }, "none"),
     // From the full-size view too, which gives way to the sheet.
     notNow: () => {
@@ -789,6 +792,7 @@ function AskScreen({
       files: ask.files.length,
       inText: inText && event.target === input.current,
       mode: "queue",
+      multi: ask.multi,
     });
     if (!action) return;
     if (inText && event.target !== input.current) return;
@@ -804,6 +808,7 @@ function AskScreen({
     if (stage.handle(action)) return;
     const { type } = action;
     if (type === "choice") choose(action.index);
+    else if (type === "pickAll") a.pickAll();
     // None of these waits until nothing is picked, so it never drops picks unseen.
     else if (type === "none" && (ask.choices.length > 0 || text.trim()) && !a.picks.length) none();
     else if (type === "notNow") notNow();
@@ -966,6 +971,7 @@ function AskScreen({
           share: !!onShare,
           views: (ask.opinions?.length ?? 0) > 0,
           unfold: fold.unfold,
+          multi: ask.multi,
         }}
         instead={
           typing ? (
@@ -1609,28 +1615,38 @@ function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compa
 }
 
 /** The button that sends several picks: "Send 2 picks", the page's primary button once one is
- * picked, and plainly off, saying what to do, while none is. */
+ * picked, and plainly off, saying what to do, while none is. "Pick all" sits at its right end. */
 function SendPicks({ a, desk }: { a: Answers; desk?: boolean }) {
   if (!a.ask.multi) return null;
   const n = a.picks.length;
   return (
-    <button
-      type="button"
-      onClick={a.sendPicks}
-      disabled={a.busy || n === 0}
-      data-pressed={a.pressed === "picks" ? "" : undefined}
-      className={cn(
-        "answer press flex min-h-[52px] w-full shrink-0 items-center gap-2 rounded-lg",
-        desk ? "px-3 text-[15px]" : "justify-center px-4",
-        n > 0
-          ? "bg-key font-semibold text-key-foreground disabled:cursor-progress"
-          : "cursor-default border border-line bg-raised text-dim",
-      )}
-    >
-      {desk && <Key className="mr-1 h-6 min-w-6 text-xs">{KEYS.submit}</Key>}
-      <Send className="size-4" />
-      {n === 0 ? "Pick any, then send" : `Send ${n} ${n === 1 ? "pick" : "picks"}`}
-    </button>
+    <div className="flex shrink-0 items-stretch gap-1">
+      <button
+        type="button"
+        onClick={a.sendPicks}
+        disabled={a.busy || n === 0}
+        data-pressed={a.pressed === "picks" ? "" : undefined}
+        className={cn(
+          "answer press flex min-h-[52px] min-w-0 flex-1 items-center gap-2 rounded-lg",
+          desk ? "px-3 text-[15px]" : "justify-center px-4",
+          n > 0
+            ? "bg-key font-semibold text-key-foreground disabled:cursor-progress"
+            : "cursor-default border border-line bg-raised text-dim",
+        )}
+      >
+        {desk && <Key className="mr-1 h-6 min-w-6 text-xs">{KEYS.submit}</Key>}
+        <Send className="size-4" />
+        {n === 0 ? "Pick any, then send" : `Send ${n} ${n === 1 ? "pick" : "picks"}`}
+      </button>
+      {/* Beside the button that sends, where the eye is when picking several. */}
+      <PickAll
+        all={n === a.ask.choices.length}
+        onClick={a.pickAll}
+        onMouseDown={keepFocus}
+        disabled={a.busy}
+        k={desk ? KEYS.pickAll : undefined}
+      />
+    </div>
   );
 }
 
