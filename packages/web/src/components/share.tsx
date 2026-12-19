@@ -165,11 +165,11 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
       {before.length > 0 && (
         <div className="mt-3 flex min-h-12 items-center gap-3 border-t border-line pr-2 pl-4 text-[13px] text-dim">
           <span className="min-w-0 flex-1">
-            #{ask.replaces} was shared with {before.join(", ")}; their links ended when this ask
-            replaced it.
+            #{ask.replaces} was shared with {before.join(", ")};{" "}
+            {before.length === 1 ? "that link" : "those links"} ended when this ask replaced it.
           </span>
           <button type="button" disabled={busy} className={quiet} onClick={() => void make(before)}>
-            New links
+            {before.length === 1 ? "New link" : "New links"}
           </button>
         </div>
       )}
@@ -182,12 +182,14 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
             return (
               <li key={link.id} className="flex flex-col border-t border-line">
                 <div className="flex min-h-12 items-center gap-2 pr-2 pl-4">
-                  <span className="min-w-0 flex-1 truncate text-[15px]">{link.label}</span>
-                  <span className="shrink-0 text-xs text-dim">
-                    {view ? `gave a view ${relative(view.at)} · ` : ""}
-                    {live
-                      ? `until ${new Date(link.expiresAt).toLocaleDateString([], { month: "short", day: "numeric" })}`
-                      : "link ended"}
+                  <span className="min-w-0 flex-1 py-1.5">
+                    <span className="block truncate text-[15px]">{link.label}</span>
+                    <span className="block truncate text-xs text-dim">
+                      {view ? `gave a view ${relative(view.at)} · ` : ""}
+                      {live
+                        ? `until ${new Date(link.expiresAt).toLocaleDateString([], { month: "short", day: "numeric" })}`
+                        : "link ended"}
+                    </span>
                   </span>
                   <button
                     type="button"
@@ -254,8 +256,8 @@ export function ShareButton({ ask, onShare }: { ask: Ask; onShare: (again?: bool
     <>
       {before.length > 0 && (
         <p className="mt-2 text-[13px] leading-snug text-dim">
-          #{ask.replaces} was shared with {before.join(", ")}; this ask replaced it, so their links
-          ended.
+          #{ask.replaces} was shared with {before.join(", ")}; this ask replaced it, so{" "}
+          {before.length === 1 ? "that link" : "those links"} ended.
         </p>
       )}
       <button
@@ -265,7 +267,7 @@ export function ShareButton({ ask, onShare }: { ask: Ask; onShare: (again?: bool
       >
         <UserRound className="size-4" />
         {before.length > 0
-          ? `Ask ${before.join(", ")} again: new links`
+          ? `Ask ${before.join(", ")} again: ${before.length === 1 ? "a new link" : "new links"}`
           : links > 0
             ? `Ask a friend · ${links} ${links === 1 ? "link" : "links"}`
             : "Ask a friend"}

@@ -237,7 +237,7 @@ function SharedAsk({
                   <button
                     type="button"
                     onClick={() => stage.openFull(index)}
-                    className="-my-2 ml-auto flex min-h-11 shrink-0 items-center gap-1.5 px-1 text-foreground"
+                    className="-mb-2 ml-auto flex min-h-11 shrink-0 items-center gap-1.5 px-1 text-foreground"
                   >
                     <Maximize2 className="size-4" /> Full size
                   </button>

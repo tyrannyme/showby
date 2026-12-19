@@ -51,7 +51,7 @@ import {
 import { Key } from "@/components/key";
 import { Linked } from "@/components/linked";
 import { Note } from "@/components/note";
-import { PickedBy } from "@/components/opinions";
+import { Opinions, PickedBy } from "@/components/opinions";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import {
   FirstRun,
@@ -325,8 +325,9 @@ export function QueuePage() {
           | { replacedBy?: unknown; replaced?: unknown; label?: unknown }
           | undefined;
         // A friend's view says so, unless the line offers Undo or warns: those wait to be read.
-        if (event.type === "ask.opinion" && typeof data?.label === "string") {
-          const text = `${data.label} gave their view on #${event.askId}.`;
+        const opinion = event.type === "ask.opinion" || event.type === "ask.opinion_removed";
+        if (opinion && typeof data?.label === "string") {
+          const text = `${data.label} ${event.type === "ask.opinion" ? "gave" : "took back"} their view on #${event.askId}.`;
           setNotice((was) =>
             was && (was.undo !== undefined || was.tone === "warn")
               ? was
@@ -1087,8 +1088,13 @@ function AskScreen({
       {deckAnswers}
     </div>
   );
+  // While typing, the take gives up the room the question and the friends' views need.
+  const question = useRef<HTMLDivElement>(null);
+  const questionSize = useSize(question);
   // No row above the take: the line floats, and "‹ 1 of 2 ›" sits beside the ask's id.
-  const stageRoom = Math.max(0, room.height - panelSize.height - (typing ? 60 : 84));
+  // At most half the room: many views scroll, and the take stays in sight.
+  const above = typing ? Math.min(Math.max(60, questionSize.height), room.height / 2) : 84;
+  const stageRoom = Math.max(0, room.height - panelSize.height - above);
   const deckView = sideways ? (
     <div ref={root} className="flex min-h-0 flex-1 pb-[var(--deck-bottom)]">
       <DeckStage
@@ -1112,6 +1118,7 @@ function AskScreen({
           </div>
         )}
         <div className="arrive min-h-0 flex-1 overflow-y-auto">
+          <Opinions ask={ask} passOn className="mx-3.5 mb-2" />
           {!typing && ask.note && <Note text={ask.note} className="px-3.5 text-[13px]" />}
           {!typing && (
             <div className="px-3.5 pt-2 empty:hidden">
@@ -1131,14 +1138,16 @@ function AskScreen({
         onDuration={onDuration}
       />
       <div className="arrive min-h-0 flex-1 overflow-y-auto">
-        <Question
-          ask={ask}
-          passOn
-          oneLine={typing}
-          along={<Along edge index={screen.index} count={screen.strip.length} onMove={onMove} />}
-        >
-          {onShare && <ShareButton ask={ask} onShare={onShare} />}
-        </Question>
+        <div ref={question}>
+          <Question
+            ask={ask}
+            passOn
+            oneLine={typing}
+            along={<Along edge index={screen.index} count={screen.strip.length} onMove={onMove} />}
+          >
+            {onShare && <ShareButton ask={ask} onShare={onShare} />}
+          </Question>
+        </div>
         {!typing && (
           <div className="flex flex-col gap-3 px-4 pb-3 empty:hidden">
             <PluginPanels slot="ask.below" ask={ask} />
