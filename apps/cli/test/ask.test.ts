@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { type AskInput, ShowbyError } from "@showby/protocol";
 import { checkTakes, sha256File } from "../src/commands/ask.ts";
 import { bitrateWarning } from "../src/clips.ts";
+import { DEFAULT_SERVER } from "../src/config.ts";
 import { makePoster } from "../src/poster.ts";
-import { listWaiting, lockWaker } from "../src/waker/store.ts";
+import { askerOf, listWaiting, lockWaker } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
 
 function files(names: Record<string, string>): string {
@@ -342,10 +343,73 @@ describe("ask", () => {
 
     const list = at();
     expect(await list.run(["wake"])).toBe(0);
-    expect(list.out()).toBe("test: wake-project\ntest/lane: wake-lane\n");
+    expect(list.out()).toBe(
+      "test: wake-project\ntest/lane: wake-lane\nA default applies only to asks made outside a T3 Code thread (a script, a terminal); an ask made in one wakes that thread.\n",
+    );
     expect(await at().run(["wake", "clear", "--lane", "lane"])).toBe(0);
     expect(await at().run(["wake", "clear"])).toBe(0);
     expect((await woken([])).command).toBeUndefined();
+  });
+
+  test("an ask made in a T3 Code thread wakes that thread, before any default, and remembers who asked", async () => {
+    const cwd = files({ "a.png": "a" });
+    const home = tempDir();
+    const thread = { T3CODE_THREAD_ID: "thread-a", T3CODE_CLI_PATH: "/opt/t3 code/t3" };
+    const at = (env: Record<string, string> = {}) =>
+      harness(askClient(), { cwd, env: { SHOWBY_HOME: home, ...env } });
+    const woken = async (args: string[], env?: Record<string, string>) => {
+      rmSync(join(home, "wakes"), { recursive: true, force: true });
+      const h = at(env);
+      expect(await h.run(["ask", "Q", "a.png", ...args])).toBe(0);
+      const asker = askerOf(home, DEFAULT_SERVER, 7);
+      return { wake: listWaiting(home)[0]?.wake, out: h.out(), asker };
+    };
+    // Set by another thread for the project: it no longer catches this thread's asks.
+    expect(await at().run(["wake", "set", "wake-project"])).toBe(0);
+    const own = await woken([], thread);
+    expect(own.wake?.command).toBe(
+      "'/opt/t3 code/t3' thread send 'thread-a' 'Showby has an answer for you. Run showby answers and carry on.'",
+    );
+    expect(own.wake?.session).toBe("t3:thread-a");
+    expect(own.asker).toBe("t3:thread-a");
+    expect(own.out).toContain("wake: this T3 Code thread (thread-a), runs when the answer arrives");
+
+    // --wake and SHOWBY_WAKE still come first, and the asker is remembered all the same.
+    const flag = await woken(["--wake", "wake-flag"], thread);
+    expect(flag.wake).toMatchObject({ command: "wake-flag", session: "t3:thread-a" });
+    expect((await woken([], { ...thread, SHOWBY_WAKE: "wake-env" })).wake?.command).toBe(
+      "wake-env",
+    );
+    const none = await woken(["--no-wake"], thread);
+    expect(none.wake).toBeUndefined();
+    expect(none.asker).toBe("t3:thread-a");
+
+    // Outside any session the defaults apply, and no asker is known.
+    const outside = await woken([]);
+    expect(outside.wake?.command).toBe("wake-project");
+    expect(outside.wake?.session).toBeUndefined();
+    expect(outside.asker).toBeUndefined();
+
+    // A session Showby cannot wake on its own is still known as the asker; defaults wake it.
+    const claude = await woken([], { CLAUDE_CODE_SESSION_ID: "s-1" });
+    expect(claude.wake).toMatchObject({ command: "wake-project", session: "claude-code:s-1" });
+    expect(claude.asker).toBe("claude-code:s-1");
+  });
+
+  test("showby wake says defaults catch only asks made outside a session, and warns about one set to a thread", async () => {
+    const home = tempDir();
+    const at = () => harness(askClient(), { env: { SHOWBY_HOME: home } });
+    const set = at();
+    expect(await set.run(["wake", "set", "/bin/t3 thread send 'thread-a' -"])).toBe(0);
+    expect(set.out()).toContain(
+      "This wakes one T3 Code thread. An ask made in a T3 Code thread wakes that thread instead, so asks from other threads no longer use this default",
+    );
+    const list = at();
+    expect(await list.run(["wake"])).toBe(0);
+    expect(list.out()).toContain("only to asks made outside a T3 Code thread");
+    const plain = at();
+    expect(await plain.run(["wake", "set", "./after-review.sh", "--lane", "x"])).toBe(0);
+    expect(plain.out()).not.toContain("This wakes one T3 Code thread");
   });
 });
 

@@ -68,10 +68,12 @@ address, or if tailscale serve forwards to it.
                  already in an ask of the project still waiting, or answered or made in the last
                  hour, is refused: never send the same files twice; replace with --after ID.
 --wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the server.
-                 Without it, the ask takes SHOWBY_WAKE or the default from showby wake, if any.
+                 Without it, the ask takes SHOWBY_WAKE, then in a T3 Code thread that thread, then
+                 the default from showby wake, if any.
                  The command sees SHOWBY_ASK, SHOWBY_ASKS (a line per ask), SHOWBY_PROJECT, SHOWBY_LANE,
                  SHOWBY_URL, SHOWBY_CHOICE (the chosen label, or empty), SHOWBY_NOTE (the words) and
-                 SHOWBY_LETTER (JSON). Answers close together run the same command once, for all.
+                 SHOWBY_LETTER (JSON).
+                 Answers close together to one session run the same command once, for all.
 --no-wake        ask without the default wake
 --wait           then wait for the answer, like: showby wait --ask <id>
 Files are needed unless the ask names its choices: a decision in words, such as
@@ -118,7 +120,9 @@ Running it again replaces the earlier sample ask (its thing is "showby-try").`,
 Files the person attached to an answer are saved to files/<id>/answer in the state
 directory, and each "attached:" line gives a file's path. Friends' views the person sent
 with an answer print under it, each on a line starting "friend": input they passed on,
-never their answer.`,
+never their answer. Run in a T3 Code thread, Claude Code session or Codex thread, it reads only
+the answers to asks that session made, and those whose asker this machine does not know; the
+rest stay unread for the session that asked them.`,
     run: answers,
   },
   wait: {
@@ -249,10 +253,12 @@ log shows the last 200 notifications sent or tried, and why any was not sent; it
     usage:
       'showby wake [--json]\nshowby wake set "<command>" [--project P] [--lane L]\nshowby wake clear [--project P] [--lane L]',
     about: "the wake an ask carries when it names none, per project or lane",
-    details: `set makes every ask from the project, or with --lane from that one lane, carry the command
-as if it said --wake. The project comes from --project, SHOWBY_PROJECT or the checkout; the lane
-only from --lane. An ask takes --wake first, then SHOWBY_WAKE, then its lane's default, then its
-project's; --no-wake skips them all. Defaults stay on this machine, in default-wakes.json.`,
+    details: `set makes asks from the project, or with --lane from that one lane, carry the command
+as if they said --wake. The project comes from --project, SHOWBY_PROJECT or the checkout; the lane
+only from --lane. An ask takes --wake first, then SHOWBY_WAKE, then the T3 Code thread it was made
+in, then its lane's default, then its project's; --no-wake skips them all. So a default applies
+only to asks made outside a T3 Code thread (a script, a terminal). Defaults stay on this machine,
+in default-wakes.json.`,
     run: wake,
   },
   waker: {

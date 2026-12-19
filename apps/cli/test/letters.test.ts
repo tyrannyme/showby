@@ -1,9 +1,47 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { type Ask, type Letter, ShowbyError } from "@showby/protocol";
-import { fakeClient, harness, makeAsk, makeLetter } from "./helpers.ts";
+import { DEFAULT_SERVER } from "../src/config.ts";
+import { rememberAsker } from "../src/waker/store.ts";
+import { fakeClient, harness, makeAsk, makeLetter, tempDir } from "./helpers.ts";
 
 describe("answers", () => {
+  test("in a session it reads and marks read only its own answers, and says what it left", async () => {
+    const home = tempDir();
+    rememberAsker(home, DEFAULT_SERVER, 7, "t3:thread-a");
+    rememberAsker(home, DEFAULT_SERVER, 8, "t3:thread-b");
+    rememberAsker(home, DEFAULT_SERVER, 10, "t3:thread-b");
+    const letters = [7, 8, 9, 10].map((askId) => makeLetter({ id: askId, askId }));
+    const read = (env: Record<string, string>) => {
+      const client = fakeClient({
+        inbox: () => ({ letters }),
+        ack: (input: { ids: number[] }) => ({ acked: input.ids.length }),
+      });
+      const h = harness(client, { env: { SHOWBY_HOME: home, ...env } });
+      return { h, client, acked: () => client.calls.find((c) => c.method === "ack")?.args[0] };
+    };
+    // Thread a gets its own answer and the one no session is known to have asked.
+    const a = read({ T3CODE_THREAD_ID: "thread-a" });
+    expect(await a.h.run(["answers"])).toBe(0);
+    expect(a.acked()).toEqual({ ids: [7, 9] });
+    expect(a.h.out()).toContain("ask 7: ");
+    expect(a.h.out()).toContain("ask 9: ");
+    expect(a.h.out()).not.toContain("ask 8: ");
+    expect(a.h.out()).toContain(
+      "Left 2 answers unread (asks 8, 10): another session asked them, and reads them itself.",
+    );
+    // A session with nothing of its own says so, and leaves the rest.
+    const c = read({ T3CODE_THREAD_ID: "thread-c" });
+    expect(await c.h.run(["answers", "--json"])).toBe(0);
+    expect(c.acked()).toEqual({ ids: [9] });
+    expect(JSON.parse(c.h.out())).toMatchObject({ leftForOtherSessions: [7, 8, 10] });
+    // Outside a session it reads them all, as before.
+    const outside = read({});
+    expect(await outside.h.run(["answers"])).toBe(0);
+    expect(outside.acked()).toEqual({ ids: [7, 8, 9, 10] });
+    expect(outside.h.out()).not.toContain("Left");
+  });
+
   test("each letter is printed before it is acked, and when printing fails nothing is acked", async () => {
     const events: string[] = [];
     const letters = [

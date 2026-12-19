@@ -1,0 +1,44 @@
+// The session an agent asks from, read from the environment its tool gives each command.
+// Its answers go back to it alone: its wake, its batch and what `showby answers` prints there.
+
+export interface Session {
+  /** Names the session on this machine, such as "t3:<thread>". */
+  id: string;
+  /** Says it in words, for the ask's `wake:` line. */
+  name: string;
+  /** The wake that reaches it, when Showby can build one from the environment alone. */
+  wake?: string;
+}
+
+/** A word for `sh -c`, or for `cmd /c` on Windows. */
+function quote(word: string, platform: NodeJS.Platform): string {
+  if (platform === "win32") return `"${word}"`;
+  return `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/** What a woken thread is told; `showby answers` there prints its own answers whole. */
+const WAKE_WORDS = "Showby has an answer for you. Run showby answers and carry on.";
+
+/**
+ * A T3 Code thread is woken by sending it WAKE_WORDS. Claude Code and Codex are only known as
+ * askers: waking them needs a permission mode only the person can choose, so their recipes keep
+ * `--wake`.
+ */
+export function askingSession(
+  env: Record<string, string | undefined>,
+  platform: NodeJS.Platform = process.platform,
+): Session | undefined {
+  const thread = env.T3CODE_THREAD_ID?.trim();
+  if (thread) {
+    const cli = env.T3CODE_CLI_PATH?.trim();
+    const wake = cli
+      ? `${quote(cli, platform)} thread send ${quote(thread, platform)} ${quote(WAKE_WORDS, platform)}`
+      : undefined;
+    return { id: `t3:${thread}`, name: `T3 Code thread (${thread})`, ...(wake ? { wake } : {}) };
+  }
+  const claude = env.CLAUDE_CODE_SESSION_ID?.trim();
+  if (claude) return { id: `claude-code:${claude}`, name: `Claude Code session (${claude})` };
+  const codex = env.CODEX_THREAD_ID?.trim();
+  if (codex) return { id: `codex:${codex}`, name: `Codex thread (${codex})` };
+  return undefined;
+}

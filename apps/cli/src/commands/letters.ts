@@ -10,6 +10,8 @@ import {
   type SavedAttachment,
 } from "../print.ts";
 import { connect } from "../session.ts";
+import { askingSession } from "../waker/asker.ts";
+import { askerOf } from "../waker/store.ts";
 import { saveAttachments } from "./asks.ts";
 
 /** Saves each file attached to the letters' answers, so the agent reads them from disk. */
@@ -55,10 +57,26 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
     json: { type: "boolean" },
   });
   const at = resolveWhere(ctx, values);
-  const { client } = await connect(ctx);
-  const { letters } = await client.inbox(at);
+  const { client, server, stateDir } = await connect(ctx);
+  const { letters: all } = await client.inbox(at);
+  // In a session, an answer to an ask another session made on this machine is left for it.
+  const session = askingSession(ctx.env, ctx.platform)?.id;
+  const others = (letter: Letter) => {
+    const asker = session && askerOf(stateDir, server.url, letter.askId);
+    return asker !== undefined && asker !== session;
+  };
+  const letters = all.filter((letter) => !others(letter));
+  const left = all.filter(others).map((letter) => letter.askId);
+  const extra = left.length > 0 ? { leftForOtherSessions: left } : undefined;
   if (!values.json && letters.length === 0) line(ctx.stdout, `no answers yet in ${where(at)}`);
-  else await printLetters(ctx, client, letters, values.json ?? false);
+  else await printLetters(ctx, client, letters, values.json ?? false, extra);
+  if (!values.json && left.length > 0) {
+    const [asks, them] = left.length === 1 ? ["ask", "it"] : ["asks", "them"];
+    line(
+      ctx.stdout,
+      `Left ${count(left.length, "answer")} unread (${asks} ${left.join(", ")}): another session asked ${them}, and reads ${them} itself.`,
+    );
+  }
   if (!values.peek) await ackPrinted(client, letters);
   return EXIT.done;
 }

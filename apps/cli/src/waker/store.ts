@@ -6,6 +6,7 @@
 //   wakes/failed/<key>.json          its command kept failing
 //   wakes/dropped/<key>.json         its ask was withdrawn, or another wake follows it
 //   wakes/holds/<key>.json           a hold's wake, which makes a wake for each ask it holds
+//   wakes/askers/<key>               the session that made an ask, so only it reads the answer
 //
 // Nothing is deleted but a hold's wake, which is a setting. A claim left by a waker that died goes back to waiting.
 // Files are owner-only, since a wake may keep the token its agent asked with.
@@ -48,6 +49,8 @@ export interface Wake {
   droppedReason?: string;
   /** Made by a hold's wake for an ask it held: the pattern. It runs at once, with no letter. */
   held?: string;
+  /** The session that asked; a batch never holds two sessions' answers. */
+  session?: string;
 }
 
 /** Wakes whoever holds `pattern` when one of its asks is held. */
@@ -117,6 +120,23 @@ export function addWake(stateDir: string, wake: Wake): string {
   const path = join(dir, `${keyOf(wake)}.json`);
   writeAtomic(path, wake);
   return path;
+}
+
+const askerPath = (stateDir: string, server: string, askId: number) =>
+  join(wakesDir(stateDir), "askers", wakeKey(server, askId));
+
+/** Remembers the session that made an ask, with or without a wake. */
+export function rememberAsker(stateDir: string, server: string, askId: number, session: string) {
+  mkdirSync(join(wakesDir(stateDir), "askers"), { recursive: true });
+  writeAtomic(askerPath(stateDir, server, askId), session);
+}
+
+/** The session that made an ask on this machine, if one is known. */
+export function askerOf(stateDir: string, server: string, askId: number): string | undefined {
+  return attempt(
+    () => JSON.parse(readFileSync(askerPath(stateDir, server, askId), "utf8")),
+    undefined,
+  );
 }
 
 const holdPath = (stateDir: string, server: string, pattern: string) =>

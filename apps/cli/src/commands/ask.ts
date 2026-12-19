@@ -17,7 +17,8 @@ import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context, type Out } from "../context.ts";
 import { askState, choiceList, count } from "../print.ts";
 import { connect } from "../session.ts";
-import { addWake, wakerRunning } from "../waker/store.ts";
+import { askingSession } from "../waker/asker.ts";
+import { addWake, rememberAsker, wakerRunning } from "../waker/store.ts";
 import { fullyTransparent } from "../png.ts";
 import { makePoster } from "../poster.ts";
 import { maybeHintIcon } from "./icon.ts";
@@ -194,6 +195,8 @@ export interface AskRequest {
   wake?: string;
   /** Where the wake came from when the ask did not name one. */
   wakeFrom?: string;
+  /** The session the ask was made in, which alone reads its answer. */
+  session?: string;
   json: boolean;
 }
 
@@ -268,6 +271,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   }
   for (const warning of result.warnings) line(ctx.stderr, `warning: ${warning}`);
 
+  if (request.session) rememberAsker(stateDir, server.url, created.id, request.session);
   let wakePath: string | undefined;
   if (request.wake) {
     wakePath = addWake(stateDir, {
@@ -278,6 +282,7 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
       command: request.wake,
       cwd: resolve(ctx.cwd),
       createdAt: new Date().toISOString(),
+      ...(request.session ? { session: request.session } : {}),
       // A token from the environment is this agent's own; the waker reads and wakes with it.
       ...(server.token && server.token === ctx.env.SHOWBY_TOKEN ? { token: server.token } : {}),
     });
@@ -418,8 +423,9 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     throw new Exit(EXIT.error, "Give --wake COMMAND or --no-wake, not both.");
   }
   const at = resolveWhere(ctx, values);
+  const session = askingSession(ctx.env, ctx.platform);
   const fallback =
-    values.wake === undefined && !values["no-wake"] ? defaultWake(ctx, at) : undefined;
+    values.wake === undefined && !values["no-wake"] ? defaultWake(ctx, at, session) : undefined;
   const { created, client, server, summary } = await submitAsk(ctx, {
     where: at,
     ...(quick ? { kind: "quick" as const } : {}),
@@ -433,6 +439,7 @@ export async function ask(argv: string[], ctx: Context): Promise<number> {
     again: values.again ?? false,
     wake: values.wake ?? fallback?.command,
     wakeFrom: fallback?.from,
+    session: session?.id,
     json: values.json ?? false,
   });
   maybeHintIcon(ctx, server.url, summary);

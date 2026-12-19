@@ -312,6 +312,7 @@ function batchKey(wake: Wake): string {
     wake.cwd,
     wake.token ?? "",
     wake.held !== undefined,
+    wake.session ?? "",
   ]);
 }
 
@@ -788,7 +789,8 @@ export function lineOf(wake: Wake): string {
   const where = `${wake.askId} in ${wake.project}/${wake.lane}`;
   const letter = wake.letter;
   if (!letter) return where;
-  const note = noteOf(letter);
+  // A line break in the words is written as \n, so each ask stays on one line.
+  const note = noteOf(letter).replace(/\r?\n/g, "\\n");
   if (letter.kind === "return") return `${where}: returned${note ? `, saying "${note}"` : ""}`;
   const choice = letter.choiceLabel;
   const names = (letter.verdict?.views ?? []).map((view) => view.label);

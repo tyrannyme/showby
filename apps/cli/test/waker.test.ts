@@ -1025,6 +1025,49 @@ describe("waker", () => {
       expect(listFinished(stateDir, "done")).toHaveLength(4);
     });
 
+    test("a batch never holds two sessions' answers, even with the same command", async () => {
+      const stateDir = tempDir();
+      addWake(stateDir, wake({ askId: 1, cwd, session: "t3:a" }));
+      addWake(stateDir, wake({ askId: 2, cwd, session: "t3:b" }));
+      addWake(stateDir, wake({ askId: 3, cwd, session: "t3:a" }));
+      const letters = [1, 2, 3].map((askId) => makeLetter({ id: askId, askId }));
+      const runs: number[][] = [];
+      await runWaker({
+        stateDir,
+        clientFor: () => inboxWith(letters),
+        once: true,
+        exec: async (batch) => (runs.push(batch.map((w) => w.askId).toSorted()), 0),
+      });
+      expect(runs.toSorted((a, b) => a[0]! - b[0]!)).toEqual([[1, 3], [2]]);
+    });
+
+    test("SHOWBY_ASKS keeps one line per ask when the words run over several lines", async () => {
+      const stateDir = tempDir();
+      const folder = tempDir();
+      const command = 'printf %s "$SHOWBY_ASKS" > asks.txt';
+      addWake(stateDir, wake({ cwd: folder, command, askId: 1 }));
+      addWake(stateDir, wake({ cwd: folder, command, askId: 2 }));
+      const letters = [
+        makeLetter({ id: 1, askId: 1 }),
+        makeLetter({
+          id: 2,
+          askId: 2,
+          choiceLabel: undefined,
+          verdict: {
+            id: 2,
+            askId: 2,
+            at: "",
+            answer: { kind: "text", text: "First line\nsecond line\r\nthird line" },
+          },
+        } as Partial<Letter>),
+      ];
+      const result = await runWaker({ stateDir, clientFor: () => inboxWith(letters), once: true });
+      expect(result.ran).toBe(2);
+      expect(readFileSync(join(folder, "asks.txt"), "utf8")).toBe(
+        '1 in test/lane: "B"\n2 in test/lane: wrote "First line\\nsecond line\\nthird line"',
+      );
+    });
+
     test("a failed batch is tried again together, and gives up on each once", async () => {
       const stateDir = tempDir();
       for (const askId of [1, 2]) addWake(stateDir, wake({ askId, cwd }));
