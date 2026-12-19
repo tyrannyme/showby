@@ -485,6 +485,89 @@ describe("maps", () => {
     );
   });
 
+  test("a frame's colour is given when it is made, kept, changed, and refused when not a known name", () => {
+    const { r, edit } = setup();
+    const made = edit([
+      { op: "frame", title: "Phases" },
+      { op: "frame", title: "Arena" },
+      { op: "frame", title: "Feel", color: "ochre" },
+    ]).map;
+    expect(made.frames.map((f) => f.color)).toEqual(["blue", "teal", "ochre"]);
+    // The next after the last, passing over what live frames use.
+    expect(edit([{ op: "frame", title: "Attacks" }]).map.frames[3]!.color).toBe("violet");
+    edit([{ op: "remove", id: 2 }]);
+    expect(edit([{ op: "frame", title: "More" }]).map.frames[4]!.color).toBe("slate");
+    expect(r.core.getMap(PERSON, { project: "game", map: "boss" }).frames[0]!.color).toBe("blue");
+    r.core.seeMap(PERSON, { project: "game", map: "boss" });
+    const changed = edit([{ op: "edit", id: 1, color: "Rose" }]).map;
+    expect(changed.frames[0]).toMatchObject({ title: "Phases", color: "rose" });
+    expect(changed.changes.find((c) => c.item === 1)?.what).toBe("edited");
+    const pink = refusal(() => edit([{ op: "edit", id: 1, color: "pink" }]));
+    expect(pink.message).toContain('"pink" is not a frame colour');
+    expect(pink.hint).toContain("blue, teal, rose");
+    expect(refusal(() => edit([{ op: "frame", title: "X", color: "red" }])).code).toBe("invalid");
+    edit([{ op: "add", text: "a note", ref: "n" }]);
+    expect(refusal(() => edit([{ op: "edit", id: 6, color: "blue" }])).code).toBe("invalid");
+  });
+
+  test("frames from before colours get stable colours by their place, and nothing is rewritten", () => {
+    const { r, edit } = setup();
+    edit([
+      { op: "frame", title: "One" },
+      { op: "frame", title: "Two" },
+      { op: "frame", title: "Three" },
+    ]);
+    // As the released code stored them: no colour.
+    for (const row of r.sql.all<{ id: number; data: string }>("SELECT id, data FROM map_items")) {
+      const { color: _, ...data } = JSON.parse(row.data) as Record<string, unknown>;
+      r.sql.run("UPDATE map_items SET data = ? WHERE id = ?", JSON.stringify(data), row.id);
+    }
+    const before = r.sql.all<{ data: string }>("SELECT data FROM map_items ORDER BY id");
+    const read = () => r.core.getMap(PERSON, { project: "game", map: "boss" }).frames;
+    expect(read().map((f) => f.color)).toEqual(["blue", "teal", "rose"]);
+    expect(read().map((f) => f.color)).toEqual(["blue", "teal", "rose"]);
+    expect(r.sql.all<{ data: string }>("SELECT data FROM map_items ORDER BY id")).toEqual(before);
+    // Removing one keeps the others' colours, and a new frame takes the next.
+    edit([{ op: "remove", id: 2 }]);
+    expect(edit([{ op: "frame", title: "Four" }]).map.frames.map((f) => f.color)).toEqual([
+      "blue",
+      "teal",
+      "rose",
+      "ochre",
+    ]);
+  });
+
+  test("a link is an arrow from one note to another; linking them the other way turns it around", () => {
+    const { r, edit } = setup();
+    edit([
+      { op: "add", text: "a" },
+      { op: "add", text: "b" },
+      { op: "link", from: 1, to: 2 },
+    ]);
+    expect(edit([{ op: "link", from: 1, to: 2 }]).map.links).toMatchObject([
+      { id: 3, from: 1, to: 2 },
+    ]);
+    const turned = edit([{ op: "link", from: 2, to: 1 }]);
+    expect(turned.ids).toEqual([3]);
+    expect(turned.map.links).toMatchObject([
+      { id: 3, from: 2, to: 1, changed: { by: "game/art" } },
+    ]);
+    // Changed by the person since the agent read it, the agent's turn is refused.
+    const rev = turned.map.rev;
+    r.core.editMap(PERSON, {
+      project: "game",
+      map: "boss",
+      edits: [{ op: "link", from: 1, to: 2 }],
+    });
+    expect(refusal(() => edit([{ op: "link", from: 2, to: 1 }], AGENT, { rev })).code).toBe(
+      "conflict",
+    );
+    expect(r.core.getMap(PERSON, { project: "game", map: "boss" }).links[0]).toMatchObject({
+      from: 1,
+      to: 2,
+    });
+  });
+
   test("limits refuse", () => {
     const { r } = setup();
     for (let i = 0; i < 100; i++) {

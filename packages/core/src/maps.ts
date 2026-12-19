@@ -6,6 +6,8 @@ import {
   type BlobRecord,
   type Output,
   type EventType,
+  FRAME_COLORS,
+  type FrameColor,
   MAPS,
   type MapChange,
   type MapEdit,
@@ -89,7 +91,8 @@ type NoteData = {
   caption?: string;
   frame?: number;
 };
-type FrameData = { title: string; x: number; y: number };
+/** A frame from before colours has none stored: it has one by its place among the frames. */
+type FrameData = { title: string; x: number; y: number; color?: FrameColor };
 type LinkData = { from: number; to: number };
 type Data = NoteData | FrameData | LinkData;
 type Kind = "note" | "frame" | "link";
@@ -355,6 +358,27 @@ export function createMaps(deps: {
     return frame && !frame.removed ? frame.id : undefined;
   }
 
+  /**
+   * A frame's colour: the one stored, or, for a frame made before colours, the one its place
+   * among the map's frames gives. Frames are never deleted, so that place never changes.
+   */
+  function colorOf(items: Map<number, Item>, frame: Item): FrameColor {
+    const stored = (frame.data as FrameData).color;
+    if (stored) return stored;
+    const rank = [...items.values()].filter((i) => i.kind === "frame" && i.id < frame.id).length;
+    return FRAME_COLORS[rank % FRAME_COLORS.length]!;
+  }
+
+  /** A new frame's colour: the next after the last frame's, passing over those live frames use while any is free. */
+  function nextColor(items: Map<number, Item>): FrameColor {
+    const frames = [...items.values()].filter((i) => i.kind === "frame");
+    const last = frames.at(-1);
+    const used = new Set(frames.filter((f) => !f.removed).map((f) => colorOf(items, f)));
+    const start = last ? FRAME_COLORS.indexOf(colorOf(items, last)) + 1 : 0;
+    const order = FRAME_COLORS.map((_, i) => FRAME_COLORS[(start + i) % FRAME_COLORS.length]!);
+    return order.find((c) => !used.has(c)) ?? order[0]!;
+  }
+
   function changesOf(map: MapRow, items: Map<number, Item>): MapChange[] {
     const rows = sql.all<ChangeRow>(
       "SELECT rev, item, at, by, what, before FROM map_changes WHERE map_id = ? AND rev > ? ORDER BY rev",
@@ -419,7 +443,14 @@ export function createMaps(deps: {
       } else if (item.kind === "frame") {
         const d = item.data as FrameData;
         const box = boxes.get(item.id) ?? { x: d.x, y: d.y, ...EMPTY_FRAME };
-        frames.push({ id: item.id, kind: "frame", ...stamps(item), title: d.title, ...box });
+        frames.push({
+          id: item.id,
+          kind: "frame",
+          ...stamps(item),
+          title: d.title,
+          color: colorOf(items, item),
+          ...box,
+        });
       } else links.push({ id: item.id, kind: "link", ...stamps(item), ...(item.data as LinkData) });
     }
     return {
@@ -751,6 +782,13 @@ export function createMaps(deps: {
         y: Math.max(...all.map((r) => r.y + r.h)) + MAPS.gap * 2,
       };
     }
+    function color(name: string): FrameColor {
+      const known = FRAME_COLORS.find((c) => c === name.trim().toLowerCase());
+      if (known) return known;
+      throw new ShowbyError("invalid", `"${name}" is not a frame colour.`, {
+        hint: `Use one of: ${FRAME_COLORS.join(", ")}.`,
+      });
+    }
     function mediaOnly() {
       return new ShowbyError("invalid", "Only a picture or clip has a caption or a width.", {
         hint: "Change a note's words with text; a note of words is always 196 wide.",
@@ -777,6 +815,13 @@ export function createMaps(deps: {
       });
       if (existing) {
         if (ref !== undefined) refs.set(ref, existing.id);
+        // Linked the other way: the arrow turns around.
+        const d = existing.data as LinkData;
+        if (d.from !== from.id) {
+          unchanged(existing);
+          record(existing, "edit", { ...d }, { from: from.id, to: to.id });
+          Object.assign(d, { from: from.id, to: to.id });
+        }
         return existing;
       }
       return add("link", { from: from.id, to: to.id }, ref);
@@ -822,16 +867,27 @@ export function createMaps(deps: {
           const item = live(edit.id, ["note", "frame"]);
           unchanged(item);
           if (item.kind === "frame") {
-            if (edit.title === undefined || edit.text !== undefined || edit.file !== undefined) {
-              throw new ShowbyError("invalid", `#${item.id} is a frame: change its title (title).`);
+            const none = edit.title === undefined && edit.color === undefined;
+            if (none || edit.text !== undefined || edit.file !== undefined) {
+              throw new ShowbyError(
+                "invalid",
+                `#${item.id} is a frame: change its title (title) or colour (color).`,
+              );
             }
             const d = item.data as FrameData;
-            if (d.title !== edit.title) {
-              record(item, "edit", { title: d.title }, { title: edit.title });
-              d.title = edit.title;
+            const was = { title: d.title, color: colorOf(items, item) };
+            const now = {
+              title: edit.title ?? d.title,
+              color: edit.color === undefined ? was.color : color(edit.color),
+            };
+            if (now.title !== was.title || now.color !== was.color) {
+              record(item, "edit", was, now);
+              Object.assign(d, now);
             }
             return item.id;
           }
+          if (edit.color !== undefined)
+            throw new ShowbyError("invalid", `#${item.id} is a note: only a frame has a colour.`);
           const d = item.data as NoteData;
           if (d.file) {
             if (edit.text !== undefined) {
@@ -980,7 +1036,8 @@ export function createMaps(deps: {
                   };
             at = placeNote(EMPTY_FRAME, target, all, []);
           }
-          const frame = add("frame", { title: edit.title, ...at }, edit.ref);
+          const hue = edit.color === undefined ? nextColor(items) : color(edit.color);
+          const frame = add("frame", { title: edit.title, ...at, color: hue }, edit.ref);
           for (const note of notes) {
             unchanged(note);
             const d = note.data as NoteData;

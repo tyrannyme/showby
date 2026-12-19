@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
+  FRAME_COLORS,
   type MapEdit,
   MapEdit as MapEditSchema,
   MapName,
@@ -27,12 +28,12 @@ showby map show <map> [--json]
 showby map files <map> [<id>...] [--out DIR] [--force]
 showby map add <map> "<words>" [--frame F] [--near ID | --below ID] [--link ID]...
 showby map add <map> --file <picture or clip> ["<caption>"] [--width W] [and the flags above]
-showby map edit <map> <id> "<words>" | edit <map> <frame id> "<title>"
+showby map edit <map> <id> "<words>" | edit <map> <frame id> ["<title>"] [--color C]
 showby map edit <map> <picture id> ["<caption>"] [--width W] [--file <file>]
 showby map move <map> <id> (--near ID | --below ID | --frame F | --out | --at X,Y)
-showby map link <map> <id> <id>
+showby map link <map> <from id> <to id>
 showby map unlink <map> <id> <id> | unlink <map> <link id>
-showby map frame <map> "<title>" [<id>...] [--at X,Y]
+showby map frame <map> "<title>" [<id>...] [--at X,Y] [--color C]
 showby map remove <map> <id>...
 showby map restore <map> <id>...
 showby map apply <map> <file.json | ->
@@ -63,6 +64,10 @@ add      a note of words, or a picture or clip. Without --at, Showby puts it in 
 --link   links the new note to that note (repeatable).
 edit     replaces a note's words, a frame's title, or a picture's or clip's caption (one line,
          at most 140 characters; "" takes it away) or with --file its file.
+--color  a frame's colour, which tints its notes: ${FRAME_COLORS.join(", ")}. A new frame
+         takes the next one by itself.
+link     draws an arrow from the first note to the second. Linking two notes already linked
+         the other way turns their arrow around.
 --width  a picture's or clip's width in map units, 120 to 960; it keeps its shape. Widths near
          a column of notes (196, 416, 636) snap to it. A grown picture moves clear of others.
 move     next to another note (--near or --below, joining its frame), into a frame (--frame), out of its
@@ -82,7 +87,7 @@ apply    several edits in one go: all are made or none. The file holds a JSON ar
          ops: add (text, or file: a picture's or clip's path, caption, w; frame, near or below,
          link, x, y), edit (id, and text, title, or a picture's caption, w or file), move (id,
          near or below, frame or null, x, y), link (from, to), unlink (id, or from and to),
-         frame (title, notes), remove (id), restore (id). "ref" names a new item so later edits
+         frame (title, notes, color), remove (id), restore (id); edit takes a frame's color. "ref" names a new item so later edits
          in the same file can use it wherever an id goes: link, near, frame and a frame's notes.
 Words are Markdown: lists, **bold**, \`code\`, links. A note holds at most 4000 characters.`;
 
@@ -98,6 +103,7 @@ const FLAGS = {
   out: { type: "boolean" },
   deleted: { type: "boolean" },
   width: { type: "string" },
+  color: { type: "string" },
 } as const;
 
 // files takes --out DIR, where move takes --out alone.
@@ -223,9 +229,11 @@ function besideWords(note: MapNote, others: MapNote[]): string | undefined {
 
 function noteLines(note: MapNote, map: MapView, all: MapNote[], removed = false): string[] {
   const { links, frames } = live(map);
-  const linked = links.flatMap((l) =>
-    l.from === note.id ? [l.to] : l.to === note.id ? [l.from] : [],
-  );
+  // Arrows out of the note, then into it.
+  const linked = [
+    ...links.filter((l) => l.from === note.id).map((l) => `→ #${l.to}`),
+    ...links.filter((l) => l.to === note.id).map((l) => `← #${l.from}`),
+  ];
   const head = note.file
     ? [
         `${note.file.kind} ${note.file.name}${note.file.duration ? ` (${Math.round(note.file.duration)} s)` : ""}${note.caption ? `: ${note.caption}` : ""}`,
@@ -237,7 +245,7 @@ function noteLines(note: MapNote, map: MapView, all: MapNote[], removed = false)
     !removed && note.changed.by !== note.added.by ? `changed by ${by(note.changed.by)}` : undefined,
     removed && note.frame !== undefined ? `was in ${frames.get(note.frame)?.title}` : undefined,
     removed ? undefined : besideWords(note, all),
-    linked.length > 0 ? `linked to ${linked.map((n) => `#${n}`).join(", ")}` : undefined,
+    linked.length > 0 ? `linked ${linked.join(", ")}` : undefined,
     box(note),
   ].filter(Boolean);
   return [
@@ -262,7 +270,7 @@ export function printMap(map: MapView): string[] {
     const inside = all.filter((n) => n.frame === frame.id).sort(reading);
     out.push(
       "",
-      `Frame #${frame.id} "${frame.title}", ${count(inside.length, "note")} · ${box(frame)}`,
+      `Frame #${frame.id} "${frame.title}", ${frame.color}, ${count(inside.length, "note")} · ${box(frame)}`,
     );
     for (const note of inside) out.push(...noteLines(note, map, all));
   }
@@ -332,9 +340,15 @@ function describe(edit: MapEdit, id: number, map: MapView, refs: Map<string, num
   const place = [inFrame(note), beside, note && box(note)].filter(Boolean).join(", ");
   switch (edit.op) {
     case "add":
-      return `added note #${id} ${place}${edit.link?.length ? `, linked to ${edit.link.map(ref).join(", ")}` : ""}`;
+      return `added note #${id} ${place}${edit.link?.length ? `, linked → ${edit.link.map(ref).join(", ")}` : ""}`;
     case "edit":
-      if (frame) return `renamed frame #${id} to "${frame.title}"`;
+      if (frame)
+        return [
+          edit.title !== undefined && `renamed frame #${id} to "${frame.title}"`,
+          edit.color !== undefined && `made frame #${id} ${frame.color}`,
+        ]
+          .filter(Boolean)
+          .join("; ");
       return (
         [
           edit.file && `gave #${id} a new file`,
@@ -347,12 +361,14 @@ function describe(edit: MapEdit, id: number, map: MapView, refs: Map<string, num
       );
     case "move":
       return frame ? `moved frame #${id} with its notes` : `moved note #${id}, now ${place}`;
-    case "link":
-      return `linked #${map.links.find((l) => l.id === id)?.from} and #${map.links.find((l) => l.id === id)?.to} (link #${id})`;
+    case "link": {
+      const l = map.links.find((each) => each.id === id);
+      return `linked #${l?.from} → #${l?.to} (link #${id})`;
+    }
     case "unlink":
       return `removed link #${id}`;
     case "frame":
-      return `made frame #${id} "${frame?.title}" around ${count(map.notes.filter((n) => n.frame === id).length, "note")}`;
+      return `made frame #${id} "${frame?.title}", ${frame?.color}, around ${count(map.notes.filter((n) => n.frame === id).length, "note")}`;
     case "remove":
       return `removed #${id}; bring it back with: showby map restore ${map.project}/${map.name} ${id}`;
     case "restore":
@@ -616,7 +632,8 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
       const text = args[1];
       const media = values.file !== undefined || values.width !== undefined;
       const map = media ? undefined : await client.getMap(place);
-      if (map) need(2, "the new words, in quotes");
+      if (map && !(values.color !== undefined && map.frames.some((f) => f.id === id)))
+        need(2, "the new words, in quotes");
       const file =
         values.file === undefined ? undefined : (await files(ctx, client, [values.file]))[0];
       if (media || map?.notes.some((n) => n.id === id && n.file)) {
@@ -627,8 +644,14 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
           ...(file ? { file } : {}),
           ...widthOf(values.width),
         });
-      } else if (map?.frames.some((f) => f.id === id)) edits.push({ op: "edit", id, title: text! });
-      else edits.push({ op: "edit", id, text: text! });
+      } else if (map?.frames.some((f) => f.id === id)) {
+        edits.push({
+          op: "edit",
+          id,
+          ...(text === undefined ? {} : { title: text }),
+          ...(values.color === undefined ? {} : { color: values.color }),
+        });
+      } else edits.push({ op: "edit", id, text: text! });
       break;
     }
     case "move": {
@@ -678,6 +701,7 @@ export async function mapCommand(argv: string[], ctx: Context): Promise<number> 
         title: title!,
         ...(ids.length > 0 ? { notes: ids.map((i) => refOf(i, "a note")) } : {}),
         ...(values.at === undefined ? {} : at(values.at)),
+        ...(values.color === undefined ? {} : { color: values.color }),
       });
       break;
     }

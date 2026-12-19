@@ -40,6 +40,14 @@ export function mediaWidth(w: number): number {
   return snap ?? kept;
 }
 
+/**
+ * The colours a frame may have, in the order new frames take them. Each is a calm hue the page
+ * tints the frame's notes with; none differs from another only by red against green.
+ */
+export const FRAME_COLORS = ["blue", "teal", "rose", "ochre", "violet", "slate", "sienna"] as const;
+export const FrameColor = z.enum(FRAME_COLORS);
+export type FrameColor = z.infer<typeof FrameColor>;
+
 /** 1 to 60 characters with no "/" and no "*", printed `<project>/<map>`. */
 export const MapName = z
   .string()
@@ -92,6 +100,8 @@ export type MapNote = z.infer<typeof MapNote>;
 export const MapFrame = ItemBase.extend({
   kind: z.literal("frame"),
   title: z.string(),
+  /** Given when the frame is made, the next in `FRAME_COLORS`; a frame from before colours has one by its place among the map's frames. */
+  color: FrameColor,
   x: z.number(),
   y: z.number(),
   w: z.number(),
@@ -99,6 +109,7 @@ export const MapFrame = ItemBase.extend({
 });
 export type MapFrame = z.infer<typeof MapFrame>;
 
+/** An arrow from one note to another. */
 export const MapLink = ItemBase.extend({
   kind: z.literal("link"),
   from: z.number().int(),
@@ -169,6 +180,8 @@ const Title = z.string().trim().min(1).max(MAPS.titleMax);
 const Caption = z.string().trim().max(MAPS.captionMax);
 /** A picture's or clip's width in map units; its height follows its shape. */
 const Width = z.number().finite().positive().max(1e5);
+/** One of `FRAME_COLORS`; the core refuses any other name, saying which there are. */
+const Color = z.string().trim().toLowerCase().max(40);
 
 export const MapFileInput = z.object({
   name: z.string().trim().min(1).max(200),
@@ -199,12 +212,13 @@ export const MapEdit = z.discriminatedUnion("op", [
     x: Coord.optional(),
     y: Coord.optional(),
   }),
-  /** A note's words, a frame's title, or a note's picture or clip, its file's name (title), caption or width. */
+  /** A note's words, a frame's title or colour, or a note's picture or clip, its file's name (title), caption or width. */
   z.object({
     op: z.literal("edit"),
     id: MapRef,
     text: Words.optional(),
     title: Title.optional(),
+    color: Color.optional(),
     file: MapFileInput.optional(),
     caption: Caption.optional(),
     w: Width.optional(),
@@ -219,6 +233,7 @@ export const MapEdit = z.discriminatedUnion("op", [
     below: MapRef.optional(),
     frame: MapRef.nullable().optional(),
   }),
+  /** An arrow from `from` to `to`; linking two notes already linked the other way turns that link around. */
   z.object({ op: z.literal("link"), ref: Ref, from: MapRef, to: MapRef }),
   /** A link by its id, or the link between two notes. */
   z.object({
@@ -232,6 +247,8 @@ export const MapEdit = z.discriminatedUnion("op", [
     op: z.literal("frame"),
     ref: Ref,
     title: Title,
+    /** Without one, the next colour in `FRAME_COLORS`. */
+    color: Color.optional(),
     notes: z.array(MapRef).max(MAPS.itemsMax).optional(),
     x: Coord.optional(),
     y: Coord.optional(),

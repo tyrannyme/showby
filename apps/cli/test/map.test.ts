@@ -38,13 +38,13 @@ describe("showby map", () => {
     expect(await art.run(["map", "add", "boss", "Phase 1: a slam", "--frame", "Attacks"])).toBe(0);
     expect(await art.run(["map", "add", "boss", "Phase 2: a charge", "--link", "#2"])).toBe(0);
     expect(art.out()).toMatch(
-      /added note #3 in "Attacks", right of #2, at [\d,]+, 196×\d+, linked to #2/,
+      /added note #3 in "Attacks", right of #2, at [\d,]+, 196×\d+, linked → #2/,
     );
     expect(await art.run(["map", "show", "game/boss"])).toBe(0);
     const shown = art.out().slice(art.out().indexOf("game/boss:"));
-    expect(shown).toContain('Frame #1 "Attacks", 2 notes');
+    expect(shown).toContain('Frame #1 "Attacks", blue, 2 notes');
     expect(shown).toContain("#3   Phase 2: a charge");
-    expect(shown).toContain("by game/art · right of #2 · linked to #2");
+    expect(shown).toContain("by game/art · right of #2 · linked → #2");
   });
 
   test("an edit to a note another lane changed since this one read the map is refused, exit 2", async () => {
@@ -114,7 +114,7 @@ describe("showby map", () => {
       ]),
     );
     expect(await art.run(["map", "apply", "boss", file])).toBe(0);
-    expect(art.out()).toMatch(/added note #2 in no frame.*linked to #1\n/);
+    expect(art.out()).toMatch(/added note #2 in no frame.*linked → #1\n/);
     // A place given by hand may land on another note: Showby says so.
     expect(await art.run(["map", "move", "boss", "2", "--at", "0,0"])).toBe(0);
     expect(art.err()).toContain("Notes #1 and #2 overlap.");
