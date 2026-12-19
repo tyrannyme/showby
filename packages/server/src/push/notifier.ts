@@ -17,7 +17,6 @@ import { generateVapidKeys, type VapidKeys } from "./vapid.ts";
 export const NOTIFIER: Actor = { scopes: ["answer", "review", "watch"] };
 /** Where the page's own address is kept once a device subscribes from it. */
 export const ORIGIN_KEY = "push.origin";
-// A friend's view is decided first: an ask it brings back into the window is its news, not the queue's.
 const KINDS = ["opinion", "queue", "held", "quick"] as const;
 type Kind = (typeof KINDS)[number];
 const SCOPE_OF: Record<Kind, WatchScope> = {
@@ -228,14 +227,12 @@ export function createNotifier(deps: NotifierDeps) {
         }),
       },
     };
-    return { views, badge, viewsOf };
+    return { views, badge };
   }
 
   function decide() {
     const { notify } = core.getSettings(NOTIFIER, undefined);
-    const { views, viewsOf } = look();
-    // Asks a friend's new view is about: the view says so, so the queue does not say it again.
-    let viewed: number[] = [];
+    const { views } = look();
     for (const kind of KINDS) {
       const { ids } = views[kind];
       // The first look after an update: the views already standing are not news.
@@ -244,14 +241,12 @@ export function createNotifier(deps: NotifierDeps) {
         continue;
       }
       const state = load(kind);
-      if (kind === "queue") state.seen = [...state.seen, ...viewed];
       const now = deps.now();
       owedQuiet(kind, ids.length, now);
       const told = (id: Id) => ids.includes(id);
       const held = (state.held ?? []).filter((each) => told(each.id));
       const unseen = ids.filter((id) => !state.seen.includes(id));
       const news = unseen.length > 0 || !!state.owed;
-      if (kind === "opinion") viewed = viewsOf(unseen).map((view) => view.askId);
       // A friend's view counts the views that are new; every other kind, all it would show.
       const asks =
         kind === "opinion"

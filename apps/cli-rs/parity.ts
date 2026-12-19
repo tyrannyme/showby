@@ -511,8 +511,8 @@ async function suite() {
       reply: respond({ held: { asks: [makeAsk({ state: "held", place: undefined })] } }),
     });
   }
-  // An ask put back until a friend gives their view says so, and sharing in the history is
-  // said in words that name no friend; a kind the CLI does not know prints as it came.
+  // An older server's `waitsOnFriend` is ignored: the ask is put back as any other. Sharing in
+  // the history is said in words that name no friend; a kind the CLI does not know prints as it came.
   for (const flags of [[], ["--json"]])
     await check(["show", "7", ...flags], {
       reply: respond({
@@ -539,7 +539,7 @@ async function suite() {
           ? {
               asks: [
                 makeAsk({ id: 2, kind: "quick", place: "window" }),
-                // Put back until a friend the person asked gives their view.
+                // From an older server, which still says an ask waits on a friend.
                 makeAsk({ id: 1, place: "snoozed", snoozedUntil: "tomorrow", waitsOnFriend: true }),
                 makeAsk({ id: 0, place: "snoozed", waitsOnFriend: true }),
               ],

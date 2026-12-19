@@ -221,8 +221,6 @@ export const Ask = z.object({
   shares: z.array(ShareLink).optional(),
   /** Friends whose links ended when this ask replaced a shared one. Only for `answer`. */
   sharedBefore: z.array(z.string()).optional(),
-  /** Put back until a friend's view comes, or `snoozedUntil`. Says nothing about who or what. */
-  waitsOnFriend: z.boolean().optional(),
 });
 export type Ask = z.infer<typeof Ask>;
 

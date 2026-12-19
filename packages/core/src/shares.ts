@@ -14,7 +14,6 @@ import {
   type OpinionInput,
   type Output,
   SHARE,
-  shareSnoozeEnd,
   type ShareLink,
   ShowbyError,
   type TakeFile,
@@ -82,7 +81,6 @@ interface AskFacts {
   choices: string;
   state: AskState;
   kind: string;
-  snoozed_until: string | null;
 }
 
 export interface ShareDeps {
@@ -100,9 +98,6 @@ const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOS
 
 const ASK_PLACES =
   "Ask the person who sent it for a new link, if they still want to know what you think.";
-
-/** What a friend's page writes about an ask; anything else is the person's or an agent's doing. */
-const FRIENDS_ACTS = new Set(["ask.opinion", "ask.opinion_removed"]);
 
 function ended(message: string, hint = ASK_PLACES): ShowbyError {
   return new ShowbyError("unauthorized", message, { hint });
@@ -198,21 +193,6 @@ export function createShares(deps: ShareDeps) {
   /** Whether a friend's view is what brought the ask back, and only friends have acted on it since:
    * not the person, who may have brought it back themselves or be looking at it now. A take-back
    * puts it away once, so giving and taking back again cannot move it in and out of the window. */
-  function viewEndedTheWait(askId: number): boolean {
-    const events = sql
-      .all<{ type: string; data: string | null }>(
-        "SELECT type, data FROM events WHERE ask_id = ? ORDER BY seq",
-        askId,
-      )
-      .map((row) => ({ type: row.type, by: (JSON.parse(row.data ?? "{}") as { by?: string }).by }));
-    const back = events.findLastIndex((event) => event.type === "ask.unsnoozed");
-    return (
-      events[back]?.by === "opinion" &&
-      events.slice(back + 1).every((event) => FRIENDS_ACTS.has(event.type)) &&
-      !events.some((event) => event.type === "ask.snoozed" && event.by === "opinion")
-    );
-  }
-
   function guestRow(actor: Actor): ShareRow {
     return shareRow(actor.shareId!)!;
   }
@@ -247,16 +227,7 @@ export function createShares(deps: ShareDeps) {
         now,
         expiresAt,
       )[0]!.id;
-      // Put away until the first opinion, like "not now"; a later "not now" already given stands.
-      const until = shareSnoozeEnd(now);
-      const snoozes = ask.snoozed_until === null || ask.snoozed_until < until;
-      if (snoozes) sql.run("UPDATE asks SET snoozed_until = ? WHERE id = ?", until, ask.id);
-      deps.emit("ask.shared", now, ask.id, ask, {
-        share: id,
-        label,
-        by: parent,
-        ...(snoozes ? { until } : {}),
-      });
+      deps.emit("ask.shared", now, ask.id, ask, { share: id, label, by: parent });
       // The server puts its own origin in front of the path.
       return { share: toLink(shareRow(id)!), url: `/shared#${secret}` };
     },
@@ -306,18 +277,6 @@ export function createShares(deps: ShareDeps) {
         ...opinion,
         ...(choiceLabel === undefined ? {} : { choiceLabel }),
       });
-      // The first opinion ends the snooze sharing set; the ask rejoins the line where its age puts it.
-      const links = sql.all<{ created_at: string }>(
-        "SELECT created_at FROM shares WHERE ask_id = ?",
-        ask.id,
-      );
-      if (
-        ask.snoozed_until !== null &&
-        links.some((link) => shareSnoozeEnd(link.created_at) === ask.snoozed_until)
-      ) {
-        sql.run("UPDATE asks SET snoozed_until = NULL WHERE id = ?", ask.id);
-        deps.emit("ask.unsnoozed", now, ask.id, ask, { by: "opinion" });
-      }
       return view(shareRow(share.id)!);
     },
 
@@ -327,22 +286,6 @@ export function createShares(deps: ShareDeps) {
       const ask = askFacts(share.ask_id);
       sql.run("UPDATE shares SET opinion = NULL, opinion_at = NULL WHERE id = ?", share.id);
       deps.emit("ask.opinion_removed", now, ask.id, ask, { share: share.id, label: share.label });
-      // With no view left, the ask waits on its friends again, as it did before the first came:
-      // until the latest snooze a live link set, if that is still ahead. A "not now" given stands.
-      const until = liveLinks(ask.id, now)
-        .map((link) => shareSnoozeEnd(link.created_at))
-        .sort()
-        .at(-1);
-      if (
-        ask.snoozed_until === null &&
-        until &&
-        until > now &&
-        opinionRows(ask.id).length === 0 &&
-        viewEndedTheWait(ask.id)
-      ) {
-        sql.run("UPDATE asks SET snoozed_until = ? WHERE id = ?", until, ask.id);
-        deps.emit("ask.snoozed", now, ask.id, ask, { until, by: "opinion" });
-      }
       return view(shareRow(share.id)!);
     },
   };
@@ -439,14 +382,9 @@ export function createShares(deps: ShareDeps) {
         });
     },
 
-    /** The ask's opinions; while it is open, its links, whether it waits on them, and the friends
+    /** The ask's opinions; while it is open, its links, and the friends
      * whose links ended when it replaced a shared ask and who have no link to it yet. */
-    fieldsFor(ask: {
-      id: number;
-      state: AskState;
-      created_at: string;
-      snoozed_until: string | null;
-    }) {
+    fieldsFor(ask: { id: number; state: AskState; created_at: string }) {
       const rows = opinionRows(ask.id);
       const open = ask.state === "open";
       const links = open ? liveLinks(ask.id, deps.now()) : [];
@@ -467,9 +405,6 @@ export function createShares(deps: ShareDeps) {
         opinions: rows.length > 0 ? rows.map(toOpinion) : undefined,
         shares: links.length > 0 ? links.map(toLink) : undefined,
         sharedBefore: before.length > 0 ? [...new Set(before)] : undefined,
-        waitsOnFriend: links.some((link) => shareSnoozeEnd(link.created_at) === ask.snoozed_until)
-          ? true
-          : undefined,
       };
     },
   };

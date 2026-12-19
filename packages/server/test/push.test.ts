@@ -1226,12 +1226,11 @@ const views = (r: ReturnType<typeof rig>) =>
   r.service.received.filter((m) => m.payload.kind === "opinion").map((m) => m.payload);
 
 describe("a friend's view", () => {
-  test("it says who and what, opens that ask, and the ask it brings back does not buzz the queue too", async () => {
+  test("it says who and what, and opens that ask", async () => {
     const r = rig();
     const { endpoint } = await r.device();
     const { ask, friend } = await shared(r);
     expect(r.service.to(endpoint).map((m) => m.payload.title)).toEqual(["An ask is waiting"]);
-    // Sharing put the ask away; the view brings it back, long after the queue's gap.
     r.advance(10);
     await friend.giveOpinion({ choice: 0, text: "The old one reads better" });
     await r.settle();

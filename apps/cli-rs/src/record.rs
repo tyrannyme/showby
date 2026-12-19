@@ -34,10 +34,6 @@ pub fn state(a: &Value) -> String {
         "window" if quick => "on the person's quick page".into(),
         "window" => "in front of the person now".into(),
         "queued" => "waiting for room in the window".into(),
-        "snoozed" if a["waitsOnFriend"] == true => format!(
-            "put back until a friend the person asked gives their view, {} at the latest",
-            crate::js(&a["snoozedUntil"])
-        ),
         "snoozed" => format!(
             "put back until {}",
             a["snoozedUntil"].as_str().unwrap_or("later")

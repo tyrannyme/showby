@@ -302,7 +302,7 @@ describe("a shared link over HTTP", () => {
     const session = own.jar.get(SESSION_COOKIE)!.value;
     await own.client.openShare(secretOf(made.url));
     expect(own.jar.get(SESSION_COOKIE)!.value).toBe(session);
-    expect((await own.client.queue()).snoozed).toBe(1);
+    expect((await own.client.queue()).snoozed).toBe(0);
     expect((await own.client.sharedAsk()).label).toBe("Me");
   });
 

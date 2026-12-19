@@ -70,17 +70,6 @@ describe("the words", () => {
     expect(goneWords({ id: 17, state: "open", place: "snoozed" })).toBe(
       "#17 was put back elsewhere.",
     );
-    const made = "2026-05-01T10:00:00.000Z";
-    const shares = [{ id: 1, label: "Sam", createdAt: made, expiresAt: made }];
-    expect(
-      goneWords({
-        id: 17,
-        state: "open",
-        place: "snoozed",
-        shares,
-        waitsOnFriend: true,
-      }),
-    ).toBe("#17 waits on Sam, and comes back with the first view.");
     expect(goneWords({ id: 17, state: "open", place: "paused" })).toBe(
       "#17 is held back by a pause or a focus.",
     );

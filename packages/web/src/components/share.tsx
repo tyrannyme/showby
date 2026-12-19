@@ -86,7 +86,7 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
   };
 
   const changed = () => {
-    // Sharing puts the ask away; the queue shows the next one behind this sheet.
+    // The queue and the put-back list show the ask's links.
     void queryClient.invalidateQueries({ queryKey: keys.queue });
     void queryClient.invalidateQueries({ queryKey: keys.asks });
     void detail.refetch();
@@ -137,8 +137,8 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
       <p className="px-4 pb-3 text-[13px] leading-snug text-dim">
         A link for one friend shows them this question and its files, and lets them say what they
         would pick. You still answer; their view goes to the agent with your answer unless you
-        untick it. The ask is put back until the first view comes, or for a day. A link works for{" "}
-        {SHARE.days} days at most.
+        untick it. The ask stays where it is in your queue. A link works for {SHARE.days} days at
+        most.
       </p>
       <form
         className="flex gap-2 px-4"
@@ -247,7 +247,7 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
   );
 }
 
-/** Under the question: opens the sheet, and says who it waits on. After an ask that replaced a
+/** Under the question: opens the sheet, and says how many links it has. After an ask that replaced a
  * shared one, it names those friends, and asks them again in one step. */
 export function ShareButton({ ask, onShare }: { ask: Ask; onShare: (again?: boolean) => void }) {
   const links = ask.shares?.length ?? 0;

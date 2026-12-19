@@ -279,7 +279,7 @@ lanes matching "intern/*" are already held for a second look
 
 ### Asking a friend
 
-Not sure? Press **Ask a friend** (`@`) on the ask in front, type their name, and send them the link. They see the question and its files, nothing else in your queue, and give their view: a pick and a line. The ask steps aside until the first view comes in, or a day passes, and then the view shows under its choices. You still answer. A box beside the views, ticked unless you untick it (`&`), sends them to the agent with your answer, marked as your friends' views and never as your answer; unticked, the agent hears only you. A link lasts a week and ends when you answer the ask or revoke the link in the same dialog. Sharing needs a Showby your friend can reach: on Cloudflare, or `showby serve --remote`.
+Not sure? Press **Ask a friend** (`@`) on the ask in front, type their name, and send them the link. They see the question and its files, nothing else in your queue, and give their view: a pick and a line. The ask stays where it is in your queue, and the view shows under its choices when it comes. You still answer. A box beside the views, ticked unless you untick it (`&`), sends them to the agent with your answer, marked as your friends' views and never as your answer; unticked, the agent hears only you. A link lasts a week and ends when you answer the ask or revoke the link in the same dialog. Sharing needs a Showby your friend can reach: on Cloudflare, or `showby serve --remote`.
 
 ### The hall of fame
 

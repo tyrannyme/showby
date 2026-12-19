@@ -1,4 +1,4 @@
-import { type Ask, type Me, waitsOn } from "@showby/protocol";
+import type { Ask, Me } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { AskId } from "./ask-id";
@@ -831,15 +831,8 @@ export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
               <AskId id={ask.id} className="font-mono" />
               <ProjectIcon project={ask.project} size={14} />
               <span className="truncate font-mono">{ask.project}</span>
-              {waitsOn(ask).length === 0 && (
-                <span className="shrink-0">back {relative(ask.snoozedUntil!)}</span>
-              )}
+              <span className="shrink-0">back {relative(ask.snoozedUntil!)}</span>
             </span>
-            {waitsOn(ask).length > 0 && (
-              <span className="block truncate text-xs text-dim">
-                waits on {waitsOn(ask).join(", ")}, back {relative(ask.snoozedUntil!)} at the latest
-              </span>
-            )}
           </span>
           {ask.shares && (
             <button

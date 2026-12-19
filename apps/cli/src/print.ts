@@ -36,9 +36,7 @@ function placeWords(ask: Ask): string {
   const words: Record<string, string> = {
     window: ask.kind === "quick" ? "on the person's quick page" : "in front of the person now",
     queued: "waiting for room in the window",
-    snoozed: ask.waitsOnFriend
-      ? `put back until a friend the person asked gives their view, ${ask.snoozedUntil} at the latest`
-      : `put back until ${ask.snoozedUntil ?? "later"}`,
+    snoozed: `put back until ${ask.snoozedUntil ?? "later"}`,
     paused: `waiting while project ${ask.project} is paused or another project has the focus`,
   };
   return Object.hasOwn(words, ask.place ?? "") ? words[ask.place!]! : String(ask.place);

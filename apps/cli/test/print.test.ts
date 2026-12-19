@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Letter, Verdict } from "@showby/protocol";
-import { askState, formatAsk, formatLetter, historyWords } from "../src/print.ts";
+import { formatAsk, formatLetter, historyWords } from "../src/print.ts";
 import { lineOf } from "../src/waker/run.ts";
 import { makeAsk } from "./helpers.ts";
 
@@ -43,10 +43,7 @@ describe("show", () => {
   });
 });
 
-test("an ask put back on a friend says so and until when, naming no one; its sharing reads as words", () => {
-  const until = "2026-01-02T00:00:00.000Z";
-  const ask = makeAsk({ place: "snoozed", snoozedUntil: until, waitsOnFriend: true });
-  expect(askState(ask)).toContain(`until a friend the person asked gives their view, ${until}`);
+test("a friend's view in the history reads as words, naming no one", () => {
   expect(historyWords("ask.opinion")).toBe("a friend gave their view");
 });
 
