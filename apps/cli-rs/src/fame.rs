@@ -113,24 +113,20 @@ fn day(at: &Value) -> &str {
     at.get(..10).unwrap_or(at)
 }
 
+/// What was chosen; an agent is never sent the person's words or files with it.
 fn chosen_words(ask: &Value) -> String {
     let answer = &ask["verdict"]["answer"];
     if !answer.is_object() {
         return "not answered".into();
     }
-    let wrote = match text(&answer["text"]) {
-        "" => String::new(),
-        _ => format!(", and wrote: {}", answer["text"]),
-    };
     match text(&answer["kind"]) {
         "choice" => {
             let n = answer["choice"].as_u64().unwrap_or(0);
-            let label = ask["choices"][n as usize]["label"]
+            ask["choices"][n as usize]["label"]
                 .as_str()
-                .map_or_else(|| format!("choice {}", n + 1), str::to_owned);
-            format!("{label}{wrote}")
+                .map_or_else(|| format!("choice {}", n + 1), str::to_owned)
         }
-        "none" => format!("{}{wrote}", letters::verdict(answer, &Value::Null)),
+        "text" => "an answer in words".into(),
         _ => letters::verdict(answer, &Value::Null),
     }
 }

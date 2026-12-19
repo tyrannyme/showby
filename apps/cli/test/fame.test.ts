@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type HallEntry, ShowbyError } from "@showby/protocol";
-import { fakeClient, harness, makeAsk } from "./helpers.ts";
+import { createCore } from "@showby/core";
+import { createClient, type HallEntry, ShowbyError } from "@showby/protocol";
+import { createApp } from "@showby/server";
+import { diskBlobs } from "../src/host/blobs.ts";
+import { openSql } from "../src/host/sql.ts";
+import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
 
 const KB = 1024;
 
@@ -158,5 +162,55 @@ describe("fame", () => {
     const h = harness(client);
     expect(await h.run(["files", "2062"])).toBe(0);
     expect(h.out()).toContain("saved 2 files of ask 2062");
+  });
+});
+
+describe("a hall ask over HTTP, for another project's token", () => {
+  test("showby files saves the ask's own files, never the person's attachments", async () => {
+    const core = createCore({ sql: openSql(":memory:"), now: () => new Date() });
+    core.migrate();
+    const personToken = "person-secret-0123456789abcdef";
+    const app = createApp({
+      core,
+      blobs: diskBlobs(tempDir()),
+      host: "local",
+      version: "test",
+      open: false,
+      personToken,
+    });
+    const fetch = ((input: string, init?: RequestInit) =>
+      app.fetch(new Request(input, init))) as typeof globalThis.fetch;
+    const client = (token: string) =>
+      createClient({ baseUrl: "http://127.0.0.1:4747", token, fetch });
+    const person = client(personToken);
+    const tokenOf = async (project: string) =>
+      (await person.createToken({ name: project, scopes: ["ask"], project })).secret;
+    const maker = client(await tokenOf("game"));
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    const sha = async (data: Uint8Array) =>
+      new Bun.CryptoHasher("sha256").update(data).digest("hex");
+    const world = bytes("the world");
+    await maker.putBlob(await sha(world), world);
+    const { ask } = await maker.ask({
+      project: "game",
+      lane: "art",
+      question: "Which world?",
+      files: [{ name: "world.txt", blob: await sha(world) }],
+      choices: [{ label: "Islands", file: 0 }],
+    });
+    const mine = bytes("mine");
+    await person.putBlob(await sha(mine), mine);
+    await person.answer({
+      id: ask.id,
+      verdict: { kind: "choice", choice: 0, files: [{ name: "mine.txt", blob: await sha(mine) }] },
+    });
+    await person.putInHall({ id: ask.id });
+
+    const outsider = harness(client(await tokenOf("other")), {
+      env: { SHOWBY_PROJECT: "other", SHOWBY_LANE: "ui" },
+    });
+    expect(await outsider.run(["files", String(ask.id)])).toBe(0);
+    expect(outsider.out()).toContain(`saved 1 file of ask ${ask.id} as sent:`);
+    expect(outsider.out()).not.toContain("attached");
   });
 });

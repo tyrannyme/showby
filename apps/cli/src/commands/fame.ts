@@ -70,17 +70,14 @@ function filesWords(ask: Ask): string {
 
 const day = (at: string) => at.slice(0, 10);
 
+/** What was chosen; an agent is never sent the person's words or files with it. */
 function chosenWords(ask: Ask): string {
   const answer = ask.verdict?.answer;
   if (!answer) return "not answered";
-  if (answer.kind === "choice") {
-    const label = ask.choices[answer.choice]?.label ?? `choice ${answer.choice + 1}`;
-    return answer.text ? `${label}, and wrote: ${JSON.stringify(answer.text)}` : label;
-  }
-  const words = verdictWords(answer);
-  return answer.kind === "none" && answer.text
-    ? `${words}, and wrote: ${JSON.stringify(answer.text)}`
-    : words;
+  if (answer.kind === "choice")
+    return ask.choices[answer.choice]?.label ?? `choice ${answer.choice + 1}`;
+  if (answer.kind === "text") return "an answer in words";
+  return verdictWords(answer);
 }
 
 function indent(text: string, by: string): string[] {

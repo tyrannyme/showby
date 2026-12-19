@@ -3,6 +3,7 @@
 // it out; only the lane that made an ask writes how it made it, and the person may clear that.
 import {
   type Actor,
+  type Ask,
   DEFAULT_PROJECT,
   type EventType,
   type HallEntry,
@@ -11,6 +12,7 @@ import {
   type Output,
   permits,
   ShowbyError,
+  type Verdict,
 } from "@showby/protocol";
 import type { Sql, SqlValue } from "./ports.ts";
 import { matchesPattern, present } from "./util.ts";
@@ -50,19 +52,39 @@ function markOf(row: HallRow): HallMark {
   return present({ since: row.since, why: row.why, how: row.how, howAt: row.how_at });
 }
 
+/**
+ * The verdict as the hall shows it to anyone but the person: only what was chosen. Friends' views,
+ * the person's own words and the files they attached stay on the page.
+ */
+function chosenOnly(verdict: Verdict): Verdict {
+  const { answer } = verdict;
+  const chosen =
+    answer.kind === "choice"
+      ? { kind: answer.kind, choice: answer.choice }
+      : answer.kind === "custom"
+        ? { kind: answer.kind, control: answer.control, value: answer.value }
+        : { kind: answer.kind };
+  return {
+    id: verdict.id,
+    askId: verdict.askId,
+    at: verdict.at,
+    answer: chosen as Verdict["answer"],
+  };
+}
+
 function notIn(id: number): ShowbyError {
   return new ShowbyError("conflict", `Ask ${id} is not in the hall of fame.`, {
     hint: "Read the hall with: showby fame",
   });
 }
 
-export function createHall<A>(deps: {
+export function createHall(deps: {
   sql: Sql;
   emit: Emit;
   /** The ask's row; throws `not_found` for none. */
   askRow: (id: number) => AskPlace;
   /** The ask as every operation returns it. */
-  askOf: (id: number, now: string) => A;
+  askOf: (id: number, now: string) => Ask;
 }) {
   const { sql, emit, askRow, askOf } = deps;
 
@@ -70,12 +92,14 @@ export function createHall<A>(deps: {
     return sql.all<HallRow>("SELECT * FROM hall WHERE ask_id = ? AND out_at IS NULL", id)[0];
   }
 
-  function entry(found: HallRow, now: string): HallEntry {
-    return { ...markOf(found), ask: askOf(found.ask_id, now) } as HallEntry;
+  function entry(found: HallRow, now: string, actor: Actor): HallEntry {
+    const ask = askOf(found.ask_id, now);
+    if (ask.verdict && !permits("answer", actor.scopes)) ask.verdict = chosenOnly(ask.verdict);
+    return { ...markOf(found), ask };
   }
 
   const handlers = {
-    hall(_actor: Actor, input: Input<"hall">, now: string): Output<"hall"> {
+    hall(actor: Actor, input: Input<"hall">, now: string): Output<"hall"> {
       const where = ["h.out_at IS NULL"];
       const params: SqlValue[] = [];
       for (const [key, test] of [
@@ -93,11 +117,11 @@ export function createHall<A>(deps: {
          ORDER BY h.since DESC, h.ask_id DESC`,
         ...params,
       );
-      return { entries: rows.map((each) => entry(each, now)) };
+      return { entries: rows.map((each) => entry(each, now, actor)) };
     },
 
     /** Puts an answered ask in, or changes the why of one already in. */
-    putInHall(_actor: Actor, input: Input<"putInHall">, now: string): Output<"putInHall"> {
+    putInHall(actor: Actor, input: Input<"putInHall">, now: string): Output<"putInHall"> {
       const ask = askRow(input.id);
       if (ask.state !== "answered") {
         const what = ask.kind === "fyi" ? "an fyi, which has no answer" : `${ask.state}`;
@@ -123,7 +147,7 @@ export function createHall<A>(deps: {
         );
       }
       emit("hall.changed", now, ask.id, ask, { change: already ? "why" : "in" });
-      return entry(row(ask.id)!, now);
+      return entry(row(ask.id)!, now, actor);
     },
 
     takeOutOfHall(_actor: Actor, input: Input<"takeOutOfHall">, now: string) {
@@ -176,7 +200,7 @@ export function createHall<A>(deps: {
         ask.id,
       );
       emit("hall.changed", now, ask.id, ask, { change: how ? "how" : "how cleared" });
-      return entry(row(ask.id)!, now);
+      return entry(row(ask.id)!, now, actor);
     },
   };
 

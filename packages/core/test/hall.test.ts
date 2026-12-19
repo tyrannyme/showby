@@ -34,6 +34,46 @@ function answered(r: Rig, project = "game", lane = "art") {
 }
 
 describe("the hall of fame", () => {
+  test("an agent reads only what was chosen: no friends' views, no words, no attachments", () => {
+    const r = rig();
+    const { ask } = r.ask({
+      project: "game",
+      lane: "art",
+      question: "Which world?",
+      choices: [{ label: "Islands" }, { label: "Ring" }],
+    });
+    const link = r.core.shareAsk(PERSON, { id: ask.id, label: "Sam" });
+    const friend = r.core.openShare(link.url.slice(link.url.indexOf("#") + 1));
+    if ("error" in friend) throw friend.error;
+    r.core.giveOpinion(friend.actor, { choice: 1, text: "Too dark" });
+    const shot = r.file("mine.png", { blobMime: "image/png" });
+    r.core.answer(PERSON, {
+      id: ask.id,
+      verdict: {
+        kind: "choice",
+        choice: 0,
+        text: "Mine",
+        files: [{ name: "mine.png", blob: shot.blob }],
+      },
+      withViews: true,
+    });
+    r.core.putInHall(PERSON, { id: ask.id, why: "Clear." });
+    for (const reader of [OTHER_AGENT, AGENT, WATCHER]) {
+      for (const read of [r.core.hall(reader, {}), r.core.hall(reader, { id: ask.id })]) {
+        const [one] = read.entries;
+        expect(one!.ask.verdict?.answer).toEqual({ kind: "choice", choice: 0 });
+        expect(one!.ask.verdict).not.toHaveProperty("views");
+        expect(JSON.stringify(read)).not.toMatch(/Sam|Too dark|Mine|mine\.png|opinions|shares/);
+      }
+    }
+    const how = r.core.writeHow(AGENT, { id: ask.id, project: "game", lane: "art", how: "One." });
+    expect(JSON.stringify(how)).not.toMatch(/Sam|Too dark|Mine/);
+    // The person still sees it all.
+    const own = r.core.hall(PERSON, {}).entries[0]!.ask.verdict!;
+    expect(own.answer).toMatchObject({ text: "Mine", files: [{ name: "mine.png" }] });
+    expect(own.views).toEqual([expect.objectContaining({ label: "Sam", text: "Too dark" })]);
+  });
+
   test("the person puts an answered ask in with a why, changes it, and takes it out", () => {
     const r = rig();
     const ask = answered(r);
