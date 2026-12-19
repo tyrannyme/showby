@@ -96,6 +96,7 @@ impl Args {
             "release" => ("project lane question", ""),
             "return" => ("project lane reason", ""),
             "files" => ("project lane out", "force json"),
+            "fame" => ("project lane", "clear json"),
             "login" => ("token", ""),
             "waker" => ("", "once"),
             "open" => ("", ""),

@@ -106,7 +106,7 @@ pub fn attached(file: &Value) -> String {
     format!("{} ({})", text(&file["name"]), facts.join(", "))
 }
 
-fn size_words(size: u64) -> String {
+pub fn size_words(size: u64) -> String {
     if size < 1024 {
         format!("{size} B")
     } else if size < 1024 * 1024 {
@@ -345,6 +345,11 @@ pub fn read(cmd: &str, args: &Args) -> Result {
         if let Some(held) = &held {
             extra["held"] = json!(held);
         }
+        // Said every time until the maker writes how it made the ask.
+        let fame = crate::fame::notice(&client, &at);
+        if !fame.is_empty() {
+            extra["hallOfFame"] = crate::fame::wanted(&fame);
+        }
         let mine_count = mine.len();
         let places: Vec<String> = lanes.iter().map(|(l, _)| pair(l)).collect();
         deliver(&by, args, &places.join(", "), mine, extra, false)?;
@@ -380,6 +385,9 @@ pub fn read(cmd: &str, args: &Args) -> Result {
                     each.join(", ")
                 );
             }
+        }
+        if !fame.is_empty() && !args.has("json") {
+            println!("\n{}", crate::fame::notice_words(&fame, &at));
         }
         // Listed, the held asks its doorbell covered are read; later ones ring it again.
         if let Some(me) = &session

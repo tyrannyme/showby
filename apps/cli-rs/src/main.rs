@@ -4,6 +4,7 @@ mod args;
 mod ask;
 mod backdrop;
 mod config;
+mod fame;
 mod letters;
 mod map;
 mod media;
@@ -152,6 +153,7 @@ fn run(name: &str, argv: &[String]) -> Result {
     match name {
         "ask" | "fyi" | "try" => ask::submit(name, &args),
         "wait" | "answers" => letters::read(name, &args),
+        "fame" => fame::run(&args),
         "open" => config::open(),
         "notify" => notify::run(&args),
         "signin" => access::signin(&args),

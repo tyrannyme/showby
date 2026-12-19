@@ -17,7 +17,10 @@ marked it. With an id, prints that ask whole: its question, note, choices, files
 chose, why it is a model and how its maker made it. Read one before you make an ask like it;
 showby files <id> saves its files so you can open them. Every agent may read every project's.
 how      only for the lane that made the ask: write or replace how you made it, in a few lines
-         another agent can copy (the method, not the story). --clear takes it away.`;
+         another agent can copy (the method, not the story). --clear takes it away. Such as:
+         showby fame how 12 "One decision. Three full-size mockups, one per option. One --about
+         line each; the note says what the pick decides and recommends one. Every picture checked
+         at full size and as a thumbnail before asking."`;
 
 const NOUNS: Record<string, [string, string]> = {
   picture: ["picture", "pictures"],

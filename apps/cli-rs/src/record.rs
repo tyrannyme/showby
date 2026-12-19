@@ -111,10 +111,14 @@ fn status(args: &Args) -> Result {
     // Oldest first.
     let mut waiting = [open, held].concat();
     waiting.sort_by_key(|a| a["id"].as_i64().unwrap_or(0));
+    let fame = crate::fame::notice(&client, &at);
     if args.has("json") {
         let mut summary = at;
         summary["asks"] = Value::Array(waiting);
         summary["unseenFyis"] = json!(unseen);
+        if !fame.is_empty() {
+            summary["hallOfFame"] = crate::fame::wanted(&fame);
+        }
         return output(&summary);
     }
     if waiting.is_empty() {
@@ -130,6 +134,9 @@ fn status(args: &Args) -> Result {
     }
     if unseen > 0 {
         println!("{} not seen by the person yet", count(unseen, "fyi"));
+    }
+    if !fame.is_empty() {
+        println!("\n{}", crate::fame::notice_words(&fame, &at));
     }
     Ok(())
 }
@@ -220,7 +227,7 @@ fn show(detail: &Value) {
         println!(
             "    {}  {}",
             text(&entry["at"]),
-            history_words(&entry["type"])
+            history_words(&entry["type"], &entry["data"])
         );
     }
     let attached = !letters::attached_files(&a["verdict"]["answer"]).is_empty();
@@ -235,12 +242,20 @@ fn show(detail: &Value) {
 }
 
 /// Sharing in the record, in words that name no friend and show no view.
-fn history_words(kind: &Value) -> &str {
+fn history_words<'a>(kind: &'a Value, data: &Value) -> &'a str {
     match text(kind) {
         "ask.shared" => "the person asked a friend for their view",
         "ask.unshared" => "a friend's link ended",
         "ask.opinion" => "a friend gave their view",
         "ask.opinion_removed" => "a friend took back their view",
+        "hall.changed" => match text(&data["change"]) {
+            "in" => "put in the hall of fame",
+            "why" => "why it is a model changed",
+            "out" => "taken out of the hall of fame",
+            "how" => "how it was made, written by its lane",
+            "how cleared" => "how it was made, cleared",
+            _ => "hall of fame changed",
+        },
         other => other,
     }
 }
@@ -537,14 +552,24 @@ pub fn run(cmd: &str, args: &Args) -> Result {
         input["reason"] = json!(reason);
     }
     let client = Client::connect()?;
-    let result = client.post(
+    let result = match client.post(
         if matches!(cmd, "show" | "files") {
             "getAsk"
         } else {
             cmd
         },
         input,
-    )?;
+    ) {
+        // A token that may not read the record may still open the files of an ask in the hall.
+        Err(err) if cmd == "files" && err.kind == "forbidden" => {
+            let found = client.post("hall", json!({"id":id})).unwrap_or_default();
+            match list(&found["entries"]).first() {
+                Some(entry) => json!({"ask":entry["ask"]}),
+                None => return Err(err),
+            }
+        }
+        other => other?,
+    };
     match cmd {
         "show" if args.has("json") => return output(&result),
         "show" => show(&result),

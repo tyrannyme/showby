@@ -13,6 +13,7 @@ Commands:
   status    list the lane's unanswered asks and where they stand
   show      show one ask and its history
   files     save an ask's files exactly as they were sent, to open them
+  fame      the hall of fame: asks the person marked as models; read one before an ask like it
   map       read and edit a map: a shared canvas of notes, pictures and clips the person sees
   projects  list the projects with their asks, and which is paused or has the focus
   project   give a project the icon the person sees wherever it is named, or remove it
@@ -113,6 +114,7 @@ Options described, each under its own label:
     --label "Picture band" --about "The picture shrinks to a band; the lists sit below it" \
     --label "Lists first" --about "One slim strip of words; the lists take the rest" \
     --note "The home page when nothing is waiting. The pick becomes the default."
+Before an ask the person judges by eye, read the hall of fame, asks they marked as models: showby fame
 To report something with nothing to answer, use showby fyi instead.
 Exits 2 when refused, such as when the lane already has its limit of asks.
 
@@ -206,6 +208,25 @@ Files the person attached to the answer go in answer/ inside the same folder.
 --force      replace existing files. Without it, different bytes at a destination cause
              a refusal (exit 2). Files with the same bytes are left in place.
 Use it to look at what the person was shown, not whatever now has the same name on disk.
+
+### fame
+The hall of fame: asks the person marked as models; read one before an ask like it.
+
+Usage:
+  showby fame [--json]
+  showby fame <id> [--json]
+  showby fame how <id> "<how you made it>" [--project P] [--lane L]
+  showby fame how <id> --clear [--project P] [--lane L]
+
+With no id, lists the hall: each ask's id, question, project, what it shows and why the person
+marked it. With an id, prints that ask whole: its question, note, choices, files, what the person
+chose, why it is a model and how its maker made it. Read one before you make an ask like it;
+showby files <id> saves its files so you can open them. Every agent may read every project's.
+how      only for the lane that made the ask: write or replace how you made it, in a few lines
+         another agent can copy (the method, not the story). --clear takes it away. Such as:
+         showby fame how 12 "One decision. Three full-size mockups, one per option. One --about
+         line each; the note says what the pick decides and recommends one. Every picture checked
+         at full size and as a thumbnail before asking."
 
 ### map
 Read and edit a map: a shared canvas of notes, pictures and clips the person sees.

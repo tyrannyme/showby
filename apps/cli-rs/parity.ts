@@ -20,6 +20,7 @@ import { openSql } from "../cli/src/host/sql.ts";
 import { diskBlobs } from "../cli/src/host/blobs.ts";
 import {
   addWake,
+  keepForHall,
   listFinished,
   listWaiting,
   lockWaker,
@@ -806,6 +807,7 @@ async function suite() {
   await opener();
   await downloads();
   await wakes();
+  await hall();
   await parts();
   await media();
   await maps();
@@ -1928,6 +1930,248 @@ async function wakes() {
                 }),
       after: rungNow,
     });
+}
+// The hall of fame: the list, one entry, writing how, the notices, the files of another
+// project's ask, the record's words, and the waker that wakes a maker once.
+async function hall() {
+  const picture = (name: string, index: number, size = 300_000) => ({
+    name,
+    index,
+    kind: "picture",
+    price: 1,
+    blob: "x",
+    size,
+  });
+  const clip = (index: number, duration: number) => ({
+    name: `take-${index}.webm`,
+    index,
+    kind: "clip",
+    price: 9,
+    blob: "x",
+    size: 800,
+    duration,
+  });
+  const answered = (answer: unknown) => ({ ...letter.verdict, answer });
+  const worlds = makeAsk({
+    id: 1,
+    project: "pastel",
+    question: "Which world?",
+    state: "answered",
+    place: undefined,
+    note: "The world's shape.\nEach map is an illustration.",
+    files: [picture("Islands.png", 0), picture("Ring.png", 1, 900_000)],
+    choices: [
+      { label: "Islands", description: "Floating islands", file: 0 },
+      { label: "Ring", file: 1 },
+    ],
+    verdict: answered({ kind: "choice", choice: 0, text: 'A "beautiful" one' }),
+  });
+  const jump = makeAsk({
+    id: 12,
+    question: "Does the jump feel right, with the new run-up and the softer landing?",
+    state: "answered",
+    place: undefined,
+    files: [clip(0, 8.25)],
+    choices: [{ label: "Yes" }, { label: "No" }],
+    verdict: answered({ kind: "choice", choice: 0 }),
+  });
+  const mixed = makeAsk({
+    id: 3,
+    question: "Wörds — ünïcode?",
+    state: "answered",
+    place: undefined,
+    files: [
+      clip(0, 2.0005),
+      picture("a.png", 1),
+      clip(2, 12.04),
+      { ...picture("x.bin", 3, 512), kind: "other" },
+    ],
+    choices: [{ label: "A" }],
+    verdict: answered({ kind: "none", text: "Neither" }),
+  });
+  const words = makeAsk({
+    id: 4,
+    question: "Which plan?",
+    state: "answered",
+    place: undefined,
+    choices: [{ label: "Now" }, { label: "Later" }, { label: "Never" }],
+    verdict: answered({ kind: "text", text: "Do it later" }),
+  });
+  const unanswered = makeAsk({ id: 5, question: "Odd?", choices: [{ label: "X" }] });
+  const custom = makeAsk({
+    id: 6,
+    question: "Rate?",
+    state: "answered",
+    verdict: answered({ kind: "custom", control: "rate", value: { stars: 4 } }),
+  });
+  const entry = (a: unknown, extra: Record<string, unknown> = {}) => ({
+    since: "2026-01-02T03:04:05.000Z",
+    ...extra,
+    ask: a,
+  });
+  const how = {
+    how: "One decision.\nEach option at full size.",
+    howAt: "2026-01-03T00:00:00.000Z",
+  };
+  const entries = [
+    entry(worlds, { why: "Seven real directions.", ...how }),
+    entry(jump, { why: "Eight seconds, sound on." }),
+    entry(mixed),
+    entry(words, { why: "Each plan in two lines.", ...how }),
+    entry(unanswered),
+    entry(custom, { why: "Odd." }),
+  ];
+  for (const flags of [[], ["--json"]]) {
+    await check(["fame", ...flags], { reply: respond({ hall: { entries } }) });
+    await check(["fame", ...flags]);
+    for (const one of entries)
+      await check(["fame", String(one.ask.id), ...flags], {
+        reply: respond({ hall: { entries: [one] } }),
+      });
+    await check(["fame", "9", ...flags], { code: 2 });
+    await check(["fame", "how", "7", "Drew each at full size.", ...flags], {
+      reply: respond({ writeHow: entry(ask, how) }),
+    });
+    await check(["fame", "how", "7", "--clear", "--lane", "dev", ...flags], {
+      reply: respond({ writeHow: entry(ask) }),
+    });
+  }
+  await check(["fame", "how", "7", "Mine"], {
+    code: 2,
+    reply: respond({ writeHow: fault("forbidden", "Only the lane that made ask 7 may write.") }),
+  });
+  for (const args of [
+    ["fame", "x"],
+    ["fame", "1", "2"],
+    ["fame", "how"],
+    ["fame", "how", "x", "y"],
+    ["fame", "how", "7"],
+    ["fame", "how", "7", "a", "b"],
+    ["fame", "how", "7", "  "],
+    ["fame", "how", "7", "x", "--clear"],
+    ["fame", "how", "7", "x", "--project", "a/b"],
+    ["fame", "--bad"],
+  ])
+    await check(args, { code: 1 });
+  // answers and status say so, every time, until the maker writes how.
+  const notice = { hall: { entries: [entry(ask, { why: "Clear." }), entry(jump), entries[0]] } };
+  for (const flags of [[], ["--json"]]) {
+    for (const inbox of [[], [letter]])
+      await check(["answers", "--peek", ...flags], {
+        reply: respond({ inbox: { letters: inbox }, ...notice }),
+      });
+    await check(["answers", ...flags], {
+      reply: respond({
+        inbox: { letters: [] },
+        hall: fault("not_found", "No such operation.", 404),
+      }),
+    });
+    await check(["status", ...flags], {
+      reply: (path, q) =>
+        path.endsWith("listAsks")
+          ? json({ asks: q.state === "open" ? [ask] : [] })
+          : respond(notice)(path, q),
+    });
+  }
+  await check(["show", "7"], {
+    reply: respond({
+      getAsk: {
+        ask,
+        history: [
+          ...["in", "why", "out", "how", "how cleared", "later"].map((change, i) => ({
+            at: "then " + i,
+            type: "hall.changed",
+            data: { change },
+          })),
+          { at: "then 6", type: "hall.changed" },
+        ],
+        takes: [],
+      },
+    }),
+  });
+  // A token that may not read another project's record opens the files of an ask in the hall.
+  for (const found of [[entry(worlds)], []])
+    for (const flags of [[], ["--json"]])
+      await check(["files", "1", ...flags], {
+        code: found.length ? 0 : 2,
+        reply: (path) => {
+          if (path === "/api/getAsk") return fault("forbidden", "Not your project.", 403);
+          if (path === "/api/hall") return json({ entries: found });
+          if (path.startsWith("/api/files/")) return new Response("x");
+        },
+        after: downloaded,
+      });
+  // A finished wake is kept, so the maker can be woken once when its ask goes in the hall.
+  const once = ["waker", "--once"];
+  const kept = () => {
+    const dir = join(home, "wakes/hall");
+    if (!existsSync(dir)) return null;
+    return readdirSync(dir)
+      .toSorted()
+      .map((name) => {
+        const { until, ...data } = JSON.parse(readFileSync(join(dir, name), "utf8"));
+        assert(Date.parse(until) > Date.now() + 13 * 86_400_000);
+        return [name, data, statSync(join(dir, name)).mode & 0o777];
+      });
+  };
+  const dumpHall =
+    'printf "%s\\n" "$SHOWBY_ASK" "$SHOWBY_ASKS" "$SHOWBY_LETTER" "$SHOWBY_HELD" "$SHOWBY_HALL" "${SHOWBY_TOKEN-none}" >> result';
+  for (const token of ["own", undefined])
+    await check(once, {
+      setup: () => {
+        addWake(home, { ...wake(), command: dumpHall, letter, token });
+      },
+      reply: respond({ hall: { entries: [] } }),
+      after: () => [settledIn("done")(), kept()],
+    });
+  await check(once, {
+    setup: setupWake,
+    reply: respond({ getAsk: { ask: { ...ask, state: "answered" } }, inbox: { letters: [] } }),
+    after: () => [listFinished(home, "dropped")[0]!.wake.droppedReason, kept()],
+  });
+  const watching =
+    (old = false) =>
+    () => {
+      const at = old ? Date.now() - 15 * 86_400_000 : Date.now();
+      keepForHall(home, { ...wake(7), command: dumpHall }, at);
+      // The same command and token as ask 7's, so the two makers' wakes run as one batch.
+      keepForHall(home, { ...wake(8), command: dumpHall }, at);
+      keepForHall(home, { ...wake(10), command: "exit 0", token: undefined }, at);
+      keepForHall(home, { ...wake(9), command: dumpHall, lane: "other" }, at);
+    };
+  const inHall = [
+    entry(ask),
+    entry({ ...ask, id: 8 }),
+    entry({ ...ask, id: 9 }, how),
+    entry({ ...ask, id: 10 }),
+  ];
+  for (const [reply, code] of [
+    [respond({ hall: { entries: inHall } }), 0],
+    [respond({ hall: { entries: [] } }), 0],
+    [respond({ hall: fault("forbidden", "No.", 403) }), 0],
+    [respond({ hall: fault("internal", "Broken.", 500) }), 1],
+  ] as const)
+    await check(once, {
+      setup: watching(),
+      reply,
+      code,
+      after: () => [settledIn("done")(), kept()],
+    });
+  await check(once, { setup: watching(true), after: () => [requests.length, kept()] });
+  // The maker's wake runs once: a second time it is already done.
+  await check(once, {
+    setup() {
+      watching()();
+      const key = wakeKey(url, 7) + "-hall";
+      mkdirSync(join(home, "wakes/done"), { recursive: true });
+      writeFileSync(
+        join(home, "wakes/done", key + ".json"),
+        JSON.stringify({ ...wake(7), hall: true }),
+      );
+    },
+    reply: respond({ hall: { entries: inHall } }),
+    after: () => [settledIn("done")(), kept()],
+  });
 }
 async function until(test: () => boolean, ms = 6000) {
   const deadline = Date.now() + ms;
