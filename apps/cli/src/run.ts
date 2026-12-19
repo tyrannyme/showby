@@ -88,6 +88,7 @@ Options described, each under its own label:
     --label "Picture band" --about "The picture shrinks to a band; the lists sit below it" \\
     --label "Lists first" --about "One slim strip of words; the lists take the rest" \\
     --note "The home page when nothing is waiting. The pick becomes the default."
+Before an ask the person judges by eye, read the hall of fame, asks they marked as models: showby fame
 To report something with nothing to answer, use showby fyi instead.
 Exits 2 when refused, such as when the lane already has its limit of asks.`,
     run: ask,
