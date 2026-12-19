@@ -144,7 +144,7 @@ export function createApp(deps: AppDeps): App {
       const found = core.guest(secret);
       if (!("error" in found)) {
         if (share === undefined || found.actor.shareId === share) return found;
-      } else if (own) error = found;
+      } else if (own || found.shareId === share) error = found;
     }
     return error;
   }

@@ -101,8 +101,8 @@ const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOS
 const ASK_PLACES =
   "Ask the person who sent it for a new link, if they still want to know what you think.";
 
-function ended(message: string): ShowbyError {
-  return new ShowbyError("unauthorized", message, { hint: ASK_PLACES });
+function ended(message: string, hint = ASK_PLACES): ShowbyError {
+  return new ShowbyError("unauthorized", message, { hint });
 }
 
 function toLink(row: ShareRow): ShareLink {
@@ -153,6 +153,7 @@ export function createShares(deps: ShareDeps) {
     if (ask?.state === "superseded") {
       return ended(
         "The question this link showed was replaced by a newer version, so this link has ended.",
+        "The person who sent it may send you a new link to the newer version.",
       );
     }
     if (ask?.state !== "open") {
@@ -320,7 +321,9 @@ export function createShares(deps: ShareDeps) {
   };
 
   /** A guest's access from its cookie, or why it has none. */
-  function guest(secret: string): { actor: Actor; askId: number } | { error: ShowbyError } {
+  function guest(
+    secret: string,
+  ): { actor: Actor; askId: number } | { error: ShowbyError; shareId?: number } {
     const now = deps.now();
     const share = secret.startsWith(GUEST_PREFIX)
       ? sql.all<ShareRow>(
@@ -329,7 +332,8 @@ export function createShares(deps: ShareDeps) {
         )[0]
       : undefined;
     const error = whyEnded(share, now);
-    return error ? { error } : { actor: { scopes: [], shareId: share!.id }, askId: share!.ask_id };
+    if (error) return { error, shareId: share?.id };
+    return { actor: { scopes: [], shareId: share!.id }, askId: share!.ask_id };
   }
 
   return {

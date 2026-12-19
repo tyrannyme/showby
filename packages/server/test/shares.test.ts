@@ -219,6 +219,15 @@ describe("a shared link over HTTP", () => {
       (await friend.client.giveOpinion({ share: made.share.id, text: "Still" })).opinion,
     ).toMatchObject({ text: "Still" });
     expect((await friend.send(`${PAGE}/api/files/${ask.id}/0`)).status).toBe(200);
+    // Beside a newer link's cookie, its end is still told in its own words.
+    const next = await askWithPicture(r.person, "icon");
+    await friend.client.openShare(
+      secretOf((await r.person.shareAsk({ id: next.id, label: "Sam" })).url),
+    );
+    await r.person.revokeShare({ id: made.share.id });
+    expect((await refused(friend.client.sharedAsk({ share: made.share.id }))).message).toContain(
+      "turned it off",
+    );
   });
 
   test("a revoked link stops at once, and the friend is told plainly with none of the ask", async () => {
