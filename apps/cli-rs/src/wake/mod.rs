@@ -1,8 +1,11 @@
 // Only the lock holder changes wake files. Network workers report events back
 // to this loop, and each command runs as an independent child.
 mod commands;
+mod defaults;
 mod live;
 mod store;
+
+pub use defaults::{default_for, run as defaults};
 
 use crate::{Exit, Result, Value, api::Client, config, count, json, letters, text};
 use commands::Commands;

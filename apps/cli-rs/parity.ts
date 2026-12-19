@@ -26,6 +26,21 @@ import {
   wakerRunning,
 } from "../cli/src/waker/store.ts";
 import { makeAsk, makeLetter } from "../cli/test/helpers.ts";
+import { deflateSync } from "node:zlib";
+import {
+  box,
+  bytes,
+  el,
+  f64,
+  ftyp,
+  mvhd,
+  oggPage,
+  streamInfo,
+  u16le,
+  u32be,
+  u32le,
+  zeros,
+} from "../../packages/core/test/probe/fixtures.ts";
 
 const root = mkdtempSync(join(tmpdir(), "showby-parity-"));
 const home = join(root, "state");
@@ -227,6 +242,8 @@ async function check(args: string[], s: Scenario = {}) {
   try {
     const reference = await run(ts, args, s);
     const actual = await run(rust, args, s);
+    // PARITY_SHOW=1 prints what the reference did, to see that a case shows what it means to.
+    if (process.env.PARITY_SHOW) console.log(JSON.stringify(args), reference);
     assert.deepStrictEqual(actual, reference);
     assert.equal(reference.code, s.code ?? 0, reference.stderr);
     passed++;
@@ -291,6 +308,30 @@ async function suite() {
   ]);
   await check(["ask", "a".repeat(141), "a.png"]);
   await check(["ask", "--choice", "Y", "--", "-Q"]);
+  // Each option may say what picking it means, right after it.
+  await check(["ask", "Ship?", "--choice", "Yes", "--about", " Today ", "--choice", "No", "--json"]);
+  await check(["ask", "Ship?", "--choice", "Yes", "--about=Now", "--choice", "No"]);
+  await check(["ask", "Which?", "a.png", "--about", "Plain", "b.html", "--options", "--label", "First", "--label", "Second", "--about", "Page", "--choice", "Neither", "--about", "Try again"]);
+  for (const [args, code] of [
+    [["Q", "--about", "x", "--choice", "Y"], 1],
+    [["Q", "--choice", "Y", "--about", "a", "--about", "b"], 1],
+    [["Q", "--choice", "Y", "--about", "  "], 1],
+    [["Q", "--choice", "Y", "--about", "é".repeat(121)], 2],
+    [["Q", "--choice", "Y", "--about", "😀".repeat(60)], 0],
+    [["Q", "a.png", "--about", "x", "--choice", "Y"], 1],
+    [["Q", "a.png", "b.html", "--options", "--about", "pic", "--label", "L", "--about", "page"], 0],
+    [["Q", "a.png", "--about", "pic", "b.html", "--options", "--label", "L", "--about", "page"], 1],
+  ] as const)
+    await check(["ask", ...args], { code });
+  // A note that goes through the options one by one is advised against.
+  for (const note of [
+    "A: ship now\nB: wait a day",
+    "Shared context. (yes) means ship, (no) means wait",
+    "Yes: ship. no: wait",
+    "A:ship B:wait",
+    "Only a: one",
+  ])
+    await check(["ask", "Ship?", "--choice", "Yes", "--choice", "No", "--note", note]);
   await check(["ask", "--choice", "Yes", "--", "--help"], {
     after: () => assert.equal(JSON.parse(requests[0]!.raw!).question, "--help"),
   });
@@ -516,6 +557,7 @@ async function suite() {
   await downloads();
   await wakes();
   await parts();
+  await media();
   await maps();
   // A ready wake waits for its batch: 30 seconds without another answer, unless it is a retry.
   // The first three start as retries, so they run at once; the last waits out the quiet.
@@ -785,6 +827,59 @@ async function wakes() {
       return { key: stored.key, data };
     },
   });
+  // An ask names no wake: it takes SHOWBY_WAKE, then its lane's default, then its project's.
+  const stored = () => {
+    const found = listWaiting(home)[0];
+    if (!found) return null;
+    const { createdAt, ...data } = found.wake;
+    assert(Number.isFinite(Date.parse(createdAt)));
+    return { key: found.key, data };
+  };
+  const defaults = (value: unknown) => () =>
+    writeFileSync(join(home, "default-wakes.json"), JSON.stringify(value));
+  for (const [args, extra, setup] of [
+    [[], { SHOWBY_WAKE: "echo from-env" }, undefined],
+    [["--json"], {}, defaults({ test: "echo project", "test/lane": "echo lane" })],
+    [[], {}, defaults({ test: "echo project", "test/other": "echo lane" })],
+    [["--no-wake"], { SHOWBY_WAKE: "echo from-env" }, defaults({ test: "echo project" })],
+    [["--wake", "echo mine"], { SHOWBY_WAKE: "echo from-env" }, undefined],
+    [["--wake", ""], { SHOWBY_WAKE: "echo from-env" }, undefined],
+    [[], {}, () => writeFileSync(join(home, "default-wakes.json"), "not json")],
+  ] as const)
+    await check(["ask", "Q", "--choice", "Y", ...args], {
+      lock: true,
+      env: extra,
+      setup,
+      after: stored,
+    });
+  await check(["ask", "Q", "--choice", "Y", "--wake", "x", "--no-wake"], { code: 1 });
+  const saved = () =>
+    existsSync(join(home, "default-wakes.json"))
+      ? [
+          readFileSync(join(home, "default-wakes.json"), "utf8"),
+          statSync(join(home, "default-wakes.json")).mode & 0o777,
+        ]
+      : null;
+  const some = defaults({ "test/lane": "echo lane", test: "echo project", alpha: "run a" });
+  for (const [args, setup, code] of [
+    [[], undefined, 0],
+    [["--json"], undefined, 0],
+    [[], some, 0],
+    [["--json"], some, 0],
+    [["set", "./after.sh --flag"], undefined, 0],
+    [["set", "echo lane", "--lane", " dev ", "--project", "other"], some, 0],
+    [["set", "echo again"], some, 0],
+    [["clear"], some, 0],
+    [["clear", "--lane", "lane"], some, 0],
+    [["clear", "--project", "absent"], some, 0],
+    [["set"], undefined, 1],
+    [["set", "  "], undefined, 1],
+    [["set", "a", "b"], undefined, 1],
+    [["clear", "x"], undefined, 1],
+    [["bogus"], undefined, 1],
+    [["set", "x", "--project", "a/b"], undefined, 1],
+  ] as const)
+    await check(["wake", ...args], { code, setup, after: saved, env: { SHOWBY_PROJECT: undefined } });
   const once = ["waker", "--once"];
   await check(once);
   await check(once, {
@@ -1007,6 +1102,265 @@ async function parts() {
       },
     });
   }
+}
+
+// Files built in code, each with just the structure the probe reads.
+const trak = (handler: string, entry: string, w = 0, h = 0, offsets: number[] = []) =>
+  box(
+    "trak",
+    ...(w ? [box("tkhd", zeros(76), u32be(w * 65536), u32be(h * 65536))] : []),
+    box(
+      "mdia",
+      box("hdlr", zeros(8), handler, zeros(12)),
+      box(
+        "minf",
+        box(
+          "stbl",
+          box("stsd", zeros(4), u32be(1), box(entry, zeros(16))),
+          box("stco", zeros(4), u32be(offsets.length), ...offsets.map(u32be)),
+        ),
+      ),
+    ),
+  );
+/** An MP4 of `ms` milliseconds whose video is `codec`, `w`×`h`, with `media` bytes of mdat. */
+function mp4(options: {
+  ms?: number;
+  codec?: string;
+  w?: number;
+  h?: number;
+  media?: number;
+  last?: boolean;
+  brand?: string;
+  extra?: Uint8Array;
+}) {
+  const { ms = 2000, codec = "avc1", w = 0, h = 0, media = 64, last = false } = options;
+  const head = ftyp(options.brand ?? "isom");
+  const mdat = box("mdat", zeros(media));
+  const moov = (at: number) =>
+    box("moov", mvhd(1000, ms), trak("vide", codec, w, h, [at, at + 8]), options.extra ?? []);
+  return last
+    ? bytes(head, mdat, moov(head.length + 8))
+    : bytes(head, moov(head.length + moov(0).length + 8), mdat);
+}
+const ebmlHeader = (doc: string) => el(0x1a45dfa3, el(0x4282, doc));
+const mkvInfo = (ms: number) =>
+  el(0x1549a966, el(0x2ad7b1, [0x0f, 0x42, 0x40]), el(0x4489, f64(ms)));
+const mkvTracks = (...entries: [number, string][]) =>
+  el(0x1654ae6b, ...entries.map(([t, codec]) => el(0xae, el(0xd7, [1]), el(0x83, [t]), el(0x86, codec))));
+function mp3(frames: number, xing?: number) {
+  // MPEG-1 layer III, 32 kbit/s, 44.1 kHz: 104 bytes a frame.
+  const frame = (first: boolean) => {
+    const f = zeros(104);
+    f.set([0xff, 0xfb, 0x10, 0x00]);
+    if (first && xing !== undefined) f.set(bytes("Xing", u32be(1), u32be(xing)), 36);
+    return f;
+  };
+  return bytes(...Array.from({ length: frames }, (_, i) => frame(i === 0)));
+}
+function adts(frames: number) {
+  const f = zeros(100);
+  f.set([0xff, 0xf1, 0x50, 0x80 | ((100 >> 11) & 3), (100 >> 3) & 0xff, ((100 & 7) << 5) | 0x1f, 0xfc]);
+  return bytes(...Array.from({ length: frames }, () => f));
+}
+const wav = (seconds: number) =>
+  bytes(
+    "RIFF",
+    u32le(36 + seconds * 100),
+    "WAVE",
+    "fmt ",
+    u32le(16),
+    u16le(1),
+    u16le(1),
+    u32le(100),
+    u32le(100),
+    u16le(1),
+    u16le(8),
+    "data",
+    u32le(seconds * 100),
+    zeros(seconds * 100),
+  );
+const opus = (seconds: number) =>
+  bytes(
+    oggPage(7, 0, bytes("OpusHead", [1, 2], u16le(312), u32le(48000), u16le(0), [0]), true),
+    oggPage(7, seconds * 48000 + 312, zeros(40)),
+  );
+const vorbis = (seconds: number) =>
+  bytes(
+    oggPage(9, 0, bytes("\x01vorbis", u32le(0), [2], u32le(44100), zeros(16)), true),
+    oggPage(9, seconds * 44100, zeros(40)),
+  );
+function theora(frames: number) {
+  const id = zeros(42);
+  id.set(bytes("\x80theora"));
+  id.set(u32be(25), 22);
+  id.set(u32be(1), 26);
+  id[40] = 0;
+  id[41] = 6 << 5;
+  return bytes(oggPage(3, 0, id, true), oggPage(3, frames << 6, zeros(40)));
+}
+function gif(...delays: number[]) {
+  const frame = (delay: number) =>
+    bytes([0x21, 0xf9, 4, 0], u16le(delay), [0, 0, 0x2c], zeros(8), [0, 2, 2, 0x44, 0x01, 0]);
+  return bytes("GIF89a", u16le(3), u16le(2), [0, 0, 0], ...delays.map(frame), [0x3b]);
+}
+function png(color: number, depth: number, rows: number[][], extra: Uint8Array[] = []) {
+  const chunk = (type: string, data: Uint8Array) => bytes(u32be(data.length), type, data, zeros(4));
+  const channels = [1, 0, 3, 1, 2, 0, 4][color]!;
+  const width = (rows[0]!.length * 8) / (channels * depth);
+  const ihdr = bytes(u32be(width), u32be(rows.length), [depth, color, 0, 0, 0]);
+  const raw = bytes(...rows.map((row) => [0, ...row]));
+  return bytes(
+    "\x89PNG\r\n\x1a\n",
+    chunk("IHDR", ihdr),
+    ...extra,
+    chunk("IDAT", new Uint8Array(deflateSync(raw))),
+    chunk("IEND", zeros(0)),
+  );
+}
+
+// A private ffmpeg that writes a fixed still and keeps its arguments, less the folder a copy is in.
+const ffmpegDir = () => join(root, "bin");
+function fakeFfmpeg(script = 'printf "\\377\\330\\377still"') {
+  return () => {
+    mkdirSync(ffmpegDir(), { recursive: true });
+    writeFileSync(
+      join(ffmpegDir(), "ffmpeg"),
+      `#!/bin/sh\nprintf "%s\\n" "$@" >> "${cwd}/ffmpeg-args"\n${script}\n`,
+    );
+    chmodSync(join(ffmpegDir(), "ffmpeg"), 0o755);
+  };
+}
+const ffmpegArgs = () =>
+  existsSync(join(cwd, "ffmpeg-args"))
+    ? readFileSync(join(cwd, "ffmpeg-args"), "utf8").replace(/^.*showby-clip-[^/\n]*\//gm, "<copy>/")
+    : "";
+
+async function media() {
+  const files: Record<string, Uint8Array> = {
+    "long.mp4": mp4({ ms: 20123 }),
+    "tie.mp4": mp4({ ms: 15250 }),
+    "long.m4a": mp4({ ms: 30000, brand: "M4A " }),
+    "long.mov": mp4({ ms: 16000, brand: "qt  " }),
+    "long.webm": bytes(ebmlHeader("webm"), el(0x18538067, mkvInfo(20000), mkvTracks([1, "V_VP9"]))),
+    "long.mka": bytes(ebmlHeader("matroska"), el(0x18538067, mkvInfo(17500), mkvTracks([2, "A_OPUS"]))),
+    "short.webm": bytes(ebmlHeader("webm"), el(0x18538067, mkvInfo(2000), mkvTracks([1, "V_VP8"]))),
+    "long.mp3": mp3(800),
+    "xing.mp3": mp3(20, 1000),
+    "tagged.mp3": bytes("ID3", [3, 0, 0, 0, 0, 0, 10], zeros(10), mp3(800)),
+    "long.aac": adts(900),
+    "long.flac": bytes("fLaC", [0x80, 0, 0, 34], streamInfo(44100, 44100 * 21)),
+    "long.wav": wav(20),
+    "long.opus": opus(19),
+    "long.ogg": vorbis(22),
+    "long.ogv": theora(500),
+    "long.gif": gif(800, 900),
+    "fast.gif": gif(1, 1),
+  };
+  const write = (name: string, data: Uint8Array) => () => writeFileSync(join(cwd, name), data);
+  for (const [name, data] of Object.entries(files))
+    await check(["ask", "Quick?", name, "--quick"], {
+      code: name.startsWith("long") || name === "tie.mp4" || name.endsWith(".mp3") ? 2 : 0,
+      setup: write(name, data),
+    });
+  // Browsers cannot play these, so they are refused before anything goes up.
+  for (const [name, data] of [
+    ["part2.mp4", mp4({ codec: "mp4v" })],
+    ["hevc.mov", mp4({ codec: "hvc1", brand: "qt  " })],
+    ["hevc.mkv", bytes(ebmlHeader("matroska"), el(0x18538067, mkvTracks([2, "A_AAC"], [1, "V_MPEGH/ISO/HEVC"])))],
+    ["theora.webm", bytes(ebmlHeader("webm"), el(0x18538067, mkvTracks([1, "V_THEORA"])))],
+  ] as const)
+    await check(["ask", "Which?", name, "--choice", "Y"], { code: 2, setup: write(name, data) });
+  const env = { PATH: ffmpegDir() + ":" + process.env.PATH };
+  const withFfmpeg = (name: string, data: Uint8Array, script?: string) => () => {
+    write(name, data)();
+    fakeFfmpeg(script)();
+  };
+  // A clip whose index sits at the end goes up with it in front; its still goes beside it.
+  for (const args of [
+    ["ask", "Which?", "late.mp4", "--options", "--json"],
+    ["fyi", "Done", "late.mp4"],
+  ])
+    await check(args, {
+      env,
+      setup: withFfmpeg("late.mp4", mp4({ last: true, w: 640, h: 360, media: 400_000 })),
+      after: ffmpegArgs,
+    });
+  await check(["ask", "Which?", "ok.mp4", "short.webm", "--options"], {
+    env,
+    setup: () => {
+      withFfmpeg("ok.mp4", mp4({ w: 1920, h: 1080, media: 900_000, ms: 1000 }))();
+      write("short.webm", files["short.webm"]!)();
+    },
+    after: ffmpegArgs,
+  });
+  // The still at half a second fails, so the first frame is taken; one too big is not sent.
+  for (const script of [
+    '[ "$5" = "0.5" ] && exit 1; printf "\\377\\330\\377first"',
+    "head -c 300000 /dev/zero",
+    "exit 1",
+  ])
+    await check(["ask", "Which?", "a.mp4", "--choice", "Y"], {
+      env,
+      setup: withFfmpeg("a.mp4", mp4({}), script),
+      after: ffmpegArgs,
+    });
+  // An index that cannot be moved is said, and the clip goes as it is.
+  for (const [name, data] of [
+    ["frag.mp4", mp4({ last: true, extra: box("mvex", box("trex", zeros(24))) })],
+    ["frag2.mp4", bytes(mp4({ last: true }), box("moof", zeros(8)))],
+    ["cmov.mov", bytes(ftyp("qt  "), box("mdat", zeros(8)), box("moov", box("cmov", zeros(8))))],
+    ["wide.mp4", bytes(ftyp("isom"), box("mdat", zeros(8)), box("moov", box("trak", box("mdia", box("minf", box("stbl", box("stco", zeros(4), u32be(5), u32be(0))))))))],
+  ] as const)
+    await check(["ask", "Which?", name, "--choice", "Y"], {
+      env,
+      setup: withFfmpeg(name, data),
+      after: ffmpegArgs,
+    });
+  // A PNG with no visible pixel is refused; one with a pixel, or a palette with one, is not.
+  const clear = png(6, 8, [
+    [0, 0, 0, 0, 9, 9, 9, 0],
+    [1, 2, 3, 0, 0, 0, 0, 0],
+  ]);
+  for (const [name, data, code] of [
+    ["clear.png", clear, 2],
+    ["seen.png", png(6, 8, [[0, 0, 0, 1]]), 0],
+    ["grey16.png", png(4, 16, [[5, 5, 0, 0, 7, 7, 0, 0]]), 2],
+    ["grey16b.png", png(4, 16, [[5, 5, 0, 1]]), 0],
+    ["rgb.png", png(2, 8, [[0, 0, 0]]), 0],
+    [
+      "palette.png",
+      png(3, 8, [[0]], [bytes(u32be(6), "PLTE", zeros(6), zeros(4)), bytes(u32be(2), "tRNS", [0, 0], zeros(4))]),
+      2,
+    ],
+    [
+      "palette2.png",
+      png(3, 8, [[0]], [bytes(u32be(6), "PLTE", zeros(6), zeros(4)), bytes(u32be(1), "tRNS", [0], zeros(4))]),
+      0,
+    ],
+    ["broken.png", clear.subarray(0, clear.length - 20), 0],
+  ] as const)
+    await check(["ask", "Which?", name, "--choice", "Y"], { code, setup: write(name, data) });
+  // A map takes a picture's or a clip's size, and refuses a sound.
+  const jpeg = bytes([0xff, 0xd8, 0xff, 0xe0], [0, 4, 0, 0], [0xff, 0xc0, 0, 11, 8], [0, 7, 0, 9], zeros(8));
+  const webp = (kind: string, body: number[]) =>
+    bytes("RIFF", u32le(30), "WEBP", kind, u32le(10), body, zeros(10));
+  for (const [name, data, code] of [
+    ["a.jpg", jpeg, 0],
+    ["x.webp", webp("VP8X", [0, 0, 0, 0, 0x3f, 1, 0, 0x1f, 0, 0]), 0],
+    ["l.webp", webp("VP8L", [0x2f, 0x13, 0x40, 0x08, 0]), 0],
+    ["s.webp", webp("VP8 ", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x20, 0x01, 0x30, 0x02]), 0],
+    ["clip.mp4", mp4({ w: 640, h: 360 }), 0],
+    ["late.mp4", mp4({ last: true, w: 320, h: 240, ms: 1000, media: 200_000 }), 0],
+    ["tone.wav", wav(2), 2],
+    ["part2.mp4", mp4({ codec: "mp4v" }), 2],
+    ["clear.png", clear, 2],
+  ] as const)
+    await check(["map", "add", "plan", "--file", name], {
+      code,
+      env,
+      setup: withFfmpeg(name, data),
+      after: ffmpegArgs,
+    });
 }
 
 async function notifications() {

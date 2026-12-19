@@ -3,7 +3,7 @@ use crate::{
     Args, Exit, Result, Value, api::Client, args::number, args::numeric, ask, config, count, json,
     list, output, schema, text,
 };
-use std::{fs, io::Read, path::Path};
+use std::{fs, io::Read};
 
 const USAGE: &str = r#"showby map list [--json]
 showby map show <map> [--json]
@@ -32,7 +32,7 @@ fn usage(sub: &str) -> String {
 
 /// JavaScript's trim: Unicode spaces and the byte order mark, not NEL.
 fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+    crate::js_trim(s)
 }
 
 fn round(v: &Value) -> i64 {
@@ -380,172 +380,26 @@ fn describe(edit: &Value, id: &Value, map: &Value, refs: &[(String, Value)]) -> 
     }
 }
 
-/// The type a picture or clip says it is in its first bytes, then by its name, and a picture's pixels.
-fn probe(path: &Path) -> (String, Option<(u32, u32)>) {
-    let mut head = vec![];
-    let _ = fs::File::open(path).and_then(|f| f.take(65536).read_to_end(&mut head));
-    let h = head.as_slice();
-    let is = |o: usize, s: &[u8]| h.get(o..o + s.len()) == Some(s);
-    let u16 = |o: usize, le: bool| {
-        let b = [*h.get(o)?, *h.get(o + 1)?];
-        Some(u32::from(if le {
-            u16::from_le_bytes(b)
-        } else {
-            u16::from_be_bytes(b)
-        }))
-    };
-    let u32 = |o: usize, le: bool| {
-        let b: [u8; 4] = h.get(o..o + 4)?.try_into().ok()?;
-        Some(if le {
-            u32::from_le_bytes(b)
-        } else {
-            u32::from_be_bytes(b)
-        })
-    };
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let ext = name
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    let by_name = match ext.as_str() {
-        "png" | "gif" | "webp" | "avif" | "bmp" => format!("image/{ext}"),
-        "jpg" | "jpeg" => "image/jpeg".into(),
-        "svg" => "image/svg+xml".into(),
-        "ico" => "image/x-icon".into(),
-        "mp4" | "m4v" => "video/mp4".into(),
-        "mov" => "video/quicktime".into(),
-        "webm" => "video/webm".into(),
-        "mkv" => "video/x-matroska".into(),
-        "ogv" => "video/ogg".into(),
-        "" => String::new(),
-        _ => "other".into(),
-    };
-    let lower = String::from_utf8_lossy(&h[if is(0, b"\xef\xbb\xbf") { 3 } else { 0 }..])
-        .chars()
-        .take(4096)
-        .collect::<String>()
-        .trim_start()
-        .to_lowercase();
-    // Where `<name` first stands as a whole tag name.
-    let tag = |t: &str| {
-        lower
-            .match_indices(t)
-            .map(|(i, _)| i)
-            .find(|i| lower[i + t.len()..].starts_with(|c: char| c == '>' || c.is_whitespace()))
-    };
-    let mime = if h.len() < 4 {
-        ""
-    } else if is(4, b"ftyp") {
-        let end = h.len().min(u32(0, false).unwrap_or(0) as usize);
-        let brands: Vec<_> = (8..)
-            .step_by(4)
-            .filter(|&o| o != 12)
-            .take_while(|&o| o + 4 <= end)
-            .map(|o| &h[o..o + 4])
-            .collect();
-        let major = brands.first().copied().unwrap_or_default();
-        if major == b"avif" || major == b"avis" || brands.contains(&b"avif".as_slice()) {
-            "image/avif"
-        } else if [b"heic", b"heix", b"mif1", b"msf1"]
-            .iter()
-            .any(|b| major == *b)
-        {
-            "image/heic"
-        } else if major == b"qt  " {
-            "video/quicktime"
-        } else if [b"M4A ", b"M4B ", b"M4P ", b"F4A ", b"F4B "]
-            .iter()
-            .any(|b| major == *b)
-            || ext == "m4a"
-        {
-            "audio/mp4"
-        } else {
-            "video/mp4"
-        }
-    } else if is(0, b"RIFF") && is(8, b"WEBP") {
-        "image/webp"
-    } else if (is(0, b"RIFF") || is(0, b"RF64")) && is(8, b"WAVE") {
-        "audio/wav"
-    } else if is(0, b"fLaC") {
-        "audio/flac"
-    } else if is(0, b"\x89PNG\r\n\x1a\n") {
-        "image/png"
-    } else if is(0, b"\xff\xd8\xff") {
-        "image/jpeg"
-    } else if is(0, b"GIF87a") || is(0, b"GIF89a") {
-        "image/gif"
-    } else if is(0, b"%PDF-") {
-        "application/pdf"
-    } else if is(0, b"glTF") || is(0, b"\0asm") {
-        "application/octet-stream"
-    } else if ["moov", "mdat", "wide", "pnot"]
-        .iter()
-        .any(|t| is(4, t.as_bytes()))
-        && u32(0, false) >= Some(8)
-    {
-        "video/quicktime"
-    } else if !lower.starts_with('<') {
-        ""
-    } else if lower.starts_with("<!doctype html") || tag("<html").is_some_and(|i| i == 0) {
-        "text/html"
-    } else if tag("<svg").is_some() && tag("<html").is_none() {
-        "image/svg+xml"
-    } else if ["<html", "<head", "<body"].iter().any(|t| tag(t).is_some()) {
-        "text/html"
-    } else {
-        ""
-    };
-    let size = match mime {
-        "image/png" => u32(16, false).zip(u32(20, false)),
-        "image/gif" => u16(6, true).zip(u16(8, true)),
-        "image/webp" if is(12, b"VP8X") => {
-            let u24 = |o| Some(u32(o, true)? & 0xff_ffff);
-            u24(24).zip(u24(27)).map(|(w, h)| (w + 1, h + 1))
-        }
-        "image/webp" if is(12, b"VP8L") => {
-            u32(21, true).map(|b| ((b & 0x3fff) + 1, ((b >> 14) & 0x3fff) + 1))
-        }
-        "image/webp" if is(12, b"VP8 ") => u16(26, true)
-            .zip(u16(28, true))
-            .map(|(w, h)| (w & 0x3fff, h & 0x3fff)),
-        "image/jpeg" => {
-            let mut o = 2;
-            let mut found = None;
-            while o + 9 < h.len() {
-                let marker = h[o + 1];
-                if (0xc0..=0xcf).contains(&marker) && ![0xc4, 0xc8, 0xcc].contains(&marker) {
-                    found = u16(o + 7, false).zip(u16(o + 5, false));
-                    break;
-                }
-                o += 2 + u16(o + 2, false).unwrap_or(0) as usize;
-            }
-            found
-        }
-        _ => None,
-    };
-    let mime = if mime.is_empty() {
-        by_name
-    } else {
-        mime.into()
-    };
-    (mime, size.filter(|&(w, h)| w > 0 && h > 0))
-}
-
 /// Pictures and clips go up as an ask's files do; anything else is refused.
 fn upload(client: &Client, name: &str) -> Result<Value> {
-    let path = ask::check_file(name)?;
-    let base = path.file_name().unwrap_or_default().to_string_lossy();
-    let (mime, size) = probe(&path);
-    if !mime.starts_with("image/") && !mime.starts_with("video/") {
+    let paths = [ask::check_file(name)?];
+    let probes = ask::check_takes(&paths, false)?;
+    let base = paths[0].file_name().unwrap_or_default().to_string_lossy();
+    let kind = probes[0].mime.as_deref().unwrap_or_default().split('/').next();
+    if kind != Some("image") && kind != Some("video") {
         return Err(Exit::refused(format!(
             "{base} is not a picture or a clip, which is all a map shows. Show it in an ask (showby ask), or put its words in a note."
         )));
     }
-    let (input, _) = ask::upload_file(client, &path, true)?;
+    ask::warn_bitrates(&paths, &probes);
+    let (input, _) = ask::upload_takes(client, &paths, &probes, &[])?.remove(0);
     let mut file = json!({"name": input["name"], "blob": input["blob"]});
-    if let Some((w, h)) = size {
-        file["width"] = json!(w);
-        file["height"] = json!(h);
+    if !input["poster"].is_null() {
+        file["poster"] = input["poster"].clone();
+    }
+    if let Some((w, h)) = probes[0].size {
+        file["width"] = crate::args::number(w);
+        file["height"] = crate::args::number(h);
     }
     Ok(file)
 }

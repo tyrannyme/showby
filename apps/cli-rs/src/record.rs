@@ -49,7 +49,10 @@ pub fn state(a: &Value) -> String {
 pub fn labels(a: &Value) -> String {
     list(&a["choices"])
         .iter()
-        .map(|c| c["label"].to_string())
+        .map(|c| match text(&c["description"]) {
+            "" => c["label"].to_string(),
+            about => format!("{} ({about})", c["label"]),
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -157,7 +160,7 @@ fn show(detail: &Value) {
     for f in list(&a["files"]) {
         // The length, never the price: a clip's price adds a few seconds for looking at it.
         let length = f["duration"].as_f64().map_or(String::new(), |d| {
-            let s = format!("{d:.3}");
+            let s = crate::args::to_fixed(d, 3);
             format!(", {} s", s.trim_end_matches('0').trim_end_matches('.'))
         });
         println!(

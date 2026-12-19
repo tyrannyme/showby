@@ -6,6 +6,8 @@ pub struct Args {
     pub verb: String,
     pub words: Vec<String>,
     flags: HashMap<String, Vec<String>>,
+    /// Every option and word in the order given; a word has no name.
+    pub order: Vec<(String, String)>,
 }
 
 impl Args {
@@ -82,8 +84,8 @@ impl Args {
         };
         let (strings, switches) = match cmd {
             "ask" => (
-                "project lane thing after choice label note wake",
-                "options quick again wait json",
+                "project lane thing after choice label about note wake",
+                "options quick again no-wake wait json",
             ),
             "fyi" => ("project lane thing after label", "json"),
             "try" => ("project lane", "wait json"),
@@ -105,7 +107,9 @@ impl Args {
             "theme" => ("scheme name out", "json"),
             "token" | "devices" | "notify" | "held" | "projects" | "settings" => ("", "json"),
             "project" => ("project", "person clear json"),
-            "pause" | "resume" | "hold" | "unhold" => ("", ""),
+            "hold" => ("wake", ""),
+            "wake" => ("project lane", "json"),
+            "pause" | "resume" | "unhold" => ("", ""),
             "focus" => ("", "off"),
             c if c == "map" || c.starts_with("map ") => {
                 ("project lane file frame near below link at", "json out")
@@ -128,11 +132,15 @@ impl Args {
         };
         while let Some(arg) = iter.next() {
             if arg == "--" {
-                args.words.extend(iter.cloned());
+                for word in iter.by_ref() {
+                    args.words.push(word.clone());
+                    args.order.push((String::new(), word.clone()));
+                }
                 break;
             }
             if !arg.starts_with('-') || arg == "-" {
                 args.words.push(arg.clone());
+                args.order.push((String::new(), arg.clone()));
                 continue;
             }
             let Some(option) = arg.strip_prefix("--") else {
@@ -166,6 +174,7 @@ impl Args {
                 return Err(unknown(cmd, arg));
             };
             args.flags.entry(key.into()).or_default().push(value.into());
+            args.order.push((key.into(), value.into()));
         }
         Ok(args)
     }
@@ -227,5 +236,24 @@ pub fn number(n: f64) -> crate::Value {
         crate::json!(n as i64)
     } else {
         crate::json!(n)
+    }
+}
+
+/// JavaScript's `n.toFixed(digits)`: an exact tie rounds away from zero, where Rust's formatting
+/// rounds it to even.
+pub fn to_fixed(n: f64, digits: usize) -> String {
+    let long = format!("{:.*}", digits + 40, n.abs());
+    let (_, rest) = long.split_at(long.find('.').map_or(long.len(), |dot| dot + 1 + digits));
+    let tie = rest.starts_with('5') && rest[1..].bytes().all(|b| b == b'0');
+    let rounded = if tie {
+        let step = 10f64.powi(-(digits as i32));
+        format!("{:.*}", digits, n.abs() + step / 2.)
+    } else {
+        format!("{:.*}", digits, n.abs())
+    };
+    if n < 0. {
+        format!("-{rounded}")
+    } else {
+        rounded
     }
 }

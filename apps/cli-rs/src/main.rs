@@ -6,6 +6,7 @@ mod backdrop;
 mod config;
 mod letters;
 mod map;
+mod media;
 mod notify;
 mod plugin;
 mod projects;
@@ -72,6 +73,14 @@ fn list(v: &Value) -> &[Value] {
 }
 fn pair(v: &Value) -> String {
     format!("{}/{}", text(&v["project"]), text(&v["lane"]))
+}
+/// JavaScript's `trim`, whose whitespace differs from Rust's at U+0085 and U+FEFF.
+fn js_trim(s: &str) -> &str {
+    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+}
+/// A length as JavaScript counts it, in UTF-16 code units.
+fn js_len(s: &str) -> usize {
+    s.encode_utf16().count()
 }
 fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
@@ -145,6 +154,7 @@ fn run(name: &str, argv: &[String]) -> Result {
         "theme" => theme::run(&args),
         "login" => config::login(&args),
         "waker" => wake::run(args.has("once")),
+        "wake" => wake::defaults(&args),
         "projects" | "project" | "pause" | "resume" | "focus" => projects::run(name, &args),
         "hold" | "unhold" | "settings" => settings::run(name, &args),
         _ => record::run(name, &args),

@@ -16,6 +16,7 @@ ureq = { version = "3.6", default-features = false, features = [
   "rustls-no-provider",
   "rustls-webpki-roots",
 ] }
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }

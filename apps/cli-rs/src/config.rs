@@ -177,6 +177,11 @@ pub fn login(args: &Args) -> Result {
     Ok(())
 }
 
+/// The project alone, from --project, SHOWBY_PROJECT or the checkout.
+pub fn project(args: &Args) -> Result<String> {
+    Ok(text(&location(args)?["project"]).into())
+}
+
 pub fn location(args: &Args) -> Result<Value> {
     let chosen = |key: &str, name: &str| {
         args.get(key)

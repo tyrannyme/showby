@@ -1,6 +1,6 @@
 use crate::{
-    Args, Exit, Result, Value, api::Client, config, count, json, letters, list, output, pair,
-    record, text, wake,
+    Args, Exit, Result, Value, api::Client, args::to_fixed, config, count, js_len, js_trim, json,
+    letters, list, media, output, pair, record, text, wake,
 };
 use ring::digest;
 use std::{
@@ -101,10 +101,18 @@ fn send_parts(
 }
 
 pub fn upload(client: &Client, path: &Path) -> Result<(Value, bool)> {
-    upload_file(client, path, false)
+    upload_file(client, path, None, false, false)
 }
 
-pub fn upload_file(client: &Client, path: &Path, progress: bool) -> Result<(Value, bool)> {
+/// Uploads one file and returns its input: its name, blob, type by name, label and, for a clip
+/// when `poster` is set, the still made beside it.
+pub fn upload_file(
+    client: &Client,
+    path: &Path,
+    label: Option<&str>,
+    progress: bool,
+    poster: bool,
+) -> Result<(Value, bool)> {
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -126,15 +134,97 @@ pub fn upload_file(client: &Client, path: &Path, progress: bool) -> Result<(Valu
         }
     }
     let mut input = json!({"name":name,"blob":sha});
-    if let Some(ext) = path.extension().and_then(|s| s.to_str())
-        && let Some((_, mime)) = include_str!("../assets/mime.txt")
-            .lines()
-            .filter_map(|line| line.split_once(' '))
-            .find(|(key, _)| key.eq_ignore_ascii_case(ext))
-    {
+    let mime = mime_by_name(path);
+    if let Some(mime) = mime {
         input["mime"] = json!(mime);
     }
+    if let Some(label) = label.filter(|s| !s.is_empty()) {
+        input["label"] = json!(label);
+    }
+    if poster
+        && mime.is_some_and(|m| m.starts_with("video/"))
+        && let Some(still) = media::make_poster(path)
+    {
+        let sha = digest_bytes(&still);
+        let blob = format!("blobs/{sha}");
+        if !client.exists(&blob)? {
+            client.put(&blob, &still)?;
+        }
+        input["poster"] = json!(sha);
+    }
     Ok((input, uploaded))
+}
+
+/// The type the reference runtime gives a file by its name.
+fn mime_by_name(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?;
+    include_str!("../assets/mime.txt")
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .find(|(key, _)| key.eq_ignore_ascii_case(ext))
+        .map(|(_, mime)| mime)
+}
+
+/// Refuses, before anything is uploaded, what would show the person nothing: a clip whose video
+/// browsers cannot play (read from its container's header), or a PNG with no visible pixel. One
+/// it cannot read, or whose codec is not known here, goes through.
+pub fn check_takes(paths: &[PathBuf], quick: bool) -> Result<Vec<media::Probed>> {
+    let mut probes = vec![];
+    for path in paths {
+        let probed = media::probe(path);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let stem = media::stem(&name);
+        if probed.mime.as_deref() == Some("image/png")
+            && media::fully_transparent(&fs::read(path).unwrap_or_default())
+        {
+            return Err(Exit::refused(format!(
+                "Every pixel of {name} is fully transparent (alpha 0), so the person would see an empty picture. A screenshot often keeps an unused alpha channel this way.\nDrop the alpha channel and send that instead, such as:\n  ffmpeg -i {name} -pix_fmt rgb24 {stem}-opaque.png\n  magick in.png -alpha off out.png"
+            )));
+        }
+        // The server refuses it too; saying so here saves the upload.
+        if quick && let Some(seconds) = probed.duration.filter(|&d| d > 15.) {
+            return Err(Exit::refused(format!(
+                "A quick clip or sound is at most 15 s; {name} is {} s. Cut it shorter, or ask without --quick.",
+                to_fixed(seconds, 1)
+            )));
+        }
+        if let Some(video) = &probed.video
+            && let Some((codec, false)) = media::video_codec(video)
+        {
+            return Err(Exit::refused(format!(
+                "{name} is {codec} video ({video}), which browsers cannot play, so the person would see \"This browser cannot play {name}\".\nEncode it as H.264, VP9 or AV1 and send that instead, such as:\n  ffmpeg -i {name} -c:v libopenh264 -pix_fmt yuv420p {stem}-h264.mp4   (or -c:v libx264)\n  ffmpeg -i {name} -c:v libvpx-vp9 {stem}.webm"
+            )));
+        }
+        probes.push(probed);
+    }
+    Ok(probes)
+}
+
+/// The bitrate warnings, before connecting.
+pub fn warn_bitrates(paths: &[PathBuf], probes: &[media::Probed]) {
+    for (path, probed) in paths.iter().zip(probes) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let size = fs::metadata(path).map_or(0, |m| m.len());
+        if let Some(warning) = media::bitrate_warning(&name, size, probed) {
+            eprintln!("{warning}");
+        }
+    }
+}
+
+/// Moves each clip's index to the front where it must, then uploads every file with its label
+/// and, for a clip, its still. Returns each file's input and whether its bytes went up.
+pub fn upload_takes(
+    client: &Client,
+    paths: &[PathBuf],
+    probes: &[media::Probed],
+    labels: &[String],
+) -> Result<Vec<(Value, bool)>> {
+    let (ready, _copies) = media::ready_clips(paths, probes)?;
+    ready
+        .iter()
+        .enumerate()
+        .map(|(i, path)| upload_file(client, path, labels.get(i).map(String::as_str), true, true))
+        .collect()
 }
 
 fn samples() -> Result<Vec<PathBuf>> {
@@ -197,7 +287,7 @@ fn question<'a>(cmd: &str, args: &'a Args) -> Result<&'a str> {
     match cmd {
         "try" => Ok("Which kind of work should your agents show you here first?"),
         "fyi" => {
-            let n = q.trim().encode_utf16().count();
+            let n = js_len(js_trim(q));
             if n == 0 {
                 return Err(Exit::error(
                     r#"showby fyi needs one short line, such as: showby fyi "Title screen merged: loads in 0.4 s""#,
@@ -208,12 +298,12 @@ fn question<'a>(cmd: &str, args: &'a Args) -> Result<&'a str> {
                     "An fyi is one line of at most 280 characters; this one has {n}. Say what happened in one short sentence, and show the rest as a file."
                 )));
             }
-            Ok(q.trim())
+            Ok(js_trim(q))
         }
         _ if args.has("quick") && args.has("options") => Err(Exit::error(
             "A quick ask shows one file at most, so it has no --options. Give its two answers with --choice, or none for Yes and No.",
         )),
-        _ if q.trim().is_empty() || (!files && !args.has("choice") && !args.has("quick")) => Err(Exit::error(
+        _ if js_trim(q).is_empty() || (!files && !args.has("choice") && !args.has("quick")) => Err(Exit::error(
             r#"showby ask needs a question and at least one file, such as: showby ask "Which logo?" a.png b.png
 A decision in words needs no file when it names its choices: showby ask "Ship it today?" --choice Yes --choice No
 To tell the person something with nothing to answer, send an fyi: showby fyi "<line>""#,
@@ -222,6 +312,125 @@ To tell the person something with nothing to answer, send an fyi: showby fyi "<l
             "--options makes each file a choice, but there are no files.",
         )),
         _ => Ok(q),
+    }
+}
+
+/// Pairs each --about with what was named just before it: a file, a --label (which names the
+/// file of its turn) or a --choice. Returns the descriptions of the files and of the choices.
+type Abouts = (Vec<Option<String>>, Vec<Option<String>>);
+fn abouts(args: &Args) -> Result<Abouts> {
+    let mut files: Vec<Option<String>> = vec![];
+    let mut choices: Vec<Option<String>> = vec![];
+    let mut positionals = 0;
+    let mut labels = 0;
+    // Which list, its index, and the option's name.
+    let mut target: Option<(bool, usize, String)> = None;
+    for (key, value) in &args.order {
+        match key.as_str() {
+            "" => {
+                // The first is the question.
+                positionals += 1;
+                if positionals > 1 {
+                    target = Some((true, positionals - 2, value.clone()));
+                }
+            }
+            "label" => {
+                target = Some((true, labels, format!("--label {value}")));
+                labels += 1;
+            }
+            "choice" => {
+                target = Some((false, choices.len(), format!("--choice {value}")));
+                choices.push(None);
+            }
+            "about" => {
+                let text = js_trim(value);
+                let Some((is_file, index, name)) = &target else {
+                    return Err(Exit::error(
+                        "--about describes the option just before it, but nothing comes before this one. Put it right after a file, a --label or a --choice.",
+                    ));
+                };
+                let list = if *is_file { &mut files } else { &mut choices };
+                if list.len() <= *index {
+                    list.resize(index + 1, None);
+                }
+                if list[*index].is_some() {
+                    return Err(Exit::error(format!(
+                        "{name} has two --about; give each option one short description."
+                    )));
+                }
+                if text.is_empty() {
+                    return Err(Exit::error(format!("The --about after {name} is empty.")));
+                }
+                if js_len(text) > 120 {
+                    return Err(Exit::refused(format!(
+                        "The --about after {name} is {} characters; an option's description is at most 120. Say what picking it means in one short line, and put what the options share in --note.",
+                        js_len(text)
+                    )));
+                }
+                list[*index] = Some(text.into());
+            }
+            _ => (),
+        }
+    }
+    Ok((files, choices))
+}
+
+/// Whitespace as JavaScript's `\s` knows it.
+fn js_space(c: char) -> bool {
+    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
+}
+
+/// Whether the note seems to go through the options one by one, as in "A: … B: …".
+fn note_lists_options(note: &str, choices: &[Value]) -> bool {
+    let fold = |c: char| {
+        let mut upper = c.to_uppercase();
+        match (upper.next(), upper.next()) {
+            (Some(u), None) => u,
+            _ => c,
+        }
+    };
+    let chars: Vec<char> = note.chars().collect();
+    let names_at = |name: &str, at: usize| {
+        let name: Vec<char> = name.chars().collect();
+        at + name.len() + 1 < chars.len()
+            && name
+                .iter()
+                .zip(&chars[at..])
+                .all(|(a, b)| fold(*a) == fold(*b))
+            && matches!(chars[at + name.len()], ':' | ')')
+            && js_space(chars[at + name.len() + 1])
+    };
+    let listed = choices.iter().enumerate().filter(|(i, choice)| {
+        let letter = char::from_u32(65 + *i as u32).unwrap_or('?').to_string();
+        let names = [letter.as_str(), text(&choice["label"])];
+        (0..chars.len()).any(|at| {
+            (at == 0 || js_space(chars[at - 1]) || chars[at - 1] == '(')
+                && names.iter().any(|name| names_at(name, at))
+        })
+    });
+    listed.count() >= 2
+}
+
+/// What would make the ask quicker to answer, said before it is sent.
+fn advice(q: &str, choices: &[Value], note: Option<&str>) {
+    let length = js_len(js_trim(q));
+    if length > 140 {
+        eprintln!(
+            "warning: The question is {length} characters. The person answers at a glance: ask one thing in one short sentence, and put context in --note."
+        );
+    }
+    if let Some(note) = note.filter(|n| !n.is_empty())
+        && choices.len() >= 2
+        && note_lists_options(note, choices)
+    {
+        eprintln!(
+            "warning: The note seems to describe the options one by one (\"A: …, B: …\"). Put what each one means in an --about right after it, and keep the note to what they share and what the answer decides."
+        );
+    }
+    if choices.is_empty() {
+        eprintln!(
+            "warning: This ask offers no choices, so the person must type an answer. For a yes-or-no question add --choice Yes --choice No; to pick among the files add --options."
+        );
     }
 }
 
@@ -246,39 +455,54 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
             count(paths.len(), "file")
         )));
     }
+    let (file_about, choice_about) = if cmd == "ask" {
+        abouts(args)?
+    } else {
+        (vec![], vec![])
+    };
+    if !args.has("options") && file_about.iter().any(Option::is_some) {
+        return Err(Exit::error(
+            "--about after a file describes it as an option, so add --options. To describe a named choice, put --about right after its --choice.",
+        ));
+    }
+    let described = |mut choice: Value, about: Option<&Option<String>>| {
+        if let Some(Some(text)) = about {
+            choice["description"] = json!(text);
+        }
+        choice
+    };
     let mut choices = vec![];
     if args.has("options") || sample {
         for index in 0..paths.len() {
             if index >= labels.len() {
                 labels.push(char::from_u32(65 + index as u32).unwrap_or('?').to_string());
             }
-            choices.push(json!({"label":labels[index],"file":index}));
+            let choice = json!({"label":labels[index],"file":index});
+            choices.push(described(choice, file_about.get(index)));
         }
     }
-    choices.extend(args.all("choice").iter().map(|s| json!({"label":s})));
+    for (i, label) in args.all("choice").iter().enumerate() {
+        choices.push(described(json!({"label":label}), choice_about.get(i)));
+    }
     let quick = cmd == "ask" && args.has("quick");
     if cmd == "ask" && !quick {
-        let length = q.trim().encode_utf16().count();
-        if length > 140 {
-            eprintln!(
-                "warning: The question is {length} characters. The person answers at a glance: ask one thing in one short sentence, and put context in --note."
-            );
-        }
-        if choices.is_empty() {
-            eprintln!(
-                "warning: This ask offers no choices, so the person must type an answer. For a yes-or-no question add --choice Yes --choice No; to pick among the files add --options."
-            );
-        }
+        advice(q, &choices, args.get("note"));
+    }
+    if cmd == "ask" && args.has("wake") && args.has("no-wake") {
+        return Err(Exit::error("Give --wake COMMAND or --no-wake, not both."));
     }
     let mut input = config::location(args)?;
+    let fallback = if cmd == "ask" && !args.has("wake") && !args.has("no-wake") {
+        wake::default_for(&input)
+    } else {
+        None
+    };
+    let probes = check_takes(&paths, quick)?;
+    warn_bitrates(&paths, &probes);
     let client = Client::connect()?;
     let mut files = vec![];
     let mut uploaded = vec![];
-    for (index, path) in paths.iter().enumerate() {
-        let (mut file, sent) = upload_file(&client, path, true)?;
-        if let Some(label) = labels.get(index).filter(|s| !s.is_empty()) {
-            file["label"] = json!(label);
-        }
+    for (file, sent) in upload_takes(&client, &paths, &probes, &labels)? {
         if sent {
             uploaded.push(file["name"].clone());
         }
@@ -344,10 +568,14 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     for warning in list(&result["warnings"]) {
         eprintln!("warning: {}", text(warning));
     }
-    let wake = args
+    let command = args
         .get("wake")
-        .filter(|s| !s.is_empty())
-        .map(|cmd| wake::add(&client, created, cmd))
+        .map(String::from)
+        .or_else(|| fallback.as_ref().map(|(command, _)| command.clone()))
+        .filter(|s| !s.is_empty());
+    let from = fallback.as_ref().map(|(_, from)| from.as_str());
+    let wake = command
+        .map(|cmd| wake::add(&client, created, &cmd))
         .transpose()?;
     if !args.has("json") {
         println!("{}\n  lane: {}", record::state(created), pair(created));
@@ -358,7 +586,11 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
             println!("  replaces ask {old}");
         }
         if let Some(path) = &wake {
-            println!("  wake: runs when the answer arrives ({})", path.display());
+            let from = from.map_or(String::new(), |f| format!("{f}, "));
+            println!(
+                "  wake: {from}runs when the answer arrives ({})",
+                path.display()
+            );
         }
         if sample {
             println!(
@@ -380,6 +612,9 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     result["uploaded"] = Value::Array(uploaded);
     if let Some(path) = wake {
         result["wake"] = json!({"file":path});
+        if let Some(from) = from {
+            result["wake"]["from"] = json!(from);
+        }
     }
     if sample {
         result["page"] = json!(client.url);
