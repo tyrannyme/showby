@@ -6,6 +6,7 @@ import {
   changeMeta,
   fit,
   freeSpot,
+  mapLayout,
   plainWords,
   readingOrder,
   spread,
@@ -103,6 +104,22 @@ describe("the map page", () => {
       "linked to #2",
     ]);
   });
+});
+
+test("a frame is drawn around its notes as measured and as dragged; an empty one where it is dragged", () => {
+  const empty = { ...map.frames[0]!, id: 8 };
+  const layout = mapLayout(
+    { ...map, frames: [...map.frames, empty] },
+    new Map([
+      [3, { x: 340, y: 40 }],
+      [8, { x: 900, y: 900 }],
+    ]),
+    new Map([[6, 120]]),
+  );
+  // Notes 2, 3 (dragged right by 40) and 6 (measured 120 tall), with the frame's pad and title room.
+  expect(layout.frameBox(map.frames[0]!)).toEqual({ x: 0, y: -16, w: 556, h: 316 });
+  expect(layout.frameBox(empty)).toEqual({ x: 900, y: 900, w: 520, h: 300 });
+  expect(layout.notes.map((n) => n.id)).toEqual([3, 2, 4, 6]);
 });
 
 test("a note added in the middle of the view goes to the nearest free spot", () => {

@@ -1,5 +1,5 @@
 // What the map page draws, worked out apart from React so the tests can hold it.
-import type { MapChange, MapFrame, MapNote, MapView } from "@showby/protocol";
+import { MAPS, type MapChange, type MapFrame, type MapNote, type MapView } from "@showby/protocol";
 
 export interface Box {
   x: number;
@@ -14,6 +14,9 @@ export interface Place {
   y: number;
   scale: number;
 }
+
+export const PAD = MAPS.framePad;
+export const TOP = MAPS.frameTop;
 
 export const SCALES = [0.25, 0.33, 0.5, 0.67, 0.85, 1, 1.25, 1.5, 2];
 const MIN = SCALES[0]!;
@@ -30,6 +33,49 @@ export function around(boxes: Box[]): Box | null {
   const bottom = Math.max(...boxes.map((b) => b.y + b.h));
   return { x, y, w: right - x, h: bottom - y };
 }
+
+/**
+ * Where each item is drawn: a note where a drag has it and as tall as the page measured it (words
+ * wrap as the page draws them, which the core can only estimate); a frame around its notes.
+ */
+export function mapLayout(
+  map: MapView,
+  moving: Map<number, { x: number; y: number }>,
+  heights: Map<number, number>,
+) {
+  const notes = map.notes.filter((n) => !n.removed);
+  const frames = map.frames.filter((f) => !f.removed);
+  const byId = new Map<number, MapNote | MapFrame>([
+    ...map.notes.map((n) => [n.id, n] as const),
+    ...map.frames.map((f) => [f.id, f] as const),
+  ]);
+  const noteBox = (n: MapNote): Box => ({
+    x: moving.get(n.id)?.x ?? n.x,
+    y: moving.get(n.id)?.y ?? n.y,
+    w: n.w,
+    h: heights.get(n.id) ?? n.h,
+  });
+  const frameBox = (f: MapFrame): Box => {
+    const at = moving.get(f.id);
+    const box = around(notes.filter((n) => n.frame === f.id).map(noteBox));
+    const base = box
+      ? { x: box.x - PAD, y: box.y - TOP, w: box.w + PAD * 2, h: box.h + TOP + PAD }
+      : { x: f.x, y: f.y, w: f.w, h: f.h };
+    return at && !box ? { ...base, x: at.x, y: at.y } : base;
+  };
+  const boxOf = (item: MapNote | MapFrame) =>
+    item.kind === "note" ? noteBox(item) : frameBox(item);
+  const frameBoxes = frames.map((f) => ({ id: f.id, ...frameBox(f) }));
+  const changed = new Set(map.changes.map((c) => c.item));
+  const bounds = around([
+    ...notes.map(noteBox),
+    ...frameBoxes,
+    ...map.notes.filter((n) => n.removed && changed.has(n.id)).map(noteBox),
+  ]);
+  return { notes, frames, byId, noteBox, frameBox, boxOf, frameBoxes, bounds };
+}
+
+export type MapLayout = ReturnType<typeof mapLayout>;
 
 /** The whole map in the room with `pad` pixels around it, at most at full size. */
 export function fit(bounds: Box | null, room: { width: number; height: number }, pad = 28): Place {

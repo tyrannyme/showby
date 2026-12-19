@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 /** `next` marks what the keyboard does next, in the accent. */
 export function Key({ className, next, ...props }: ComponentProps<"kbd"> & { next?: boolean }) {
@@ -12,5 +12,39 @@ export function Key({ className, next, ...props }: ComponentProps<"kbd"> & { nex
       )}
       {...props}
     />
+  );
+}
+
+export function KeyPair({
+  keys,
+  onClick,
+  next,
+  children,
+}: {
+  keys: string[];
+  onClick?: () => void;
+  next?: boolean;
+  children: ReactNode;
+}) {
+  const body = (
+    <>
+      {keys.map((k) => (
+        <Key key={k} next={next}>
+          {k}
+        </Key>
+      ))}
+      {children}
+    </>
+  );
+  return onClick ? (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex items-center gap-1.5 hover:text-foreground"
+    >
+      {body}
+    </button>
+  ) : (
+    <span className="flex items-center gap-1.5">{body}</span>
   );
 }
