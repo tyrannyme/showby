@@ -11,6 +11,8 @@
  * :root; anything it leaves out falls back to the built-in theme of its scheme.
  */
 @custom-variant dark (&:is([data-scheme="dark"] *));
+/* While a phone's keyboard is up (data-keyboard on <html>, see useVisualViewport). */
+@custom-variant typing (&:is([data-keyboard] *));
 
 @theme inline {
   --color-background: var(--background);

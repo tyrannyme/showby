@@ -1,4 +1,4 @@
-import { MAPS, MapName, type MapSummary } from "@showby/protocol";
+import { MAPS, MapName, ProjectName, type MapSummary } from "@showby/protocol";
 import {
   ChevronLeft,
   ChevronRight,
@@ -94,7 +94,11 @@ export function EditorBox({
     <textarea
       {...common}
       aria-label={editor.id === undefined ? "The new note's words" : "The note's words"}
-      placeholder="Words, in Markdown. Ctrl ↵ keeps them, Esc drops them."
+      placeholder={
+        matchMedia("(pointer: coarse)").matches
+          ? "Words, in Markdown. Tap outside to keep them."
+          : "Words, in Markdown. Ctrl ↵ keeps them, Esc drops them."
+      }
       onChange={(event) => {
         setText(event.currentTarget.value);
         event.currentTarget.style.height = "auto";
@@ -116,6 +120,7 @@ export function Picker({
   onClose,
   keys,
   foot,
+  sheet,
 }: {
   title: string;
   /** An option with a `heading` starts a group of its own under it. */
@@ -131,6 +136,8 @@ export function Picker({
   /** Letters that act in the picker besides the numbers. */
   keys?: Record<string, () => void>;
   foot?: React.ReactNode;
+  /** On a phone: at the bottom, in reach of the thumb. */
+  sheet?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // A box inside that took focus first, such as a name to type, keeps it.
@@ -164,9 +171,9 @@ export function Picker({
           options[index]!.act();
         }
       }}
-      className="absolute top-3 left-1/2 z-20 max-h-[calc(100%-24px)] w-[min(360px,calc(100%-24px))] -translate-x-1/2 overflow-y-auto rounded-md border border-line bg-raised p-1.5 text-[14px] shadow-[0_8px_24px_rgba(0,0,0,0.45)] outline-none"
+      className={`absolute left-1/2 z-20 max-h-[calc(100%-24px)] w-[min(360px,calc(100%-24px))] -translate-x-1/2 overflow-y-auto rounded-md border border-line bg-raised p-1.5 text-[14px] shadow-[0_8px_24px_rgba(0,0,0,0.45)] outline-none ${sheet ? "bottom-3" : "top-3"}`}
     >
-      <p className="px-2.5 pt-1 pb-2 text-xs text-dim">{title}</p>
+      <p className="truncate px-2.5 pt-1 pb-2 text-xs text-dim">{title}</p>
       {options.length === 0 && !foot && <p className="px-2.5 pb-2 text-dim">Nothing to choose.</p>}
       {options.map((o, i) => [
         o.heading && (
@@ -181,7 +188,7 @@ export function Picker({
           key={`${o.heading ?? ""}${o.label}`}
           type="button"
           onClick={o.act}
-          className="flex min-h-10 w-full items-center gap-2.5 rounded-sm px-2.5 text-left hover:bg-line pointer-coarse:min-h-[52px]"
+          className="flex min-h-10 w-full items-center gap-2.5 rounded-sm px-2.5 text-left hover:bg-line pointer-coarse:min-h-12"
         >
           {i < 9 && <Key>{i + 1}</Key>}
           {o.swatch && (
@@ -193,6 +200,121 @@ export function Picker({
       ])}
       {foot && <div className={options.length ? "mt-1 border-t border-line pt-1" : ""}>{foot}</div>}
     </div>
+  );
+}
+
+/**
+ * Making a map: first the project, `first` leading the ones Showby knows, or a new one typed in;
+ * then the map's name.
+ */
+export function MakeMap({
+  first,
+  projects,
+  maps,
+  deleted,
+  sheet,
+  onOpen,
+  onBringBack,
+  onClose,
+}: {
+  first?: string;
+  projects: string[];
+  maps: MapSummary[];
+  deleted: MapSummary[];
+  sheet?: boolean;
+  onOpen: (project: string, name: string) => void;
+  onBringBack: (map: MapSummary) => void;
+  onClose: () => void;
+}) {
+  const [project, setProject] = useState<string | null>(null);
+  const known = [
+    ...new Set([
+      ...(first ? [first] : []),
+      ...[...projects, ...maps.map((m) => m.project), ...deleted.map((m) => m.project)].toSorted(),
+    ]),
+  ];
+  if (project === null) {
+    return (
+      <Picker
+        title="Make a map in which project?"
+        sheet={sheet}
+        options={(known.length ? known : ["default"]).map((p) => ({
+          label: p,
+          meta: p === first ? "this map's" : undefined,
+          act: () => setProject(p),
+        }))}
+        onClose={onClose}
+        foot={<NewProject known={known} onPick={setProject} />}
+      />
+    );
+  }
+  return (
+    <Picker
+      title={`Make a map in ${project}`}
+      sheet={sheet}
+      options={[]}
+      onClose={onClose}
+      foot={
+        <NewMap
+          project={project}
+          maps={maps}
+          deleted={deleted}
+          onOpen={(name) => onOpen(project, name)}
+          onBringBack={onBringBack}
+        />
+      }
+    />
+  );
+}
+
+/** A project Showby does not know yet, by name: the map's first note makes it. */
+function NewProject({ known, onPick }: { known: string[]; onPick: (project: string) => void }) {
+  const [text, setText] = useState("");
+  const name = text.trim();
+  const valid = ProjectName.safeParse(name);
+  const say = !name
+    ? "Or a new project: the map's first note makes it."
+    : !valid.success
+      ? name.length > 100
+        ? "A project name is at most 100 characters."
+        : (valid.error.issues[0]?.message ?? "That name cannot be a project's.")
+      : known.includes(name)
+        ? `${name} is already a project.`
+        : "A new project.";
+  return (
+    <form
+      className="px-1 py-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid.success) onPick(name);
+      }}
+    >
+      <div className="flex min-h-10 items-center gap-1 rounded-sm border border-line bg-surface pr-1 pl-2.5 focus-within:border-key pointer-coarse:min-h-[52px]">
+        <input
+          aria-label="A new project's name"
+          placeholder="new project"
+          enterKeyHint="next"
+          autoCapitalize="off"
+          autoComplete="off"
+          spellCheck={false}
+          value={text}
+          onChange={(event) => setText(event.currentTarget.value)}
+          className="min-w-0 flex-1 self-stretch bg-transparent font-mono outline-none placeholder:font-sans placeholder:text-dim"
+        />
+        {valid.success && (
+          <button
+            type="submit"
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs hover:bg-line pointer-coarse:h-11"
+          >
+            <Key>↵</Key>
+            Next
+          </button>
+        )}
+      </div>
+      <p className="px-1.5 pt-1.5 pb-0.5 text-xs text-dim" aria-live="polite">
+        {say}
+      </p>
+    </form>
   );
 }
 
@@ -272,12 +394,12 @@ export function NewMap({
           spellCheck={false}
           value={text}
           onChange={(event) => setText(event.currentTarget.value)}
-          className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-dim"
+          className="min-w-0 flex-1 self-stretch bg-transparent outline-none placeholder:text-dim"
         />
         {verb && (
           <button
             type="submit"
-            className="flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs hover:bg-line"
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs hover:bg-line pointer-coarse:h-11"
           >
             <Key>↵</Key>
             {verb}

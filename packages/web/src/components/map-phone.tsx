@@ -39,6 +39,7 @@ export function PhoneMap({
   full: React.ReactNode;
 }) {
   useOwnMenu(true);
+  // While the keyboard is up, only the map shows: the rows below come back when it goes.
   const at = current ? changes.indexOf(current) : -1;
   const item = current && [...map.notes, ...map.frames].find((i) => i.id === current.item);
   const cell =
@@ -46,15 +47,20 @@ export function PhoneMap({
   return (
     <>
       {canvas}
-      <div className="flex h-11 shrink-0 items-center gap-1.5 border-t border-line bg-background pr-1 pl-4 whitespace-nowrap">
-        <button type="button" onClick={onPick} className="flex items-center gap-1.5 text-sm">
-          <span className="font-mono text-dim">{map.project}</span>
+      <div className="flex h-11 shrink-0 items-center gap-1.5 typing:hidden border-t border-line bg-background pr-1 pl-4 whitespace-nowrap">
+        <button
+          type="button"
+          onClick={onPick}
+          aria-label={`${map.project}/${map.name}: open, make, rename or delete a map`}
+          className="flex h-11 min-w-0 items-center gap-1.5 text-sm"
+        >
+          <span className="truncate font-mono text-dim">{map.project}</span>
           <span className="text-line">/</span>
-          <span className="font-medium">{map.name}</span>
-          <ChevronDown className="size-3.5 text-dim" />
+          <span className="truncate font-medium">{map.name}</span>
+          <ChevronDown className="size-3.5 shrink-0 text-dim" />
         </button>
         {changes.length > 0 && (
-          <span className="ml-auto flex items-center text-[13px] text-dim">
+          <span className="ml-auto flex shrink-0 items-center text-[13px] text-dim">
             <span className="font-mono text-foreground">{at + 1}</span>&nbsp;of&nbsp;
             <span className="font-mono text-foreground">{changes.length}</span>&nbsp;changes
             <button
@@ -77,7 +83,7 @@ export function PhoneMap({
         )}
       </div>
       {current && (
-        <div className="grid grid-cols-[24px_1fr] gap-x-2.5 bg-background px-4 pt-0.5 pb-3.5">
+        <div className="grid grid-cols-[24px_1fr] gap-x-2.5 typing:hidden bg-background px-4 pt-0.5 pb-3.5">
           <span className="mt-px">
             <Num n={at + 1} out={current.what === "removed"} />
           </span>
@@ -91,7 +97,7 @@ export function PhoneMap({
           </div>
         </div>
       )}
-      <div className="grid shrink-0 grid-cols-[1fr_1fr_1fr_1fr_64px] gap-1.5 border-t border-line bg-surface px-2.5 pt-2 pb-[calc(0.5rem+var(--deck-bottom))]">
+      <div className="grid shrink-0 grid-cols-[1fr_1fr_1fr_1fr_64px] gap-1.5 typing:hidden border-t border-line bg-surface px-2.5 pt-2 pb-[calc(0.5rem+var(--deck-bottom))]">
         <button type="button" className={cell} onClick={onNote}>
           <Plus />
           Note

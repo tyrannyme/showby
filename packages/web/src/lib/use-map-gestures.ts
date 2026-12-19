@@ -1,8 +1,31 @@
-import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
+import { useEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { zoomAt, type Box, type Place } from "./map-view";
 
 type Point = { x: number; y: number };
 export type Mover = { id: number; x: number; y: number };
+
+/** A long press: a finger or pen held this long without moving more than `slop` pixels. */
+export const HOLD = { ms: 500, slop: 8 };
+
+/**
+ * Whether a press may still become a long press: made by a finger or pen (a mouse has its right
+ * click), the only pointer down, and not moved past the slop.
+ */
+export function stillHeld(press: {
+  pointerType: string;
+  pointers: number;
+  dx: number;
+  dy: number;
+}) {
+  return (
+    press.pointerType !== "mouse" &&
+    press.pointers === 1 &&
+    Math.hypot(press.dx, press.dy) <= HOLD.slop
+  );
+}
+
+/** How far a press moves before it drags: a finger wobbles more than a mouse. */
+export const dragSlop = (pointerType: string) => (pointerType === "mouse" ? 4 : HOLD.slop);
 
 type Gesture =
   | { kind: "pan"; sx: number; sy: number; from: Place; moved: boolean }
@@ -17,7 +40,8 @@ type Gesture =
  * `grab`, which says what moves with it and from where; the drag shows in `setMoving` and ends in
  * `drop`. With Shift, a drag on the empty map draws a box (`boxed`, in map units, `done` at the
  * end). A selected picture's corner (`data-resize`) sizes it (`sized`). A press and release on the
- * empty map without moving is `tap`.
+ * empty map without moving is `tap`. A finger held still on an item or the empty map is `held`,
+ * with the item's id or nothing, and where on the map; a right click is the same, with a mouse.
  */
 export function useMapGestures({
   room,
@@ -30,20 +54,33 @@ export function useMapGestures({
   tap,
   boxed,
   sized,
+  held,
 }: {
   room: RefObject<HTMLElement | null>;
   view: Place;
   ready: boolean;
   setPlace: (place: Place) => void;
   setMoving: (moving: Map<number, Point>) => void;
-  grab: (id: number, shift: boolean) => Mover[] | null;
+  /** What moves with the item, or null when nothing does; false when the press did its work. */
+  grab: (id: number, shift: boolean) => Mover[] | null | false;
   drop: (from: Mover[]) => void;
   tap: () => void;
   boxed: (box: Box | null, done: boolean) => void;
   sized: (id: number, w: number | null, done: boolean) => void;
+  held: (id: number | undefined, at: Point) => void;
 }) {
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, Point>());
+  // The press that may become a long press, and its timer. The timer calls the latest `held`.
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; type: string } & Point>(null);
+  const fired = useRef(false);
+  const latest = useRef(held);
+  latest.current = held;
+  const letGo = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  useEffect(() => letGo, []);
 
   useEffect(() => {
     const element = room.current;
@@ -58,8 +95,18 @@ export function useMapGestures({
         );
       } else setPlace({ ...view, x: view.x - event.deltaX, y: view.y - event.deltaY });
     };
+    // After a long press, lifting the finger must not click: that would blur what it opened.
+    const lift = (event: TouchEvent) => {
+      if (!fired.current) return;
+      fired.current = false;
+      event.preventDefault();
+    };
     element.addEventListener("wheel", wheel, { passive: false });
-    return () => element.removeEventListener("wheel", wheel);
+    element.addEventListener("touchend", lift, { passive: false });
+    return () => {
+      element.removeEventListener("wheel", wheel);
+      element.removeEventListener("touchend", lift);
+    };
   });
 
   const two = () => [...pointers.current.values()] as [Point, Point];
@@ -68,6 +115,8 @@ export function useMapGestures({
     if ((event.target as HTMLElement).closest("textarea, input, button, video")) return;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     room.current?.setPointerCapture(event.pointerId);
+    letGo();
+    fired.current = false;
     if (pointers.current.size === 2) {
       const [a, b] = two();
       setMoving(new Map());
@@ -89,19 +138,45 @@ export function useMapGestures({
       return;
     }
     const id = itemAt(target);
+    const hold = () => {
+      if (event.pointerType === "mouse" || event.shiftKey) return;
+      const at = toMap(sx, sy);
+      const timer = setTimeout(() => {
+        press.current = null;
+        fired.current = true;
+        gesture.current = null;
+        setMoving(new Map());
+        navigator.vibrate?.(12);
+        latest.current(id, at);
+      }, HOLD.ms);
+      press.current = { timer, type: event.pointerType, x: sx, y: sy };
+    };
     if (id !== undefined) {
       const movers = grab(id, event.shiftKey);
       if (movers) gesture.current = { kind: "item", movers, sx, sy, moved: false };
+      if (movers !== false) hold();
       return;
     }
     gesture.current = event.shiftKey
       ? { kind: "box", sx, sy, moved: false }
       : { kind: "pan", sx, sy, from: view, moved: false };
+    hold();
   }
 
   function move(event: PointerEvent) {
     if (!pointers.current.has(event.pointerId)) return;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const p = press.current;
+    if (
+      p &&
+      !stillHeld({
+        pointerType: p.type,
+        pointers: pointers.current.size,
+        dx: event.clientX - p.x,
+        dy: event.clientY - p.y,
+      })
+    )
+      letGo();
     const g = gesture.current;
     if (!g) return;
     if (g.kind === "pinch") {
@@ -119,7 +194,7 @@ export function useMapGestures({
     }
     const dx = event.clientX - g.sx;
     const dy = event.clientY - g.sy;
-    if (!g.moved && Math.hypot(dx, dy) < 4) return;
+    if (!g.moved && Math.hypot(dx, dy) < dragSlop(event.pointerType)) return;
     g.moved = true;
     if (g.kind === "pan") setPlace({ ...g.from, x: g.from.x + dx, y: g.from.y + dy });
     else if (g.kind === "box") boxed(boxBetween(g, event), false);
@@ -139,6 +214,7 @@ export function useMapGestures({
 
   function up(event: PointerEvent) {
     pointers.current.delete(event.pointerId);
+    letGo();
     const g = gesture.current;
     if (pointers.current.size > 0) {
       if (g?.kind === "pinch") gesture.current = null;
@@ -163,8 +239,28 @@ export function useMapGestures({
     };
   };
 
+  /** The browser's own menu never opens on the map; a right click does what a long press does. */
+  function menu(event: MouseEvent) {
+    event.preventDefault();
+    // The pointer is captured by the room, so the event's target is the room: look under it.
+    const target = document.elementFromPoint(event.clientX, event.clientY);
+    if (!target || target.closest("textarea, input, button, video, [data-own-keys]")) return;
+    // A long press on a touch screen sends this too; the timer has it already.
+    const type = (event.nativeEvent as globalThis.PointerEvent).pointerType;
+    if (type ? type !== "mouse" : event.button !== 2) return;
+    letGo();
+    gesture.current = null;
+    held(itemAt(target), toMap(event.clientX, event.clientY));
+  }
+
   return {
-    handlers: { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up },
+    handlers: {
+      onPointerDown: down,
+      onPointerMove: move,
+      onPointerUp: up,
+      onPointerCancel: up,
+      onContextMenu: menu,
+    },
     toMap,
   };
 }

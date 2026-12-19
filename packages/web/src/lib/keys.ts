@@ -626,7 +626,7 @@ export function mapSheet(): SheetGroup[] {
         one([MAP_KEYS.undo], "undo your last change", [[k("z"), "undo"]]),
         one([...MAP_KEYS.redo], "redo it", [[k("Z", { shiftKey: true }), "redo"]]),
         one([MAP_KEYS.search], "search the map", [[k("/"), "search"]]),
-        one([MAP_KEYS.openMap], "open or make a map", [[k("o"), "openMap"]]),
+        one([MAP_KEYS.openMap], "open or make a map, in any project", [[k("o"), "openMap"]]),
         one([...MAP_KEYS.renameMap], "rename this map", [
           [k("R", { shiftKey: true }), "renameMap"],
         ]),
@@ -684,6 +684,7 @@ export function mapSheet(): SheetGroup[] {
         ]),
         one([MAP_KEYS.selectNone], "select none", [[k("Escape"), "selectNone"]]),
         one(["⇧", "drag"], "select several", []),
+        one(["right click"], "what can be done to it; on the empty map, a note there", []),
         one(["←↑↓→"], "pan, with none selected", [[k("ArrowUp"), "nudge"]]),
         one([MAP_KEYS.zoomOut, MAP_KEYS.zoomIn], "zoom out, in", [
           [k("["), "zoom"],

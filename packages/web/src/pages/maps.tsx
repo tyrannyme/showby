@@ -23,6 +23,7 @@ import { Key, KeyPair } from "@/components/key";
 import { Column } from "@/components/map-column";
 import {
   EditorBox,
+  MakeMap,
   MapSearch,
   NewMap,
   PhoneTools,
@@ -48,6 +49,7 @@ import {
   frameAt,
   freeSpot,
   byWord,
+  itemName,
   changeMeta,
   stepWidth,
   readingOrder,
@@ -88,7 +90,7 @@ const restoring = (ids: number[]) => ids.map((id): MapEdit => ({ op: "restore", 
 
 /** A row at the foot of a picker, under its choices. */
 const footRow =
-  "flex min-h-10 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-dim hover:bg-line hover:text-foreground pointer-coarse:min-h-[52px] [&>svg]:size-4";
+  "flex min-h-10 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-dim hover:bg-line hover:text-foreground pointer-coarse:min-h-12 [&>svg]:size-4";
 
 /** Deleting and bringing back a map, from wherever the page is; what was deleted stays reachable. */
 export type Deleting = {
@@ -167,13 +169,14 @@ export function MapsPage({ project, name }: { project?: string; name?: string })
   };
 
   // With no map yet, the person picks a project, then names the map.
-  const [making, setMaking] = useState<string | true | null>(null);
-  const projects = useProjects(!project || !name);
+  const [making, setMaking] = useState(false);
+  const projects = useProjects();
   const projectNames = projects.data?.map((p) => p.name) ?? [];
+  const deck = useDeck();
 
   // Where no map is open, ⇧U still brings back the one just deleted, and n makes one.
   useKeys((event, inText) => {
-    if ((project && name) || making !== null || inText) return;
+    if ((project && name) || making || inText) return;
     if (event.key === "n" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       setMaking(true);
@@ -212,7 +215,7 @@ export function MapsPage({ project, name }: { project?: string; name?: string })
                 key={m.id}
                 type="button"
                 onClick={() => deleting.bringBack(m)}
-                className="flex min-h-10 items-center gap-2.5 rounded-sm text-left hover:text-foreground"
+                className="flex min-h-10 items-center gap-2.5 rounded-sm text-left hover:text-foreground pointer-coarse:min-h-11"
               >
                 <span className="min-w-0 flex-1 truncate">{`${m.project}/${m.name}`}</span>
                 <span className="shrink-0 font-mono text-xs text-dim">Bring back</span>
@@ -221,36 +224,21 @@ export function MapsPage({ project, name }: { project?: string; name?: string })
           </div>
         )}
         {notice && <Status>{notice}</Status>}
-        {making === true && (
-          <Picker
-            title="Make a map in which project?"
-            options={(projectNames.length ? projectNames : ["default"]).map((p) => ({
-              label: p,
-              act: () => setMaking(p),
-            }))}
-            onClose={() => setMaking(null)}
-          />
-        )}
-        {typeof making === "string" && (
-          <Picker
-            title={`Make a map in ${making}`}
-            options={[]}
-            onClose={() => setMaking(null)}
-            foot={
-              <NewMap
-                project={making}
-                maps={[]}
-                deleted={deleting.deleted}
-                onOpen={(n) => {
-                  setMaking(null);
-                  navigate(mapHref(making, n));
-                }}
-                onBringBack={(m) => {
-                  setMaking(null);
-                  deleting.bringBack(m);
-                }}
-              />
-            }
+        {making && (
+          <MakeMap
+            projects={projectNames}
+            maps={[]}
+            deleted={deleting.deleted}
+            sheet={deck}
+            onOpen={(p, n) => {
+              setMaking(false);
+              navigate(mapHref(p, n));
+            }}
+            onBringBack={(m) => {
+              setMaking(false);
+              deleting.bringBack(m);
+            }}
+            onClose={() => setMaking(false)}
           />
         )}
       </div>
@@ -262,6 +250,7 @@ export function MapsPage({ project, name }: { project?: string; name?: string })
       project={project}
       name={name}
       maps={list.data ?? []}
+      projects={projectNames}
       deleting={deleting}
     />
   );
@@ -288,7 +277,7 @@ function Status({ children }: { children: React.ReactNode }) {
   return (
     <div
       role="status"
-      className="absolute bottom-3 left-3 max-w-[min(640px,calc(100%-24px))] rounded-md border border-line bg-raised px-3 py-2 text-[13px] leading-snug"
+      className="absolute bottom-3 left-3 max-w-[min(640px,calc(100%-24px))] rounded-md border border-line bg-raised px-3 py-2 text-[13px] leading-snug pointer-coarse:[&_button]:min-h-11"
     >
       {children}
     </div>
@@ -299,11 +288,13 @@ function MapScreen({
   project,
   name,
   maps,
+  projects,
   deleting,
 }: {
   project: string;
   name: string;
   maps: MapSummary[];
+  projects: string[];
   deleting: Deleting;
 }) {
   const query = useQuery({
@@ -316,9 +307,10 @@ function MapScreen({
   if (query.data && (query.data.name !== name || query.data.project !== project)) {
     return <Redirect to={mapHref(query.data.project, query.data.name)} replace />;
   }
-  if (query.data) return <Loaded map={query.data} maps={maps} deleting={deleting} />;
+  const loaded = { maps, projects, deleting };
+  if (query.data) return <Loaded map={query.data} {...loaded} />;
   if (query.error instanceof ShowbyError && query.error.code === "not_found") {
-    return <Loaded map={blankMap(project, name)} maps={maps} deleting={deleting} />;
+    return <Loaded map={blankMap(project, name)} {...loaded} />;
   }
   if (query.isError) {
     return (
@@ -334,7 +326,17 @@ function MapScreen({
   return null;
 }
 
-function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; deleting: Deleting }) {
+function Loaded({
+  map,
+  maps,
+  projects,
+  deleting,
+}: {
+  map: MapView;
+  maps: MapSummary[];
+  projects: string[];
+  deleting: Deleting;
+}) {
   const deck = useDeck();
   const [, navigate] = useLocation();
   const room = useRef<HTMLDivElement>(null);
@@ -358,6 +360,8 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
   const [several, setSeveral] = useState(false);
   const world = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
+  // Pictures and clips to add, chosen from the device: how a phone, with no drop or paste, adds one.
+  const adding = useRef<HTMLInputElement>(null);
   const { message, setMessage, send, see, undo, redo } = useMapEdits(map, () => {
     setMoving(new Map());
     setSizing(null);
@@ -406,6 +410,15 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
     setSelected([first.id]);
   }, [size.width, size.height, place, bounds]);
   const view = place ?? { x: 0, y: 0, scale: 1 };
+
+  // The box being written in stays in sight, also when a phone's keyboard takes half the screen.
+  useLayoutEffect(() => {
+    if (!editor || !place || size.height <= 0) return;
+    const words = editor.kind === "words";
+    const box = { x: editor.x, y: editor.y, w: words ? editor.w : 240, h: words ? 96 : 32 };
+    const next = bringInto(place, box, size, 16);
+    if (next.x !== place.x || next.y !== place.y) setPlace(next);
+  }, [editor?.x, editor?.y, editor?.kind, size.width, size.height]);
 
   const primary = selected[0];
   const chosen = primary === undefined ? undefined : byId.get(primary);
@@ -794,8 +807,10 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
             run("Remove the frame", { type: "remove" }),
           ]
         : []),
+      ...(one && n === 1 && !media ? [run("Edit the words", { type: "edit" })] : []),
       ...(one && media
         ? [
+            run("Open full size", { type: "open" }),
             run(media.caption ? "Change the caption" : "Add a caption", { type: "edit" }),
             run("Larger", { type: "resize", by: 1 }),
             run("Smaller", { type: "resize", by: -1 }),
@@ -803,6 +818,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
             run("Replace the file", { type: "replace" }),
           ]
         : []),
+      ...(one && n === 1 ? [run("Link it to another note", { type: "link" })] : []),
       ...(n > 0
         ? [
             run(`Duplicate${some}`, { type: "duplicate" }),
@@ -812,8 +828,21 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         : []),
       ...(one && n === 1 ? [run("Remove", { type: "remove" })] : []),
       ...(!one && live > 0 ? [run(`Remove the ${live} selected`, { type: "remove" })] : []),
-      ...(changes.length > 0 ? [run("Mark all changes seen", { type: "seenAll" })] : []),
-      ...(map.rev > 0 ? [run("Rename the map", { type: "renameMap" })] : []),
+      // The desk drops or pastes them; a phone chooses them.
+      {
+        label: n === 1 ? "Add a picture or clip beside it" : "Add a picture or clip",
+        act: () => {
+          setPicker(null);
+          adding.current?.click();
+        },
+      },
+      // The map's own rows when nothing is selected, so an item's sheet stays short.
+      ...(selected.length === 0 && changes.length > 0
+        ? [run("Mark all changes seen", { type: "seenAll" })]
+        : []),
+      ...(selected.length === 0 && map.rev > 0
+        ? [run("Rename the map", { type: "renameMap" })]
+        : []),
     ];
   }
 
@@ -990,11 +1019,11 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
       if (!item) return null;
       if (linking !== null && item.kind === "note") {
         linkUp(linking, id);
-        return null;
+        return false;
       }
       if (shift || several) {
         setSelected(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
-        return null;
+        return false;
       }
       const ids = selected.includes(id) ? selected : [id];
       if (!selected.includes(id)) setSelected([id]);
@@ -1014,6 +1043,17 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         return b.x < box.x + box.w && box.x < b.x + b.w && b.y < box.y + box.h && box.y < b.y + b.h;
       });
       setSelected([...new Set([...selected, ...inside.map((n) => n.id)])]);
+    },
+    held(id, at) {
+      if (linking !== null || several || editor) return;
+      // On the empty map: a note there. On an item: what can be done to it.
+      if (id === undefined) {
+        setSelected([]);
+        setEditor({ kind: "words", text: "", x: Math.round(at.x), y: Math.round(at.y), w: 196 });
+        return;
+      }
+      if (!selected.includes(id)) setSelected([id]);
+      setPicker("more");
     },
     sized(id, w, done) {
       if (!done) setSizing(w === null ? null : { id, w: mediaWidth(w) });
@@ -1037,7 +1077,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
       ref={room}
       role="application"
       aria-label={`Map ${map.project}/${map.name}`}
-      className="map-room relative min-h-0 flex-1 touch-none overflow-hidden bg-background select-none"
+      className="map-room relative min-h-0 flex-1 touch-none overflow-hidden bg-background select-none [-webkit-touch-callout:none]"
       {...handlers}
       onDoubleClick={(event) => {
         const id = itemAt(event.target as HTMLElement);
@@ -1141,7 +1181,8 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>
                   <span className="font-mono">{`${map.project}/${map.name}`}</span> is empty. The
-                  first note you add makes the map.
+                  first note you add makes the map
+                  {deck ? ": hold the map where it goes, or tap Note." : "."}
                 </span>
                 {!deck && (
                   <KeyPair keys={[MAP_KEYS.add]} onClick={startAdd}>
@@ -1153,24 +1194,43 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
           )}
         </Status>
       )}
-      {picker && (
+      {picker === "new" && (
+        <MakeMap
+          first={map.project}
+          projects={projects}
+          maps={maps}
+          deleted={deleting.deleted}
+          sheet={deck}
+          onOpen={(p, n) => {
+            setPicker(null);
+            navigate(mapHref(p, n));
+          }}
+          onBringBack={(m) => {
+            setPicker(null);
+            deleting.bringBack(m);
+          }}
+          onClose={() => setPicker(null)}
+        />
+      )}
+      {picker && picker !== "new" && (
         <Picker
+          sheet={deck}
           title={
             picker === "frame"
               ? `Move ${liveNotes.length === 1 ? `#${liveNotes[0]!.id}` : `${liveNotes.length} notes`} to`
               : picker === "color"
                 ? `A colour for ${chosen?.kind === "frame" ? chosen.title : "the frame"}`
-                : picker === "new"
-                  ? `Make a map in ${map.project}`
-                  : picker === "rename"
-                    ? `Rename ${map.project}/${map.name}`
-                    : picker === "more"
-                      ? selected.length > 1
-                        ? `${selected.length} selected`
-                        : primary === undefined
-                          ? "The map"
-                          : `#${primary}`
-                      : "Open a map"
+                : picker === "rename"
+                  ? `Rename ${map.project}/${map.name}`
+                  : picker === "more"
+                    ? selected.length > 1
+                      ? `${selected.length} selected`
+                      : primary === undefined
+                        ? "The map"
+                        : link
+                          ? `The link from #${link.from} to #${link.to}`
+                          : `#${primary} ${itemName(chosen)}`
+                    : "Open a map"
           }
           keys={
             picker === "map"
@@ -1178,7 +1238,7 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
               : undefined
           }
           options={
-            picker === "new" || picker === "rename"
+            picker === "rename"
               ? []
               : picker === "more"
                 ? phoneActions()
@@ -1238,28 +1298,12 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
                 onOpen={(n) => void renameTo(n)}
                 onBringBack={() => {}}
               />
-            ) : picker === "new" ? (
-              <NewMap
-                project={map.project}
-                maps={maps}
-                deleted={deleting.deleted}
-                onOpen={(n) => {
-                  setPicker(null);
-                  navigate(mapHref(map.project, n));
-                }}
-                onBringBack={(m) => {
-                  setPicker(null);
-                  deleting.bringBack(m);
-                }}
-              />
             ) : (
               picker === "map" && (
                 <>
                   <button type="button" onClick={() => setPicker("new")} className={footRow}>
                     <Plus />
-                    <span className="min-w-0 flex-1 truncate">
-                      New map in <span className="font-mono">{map.project}</span>
-                    </span>
+                    <span className="min-w-0 flex-1 truncate">New map, in any project</span>
                     <Key>n</Key>
                   </button>
                   {map.rev > 0 && (
@@ -1308,6 +1352,17 @@ function Loaded({ map, maps, deleting }: { map: MapView; maps: MapSummary[]; del
         className="hidden"
         onChange={(event) => {
           void replace(event.currentTarget.files);
+          event.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={adding}
+        type="file"
+        accept="image/*,video/*"
+        multiple
+        className="hidden"
+        onChange={(event) => {
+          if (event.currentTarget.files) void addFiles([...event.currentTarget.files]);
           event.currentTarget.value = "";
         }}
       />
