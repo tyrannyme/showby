@@ -376,3 +376,12 @@ export function useMapList(enabled = true) {
     enabled,
   });
 }
+
+/** The hall of fame's entries, newest put in first. Its count shows in the rail and the menu. */
+export function useHall(enabled = true) {
+  return useQuery({
+    queryKey: keys.hall,
+    queryFn: async () => (await client.hall()).entries,
+    enabled,
+  });
+}

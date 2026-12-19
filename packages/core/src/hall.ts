@@ -50,6 +50,12 @@ function markOf(row: HallRow): HallMark {
   return present({ since: row.since, why: row.why, how: row.how, howAt: row.how_at });
 }
 
+function notIn(id: number): ShowbyError {
+  return new ShowbyError("conflict", `Ask ${id} is not in the hall of fame.`, {
+    hint: "Read the hall with: showby fame",
+  });
+}
+
 export function createHall<A>(deps: {
   sql: Sql;
   emit: Emit;
@@ -66,12 +72,6 @@ export function createHall<A>(deps: {
 
   function entry(found: HallRow, now: string): HallEntry {
     return { ...markOf(found), ask: askOf(found.ask_id, now) } as HallEntry;
-  }
-
-  function notIn(id: number): ShowbyError {
-    return new ShowbyError("conflict", `Ask ${id} is not in the hall of fame.`, {
-      hint: "Read the hall with: showby fame",
-    });
   }
 
   const handlers = {

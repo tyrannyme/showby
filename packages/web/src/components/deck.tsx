@@ -24,6 +24,7 @@ import {
   RotateCcwClock,
   Settings,
   Smartphone,
+  Trophy,
   UserRound,
   X,
   Zap,
@@ -39,6 +40,7 @@ import {
   describe,
   keys,
   queryClient,
+  useHall,
   useMapList,
   useProjects,
 } from "@/lib/data";
@@ -888,6 +890,7 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
     enabled: review && !answer,
   });
   const maps = useMapList(answer || review || watch);
+  const hall = useHall(answer || review || watch);
   // An answer given here counts at once, as on the queue page, not when the server has it.
   const given = useGiven();
   const view = queue.data && withoutGone(queue.data, given);
@@ -906,6 +909,7 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
   if (review) add("/review", <Eye />, "Second look", view?.held ?? held.data?.length);
   if (watch) add("/fyi", <Megaphone />, "FYI", view?.fyi);
   if (watch) add("/record", <RotateCcwClock />, "Record");
+  if (answer || review || watch) add("/hall", <Trophy />, "Hall of fame", hall.data?.length);
   if (answer || review || watch) {
     const unseen = maps.data?.reduce((sum, m) => sum + m.unseen, 0);
     add("/maps", <MapIcon />, "Maps", unseen);

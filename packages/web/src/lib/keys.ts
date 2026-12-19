@@ -26,7 +26,8 @@ export type KeyAction =
   | { type: "dictate" }
   | { type: "undo" }
   | { type: "share" }
-  | { type: "sendViews" };
+  | { type: "sendViews" }
+  | { type: "hall" };
 
 export interface KeyPress {
   key: string;
@@ -79,6 +80,7 @@ export const KEYS = {
   undo: "Z",
   share: "@",
   sendViews: "&",
+  hall: "H",
   dictate: "Ctrl+Shift+D",
 } as const;
 
@@ -202,6 +204,7 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
   if (letter === "r") return { type: "release" };
   if (letter === "e") return { type: "reword" };
   if (letter === "x") return { type: "return" };
+  if (letter === "h") return { type: "hall" };
   return null;
 }
 
@@ -322,6 +325,8 @@ export interface SheetContext {
   views?: boolean;
   /** The choices are short rows with one open (lib/unfold.ts). */
   unfold?: boolean;
+  /** The record of an answered ask, which the person can put in the hall of fame. */
+  hall?: boolean;
 }
 
 type Press = SheetRow["presses"][number];
@@ -404,7 +409,13 @@ export function keySheet(context: SheetContext): SheetGroup[] {
       ],
     });
   }
-  if (context.readOnly && context.share) groups.push({ title: "Ask", rows: [shareRow()] });
+  if (context.readOnly && (context.share || context.hall)) {
+    const hall = row([KEYS.hall], "hall of fame: put it in, or change why", [press("h", "hall")]);
+    groups.push({
+      title: "Ask",
+      rows: [...(context.share ? [shareRow()] : []), ...(context.hall ? [hall] : [])],
+    });
+  }
   if (context.mode === "review" && !context.readOnly) {
     groups.push({
       title: "Second look",

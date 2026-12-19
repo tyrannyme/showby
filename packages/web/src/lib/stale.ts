@@ -27,6 +27,8 @@ export const keys = {
   map: (project: string, name: string) => ["maps", project, name] as const,
   /** The deleted maps, under `maps` so a map event refreshes them too. */
   deletedMaps: ["maps", { deleted: true }] as const,
+  /** The hall of fame: asks the person marked as models. */
+  hall: ["hall"] as const,
   /** The notification log, read only while it is open. */
   pushLog: ["push", "log"] as const,
 };
@@ -40,6 +42,9 @@ export function staleFor(event: Pick<ShowbyEvent, "type" | "askId">): (readonly 
   if (event.type === "device.paired") return [keys.sessions];
   if (event.type === "empty.changed") return [keys.emptyPage];
   if (event.type === "map.changed" || event.type === "map.seen") return [keys.maps];
+  if (event.type === "hall.changed") {
+    return event.askId === undefined ? [keys.hall] : [keys.hall, keys.ask(event.askId)];
+  }
   // Pause and focus decide the window, and every place an ask stands.
   if (
     event.type === "project.paused" ||

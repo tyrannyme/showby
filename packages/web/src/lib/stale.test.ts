@@ -18,6 +18,11 @@ describe("refreshing after an event", () => {
     expect(quiet.map((step) => step.key)).not.toContainEqual(keys.badge);
   });
 
+  test("a change to the hall of fame refreshes the hall and that ask, and no list of asks", () => {
+    const plan = refreshFor({ type: "hall.changed", askId: 7 }, false).map((step) => step.key);
+    expect(plan).toEqual([keys.hall, keys.ask(7)]);
+  });
+
   test("an agent's change to a map refreshes the maps, and no ask", () => {
     for (const type of ["map.changed", "map.seen"] as const) {
       expect(refreshFor({ type }, false).map((step) => step.key)).toEqual([keys.maps]);

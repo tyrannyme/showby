@@ -149,6 +149,7 @@ describe("the keys sheet", () => {
     { mode: "review", choices: 0, files: 1, readOnly: true },
     { mode: "queue", choices: 2, files: 1, share: true },
     { mode: "queue", choices: 2, files: 1, views: true },
+    { mode: "review", choices: 2, files: 1, readOnly: true, hall: true },
   ] as const;
 
   test("every key the sheet lists does what it says in the page's own map", () => {
@@ -213,6 +214,9 @@ describe("the keys sheet", () => {
     expect(held[0]!.rows.map((row) => row.keys[0])).toEqual(["R", "E", "X", "↵"]);
     const record = keySheet({ mode: "review", choices: 2, files: 1, readOnly: true });
     expect(record.map((group) => group.title)).toEqual(["Play", "Look", "Move"]);
+    // An answered ask in the record goes in the hall of fame with H.
+    const answered = keySheet({ mode: "review", choices: 2, files: 1, readOnly: true, hall: true });
+    expect(answered[0]!.rows.map((row) => row.keys[0])).toEqual(["H"]);
     const one = keySheet({ mode: "queue", choices: 2, files: 1 }).flatMap((g) => g.rows);
     expect(one.some((row) => row.what === "show a file")).toBe(false);
     const three = keySheet({ mode: "queue", choices: 3, files: 3 }).flatMap((g) => g.rows);

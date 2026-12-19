@@ -42,6 +42,7 @@ import {
 import { Failed, Waiting } from "@/components/waiting";
 import { Linked } from "@/components/linked";
 import { Note } from "@/components/note";
+import { HallBox } from "@/components/hall";
 
 const STATES = AskState.options;
 
@@ -594,6 +595,8 @@ function AskRecord({ detail }: { detail: AskDetail }) {
   const sharable =
     ask.state === "open" && ask.kind === "ask" && can(me?.scopes, "answer") && !me?.open;
   const share = sharable && <ShareButton ask={ask} onShare={(again) => openShare(ask, again)} />;
+  // An answered ask can be put in the hall of fame, by the person only.
+  const hall = ask.state === "answered" && can(me?.scopes, "answer");
   useKeys((event, inText) => {
     const action = actionFor(event, {
       choices: 0,
@@ -692,6 +695,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
           </ol>
         ),
       )}
+      {hall && <HallBox ask={ask} mark={detail.hall} deck={deck} />}
       {part(
         "History",
         <ol className={cn(!deck && "flex flex-col gap-1 font-mono text-xs")}>
@@ -859,6 +863,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                   files: ask.files.length,
                   readOnly: true,
                   share: !!sharable,
+                  hall,
                 }}
               />
             </div>

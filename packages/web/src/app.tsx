@@ -31,6 +31,7 @@ const RecordPage = lazyView(async () => ({ default: (await import("@/pages/recor
 const RecordAskPage = lazyView(async () => ({
   default: (await import("@/pages/record")).RecordAskPage,
 }));
+const HallPage = lazyView(async () => ({ default: (await import("@/pages/hall")).HallPage }));
 const MapsPage = lazyView(async () => ({ default: (await import("@/pages/maps")).MapsPage }));
 const SettingsPage = lazyView(async () => ({
   default: (await import("@/pages/settings")).SettingsPage,
@@ -295,6 +296,11 @@ function Signed({ me }: { me: Me }) {
             {watch && (
               <Route path="/record/:id">
                 {(params) => <RecordAskPage id={Number(params.id)} />}
+              </Route>
+            )}
+            {(answer || review || watch) && (
+              <Route path="/hall">
+                <HallPage />
               </Route>
             )}
             {(answer || review || watch) && (
