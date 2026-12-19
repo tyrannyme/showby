@@ -111,13 +111,14 @@ fn status(args: &Args) -> Result {
     // Oldest first.
     let mut waiting = [open, held].concat();
     waiting.sort_by_key(|a| a["id"].as_i64().unwrap_or(0));
-    let fame = crate::fame::notice(&client, &at);
+    let (session, lanes) = letters::reading(&client, &at);
+    let fame = crate::fame::notice(&lanes, &session);
     if args.has("json") {
         let mut summary = at;
         summary["asks"] = Value::Array(waiting);
         summary["unseenFyis"] = json!(unseen);
         if !fame.is_empty() {
-            summary["hallOfFame"] = crate::fame::wanted(&fame);
+            summary["hallOfFame"] = crate::fame::wanted(&fame, &summary);
         }
         return output(&summary);
     }

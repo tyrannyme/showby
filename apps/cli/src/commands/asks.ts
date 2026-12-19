@@ -13,7 +13,7 @@ import {
   historyWords,
   type SavedAttachment,
 } from "../print.ts";
-import { connect } from "../session.ts";
+import { connect, reading } from "../session.ts";
 import { listHoldWakes } from "../waker/store.ts";
 import { hallNotice, noticeWords, wanted } from "./fame.ts";
 
@@ -28,7 +28,8 @@ export async function status(argv: string[], ctx: Context): Promise<number> {
   });
   const at = resolveWhere(ctx, values);
   const pair = where(at);
-  const { client } = await connect(ctx);
+  const conn = await connect(ctx);
+  const { client } = conn;
   // Only the asks that are still waiting, by state, so the lane's history is never read.
   const all = async (state: "open" | "held" | "unseen") => {
     const query = { ...at, state, limit: 200 };
@@ -58,9 +59,11 @@ export async function status(argv: string[], ctx: Context): Promise<number> {
   // Oldest first.
   const waiting = [...open, ...onHold].toSorted((a, b) => a.id - b.id);
   const unseen = fyis.length;
-  const fame = await hallNotice(client, at);
+  const { lanes, mine } = reading(ctx, conn, at);
+  const fame = await hallNotice(lanes, mine);
   if (values.json) {
-    const hallOfFame = fame.length > 0 ? { hallOfFame: fame.map(wanted) } : {};
+    const hallOfFame =
+      fame.length > 0 ? { hallOfFame: fame.map((entry) => wanted(entry, at)) } : {};
     return json(ctx.stdout, { ...at, asks: waiting, unseenFyis: unseen, ...hallOfFame });
   }
   if (waiting.length === 0) line(ctx.stdout, `no unanswered asks in lane ${pair}`);

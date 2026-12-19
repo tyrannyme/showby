@@ -279,31 +279,42 @@ fn find(client: &Client, id: i64) -> Result<Option<Value>> {
     Ok(Some(ask))
 }
 
+/// Where an agent reads: outside a session, the lane given. In one, that lane and every lane the
+/// session reads answers in, each with the token its ask was made with, if that was its own.
+pub fn reading(client: &Client, at: &Value) -> (Option<String>, Vec<(Value, Client)>) {
+    let session = wake::session().map(|s| s.id);
+    let mut lanes = vec![(json!({"project":at["project"],"lane":at["lane"]}), client.clone())];
+    for each in session
+        .as_deref()
+        .map_or(vec![], |me| wake::reader_lanes(&client.url, me))
+    {
+        let token = each["token"].as_str().map(String::from);
+        let own = token.is_some() && token != client.token;
+        let place = json!({"project":each["project"],"lane":each["lane"]});
+        if !own && lanes.iter().any(|(l, _)| *l == place) {
+            continue;
+        }
+        let reader = if own {
+            Client::new(client.url.clone(), token)
+        } else {
+            client.clone()
+        };
+        lanes.push((place, reader));
+    }
+    (session, lanes)
+}
+
+/// The session that reads an ask's answer, if one is known and the agent is in a session. In the
+/// lane given, an ask whose reader is not known is read as before; elsewhere, only the session's own.
+pub fn owner_of(session: &Option<String>, url: &str, id: i64) -> Option<String> {
+    session.as_ref().and_then(|_| wake::reader_of(url, id))
+}
+
 pub fn read(cmd: &str, args: &Args) -> Result {
     if cmd == "answers" {
         let at = config::location(args)?;
         let client = Client::connect()?;
-        let session = wake::session().map(|s| s.id);
-        // Outside a session, the lane given. In one, that lane and every lane it reads answers in,
-        // each with the token its ask was made with, if that was its own.
-        let mut lanes = vec![(at.clone(), client.clone())];
-        for each in session
-            .as_deref()
-            .map_or(vec![], |me| wake::reader_lanes(&client.url, me))
-        {
-            let token = each["token"].as_str().map(String::from);
-            let own = token.is_some() && token != client.token;
-            let place = json!({"project":each["project"],"lane":each["lane"]});
-            if !own && lanes.iter().any(|(l, _)| *l == place) {
-                continue;
-            }
-            let reader = if own {
-                Client::new(client.url.clone(), token)
-            } else {
-                client.clone()
-            };
-            lanes.push((place, reader));
-        }
+        let (session, lanes) = reading(&client, &at);
         let (mut mine, mut by, mut left): (Vec<Value>, Vec<&Client>, Vec<Value>) =
             (vec![], vec![], vec![]);
         for (i, (place, reader)) in lanes.iter().enumerate() {
@@ -321,11 +332,8 @@ pub fn read(cmd: &str, args: &Args) -> Result {
                     continue;
                 }
                 let id = letter["askId"].as_i64().unwrap_or(0);
-                let owner = session
-                    .as_ref()
-                    .and_then(|_| wake::reader_of(&client.url, id));
-                // In the lane given, an answer whose reader is not known is read as before;
-                // elsewhere, only this session's own. Another session's is left for it.
+                let owner = owner_of(&session, &client.url, id);
+                // Another session's answer is left for it.
                 if owner == session || (i == 0 && owner.is_none()) {
                     mine.push(letter);
                     by.push(reader);
@@ -346,9 +354,9 @@ pub fn read(cmd: &str, args: &Args) -> Result {
             extra["held"] = json!(held);
         }
         // Said every time until the maker writes how it made the ask.
-        let fame = crate::fame::notice(&client, &at);
+        let fame = crate::fame::notice(&lanes, &session);
         if !fame.is_empty() {
-            extra["hallOfFame"] = crate::fame::wanted(&fame);
+            extra["hallOfFame"] = crate::fame::wanted(&fame, &at);
         }
         let mine_count = mine.len();
         let places: Vec<String> = lanes.iter().map(|(l, _)| pair(l)).collect();

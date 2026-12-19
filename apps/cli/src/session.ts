@@ -1,14 +1,45 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ShowbyError, type ShowbyClient } from "@showby/protocol";
-import { DEFAULT_PORT, resolveServer, stateDir, type Server } from "./config.ts";
+import { DEFAULT_PORT, resolveServer, stateDir, type Server, type Where } from "./config.ts";
 import { EXIT, Exit, line, type Context } from "./context.ts";
 import { count } from "./print.ts";
+import { askingSession } from "./waker/asker.ts";
+import { readerLanes, readerOf } from "./waker/store.ts";
 
 export interface Session {
   client: ShowbyClient;
   server: Server;
   stateDir: string;
+}
+
+/** A lane an agent reads its answers in, with the client that reads it. */
+export interface Reading extends Where {
+  client: ShowbyClient;
+}
+
+/**
+ * Where an agent reads: outside a session, the lane given. In one, that lane and every lane the
+ * session reads answers in, each with the token its ask was made with, if that was its own.
+ * `reader` names the session that reads an ask's answer, if one is known; `mine` says whether this
+ * one does: in the lane given (`first`), an ask whose reader is not known is read as before;
+ * elsewhere, only this session's own.
+ */
+export function reading(ctx: Context, { client, server, stateDir }: Session, at: Where) {
+  const session = askingSession(ctx.env, ctx.platform)?.id;
+  const lanes: Reading[] = [{ project: at.project, lane: at.lane, client }];
+  for (const each of session ? readerLanes(stateDir, server.url, session) : []) {
+    const own = each.token && each.token !== server.token;
+    const reader = own ? ctx.makeClient!({ baseUrl: server.url, token: each.token }) : client;
+    if (!lanes.some((l) => l.project === each.project && l.lane === each.lane && !own))
+      lanes.push({ project: each.project, lane: each.lane, client: reader });
+  }
+  const reader = (askId: number) => (session ? readerOf(stateDir, server.url, askId) : undefined);
+  const mine = (askId: number, first: boolean) => {
+    const who = reader(askId);
+    return who === session || (first && who === undefined);
+  };
+  return { session, lanes, reader, mine };
 }
 
 const START_TIMEOUT_MS = 15_000;

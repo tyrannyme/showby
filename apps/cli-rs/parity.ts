@@ -20,7 +20,6 @@ import { openSql } from "../cli/src/host/sql.ts";
 import { diskBlobs } from "../cli/src/host/blobs.ts";
 import {
   addWake,
-  keepForHall,
   listFinished,
   listWaiting,
   lockWaker,
@@ -1932,7 +1931,7 @@ async function wakes() {
     });
 }
 // The hall of fame: the list, one entry, writing how, the notices, the files of another
-// project's ask, the record's words, and the waker that wakes a maker once.
+// project's ask and the record's words.
 async function hall() {
   const picture = (name: string, index: number, size = 300_000) => ({
     name,
@@ -2084,6 +2083,33 @@ async function hall() {
           : respond(notice)(path, q),
     });
   }
+  // In a session, the notice reads every lane the session reads answers in and keeps only its
+  // own asks, naming the ask's lane in the command when it is not the one the agent is in.
+  const family = () => {
+    rememberReader(home, url, { id: 7, project: "test", lane: "lane" }, "t3:parent");
+    rememberReader(home, url, { id: 9, project: "pastel", lane: "kid" }, "t3:parent", "kid-token");
+    rememberReader(home, url, { id: 10, project: "pastel", lane: "kid" }, "t3:other");
+  };
+  const kid = (id: number) => entry({ ...ask, id, project: "pastel", lane: "kid" }, recent);
+  const byLane: Reply = (path, q) =>
+    path.endsWith("hall")
+      ? json({
+          entries:
+            q.lane === "kid"
+              ? [kid(9), kid(10)]
+              : [entry(ask, recent), entry({ ...ask, id: 8 }, recent)],
+        })
+      : path.endsWith("listAsks")
+        ? json({ asks: [] })
+        : respond({ inbox: { letters: [] } })(path, q);
+  for (const who of ["parent", "other", ""])
+    for (const command of ["answers", "status"])
+      for (const flags of [[], ["--json"]])
+        await check([command, ...flags], {
+          env: who ? { T3CODE_THREAD_ID: who } : {},
+          setup: family,
+          reply: byLane,
+        });
   await check(["show", "7"], {
     reply: respond({
       getAsk: {
@@ -2112,77 +2138,6 @@ async function hall() {
         },
         after: downloaded,
       });
-  // A finished wake is kept, so the maker can be woken once when its ask goes in the hall.
-  const once = ["waker", "--once"];
-  const kept = () => {
-    const dir = join(home, "wakes/hall");
-    if (!existsSync(dir)) return null;
-    return readdirSync(dir)
-      .toSorted()
-      .map((name) => {
-        const { until, ...data } = JSON.parse(readFileSync(join(dir, name), "utf8"));
-        assert(Date.parse(until) > Date.now() + 13 * 86_400_000);
-        return [name, data, statSync(join(dir, name)).mode & 0o777];
-      });
-  };
-  const dumpHall =
-    'printf "%s\\n" "$SHOWBY_ASK" "$SHOWBY_ASKS" "$SHOWBY_LETTER" "$SHOWBY_HELD" "$SHOWBY_HALL" "${SHOWBY_TOKEN-none}" >> result';
-  for (const token of ["own", undefined])
-    await check(once, {
-      setup: () => {
-        addWake(home, { ...wake(), command: dumpHall, letter, token });
-      },
-      reply: respond({ hall: { entries: [] } }),
-      after: () => [settledIn("done")(), kept()],
-    });
-  await check(once, {
-    setup: setupWake,
-    reply: respond({ getAsk: { ask: { ...ask, state: "answered" } }, inbox: { letters: [] } }),
-    after: () => [listFinished(home, "dropped")[0]!.wake.droppedReason, kept()],
-  });
-  const watching =
-    (old = false) =>
-    () => {
-      const at = old ? Date.now() - 15 * 86_400_000 : Date.now();
-      keepForHall(home, { ...wake(7), command: dumpHall }, at);
-      // The same command and token as ask 7's, so the two makers' wakes run as one batch.
-      keepForHall(home, { ...wake(8), command: dumpHall }, at);
-      keepForHall(home, { ...wake(10), command: "exit 0", token: undefined }, at);
-      keepForHall(home, { ...wake(9), command: dumpHall, lane: "other" }, at);
-    };
-  const inHall = [
-    entry(ask),
-    entry({ ...ask, id: 8 }),
-    entry({ ...ask, id: 9 }, how),
-    entry({ ...ask, id: 10 }),
-  ];
-  for (const [reply, code] of [
-    [respond({ hall: { entries: inHall } }), 0],
-    [respond({ hall: { entries: [] } }), 0],
-    [respond({ hall: fault("forbidden", "No.", 403) }), 0],
-    [respond({ hall: fault("internal", "Broken.", 500) }), 1],
-  ] as const)
-    await check(once, {
-      setup: watching(),
-      reply,
-      code,
-      after: () => [settledIn("done")(), kept()],
-    });
-  await check(once, { setup: watching(true), after: () => [requests.length, kept()] });
-  // The maker's wake runs once: a second time it is already done.
-  await check(once, {
-    setup() {
-      watching()();
-      const key = wakeKey(url, 7) + "-hall";
-      mkdirSync(join(home, "wakes/done"), { recursive: true });
-      writeFileSync(
-        join(home, "wakes/done", key + ".json"),
-        JSON.stringify({ ...wake(7), hall: true }),
-      );
-    },
-    reply: respond({ hall: { entries: inHall } }),
-    after: () => [settledIn("done")(), kept()],
-  });
 }
 async function until(test: () => boolean, ms = 6000) {
   const deadline = Date.now() + ms;

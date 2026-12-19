@@ -310,32 +310,57 @@ fn write_how(client: &Client, args: &Args) -> Result {
 /// How long after an ask goes in the hall its maker is told to write how.
 const NOTICE_DAYS: i64 = 14;
 
-/// The lane's asks put in the hall in the last NOTICE_DAYS whose maker has not said how it made
-/// them: a lane that never writes is not told forever. A Showby from before the hall knows no
-/// such operation: then there is nothing to say.
-pub fn notice(client: &Client, at: &Value) -> Vec<Value> {
+/// The asks put in the hall in the last NOTICE_DAYS, from the lanes the agent reads, whose maker
+/// has not said how it made them and that are its own, as for an answer. A lane that never writes
+/// is not told forever. A Showby from before the hall knows no such operation: then there is
+/// nothing to say.
+pub fn notice(lanes: &[(Value, Client)], session: &Option<String>) -> Vec<Value> {
     let since = crate::config::now() - NOTICE_DAYS * 86_400_000;
-    client.post("hall", at.clone()).map_or(vec![], |found| {
-        list(&found["entries"])
-            .iter()
-            .filter(|e| text(&e["how"]).is_empty() && crate::config::millis(&e["since"]) > since)
-            .cloned()
-            .collect()
-    })
+    let mut found: Vec<Value> = vec![];
+    for (i, (place, client)) in lanes.iter().enumerate() {
+        let Ok(hall) = client.post("hall", place.clone()) else {
+            continue;
+        };
+        for e in list(&hall["entries"]) {
+            let id = &e["ask"]["id"];
+            if !text(&e["how"]).is_empty()
+                || crate::config::millis(&e["since"]) <= since
+                || found.iter().any(|f| f["ask"]["id"] == *id)
+            {
+                continue;
+            }
+            let owner = crate::letters::owner_of(session, &client.url, id.as_i64().unwrap_or(0));
+            if owner == *session || (i == 0 && owner.is_none()) {
+                found.push(e.clone());
+            }
+        }
+    }
+    found
+}
+
+/// The command that writes how, naming the ask's lane when it is not the one the agent is in.
+fn write_command(e: &Value, at: &Value, how: &str) -> String {
+    let ask = &e["ask"];
+    let (project, lane) = (text(&ask["project"]), text(&ask["lane"]));
+    let flags = if project == text(&at["project"]) && lane == text(&at["lane"]) {
+        String::new()
+    } else {
+        format!(" --project {project} --lane {lane}")
+    };
+    format!(r#"showby fame how {} "{how}"{flags}"#, ask["id"])
 }
 
 /// For --json: the ask, why, and the command that writes how.
-pub fn wanted(entries: &[Value]) -> Value {
+pub fn wanted(entries: &[Value], at: &Value) -> Value {
     Value::Array(
         entries
             .iter()
             .map(|e| {
-                let id = &e["ask"]["id"];
-                let mut v = json!({"askId":id,"question":e["ask"]["question"]});
+                let mut v = json!({"askId":e["ask"]["id"],"question":e["ask"]["question"]});
                 if !e["why"].is_null() {
                     v["why"] = e["why"].clone();
                 }
-                v["write"] = json!(format!(r#"showby fame how {id} "<how you made it>""#));
+                v["write"] = json!(write_command(e, at, "<how you made it>"));
                 v
             })
             .collect(),
@@ -349,9 +374,9 @@ pub fn notice_words(entries: &[Value], at: &Value) -> String {
     entries
         .iter()
         .map(|e| {
-            let id = &e["ask"]["id"];
             let mut lines = vec![format!(
-                "ask {id} is in the hall of fame: the person marked it as a model of a good ask."
+                "ask {} is in the hall of fame: the person marked it as a model of a good ask.",
+                e["ask"]["id"]
             )];
             if !text(&e["why"]).is_empty() {
                 lines.push(format!("  why: {}", text(&e["why"])));
@@ -360,10 +385,11 @@ pub fn notice_words(entries: &[Value], at: &Value) -> String {
                 "  Write how you made it, in a few lines another agent can copy (the method, not the story),".into(),
             );
             lines.push(format!(
-                r#"  from lane {}: showby fame how {id} "<how you made it>""#,
-                pair(at)
+                "  from lane {}: {}",
+                pair(&e["ask"]),
+                write_command(e, at, "<how you made it>")
             ));
-            lines.push(format!(r#"  Such as: showby fame how {id} "{HOW_EXAMPLE}""#));
+            lines.push(format!("  Such as: {}", write_command(e, at, HOW_EXAMPLE)));
             lines.push("  Write it, then stop: nothing else is asked of you for this ask.".into());
             lines.join("\n")
         })

@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { createCore } from "@showby/core";
 import { createClient, type HallEntry, ShowbyError } from "@showby/protocol";
 import { createApp } from "@showby/server";
+import { DEFAULT_SERVER } from "../src/config.ts";
 import { diskBlobs } from "../src/host/blobs.ts";
 import { openSql } from "../src/host/sql.ts";
+import { rememberReader } from "../src/waker/store.ts";
 import { fakeClient, harness, makeAsk, tempDir } from "./helpers.ts";
 
 const KB = 1024;
@@ -163,6 +165,33 @@ describe("fame", () => {
     );
     expect(await late.run(["answers"])).toBe(0);
     expect(late.out()).not.toContain("hall of fame");
+
+    // In a thread, it shows for the thread that made the ask, whatever lane it runs in, and for
+    // no other thread.
+    const home = tempDir();
+    rememberReader(home, DEFAULT_SERVER, entry().ask, "t3:maker");
+    const lanes: string[] = [];
+    const hall = fakeClient({
+      inbox: () => ({ letters: [] }),
+      listAsks: () => ({ asks: [] }),
+      hall: (at: { lane: string }) => {
+        lanes.push(at.lane);
+        return {
+          entries: at.lane === "t3/world" ? [entry({ since: new Date().toISOString() })] : [],
+        };
+      },
+    });
+    for (const command of ["answers", "status"]) {
+      const maker = harness(hall, { env: { SHOWBY_HOME: home, T3CODE_THREAD_ID: "maker" } });
+      expect(await maker.run([command])).toBe(0);
+      expect(maker.out()).toContain(
+        'from lane pastel-party/t3/world: showby fame how 2062 "<how you made it>" --project pastel-party --lane t3/world',
+      );
+      const another = harness(hall, { env: { SHOWBY_HOME: home, T3CODE_THREAD_ID: "another" } });
+      expect(await another.run([command])).toBe(0);
+      expect(another.out()).not.toContain("hall of fame");
+    }
+    expect(lanes).toEqual(["lane", "t3/world", "lane", "lane", "t3/world", "lane"]);
 
     const written = fakeClient({
       inbox: () => ({ letters: [] }),

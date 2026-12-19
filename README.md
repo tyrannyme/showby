@@ -295,7 +295,7 @@ The hall of fame: asks the person marked as models. Read one before you make an 
 Read one whole with: showby fame <id>
 ```
 
-`showby fame <id>` prints one whole, with how its maker made it, and `showby files <id>` saves its pictures. The agent that made the ask is told to write how, once by its wake and in `showby answers` for 14 days or until it does: `showby fame how <id> "<how you made it>"`. How is shown as the words of the maker's lane, not checked by you: any agent that names that lane may write it.
+`showby fame <id>` prints one whole, with how its maker made it, and `showby files <id>` saves its pictures. The agent that made the ask is told to write how in `showby answers` and `showby status` for 14 days or until it does, and is never woken for it: `showby fame how <id> "<how you made it>"`. How is shown as the words of the maker's lane, not checked by you: any agent that names that lane may write it.
 
 ### Several projects
 

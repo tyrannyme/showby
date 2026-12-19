@@ -11,9 +11,8 @@ import {
   letterSummary,
   type SavedAttachment,
 } from "../print.ts";
-import { connect } from "../session.ts";
-import { askingSession } from "../waker/asker.ts";
-import { listHoldWakes, readerLanes, readerOf, setLooked } from "../waker/store.ts";
+import { connect, reading } from "../session.ts";
+import { listHoldWakes, setLooked } from "../waker/store.ts";
 import { saveAttachments } from "./asks.ts";
 import { hallNotice, noticeWords, wanted } from "./fame.ts";
 
@@ -62,17 +61,9 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
     json: { type: "boolean" },
   });
   const at = resolveWhere(ctx, values);
-  const { client, server, stateDir } = await connect(ctx);
-  const session = askingSession(ctx.env, ctx.platform)?.id;
-  // Outside a session, the lane given. In one, that lane and every lane it reads answers in, each
-  // with the token its ask was made with, if that was its own.
-  const lanes = [{ project: at.project, lane: at.lane, client }];
-  for (const each of session ? readerLanes(stateDir, server.url, session) : []) {
-    const own = each.token && each.token !== server.token;
-    const reader = own ? ctx.makeClient!({ baseUrl: server.url, token: each.token }) : client;
-    if (!lanes.some((l) => l.project === each.project && l.lane === each.lane && !own))
-      lanes.push({ project: each.project, lane: each.lane, client: reader });
-  }
+  const conn = await connect(ctx);
+  const { client, server, stateDir } = conn;
+  const { session, lanes, reader, mine } = reading(ctx, conn, at);
   const by = new Map<number, ShowbyClient>();
   const letters: Letter[] = [];
   const left: { askId: number; session: string }[] = [];
@@ -87,13 +78,12 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
     }
     for (const letter of found) {
       if (by.has(letter.id)) continue;
-      const reader = session && readerOf(stateDir, server.url, letter.askId);
-      // In the lane given, an answer whose reader is not known is read as before; elsewhere,
-      // only this session's own. Another session's is left for it.
-      if (reader === session || (i === 0 && reader === undefined)) {
+      // Another session's answer is left for it.
+      const other = reader(letter.askId);
+      if (mine(letter.askId, i === 0)) {
         by.set(letter.id, l.client);
         letters.push(letter);
-      } else if (i === 0 && reader) left.push({ askId: letter.askId, session: reader });
+      } else if (i === 0 && other) left.push({ askId: letter.askId, session: other });
     }
   }
   const clientOf = (letter: Letter) => by.get(letter.id) ?? client;
@@ -101,11 +91,11 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   const looking = new Date().toISOString();
   const held = session ? await heldFor(ctx, client, stateDir, server.url, session) : undefined;
   // Said every time until the maker writes how it made the ask.
-  const fame = await hallNotice(client, at);
+  const fame = await hallNotice(lanes, mine);
   const extra = {
     ...(left.length > 0 ? { leftFor: left } : {}),
     ...(held ? { held } : {}),
-    ...(fame.length > 0 ? { hallOfFame: fame.map(wanted) } : {}),
+    ...(fame.length > 0 ? { hallOfFame: fame.map((entry) => wanted(entry, at)) } : {}),
   };
   if (!values.json && letters.length === 0)
     line(ctx.stdout, `no answers yet in ${lanes.map(where).join(", ")}`);

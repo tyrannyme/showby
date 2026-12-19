@@ -2,10 +2,10 @@
 // it makes an ask of the same kind, and the lane that made one writes how it made it.
 import { type Ask, FILE_NOUNS, type HallEntry, type ShowbyClient } from "@showby/protocol";
 import { id, parse } from "../args.ts";
-import { resolveWhere, where, type Where, WHERE_FLAGS } from "../config.ts";
+import { resolveWhere, type Where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import { count, sizeWords, verdictWords } from "../print.ts";
-import { connect } from "../session.ts";
+import { connect, type Reading } from "../session.ts";
 
 export const FAME_USAGE = `showby fame [--json]
 showby fame <id> [--json]
@@ -187,20 +187,43 @@ async function writeHow(
 /** How long after an ask goes in the hall its maker is told to write how. */
 const NOTICE_DAYS = 14;
 
-/** The lane's asks put in the hall in the last NOTICE_DAYS whose maker has not said how it made
- * them, with what to run. */
-export async function hallNotice(client: ShowbyClient, at: Where): Promise<HallEntry[]> {
-  // A Showby from before the hall knows no such operation: then there is nothing to say.
-  const { entries } = await client.hall(at).catch(() => ({ entries: [] as HallEntry[] }));
-  // A lane that never writes is not told forever.
+/**
+ * The asks put in the hall in the last NOTICE_DAYS, from the lanes the agent reads, whose maker
+ * has not said how it made them and that are its own (`mine`, as for an answer). A lane that never
+ * writes is not told forever. A Showby from before the hall knows no such operation: then there is
+ * nothing to say.
+ */
+export async function hallNotice(
+  lanes: Reading[],
+  mine: (askId: number, first: boolean) => boolean,
+): Promise<HallEntry[]> {
   const since = Date.now() - NOTICE_DAYS * 86_400_000;
-  return entries.filter((entry) => !entry.how && Date.parse(entry.since) > since);
+  const found: HallEntry[] = [];
+  for (const [i, { client, project, lane }] of lanes.entries()) {
+    const { entries } = await client
+      .hall({ project, lane })
+      .catch(() => ({ entries: [] as HallEntry[] }));
+    for (const entry of entries) {
+      if (entry.how || Date.parse(entry.since) <= since) continue;
+      if (found.some((each) => each.ask.id === entry.ask.id)) continue;
+      if (mine(entry.ask.id, i === 0)) found.push(entry);
+    }
+  }
+  return found;
+}
+
+/** The command that writes how, naming the ask's lane when it is not the one the agent is in. */
+function writeCommand(entry: HallEntry, at: Where, how: string): string {
+  const { id: askId, project, lane } = entry.ask;
+  const flags =
+    project === at.project && lane === at.lane ? "" : ` --project ${project} --lane ${lane}`;
+  return `showby fame how ${askId} "${how}"${flags}`;
 }
 
 /** For --json: the ask, why, and the command that writes how. */
-export function wanted(entry: HallEntry) {
+export function wanted(entry: HallEntry, at: Where) {
   const { id: askId, question } = entry.ask;
-  return { askId, question, why: entry.why, write: `showby fame how ${askId} "<how you made it>"` };
+  return { askId, question, why: entry.why, write: writeCommand(entry, at, "<how you made it>") };
 }
 
 export function noticeWords(entries: HallEntry[], at: Where): string {
@@ -210,8 +233,8 @@ export function noticeWords(entries: HallEntry[], at: Where): string {
         `ask ${entry.ask.id} is in the hall of fame: the person marked it as a model of a good ask.`,
         ...(entry.why ? [`  why: ${entry.why}`] : []),
         `  Write how you made it, in a few lines another agent can copy (the method, not the story),`,
-        `  from lane ${where(at)}: showby fame how ${entry.ask.id} "<how you made it>"`,
-        `  Such as: showby fame how ${entry.ask.id} "${HOW_EXAMPLE}"`,
+        `  from lane ${entry.ask.project}/${entry.ask.lane}: ${writeCommand(entry, at, "<how you made it>")}`,
+        `  Such as: ${writeCommand(entry, at, HOW_EXAMPLE)}`,
         `  Write it, then stop: nothing else is asked of you for this ask.`,
       ].join("\n"),
     )
