@@ -23,7 +23,10 @@ import {
   listFinished,
   listWaiting,
   lockWaker,
+  rungFor,
   setHoldWake,
+  setLooked,
+  setRung,
   wakeKey,
   wakerRunning,
 } from "../cli/src/waker/store.ts";
@@ -736,6 +739,11 @@ async function suite() {
   });
   for (const args of [["--wake", "  "], ["--wake="]])
     await check(["hold", "bad", ...args], { code: 1 });
+  // Held in a T3 Code thread, the thread is rung; a --wake of its own keeps the session only.
+  const thread = { T3CODE_THREAD_ID: "thread-a", T3CODE_CLI_PATH: "/opt/t3 code/t3" };
+  for (const args of [[], ["--wake", "echo mine"], ["--no-wake"]])
+    await check(["hold", "test/*", ...args], { lock: true, env: thread, after: holds });
+  await check(["hold", "test/*", "--no-wake", "--wake", "x"], { code: 1 });
   const held = () => {
     setHoldWake(home, {
       server: url,
@@ -1432,6 +1440,38 @@ async function wakes() {
       setup: askers,
       reply: respond({ inbox: { letters }, ack: { acked: 1 } }),
     });
+  // In a session that holds lanes, answers lists the asks still held for its second look.
+  const holder = () => {
+    askers();
+    for (const [pattern, session] of [
+      ["test/*", "t3:thread-a"],
+      ["other/*", "t3:thread-b"],
+    ])
+      setHoldWake(home, { server: url, pattern, command: "ring", cwd, createdAt: "", session });
+  };
+  const stillHeld = {
+    asks: [
+      makeAsk({ id: 21, state: "held", question: "Is the hum gone?" }),
+      makeAsk({ id: 22, state: "held", place: undefined, lane: "b" }),
+      makeAsk({ id: 23, state: "held", project: "other" }),
+    ],
+  };
+  const looked = () => readdirSync(join(home, "wakes/rung"), { withFileTypes: true }).length;
+  for (const [args, who, held] of [
+    [[], "thread-a", stillHeld],
+    [["--json"], "thread-a", stillHeld],
+    [["--peek"], "thread-a", stillHeld],
+    [[], "thread-b", stillHeld],
+    [[], "thread-a", { asks: [] }],
+    [["--json"], "thread-a", fault("forbidden")],
+    [[], "thread-c", stillHeld],
+  ] as const)
+    await check(["answers", ...args], {
+      env: { T3CODE_THREAD_ID: who },
+      setup: holder,
+      reply: respond({ inbox: { letters: four }, ack: { acked: 1 }, held }),
+      after: () => (existsSync(join(home, "wakes/rung")) ? looked() : 0),
+    });
   await check(["ask", "Q", "--choice", "Y", "--wake", "x", "--no-wake"], { code: 1 });
   // --again asks though the ask repeats one; the server refuses a repeat without it.
   await check(["ask", "Q", "--choice", "Y", "--again", "--no-wake"]);
@@ -1715,6 +1755,80 @@ async function wakes() {
       reply: reply[0],
       code: reply[1],
       after: settledIn("done"),
+    });
+  // A session's doorbell rings once for its answers and held asks together, and not again while
+  // anything it was rung for is unread: an ask still held it has not listed, or its own answer.
+  const session = "t3:x";
+  const rungDir = join(home, "wakes/rung");
+  const doorbell = (covered: [number, string][], lookedAt?: string) => () => {
+    setHoldWake(home, {
+      server: url,
+      pattern: "test/*",
+      command: dump,
+      cwd,
+      createdAt: now().toISOString(),
+      session,
+      doorbell: true,
+    });
+    for (const id of [7, 5]) {
+      mkdirSync(join(home, "wakes/askers"), { recursive: true });
+      writeFileSync(join(home, "wakes/askers", wakeKey(url, id)), JSON.stringify(session));
+    }
+    addWake(home, { ...wake(7), command: dump, token: undefined, session, doorbell: true });
+    if (covered.length > 0)
+      setRung(
+        home,
+        url,
+        session,
+        covered.map(([askId, at]) => ({ askId, project: "test", lane: "lane", at })),
+      );
+    if (lookedAt) setLooked(home, url, session);
+  };
+  const rungNow = () => {
+    const files = existsSync(rungDir) ? readdirSync(rungDir).toSorted() : [];
+    const asks = rungFor(home, url, session).map((a) => [a.askId, a.project, a.lane]);
+    return [
+      files,
+      asks,
+      listFinished(home, "done")
+        .map(({ wake: w }) => [w.askId, w.held, w.silent, w.session, w.doorbell])
+        .toSorted(),
+      existsSync(join(cwd, "result")) ? readFileSync(join(cwd, "result"), "utf8") : null,
+    ];
+  };
+  const mine = { ...letter, askId: 5, id: 5 };
+  const before = "2000-01-01T00:00:00.000Z";
+  for (const [covered, inbox, held, looked_] of [
+    // Nothing rung for before: it rings, once, for the answer and the held asks.
+    [[], [letter], heldAsks, false],
+    // Rung for held ask 11, still held and not listed since: no ring.
+    [[[11, before]], [letter], heldAsks, false],
+    // ... listed by showby answers since: it rings.
+    [[[11, before]], [letter], heldAsks, true],
+    // Rung for its own ask 5, whose answer is unread: no ring.
+    [[[5, before]], [letter, mine], heldAsks, false],
+    // ... read: it rings.
+    [[[5, before]], [letter], heldAsks, false],
+    // Showby cannot say: it rings.
+    [[[5, before]], fault("internal", "Broken.", 500), { asks: [] }, false],
+  ] as const)
+    await check(once, {
+      setup: doorbell(covered as [number, string][], looked_ ? "now" : undefined),
+      reply: (path, q) =>
+        path.endsWith("getAsk")
+          ? json({ ask: { ...ask, id: q.id } })
+          : path.endsWith("held")
+            ? json(held)
+            : inbox instanceof Response
+              ? q.ask === 5
+                ? (inbox.clone() as Response)
+                : json({ letters: [letter] })
+              : json({
+                  letters: (inbox as Letter[]).filter(
+                    (l) => q.ask === undefined || l.askId === q.ask,
+                  ),
+                }),
+      after: rungNow,
     });
 }
 async function until(test: () => boolean, ms = 6000) {

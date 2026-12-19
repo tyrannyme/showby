@@ -107,7 +107,7 @@ impl Args {
             "theme" => ("scheme name out", "json"),
             "token" | "devices" | "notify" | "held" | "projects" | "settings" => ("", "json"),
             "project" => ("project", "person clear json"),
-            "hold" => ("wake", ""),
+            "hold" => ("wake", "no-wake"),
             "wake" => ("project lane", "json"),
             "pause" | "resume" | "unhold" => ("", ""),
             "focus" => ("", "off"),

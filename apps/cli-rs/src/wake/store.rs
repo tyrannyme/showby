@@ -41,6 +41,39 @@ pub fn key_of(wake: &Value) -> String {
     }
 }
 
+fn rung_path(server: &str, session: &str, what: &str) -> PathBuf {
+    let digest = |s: &str| digest_bytes(s.as_bytes())[..12].to_string();
+    dir()
+        .join("rung")
+        .join(format!("{}-{}.{what}", digest(server), digest(session)))
+}
+
+/// The asks a session's doorbell covers until it reads them. Only the waker writes them.
+pub fn rung_for(server: &str, session: &str) -> Vec<Value> {
+    config::load(&rung_path(server, session, "json"))
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+}
+
+pub fn set_rung(server: &str, session: &str, asks: &[Value]) -> Result {
+    config::save(&rung_path(server, session, "json"), &json!(asks))
+}
+
+/// `showby answers` listed the session's held asks then: those it was rung for before are read.
+/// A file of its own, so it never races the waker's.
+pub fn set_looked(server: &str, session: &str) -> Result {
+    config::save(
+        &rung_path(server, session, "looked"),
+        &json!(config::date(config::now())),
+    )
+}
+
+pub fn looked_at(server: &str, session: &str) -> String {
+    config::load(&rung_path(server, session, "looked"))
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_default()
+}
+
 // Bun holds a SQLite EXCLUSIVE transaction here. On Unix SQLite uses byte-range
 // locks, so flock on the same file would let the two implementations run together.
 pub fn lock() -> Result<Option<File>> {

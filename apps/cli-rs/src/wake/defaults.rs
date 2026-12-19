@@ -14,21 +14,25 @@ fn read() -> Value {
 }
 
 /// The wake an ask carries when it names none: SHOWBY_WAKE, then the session it was made in,
-/// then its lane's default, then its project's. Returns the command and where it came from.
-pub fn default_for(at: &Value, session: Option<&super::Session>) -> Option<(String, String)> {
+/// then its lane's default, then its project's. Returns the command, where it came from, and
+/// whether it is the session's own doorbell.
+pub fn default_for(
+    at: &Value,
+    session: Option<&super::Session>,
+) -> Option<(String, String, bool)> {
     if let Some(command) = config::var("SHOWBY_WAKE") {
-        return Some((command, "SHOWBY_WAKE".into()));
+        return Some((command, "SHOWBY_WAKE".into(), false));
     }
     if let Some(session) = session
         && let Some(wake) = &session.wake
     {
-        return Some((wake.clone(), format!("this {}", session.name)));
+        return Some((wake.clone(), format!("this {}", session.name), true));
     }
     let defaults = read();
     for key in [pair(at), text(&at["project"]).to_owned()] {
         let command = text(&defaults[&key]);
         if !command.is_empty() {
-            return Some((command.into(), format!("the default for {key}")));
+            return Some((command.into(), format!("the default for {key}"), false));
         }
     }
     None

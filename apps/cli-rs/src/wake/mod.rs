@@ -8,7 +8,7 @@ mod store;
 
 pub use asker::{Session, session};
 pub use defaults::{default_for, run as defaults};
-pub use store::{asker_of, remember_asker};
+pub use store::{asker_of, remember_asker, set_looked};
 
 use crate::{Exit, Result, Value, api::Client, config, count, json, letters, list, pair, text};
 use commands::Commands;
@@ -24,7 +24,13 @@ use store::{Claim, Stored};
 static STOP: AtomicBool = AtomicBool::new(false);
 
 /// Sets the wake run for each ask the pattern holds, and starts a waker if none runs.
-pub fn set_hold(client: &Client, pattern: &str, command: &str) -> Result<PathBuf> {
+pub fn set_hold(
+    client: &Client,
+    pattern: &str,
+    command: &str,
+    session: Option<&str>,
+    doorbell: bool,
+) -> Result<PathBuf> {
     let mut hold = json!({
         "server": client.url,
         "pattern": pattern,
@@ -34,6 +40,12 @@ pub fn set_hold(client: &Client, pattern: &str, command: &str) -> Result<PathBuf
     });
     if client.token.is_some() && client.token == config::var("SHOWBY_TOKEN") {
         hold["token"] = json!(client.token);
+    }
+    if let Some(session) = session {
+        hold["session"] = json!(session);
+    }
+    if doorbell {
+        hold["doorbell"] = json!(true);
     }
     let path = store::hold_path(&client.url, pattern);
     config::save(&path, &hold)?;
@@ -54,7 +66,22 @@ pub fn holds_for(server: &str) -> Vec<Value> {
         .collect()
 }
 
-pub fn add(client: &Client, ask: &Value, command: &str, session: Option<&str>) -> Result<PathBuf> {
+/// The patterns a session holds on this machine, for `showby answers` there.
+pub fn held_by(server: &str, session: &str) -> Vec<String> {
+    store::holds()
+        .into_iter()
+        .filter(|h| h["server"] == server && h["session"] == session)
+        .map(|h| text(&h["pattern"]).to_owned())
+        .collect()
+}
+
+pub fn add(
+    client: &Client,
+    ask: &Value,
+    command: &str,
+    session: Option<&str>,
+    doorbell: bool,
+) -> Result<PathBuf> {
     let mut wake = json!({
         "server": client.url,
         "project": ask["project"],
@@ -67,6 +94,9 @@ pub fn add(client: &Client, ask: &Value, command: &str, session: Option<&str>) -
     if let Some(session) = session {
         wake["session"] = json!(session);
     }
+    if doorbell {
+        wake["doorbell"] = json!(true);
+    }
     if client.token.is_some() && client.token == config::var("SHOWBY_TOKEN") {
         wake["token"] = json!(client.token);
     }
@@ -78,7 +108,7 @@ pub fn add(client: &Client, ask: &Value, command: &str, session: Option<&str>) -
 }
 
 /// Whether `text` matches `pattern`, where `*` matches anything, as the core matches lanes.
-fn matches(pattern: &str, text: &str) -> bool {
+pub fn matches(pattern: &str, text: &str) -> bool {
     let (pattern, text): (Vec<u16>, Vec<u16>) = (
         pattern.encode_utf16().collect(),
         text.encode_utf16().collect(),
@@ -298,6 +328,11 @@ impl Link {
                 });
                 if let Some(token) = hold["token"].as_str() {
                     wake["token"] = json!(token);
+                }
+                for field in ["session", "doorbell"] {
+                    if !hold[field].is_null() {
+                        wake[field] = hold[field].clone();
+                    }
                 }
                 let key = store::key_of(&wake);
                 if store::owned(&key) {

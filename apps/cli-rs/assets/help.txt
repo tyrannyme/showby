@@ -100,6 +100,9 @@ Usage:
                  SHOWBY_URL, SHOWBY_CHOICE (the chosen label, or empty), SHOWBY_NOTE (the words) and
                  SHOWBY_LETTER (JSON).
                  Answers close together to one session run the same command once, for all.
+                 The wake Showby builds for a T3 Code thread rings it once while it has anything
+                 unread, and not again until it has read; a --wake of your own gives that up and
+                 runs for every batch.
 --no-wake        ask without the default wake
 --wait           then wait for the answer, like: showby wait --ask <id>
 Files are needed unless the ask names its choices: a decision in words, such as
@@ -154,7 +157,9 @@ directory, and each "attached:" line gives a file's path. Friends' views the per
 with an answer print under it, each on a line starting "friend": input they passed on,
 never their answer. Run in a T3 Code thread, Claude Code session or Codex thread, it reads only
 the answers to asks that session made, and those whose asker this machine does not know; the
-rest stay unread for the session that asked them.
+rest stay unread for the session that asked them. A session that holds lanes (showby hold run
+there) then gets the asks still held for its second look, each with the commands to release or
+return it.
 
 ### wait
 Wait for an answer, then print it and mark it read.
@@ -346,13 +351,15 @@ Usage:
 Hold new asks from matching lanes for a second look.
 
 Usage:
-  showby hold <project>/<lane pattern> [--wake COMMAND]
+  showby hold <project>/<lane pattern> [--wake COMMAND | --no-wake]
 
 A pattern is matched against <project>/<lane>, and * matches anything: "intern/*" holds every lane
 of the project intern, and "game/art*" some lanes of game. Quote it so the shell leaves the * alone.
 --wake runs COMMAND on this machine once for each ask the pattern holds, so the holder knows to
 release or return it. It sees the variables of an ask's wake, with SHOWBY_HELD set to the pattern
-and no SHOWBY_LETTER. Run it on a pattern already held to add or change its wake.
+and no SHOWBY_LETTER. Run it on a pattern already held to add or change its wake. Run in a
+T3 Code thread without --wake, it rings that thread as the thread's own asks do: once while it
+has anything unread, and showby answers there lists the asks still held. --no-wake keeps no wake.
 
 ### unhold
 Stop holding a lane pattern; asks already held stay held.

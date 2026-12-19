@@ -27,13 +27,29 @@ pub fn admin(cmd: &str, err: Exit) -> Exit {
 }
 
 /// Like an ask's wake, a hold's stays on this machine, and keeps the token of the agent that set it.
-fn hold_wake(client: &Client, pattern: &str, command: Option<&str>) -> Result {
-    if let Some(command) = command {
-        let path = crate::wake::set_hold(client, pattern, command)?;
-        println!(
+/// Held in a T3 Code thread without --wake, the thread is rung, as for its own asks.
+fn hold_wake(client: &Client, pattern: &str, args: &Args) -> Result {
+    let session = crate::wake::session();
+    let doorbell = if args.has("wake") || args.has("no-wake") {
+        None
+    } else {
+        session.as_ref().and_then(|s| s.wake.clone())
+    };
+    let Some(command) = args.get("wake").map(String::from).or(doorbell.clone()) else {
+        return Ok(());
+    };
+    let id = session.as_ref().map(|s| s.id.as_str());
+    let path = crate::wake::set_hold(client, pattern, &command, id, doorbell.is_some())?;
+    match (&session, doorbell) {
+        (Some(session), Some(_)) => println!(
+            "  wake: this {}, rung for each ask held here, unless it was rung for something it has not read ({})",
+            session.name,
+            path.display()
+        ),
+        _ => println!(
             "  wake: runs for each ask held here, including any held now ({})",
             path.display()
-        );
+        ),
     }
     Ok(())
 }
@@ -44,6 +60,9 @@ fn hold(cmd: &str, args: &Args) -> Result {
         return Err(Exit::error(format!(
             "showby {cmd} needs a pattern of <project>/<lane>, such as: showby {cmd} \"intern/*\" for every lane of the project intern"
         )));
+    }
+    if args.has("wake") && args.has("no-wake") {
+        return Err(Exit::error("Give --wake COMMAND or --no-wake, not both."));
     }
     let wake = args.get("wake").filter(|w| !crate::js_trim(w).is_empty());
     if args.has("wake") && wake.is_none() {
@@ -65,7 +84,7 @@ fn hold(cmd: &str, args: &Args) -> Result {
     if cmd == "hold" {
         if held.contains(&pattern) {
             println!("lanes matching \"{pattern}\" are already held for a second look");
-            return hold_wake(&client, pattern, wake);
+            return hold_wake(&client, pattern, args);
         }
         held.push(pattern);
     } else {
@@ -91,7 +110,7 @@ fn hold(cmd: &str, args: &Args) -> Result {
         println!(
             "holding lanes matching \"{pattern}\": their new asks wait for a second look in \"showby held\""
         );
-        return hold_wake(&client, pattern, wake);
+        return hold_wake(&client, pattern, args);
     }
     println!(
         "no longer holding lanes matching \"{pattern}\"; asks already held stay held until released or returned"

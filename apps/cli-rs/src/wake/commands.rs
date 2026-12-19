@@ -1,5 +1,5 @@
 use super::store::{self, Claim, Stored};
-use crate::{Result, Value, config, json, pair, text};
+use crate::{Result, Value, api::Client, config, json, letters, list, pair, text};
 use std::{
     env,
     fs::File,
@@ -66,8 +66,18 @@ const QUIET_MS: i64 = 30_000;
 const MAX_WAIT_MS: i64 = 120_000;
 const MAX_ATTEMPTS: u64 = 5;
 
-/// Wakes with the same command, run the same way, are one batch.
+/// Wakes with the same command, run the same way, are one batch; a session's doorbell rings once
+/// for its answers and its held asks alike.
 fn batch_key(w: &Value) -> String {
+    if w["doorbell"] == true && w["session"].is_string() {
+        return json!([
+            w["server"],
+            w["token"].as_str().unwrap_or_default(),
+            "doorbell",
+            w["session"]
+        ])
+        .to_string();
+    }
     json!([
         w["server"],
         w["command"],
@@ -210,12 +220,87 @@ impl Commands {
                 None => batches.push((key, vec![stored])),
             }
         }
-        for (_, batch) in batches {
-            if flush || ripe(&batch, now) {
+        for (key, batch) in batches {
+            // A session is rung by one doorbell at a time.
+            let ringing = batch[0].wake["doorbell"] == true
+                && self
+                    .running
+                    .iter()
+                    .any(|b| batch_key(&b.claims[0].wake) == key);
+            if !ringing && (flush || ripe(&batch, now)) {
                 self.start(batch)?;
             }
         }
         Ok(())
+    }
+
+    /// What a session was rung for and has not read, as Showby says now: an ask still held that
+    /// `showby answers` has not listed there since, or an answer to its own ask not yet read.
+    /// When Showby cannot say, it rings.
+    fn unread(&self, server: &str, session: &str, token: Option<String>) -> Vec<Value> {
+        let rung = store::rung_for(server, session);
+        if rung.is_empty() {
+            return rung;
+        }
+        let token = token.or_else(|| config::token_for(server, &self.selected));
+        let client = Client::new(server.into(), token);
+        let looked = store::looked_at(server, session);
+        // Listing held asks needs the review scope; without it, only answers count.
+        let held: Vec<i64> = client
+            .empty("held")
+            .map(|v| list(&v["asks"]).iter().filter_map(|a| a["id"].as_i64()).collect())
+            .unwrap_or_default();
+        let mut unread = vec![];
+        for ask in rung {
+            let id = ask["askId"].as_i64().unwrap_or_default();
+            if held.contains(&id) && text(&ask["at"]) > looked.as_str() {
+                unread.push(ask);
+            } else if store::asker_of(server, id).as_deref() == Some(session) {
+                let query = json!({"project":ask["project"],"lane":ask["lane"],"ask":id});
+                match client.post("inbox", query).and_then(letters::letters) {
+                    Ok(found) if !found.is_empty() => unread.push(ask),
+                    Ok(_) => (),
+                    Err(e) => {
+                        eprintln!(
+                            "waker: could not tell whether {session} read what it was rung for, so it rings: {}",
+                            e.message.lines().next().unwrap_or_default()
+                        );
+                        return vec![];
+                    }
+                }
+            }
+        }
+        unread
+    }
+
+    /// A session rung for something it has not read yet is not rung again: these wait with it,
+    /// and `showby answers` prints them all when it looks. A ring that failed never counted.
+    fn silence(&mut self, claims: &mut Vec<Claim>) -> Result<bool> {
+        let first = &claims[0].wake;
+        if first["doorbell"] != true {
+            return Ok(false);
+        }
+        let (server, session) = (text(&first["server"]).to_owned(), text(&first["session"]));
+        let session = session.to_owned();
+        let unread = self.unread(&server, &session, first["token"].as_str().map(String::from));
+        if unread.is_empty() {
+            return Ok(false);
+        }
+        let wakes: Vec<&Value> = claims.iter().map(|c| &c.wake).collect();
+        store::set_rung(&server, &session, &covered(unread, &wakes))?;
+        let what = asks_of(&wakes);
+        let now = config::date(config::now());
+        for mut claim in claims.drain(..) {
+            let w = &mut claim.wake;
+            w["silent"] = json!(true);
+            w["finishedAt"] = json!(now);
+            w.as_object_mut().unwrap().shift_remove("nextAt");
+            claim.settle("done")?;
+        }
+        eprintln!(
+            "waker: did not ring for {what}: {session} has not read what it was rung for, and reads these with it"
+        );
+        Ok(true)
     }
 
     fn start(&mut self, batch: Vec<Stored>) -> Result {
@@ -236,6 +321,9 @@ impl Commands {
         }
         // Oldest ask first, so the command reads them in order.
         claims.sort_by_key(|c| c.wake["askId"].as_i64());
+        if self.silence(&mut claims)? {
+            return Ok(());
+        }
         let wakes: Vec<&Value> = claims.iter().map(|c| &c.wake).collect();
         match self.command(&wakes).spawn() {
             Ok(child) => self.running.push(Batch { child, claims }),
@@ -351,6 +439,11 @@ impl Commands {
         );
         let now = config::now();
         if code == 0 {
+            // Rung: nothing it was rung for before was unread, so the ring covers these alone.
+            if wakes[0]["doorbell"] == true {
+                let (server, session) = (text(&wakes[0]["server"]), text(&wakes[0]["session"]));
+                store::set_rung(server, session, &covered(vec![], &wakes))?;
+            }
             for mut claim in claims {
                 let w = &mut claim.wake;
                 w["lastExitCode"] = json!(code);
@@ -401,6 +494,17 @@ impl Commands {
         }
         Ok(())
     }
+}
+
+/// What a ring covers: the asks still unread, and these, once each.
+fn covered(mut asks: Vec<Value>, wakes: &[&Value]) -> Vec<Value> {
+    let at = config::date(config::now());
+    for w in wakes {
+        if !asks.iter().any(|a| a["askId"] == w["askId"]) {
+            asks.push(json!({"askId":w["askId"],"project":w["project"],"lane":w["lane"],"at":at}));
+        }
+    }
+    asks
 }
 
 /// A retry that is due runs at once and takes every answer waiting with it.

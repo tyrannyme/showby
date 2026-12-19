@@ -574,15 +574,16 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
     let command = args
         .get("wake")
         .map(String::from)
-        .or_else(|| fallback.as_ref().map(|(command, _)| command.clone()))
+        .or_else(|| fallback.as_ref().map(|(command, ..)| command.clone()))
         .filter(|s| !s.is_empty());
-    let from = fallback.as_ref().map(|(_, from)| from.as_str());
+    let from = fallback.as_ref().map(|(_, from, _)| from.as_str());
+    let doorbell = fallback.as_ref().is_some_and(|(.., doorbell)| *doorbell);
     let asker = session.as_ref().map(|s| s.id.as_str());
     if let Some(asker) = asker {
         wake::remember_asker(&client.url, created["id"].as_i64().unwrap_or(0), asker)?;
     }
     let wake = command
-        .map(|cmd| wake::add(&client, created, &cmd, asker))
+        .map(|cmd| wake::add(&client, created, &cmd, asker, doorbell))
         .transpose()?;
     if !args.has("json") {
         println!("{}\n  lane: {}", record::state(created), pair(created));
@@ -594,10 +595,12 @@ pub fn submit(cmd: &str, args: &Args) -> Result {
         }
         if let Some(path) = &wake {
             let from = from.map_or(String::new(), |f| format!("{f}, "));
-            println!(
-                "  wake: {from}runs when the answer arrives ({})",
-                path.display()
-            );
+            let when = if doorbell {
+                "rung when the answer arrives, unless it was rung for something it has not read"
+            } else {
+                "runs when the answer arrives"
+            };
+            println!("  wake: {from}{when} ({})", path.display());
         }
         if sample {
             println!(

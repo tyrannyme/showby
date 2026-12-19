@@ -210,6 +210,30 @@ fn deliver(
     Ok(())
 }
 
+/// The asks held now for this session's second look, by the patterns it holds on this machine.
+fn held_for(client: &Client, session: &str) -> Option<Vec<Value>> {
+    let patterns = wake::held_by(&client.url, session);
+    if patterns.is_empty() {
+        return None;
+    }
+    match client.empty("held") {
+        Ok(asks) => Some(
+            list(&asks["asks"])
+                .iter()
+                .filter(|ask| patterns.iter().any(|p| wake::matches(p, &pair(ask))))
+                .cloned()
+                .collect(),
+        ),
+        Err(e) => {
+            let said = e.server_message.clone().unwrap_or(e.message);
+            eprintln!(
+                "Could not list the asks held for your second look: {said} showby held lists them with a token that has the \"review\" scope."
+            );
+            None
+        }
+    }
+}
+
 fn find(client: &Client, id: i64) -> Result<Option<Value>> {
     let ask = match client.follow(id, |_| false) {
         Err(e) if e.kind == "forbidden" => return Ok(None),
@@ -252,12 +276,26 @@ pub fn read(cmd: &str, args: &Args) -> Result {
                 })
             });
         let left: Vec<Value> = others.iter().map(|l| l["askId"].clone()).collect();
-        let extra = if left.is_empty() {
+        let held = session.as_deref().and_then(|me| held_for(&client, me));
+        let mut extra = if left.is_empty() {
             json!({})
         } else {
             json!({"leftForOtherSessions": left})
         };
+        if let Some(held) = &held {
+            extra["held"] = json!(held);
+        }
         deliver(&client, args, &at, mine, extra, false)?;
+        if let Some(held) = held.as_ref().filter(|h| !h.is_empty() && !args.has("json")) {
+            println!("{} held for your second look:", count(held.len(), "ask"));
+            for ask in held {
+                let id = &ask["id"];
+                println!(
+                    "{}\n         showby release {id}, or showby return {id} --reason \"<why>\"",
+                    crate::record::row(ask)
+                );
+            }
+        }
         if !args.has("json") && !left.is_empty() {
             let (asks, them) = if left.len() == 1 {
                 ("ask", "it")
@@ -270,6 +308,13 @@ pub fn read(cmd: &str, args: &Args) -> Result {
                 count(left.len(), "answer"),
                 ids.join(", ")
             );
+        }
+        // Listed, the held asks its doorbell covered are read; later ones ring it again.
+        if let Some(me) = &session
+            && held.is_some()
+            && !args.has("peek")
+        {
+            wake::set_looked(&client.url, me)?;
         }
         return Ok(());
     }

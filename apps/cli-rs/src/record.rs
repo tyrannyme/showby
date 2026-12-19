@@ -497,19 +497,24 @@ fn held(args: &Args) -> Result {
         println!("nothing is waiting for a second look");
     }
     for ask in list(&asks["asks"]) {
-        let place = ask["place"]
-            .as_str()
-            .map_or(String::new(), |p| format!(" {p}"));
-        let kind = if ask["kind"] == "fyi" { "fyi " } else { "" };
-        println!(
-            "{:>5}  {kind}{}{place}  {}  {}",
-            ask["id"].to_string(),
-            text(&ask["state"]),
-            pair(ask),
-            text(&ask["question"])
-        );
+        println!("{}", row(ask));
     }
     Ok(())
+}
+
+/// One ask on a line: id, state and place, lane and question.
+pub fn row(ask: &Value) -> String {
+    let place = ask["place"]
+        .as_str()
+        .map_or(String::new(), |p| format!(" {p}"));
+    let kind = if ask["kind"] == "fyi" { "fyi " } else { "" };
+    format!(
+        "{:>5}  {kind}{}{place}  {}  {}",
+        ask["id"].to_string(),
+        text(&ask["state"]),
+        pair(ask),
+        text(&ask["question"])
+    )
 }
 
 pub fn run(cmd: &str, args: &Args) -> Result {
