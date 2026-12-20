@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Transport } from "./playback.ts";
+import { oneAtATime, Transport, whenJoined } from "./playback.ts";
 
 interface Clock {
   now: number;
@@ -417,5 +417,44 @@ describe("Transport", () => {
     hear(-1);
     expect(members.every((member) => member.playing)).toBe(true);
     expect(transport.duration).toBe(31.4);
+  });
+});
+
+describe("Files in a column", () => {
+  test("one plays at a time: starting one pauses the other, which keeps its place", () => {
+    const { clock, run } = setup();
+    const one = new Transport({ now: () => clock.now, schedule: () => () => {} });
+    const two = new Transport({ now: () => clock.now, schedule: () => () => {} });
+    const first = fakeMember(clock, 10, { audible: true });
+    const second = fakeMember(clock, 10, { audible: true });
+    one.join(first);
+    two.join(second);
+    oneAtATime([one, two]);
+    one.play();
+    run(3000);
+    two.play();
+    expect(one.playing).toBe(false);
+    expect(first.playing).toBe(false);
+    expect(second.playing).toBe(true);
+    expect(one.time).toBeCloseTo(3, 1);
+  });
+
+  test("a play asked for before the file has loaded starts it when it joins, from its start", () => {
+    const { clock, run } = setup();
+    const transport = new Transport({ now: () => clock.now, schedule: () => () => {} });
+    let ran = 0;
+    whenJoined(transport, () => {
+      ran++;
+      transport.play();
+    });
+    run(2000);
+    expect(ran).toBe(0);
+    const member = fakeMember(clock, 10, { audible: true });
+    transport.join(member);
+    expect(ran).toBe(1);
+    expect(member.playing).toBe(true);
+    expect(transport.time).toBe(0);
+    transport.join(fakeMember(clock, 10));
+    expect(ran).toBe(1);
   });
 });

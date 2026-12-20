@@ -9,17 +9,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Collapsible } from "@base-ui/react/collapsible";
-import {
-  AudioLines,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  FileText,
-  Play,
-  Search,
-  X,
-  Paperclip,
-} from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Search, X, Paperclip } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
 import { DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
@@ -27,7 +17,8 @@ import { Opinions, PickedBy } from "@/components/opinions";
 import { ColumnQuestion, ColumnTop, DeskFrame, DeskTake, KeysFoot } from "@/components/desk";
 import { ProjectIcon } from "@/components/project-icon";
 import { FullView } from "@/components/full-view";
-import { type StageState, useKeys, useStage } from "@/components/stage";
+import { ColumnFile, useColumnPlay } from "@/components/column-files";
+import { useKeys, useStage } from "@/components/stage";
 import { Key } from "@/components/key";
 import { openShare, ShareButton } from "@/components/share";
 import { headline } from "@/lib/fyi";
@@ -36,7 +27,7 @@ import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
 import { bytes, relative } from "@/lib/format";
-import { actionFor, choiceKey, choiceName, PICK_ANY, pickWords } from "@/lib/keys";
+import { actionFor, KEYS, choiceKey, choiceName, PICK_ANY, pickWords } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import {
   noMatch,
@@ -390,6 +381,7 @@ export function RecordAskPage({ id }: { id: number }) {
 function FyiRecord({ detail }: { detail: AskDetail }) {
   const { ask, history } = detail;
   const stage = useStage(ask);
+  const play = useColumnPlay(stage);
   const deck = useDeck();
   const [, navigate] = useLocation();
   const back = listBack(true);
@@ -406,9 +398,14 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
       inText,
       mode: "review",
     });
-    if ((action?.type === "full" || action?.type === "file") && stage.handle(action)) {
-      event.preventDefault();
-    }
+    if (!action) return;
+    const done =
+      action.type === "full"
+        ? (play.openFull(stage.focus), true)
+        : action.type === "file" || action.type === "download"
+          ? stage.handle(action)
+          : play.handle(action);
+    if (done) event.preventDefault();
   });
   const { head, rest } = headline(ask.question);
   const link = "underline decoration-line underline-offset-[3px] hover:text-foreground";
@@ -429,6 +426,11 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
           </Link>
           <span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
             <Key>Esc</Key> back
+            {play.players.some(Boolean) && (
+              <>
+                <Key className="ml-2">{KEYS.playPause}</Key> play
+              </>
+            )}
             {ask.files.some((file) => hasFullView(file.kind)) && (
               <>
                 <Key className="ml-2">Enter</Key> full size
@@ -483,9 +485,9 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
             <span className="font-mono text-xs tabular">#{ask.id}</span>
           </p>
           {ask.files.length > 0 && (
-            <div className="mt-6 flex flex-col gap-5">
+            <div className="mt-6 flex flex-col gap-3">
               {ask.files.map((_, index) => (
-                <FyiFile key={index} stage={stage} index={index} />
+                <ColumnFile key={index} play={play} index={index} deck={deck} />
               ))}
             </div>
           )}
@@ -510,83 +512,6 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
         </article>
       </div>
     </>
-  );
-}
-
-/** A picture or a clip at reading width, opening full size; any other file as a link. */
-function FyiFile({ stage, index }: { stage: StageState; index: number }) {
-  const { ask } = stage;
-  const file = ask.files[index]!;
-  const url = client.fileUrl(ask.id, index);
-  const caption = (
-    <span className="flex min-w-0 items-baseline gap-2 text-[13px]">
-      {file.label && <span className="text-foreground">{file.label}</span>}
-      <span className="min-w-0 truncate font-mono text-xs text-dim">{file.name}</span>
-    </span>
-  );
-  if (file.kind === "picture" || file.kind === "clip") {
-    const clip = file.kind === "clip";
-    return (
-      <figure className="flex flex-col gap-1.5">
-        <button
-          type="button"
-          onClick={() => stage.openFull(index)}
-          aria-label={`Open ${file.name} full size`}
-          className={cn(
-            "group relative overflow-hidden rounded-md bg-stage outline-offset-2",
-            // A clip's still is small, so it takes the column; a picture keeps its own size.
-            clip ? "w-full" : "self-start",
-          )}
-        >
-          {clip && !file.poster ? (
-            <video
-              src={`${url}#t=0.1`}
-              preload="metadata"
-              muted
-              playsInline
-              className="pointer-events-none block max-h-[70vh] w-full"
-            />
-          ) : (
-            <img
-              src={clip ? client.posterUrl(ask.id, index) : url}
-              alt={file.label ?? file.name}
-              decoding="async"
-              draggable={false}
-              className={cn(
-                "block max-h-[70vh] cursor-zoom-in",
-                clip ? "w-full object-contain" : "max-w-full",
-              )}
-            />
-          )}
-          {clip && (
-            <span className="absolute inset-0 flex items-center justify-center">
-              <span className="flex size-14 items-center justify-center rounded-full bg-background/70 group-hover:bg-background/85">
-                <Play className="ml-0.5 size-6 fill-current" />
-              </span>
-            </span>
-          )}
-        </button>
-        <figcaption>{caption}</figcaption>
-      </figure>
-    );
-  }
-  const Icon = file.kind === "sound" ? AudioLines : FileText;
-  const row =
-    "flex min-h-11 items-center gap-3 rounded-md border border-line bg-surface px-3 text-left hover:border-dim";
-  const body = (
-    <>
-      <Icon className="size-[18px] shrink-0 text-dim" />
-      {caption}
-    </>
-  );
-  return hasFullView(file.kind) ? (
-    <button type="button" onClick={() => stage.openFull(index)} className={row}>
-      {body}
-    </button>
-  ) : (
-    <a href={url} target="_blank" rel="noreferrer" className={row}>
-      {body}
-    </a>
   );
 }
 

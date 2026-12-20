@@ -100,6 +100,11 @@ export class Transport implements Playback {
     return longest;
   }
 
+  /** True once a file has joined, so it can be seeked and played. */
+  get joined() {
+    return this.#members.size > 0;
+  }
+
   /** True while a member waits for data to play on (its media's `waiting`). */
   get stalled() {
     return this.#stalled.size > 0;
@@ -326,6 +331,27 @@ export class Transport implements Playback {
     this.#version++;
     for (const listener of this.#listeners) listener();
   }
+}
+
+/** Runs `then` once a file has joined the transport, at once if one has. */
+export function whenJoined(transport: Transport, then: () => void) {
+  if (transport.joined) return then();
+  const off = transport.subscribe(() => {
+    if (!transport.joined) return;
+    off();
+    then();
+  });
+}
+
+/** Transports of which one plays at a time: one starting pauses the others. */
+export function oneAtATime(transports: Transport[]) {
+  const offs = transports.map((transport) =>
+    transport.subscribe(() => {
+      if (!transport.playing) return;
+      for (const other of transports) if (other !== transport) other.pause();
+    }),
+  );
+  return () => offs.forEach((off) => off());
 }
 
 /** The rates the transport steps through with the rate keys. */
