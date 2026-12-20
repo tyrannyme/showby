@@ -1,5 +1,6 @@
-// The one transport per ask. Every viewer with a clock joins it, so several
-// files play in step. While playing, the transport's time is the time of one
+// The one transport per ask. Every viewer with a clock joins it, and files of
+// about the same length as the one heard play in step with it; the others wait
+// at their start. While playing, the transport's time is the time of one
 // member, the lead: the one the person hears, or else the first that can tell
 // its own time. Nothing seeks a member the person hears or changes its rate to
 // follow a clock: a sound's rate makes the browser stretch it, which crackles.
@@ -28,6 +29,12 @@ export const SEEK_DRIFT = 0.3;
  * plays starts it over, so a short sound is never joined partway through.
  */
 export const WHOLE_PASS = 3;
+/**
+ * Two files play in step when the longer is at most this many times the
+ * shorter. Takes of one thing differ by a few percent; files further apart
+ * than this have no shared moment to compare.
+ */
+export const SAME_LENGTH = 1.25;
 /** A member is left alone this long after a correcting seek, in milliseconds. */
 const SEEK_COOLDOWN = 400;
 
@@ -44,6 +51,12 @@ function frameLoop(tick: () => void): () => void {
 interface Joined {
   member: Member;
   quietUntil: number;
+  /** Paused at its start, as a file not in step with the one heard. */
+  resting: boolean;
+}
+
+function inStep(a: Member, b: Member) {
+  return Math.max(a.duration, b.duration) <= Math.min(a.duration, b.duration) * SAME_LENGTH;
 }
 
 export class Transport implements Playback {
@@ -78,9 +91,10 @@ export class Transport implements Playback {
     return this.#loop;
   }
 
+  /** The longest of the files in step with the one heard. */
   get duration() {
     let longest = 0;
-    for (const { member } of this.#members) {
+    for (const { member } of this.#group()) {
       if (Number.isFinite(member.duration)) longest = Math.max(longest, member.duration);
     }
     return longest;
@@ -115,10 +129,7 @@ export class Transport implements Playback {
     if (duration > 0 && this.#anchorTime >= duration) this.#anchorTime = 0;
     this.#anchor(this.#anchorTime);
     this.#playing = true;
-    for (const joined of this.#members) {
-      this.#seekMember(joined, this.#anchorTime);
-      if (this.#anchorTime < joined.member.duration) joined.member.play();
-    }
+    this.#drive(this.#anchorTime);
     this.#stop = this.#schedule(() => this.tick());
     this.#emit();
   }
@@ -132,7 +143,7 @@ export class Transport implements Playback {
     this.#anchor(time);
     for (const joined of this.#members) {
       joined.member.pause();
-      this.#seekMember(joined, time);
+      if (!joined.resting) this.#seekMember(joined, time);
     }
     this.#emit();
   }
@@ -145,21 +156,25 @@ export class Transport implements Playback {
   seek(seconds: number) {
     const time = this.#clamp(seconds);
     this.#anchor(time);
-    for (const joined of this.#members) {
-      this.#seekMember(joined, time);
-      if (this.#playing && time < joined.member.duration) joined.member.play();
-    }
+    this.#drive(time);
     this.#emit();
   }
 
   /**
-   * The person now hears another file. Its member was playing muted in step, so
-   * it would sound from wherever the pass is; a short pass starts over instead,
-   * since a sound joined partway loses its attack and seems faster. A long pass
-   * keeps its place, to compare the same moment.
+   * The person now hears another file. One that was resting, not in step with
+   * the file left, starts from its start, heard whole. One that played muted in
+   * step would sound from wherever the pass is; a short pass starts over
+   * instead, since a sound joined partway loses its attack and seems faster. A
+   * long pass keeps its place, to compare the same moment.
    */
   refocus() {
-    if (this.#playing && this.duration <= WHOLE_PASS) this.seek(0);
+    const heard = this.#heard();
+    if (!heard) return;
+    const restart = heard.resting || (this.#playing && this.duration <= WHOLE_PASS);
+    const time = restart ? 0 : this.#clamp(this.time);
+    this.#anchor(time);
+    this.#drive(time, restart);
+    this.#emit();
   }
 
   setRate(rate: number) {
@@ -183,12 +198,11 @@ export class Transport implements Playback {
   }
 
   join(member: Member) {
-    const joined: Joined = { member, quietUntil: 0 };
+    // Taken as resting, so it starts at the shared time if it is in step.
+    const joined: Joined = { member, quietUntil: 0, resting: true };
     this.#members.add(joined);
-    const time = this.time;
     member.setRate(this.#rate);
-    this.#seekMember(joined, time);
-    if (this.#playing && time < member.duration) member.play();
+    this.#drive(this.time, false);
     this.#emit();
     return () => {
       if (!this.#members.delete(joined)) return;
@@ -216,7 +230,7 @@ export class Transport implements Playback {
     if (lead) this.#anchor(time);
     const now = this.#now();
     for (const joined of this.#members) {
-      if (joined === lead?.joined || joined.member.audible) continue;
+      if (joined === lead?.joined || joined.member.audible || joined.resting) continue;
       const own = joined.member.time;
       if (own === undefined || time >= joined.member.duration) continue;
       if (Math.abs(own - time) <= SEEK_DRIFT || now < joined.quietUntil) continue;
@@ -246,13 +260,50 @@ export class Transport implements Playback {
     return this.#anchorTime + ((this.#now() - this.#anchorAt) / 1000) * this.#rate;
   }
 
+  /** The member heard: the first unmuted one, or else the first. */
+  #heard(): Joined | undefined {
+    let first: Joined | undefined;
+    for (const joined of this.#members) {
+      if (joined.member.audible) return joined;
+      first ??= joined;
+    }
+    return first;
+  }
+
+  /** The members in step with the one heard, itself included. */
+  #group(): Joined[] {
+    const heard = this.#heard();
+    return [...this.#members].filter((joined) => heard && inStep(joined.member, heard.member));
+  }
+
+  /**
+   * Start the members in step with the one heard at `time`, and rest the others
+   * at their start. Without `all`, only those resting till now are seeked and
+   * started; the others play on untouched.
+   */
+  #drive(time: number, all = true) {
+    const group = this.#group();
+    for (const joined of this.#members) {
+      if (!group.includes(joined)) {
+        joined.member.pause();
+        joined.member.seek(0);
+        joined.resting = true;
+      } else if (all || joined.resting) {
+        joined.resting = false;
+        this.#seekMember(joined, time);
+        if (this.#playing && time < joined.member.duration) joined.member.play();
+      }
+    }
+  }
+
   /**
    * The member the time comes from: the first one heard that can tell its time,
-   * or else the first that can. A member at its own end leads no more.
+   * or else the first that can. A member at its own end, or resting, leads no more.
    */
   #lead(): { joined: Joined; time: number } | undefined {
     let first: { joined: Joined; time: number } | undefined;
     for (const joined of this.#members) {
+      if (joined.resting) continue;
       const time = joined.member.time;
       if (time === undefined || time >= joined.member.duration) continue;
       if (joined.member.audible) return { joined, time };

@@ -20,7 +20,7 @@ export interface Playback {
   readonly playing: boolean;
   /** Seconds from the start. */
   readonly time: number;
-  /** Length of the longest file taking part, in seconds. */
+  /** Length of the longest file in step with the one heard, in seconds. */
   readonly duration: number;
   readonly rate: number;
   play(): void;
@@ -39,7 +39,8 @@ export interface Playback {
    * While playing, the transport's time is the time of the member that is
    * heard, or else of the first that can tell its time. A member that is heard
    * is never seeked or given another rate to follow a clock. One nobody hears
-   * is seeked back to the time only when it falls far out of step.
+   * is seeked back to the time only when it falls far out of step. One whose
+   * length is more than a quarter off the heard one's waits paused at its start.
    */
   join(member: {
     duration: number;

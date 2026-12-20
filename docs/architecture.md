@@ -365,11 +365,12 @@ The Maps page (`/maps/<project>/<map>`) keeps the same rules, and is quiet: a ma
 
 ### Playback
 
-One transport per ask plays every file with a clock in step: the transport bar and its keys drive it, and each clip and sound joins it.
+One transport per ask plays the files with a clock: the transport bar and its keys drive it, and each clip and sound joins it.
 
+- **In step only at about the same length.** A file plays in step with the file heard when neither is more than a quarter longer than the other; any other file waits at its start, and plays from there, heard whole, when focus comes to it. Takes of one thing are in step, so a flip hears the same moment; a half-second sound beside a 23-second one has no shared moment, so each plays on its own. The pass, the scrubber, the time and the loop are those of the file heard and the files in step with it.
 - **A sound plays untouched.** While playing, the transport's time is the time of the file the person hears (the one in focus), so nothing seeks it or changes its rate to follow a clock. A browser time-stretches a sound whose rate changes, and that crackles. The playhead waits until the sound starts, then shows where it is.
-- **The others follow it.** A file nobody hears is left to play on, some tens of milliseconds out of step, and is seeked back only when it falls more than 300 ms behind or ahead, as after a stall. Changing focus changes which file leads.
-- **A short pass is heard whole.** The files nobody hears play muted, so changing focus while playing would let the person hear the next sound from partway in, without its attack. When the longest file is 3 seconds or less, changing focus starts the pass over. A longer pass keeps its place, to compare the same moment.
+- **The others follow it.** A file in step that nobody hears is left to play on, some tens of milliseconds out of step, and is seeked back only when it falls more than 300 ms behind or ahead, as after a stall. Changing focus changes which file leads.
+- **A short pass is heard whole.** The files nobody hears play muted, so changing focus while playing would let the person hear the next sound from partway in, without its attack. When the files in step are 3 seconds or less, changing focus among them starts the pass over. A longer pass keeps its place, to compare the same moment.
 - **Its own clock only without one.** When no file can tell its time (a plugin's viewer may not), or the files that can have ended, the transport keeps time by the wall clock, carrying on from where they were.
 
 ### Motion

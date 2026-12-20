@@ -33,15 +33,18 @@ export function useStage(ask: Ask) {
   const shape = askShape(ask);
   const [layout, setLayout] = useState<Layout>(() => layoutFor(ask, readLayouts()));
   const [focus, setFocus] = useState(0);
+  // On the deck, a tab held down shows and sounds its file until the finger lifts.
+  const [held, setHeld] = useState<number | null>(null);
+  const shown = held ?? focus;
   const [full, setFull] = useState<number | null>(null);
   const [view, setView] = useState<View>(FIT);
-  // Runs after the render that moves `muted` to the file now in focus, so only it sounds the restart.
-  const heard = useRef(focus);
+  // Runs after the render that moves `muted` to the file now shown, so only it sounds the restart.
+  const heard = useRef(shown);
   useEffect(() => {
-    if (heard.current === focus) return;
-    heard.current = focus;
+    if (heard.current === shown) return;
+    heard.current = shown;
     transport.refocus();
-  }, [focus, transport]);
+  }, [shown, transport]);
 
   const toggleLayout = useCallback(() => {
     setLayout((current) => {
@@ -97,6 +100,8 @@ export function useStage(ask: Ask) {
     layout,
     focus,
     setFocus,
+    held,
+    setHeld,
     full,
     openFull,
     closeFull,

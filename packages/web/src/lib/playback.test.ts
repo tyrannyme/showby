@@ -103,6 +103,22 @@ function setup() {
   };
 }
 
+/** Joins one member per length, the first heard, and plays. */
+function started(lengths: number[]) {
+  const kit = setup();
+  const members = lengths.map((length, index) =>
+    fakeMember(kit.clock, length, { audible: index === 0 }),
+  );
+  for (const member of members) kit.transport.join(member);
+  kit.transport.play();
+  /** Hear another file, as the page does when focus moves. */
+  const hear = (index: number) => {
+    members.forEach((member, at) => (member.audible = at === index));
+    kit.transport.refocus();
+  };
+  return { ...kit, members, hear };
+}
+
 describe("Transport", () => {
   test("a sound plays untouched: the clock follows it, however late it starts", () => {
     const { clock, transport, run } = setup();
@@ -174,26 +190,26 @@ describe("Transport", () => {
     expect(Math.abs(a.time - b.time)).toBeLessThan(0.001);
   });
 
-  test("when the file the clock follows ends, a longer one carries it on to the end", () => {
+  test("when the file the clock follows ends, a longer one in step carries it on to the end", () => {
     const { clock, transport, run } = setup();
-    const short = fakeMember(clock, 2, { audible: true });
-    const long = fakeMember(clock, 5);
+    const short = fakeMember(clock, 4, { audible: true });
+    const long = fakeMember(clock, 4.8);
     transport.join(short);
     transport.join(long);
     transport.setLoop(false);
     transport.play();
-    run(3000);
+    run(4400);
     expect(transport.playing).toBe(true);
-    expect(transport.time).toBeCloseTo(3, 1);
+    expect(transport.time).toBeCloseTo(4.4, 1);
     while (transport.playing) run(1000 / 60);
-    expect(transport.time).toBe(5);
+    expect(transport.time).toBe(4.8);
     expect(long.calls.filter((call) => call.startsWith("seek"))).toEqual([]);
   });
 
   test("with no member that tells its time, the transport keeps its own clock and drives them together", () => {
     const { clock, transport } = setup();
     const a = timeless(6);
-    const b = timeless(4);
+    const b = timeless(5);
     transport.join(a);
     transport.join(b);
     expect(transport.duration).toBe(6);
@@ -210,8 +226,10 @@ describe("Transport", () => {
 
     transport.seek(5);
     expect(a.seeks.at(-1)).toBe(5);
+    expect(b.seeks.at(-1)).toBe(5);
+    transport.seek(5.5);
     // A shorter member waits at its own end.
-    expect(b.seeks.at(-1)).toBe(4);
+    expect(b.seeks.at(-1)).toBe(5);
   });
 
   test("rate changes keep the clock continuous", () => {
@@ -308,5 +326,96 @@ describe("Transport", () => {
     const left = transport.time;
     transport.refocus();
     expect(transport.time).toBe(left);
+  });
+
+  test("three music sketches of about the same length play in step, and keep their place on a flip", () => {
+    const { transport, run, members, hear } = started([31.0, 31.4, 30.8]);
+    expect(members.every((member) => member.playing)).toBe(true);
+    expect(transport.duration).toBe(31.4);
+    run(5000);
+    hear(1);
+    run(1000);
+    expect(transport.time).toBeCloseTo(6, 1);
+    expect(transport.duration).toBe(31.4);
+    const times = members.map((member) => member.time);
+    expect(Math.max(...times) - Math.min(...times)).toBeLessThan(0.3);
+  });
+
+  test("sounds of very different lengths each play on their own: heard whole from the start, the pass and loop their own", () => {
+    const { transport, run, members, hear } = started([1.33, 0.48, 0.43, 1.92, 23.25]);
+    const [first, , third, , long] = members;
+    // Only the one heard plays; the others wait at their start.
+    expect(members.map((member) => member.playing)).toEqual([true, false, false, false, false]);
+    expect(transport.duration).toBe(1.33);
+
+    hear(4);
+    run(5000);
+    expect(transport.duration).toBe(23.25);
+    expect(transport.time).toBeCloseTo(5, 1);
+    expect(first!.playing).toBe(false);
+
+    // Coming to a short sound mid-pass plays it from its start; the long one rests.
+    hear(2);
+    expect(transport.time).toBe(0);
+    // The 0.48 s sound is within a quarter of it, so the two share a pass.
+    expect(transport.duration).toBe(0.48);
+    expect(third!.playing).toBe(true);
+    expect(long!.playing).toBe(false);
+    expect(long!.time).toBe(0);
+    run(300);
+    expect(third!.time).toBeCloseTo(0.3, 1);
+
+    // Loop repeats the file heard.
+    run(300);
+    expect(transport.playing).toBe(true);
+    expect(transport.time).toBeLessThan(0.2);
+    transport.setLoop(false);
+    run(600);
+    expect(transport.playing).toBe(false);
+    expect(transport.time).toBe(0.48);
+
+    // Paused, a flip brings the new file to its start too.
+    hear(4);
+    expect(transport.time).toBe(0);
+    expect(transport.duration).toBe(23.25);
+  });
+
+  test("short sounds of different lengths are each heard whole from the start on a flip", () => {
+    const { transport, run, members, hear } = started([0.4, 0.5, 1.3, 1.9]);
+    run(250);
+    for (const index of [1, 2, 3, 0]) {
+      hear(index);
+      expect(transport.time).toBe(0);
+      expect(members[index]!.time).toBe(0);
+      expect(members[index]!.playing).toBe(true);
+      expect(transport.duration).toBeLessThanOrEqual(members[index]!.duration * 1.25);
+      run(200);
+    }
+  });
+
+  test("a 10 s clip beside a 10 s sound play in step", () => {
+    const { transport, run, members, hear } = started([10, 10]);
+    run(4000);
+    hear(1);
+    expect(members.every((member) => member.playing)).toBe(true);
+    expect(transport.time).toBeCloseTo(4, 1);
+  });
+
+  test("a clip of 8 s beside one of 60 s each play on their own", () => {
+    const { transport, run, members, hear } = started([8, 60]);
+    expect(members[1]!.playing).toBe(false);
+    run(3000);
+    hear(1);
+    expect(transport.time).toBe(0);
+    expect(transport.duration).toBe(60);
+    expect(members[0]!.playing).toBe(false);
+  });
+
+  test("a picture or a page among them changes nothing: it has no clock and does not join", () => {
+    // Focus on a picture leaves no member heard; the first leads, the others in step follow.
+    const { transport, members, hear } = started([31.0, 31.4]);
+    hear(-1);
+    expect(members.every((member) => member.playing)).toBe(true);
+    expect(transport.duration).toBe(31.4);
   });
 });
