@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { PenLine, X, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "wouter";
 import { BarMenuButton, Meta, PlainTop, useOwnMenu } from "@/components/deck";
 import { useDeck } from "@/lib/use-layout";
 import { Key } from "@/components/key";
@@ -27,6 +28,19 @@ import { hasFullView } from "@/lib/zoom";
 import { useWholeClip } from "@/lib/whole-clip";
 import { useParkedMedia } from "@/lib/media-park";
 import { closeShownNotifications } from "@/lib/pwa";
+
+/** Nothing to judge. On a phone the menu button is otherwise the only way out. */
+export function QuickEmpty() {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
+      <p className="text-lg font-medium">Nothing quick waits.</p>
+      <p className="text-sm text-dim">Agents send gut checks here with showby ask --quick.</p>
+      <Link href="/" className="mt-4 flex h-9 items-center gap-2 rounded-md bg-raised px-3 text-sm">
+        Back to the queue
+      </Link>
+    </div>
+  );
+}
 
 export function QuickPage() {
   const deck = useDeck();
@@ -180,12 +194,7 @@ export function QuickPage() {
                 <Card key={top.id} ask={top} onWay={answer} viewing={viewing} />
               </>
             ) : (
-              <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
-                <p className="text-lg font-medium">Nothing quick waits.</p>
-                <p className="text-sm text-dim">
-                  Agents send gut checks here with showby ask --quick.
-                </p>
-              </div>
+              <QuickEmpty />
             )}
           </div>
           <div className="flex min-h-11 items-center gap-2.5 py-1.5 text-sm" aria-live="polite">
