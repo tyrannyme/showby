@@ -23,7 +23,15 @@ import { defaultAspect, noFiles, setDeck, useDeckField } from "./deck";
 import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
 import { useKeys, type StageState } from "./stage";
-import { Buffering, FileTabs, FileView, Scrubber, useShapes, useTransportState } from "./take";
+import {
+  Buffering,
+  DownloadLink,
+  FileTabs,
+  FileView,
+  Scrubber,
+  useShapes,
+  useTransportState,
+} from "./take";
 import { Linked } from "./linked";
 import { Opinions } from "./opinions";
 import { Note } from "./note";
@@ -352,6 +360,10 @@ export function DeskTake({
     </button>
   );
 
+  const download = (
+    <DownloadLink ask={ask} index={stage.focus} className="text-dim hover:text-foreground" />
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5 pt-4 pr-4 pb-4 pl-5">
       {several && !side && <FileTabs ask={ask} selected={stage.focus} onSelect={stage.setFocus} />}
@@ -401,12 +413,24 @@ export function DeskTake({
           );
         })}
       </div>
-      {clocked && <DeskTransport transport={transport} />}
+      {/* The same bar for every kind, so the download sits in one place and the stage never
+          changes height between files. */}
+      {clocked ? (
+        <DeskTransport transport={transport} download={download} />
+      ) : (
+        <div className="flex h-8 shrink-0 items-center justify-end">{download}</div>
+      )}
     </div>
   );
 }
 
-function DeskTransport({ transport }: { transport: Transport }) {
+function DeskTransport({
+  transport,
+  download,
+}: {
+  transport: Transport;
+  download: React.ReactNode;
+}) {
   useTransportState(transport);
   const { playing, time, duration, loop } = transport;
   return (
@@ -438,6 +462,7 @@ function DeskTransport({ transport }: { transport: Transport }) {
       >
         <Repeat className="size-4" />
       </button>
+      {download}
     </div>
   );
 }

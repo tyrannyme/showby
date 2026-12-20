@@ -62,6 +62,7 @@ import { shared, useKeys, type StageState } from "./stage";
 import { FirstRun, PasskeyOffer, useOfferWaiting } from "./this-device";
 import {
   Buffering,
+  DownloadLink,
   FileTabs,
   FileView,
   fileTitle,
@@ -557,7 +558,13 @@ const TABS = 48;
 /** A sound's waveform is this tall, whatever the width. */
 const SOUND = 260;
 
-function DeckTransport({ transport }: { transport: Transport }) {
+function DeckTransport({
+  transport,
+  download,
+}: {
+  transport: Transport;
+  download?: React.ReactNode;
+}) {
   useTransportState(transport);
   const { playing, time, duration, loop } = transport;
   return (
@@ -579,6 +586,7 @@ function DeckTransport({ transport }: { transport: Transport }) {
       >
         <Repeat className="size-[18px]" />
       </IconButton>
+      {download}
     </div>
   );
 }
@@ -664,6 +672,12 @@ export function DeckStage({
     />
   );
 
+  // At the right end of the first row under the take: the transport's, or the file's own row.
+  // A file of an unknown kind on its own has its Download in the stage.
+  const download = (
+    <DownloadLink ask={ask} index={shown} className="size-11 text-dim" icon="size-[18px]" />
+  );
+
   const box = (
     <div
       className="relative shrink-0 overflow-hidden bg-stage"
@@ -708,7 +722,7 @@ export function DeckStage({
       style={sideways ? { width } : undefined}
     >
       {box}
-      {!bare && clocked && <DeckTransport transport={transport} />}
+      {!bare && clocked && <DeckTransport transport={transport} download={download} />}
       {!bare && hasFullView(file.kind) && file.kind !== "page" && (
         <div className="flex h-11 shrink-0 items-center gap-2 bg-stage pr-1 pl-4 text-xs text-dim">
           <span className="min-w-0 truncate font-mono">
@@ -723,6 +737,7 @@ export function DeckStage({
             <Maximize2 className="size-[18px]" />
             Full size
           </button>
+          {!clocked && download}
         </div>
       )}
       {!bare && file.kind === "page" && (
@@ -755,6 +770,7 @@ export function DeckStage({
           <IconButton label="Full size" onClick={() => stage.openFull(shown)}>
             <Maximize2 className="size-[18px]" />
           </IconButton>
+          {!clocked && download}
         </div>
       )}
       {!bare && several && (

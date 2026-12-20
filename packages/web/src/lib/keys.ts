@@ -30,7 +30,8 @@ export type KeyAction =
   | { type: "undo" }
   | { type: "share" }
   | { type: "sendViews" }
-  | { type: "hall" };
+  | { type: "hall" }
+  | { type: "download" };
 
 export interface KeyPress {
   key: string;
@@ -71,6 +72,7 @@ export const KEYS = {
   zoomOut: "-",
   actual: "\\",
   loop: ";",
+  download: "'",
   slower: "<",
   faster: ">",
   openPrevious: "↑",
@@ -186,6 +188,8 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
       return { type: "full" };
     case ";":
       return { type: "loop" };
+    case "'":
+      return context.files > 0 ? { type: "download" } : null;
     case ",":
       return { type: "step", frames: -1 };
     case ".":
@@ -498,6 +502,9 @@ export function keySheet(context: SheetContext): SheetGroup[] {
           ]
         : []),
       row([KEYS.full], "full size, and back", [press("Enter", "full")]),
+      ...(context.files > 0
+        ? [row([KEYS.download], "download the file on screen", [press("'", "download")])]
+        : []),
       row(
         [KEYS.zoomOut, KEYS.zoomIn],
         "zoom, in full size",

@@ -4,6 +4,7 @@ import { ownsKey, type Focused, type KeyAction } from "@/lib/keys";
 import { stepRate, Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
 import { FIT, hasFullView, type View } from "@/lib/zoom";
+import { downloadFile } from "./take";
 
 const LAYOUTS = "showby.layouts";
 
@@ -82,6 +83,7 @@ export function useStage(ask: Ask) {
       if (action.index < ask.files.length) setFocus(action.index);
       if (full !== null && ask.files[action.index]) setFull(action.index);
     } else if (type === "layout") toggleLayout();
+    else if (type === "download") return downloadFile(ask, full ?? focus);
     else if (type === "full") {
       if (full !== null) closeFull();
       else openFull(focus);

@@ -56,6 +56,11 @@ describe("the keyboard map", () => {
     expect(actionFor({ key: "Enter" }, queue)).toEqual({ type: "full" });
     expect(actionFor({ key: "=" }, queue)).toBeNull();
     expect(actionFor({ key: ";" }, queue)).toEqual({ type: "loop" });
+    // Download never answers, needs a file, and is only a letter of the line while typing.
+    expect(actionFor({ key: "'" }, queue)).toEqual({ type: "download" });
+    expect(actionFor({ key: "'" }, review)).toEqual({ type: "download" });
+    expect(actionFor({ key: "'" }, { ...queue, files: 0 })).toBeNull();
+    expect(actionFor({ key: "'" }, typing)).toBeNull();
     expect(actionFor({ key: ">", shiftKey: true }, queue)).toEqual({ type: "rate", by: 1 });
   });
 
@@ -202,6 +207,7 @@ describe("the keys sheet", () => {
       "layout",
       "full",
       "loop",
+      "download",
       "rate",
       "move",
       "openChoice",

@@ -41,7 +41,7 @@ import {
 import { fileUrl } from "@/lib/client";
 import { Key } from "./key";
 import type { StageState } from "./stage";
-import { FileTabs, FileView, fileTitle, TransportBar } from "./take";
+import { DownloadLink, FileTabs, FileView, fileTitle, TransportBar } from "./take";
 import { stallHandlers, Unplayable, useJoin } from "./viewers";
 
 type ViewAnswer = { k: string; label: string; act: () => void; quiet?: boolean };
@@ -493,8 +493,13 @@ function Room({
               </button>
             </span>
           )}
+          <DownloadLink
+            ask={ask}
+            index={index}
+            className="ml-auto h-8 px-1 text-dim hover:text-foreground"
+          />
           <Dialog.Close
-            className="ml-auto flex h-8 items-center gap-1.5 text-dim hover:text-foreground"
+            className="flex h-8 items-center gap-1.5 text-dim hover:text-foreground"
             aria-label="Close the full-size view"
           >
             <X className="size-4" />

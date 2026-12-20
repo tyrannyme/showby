@@ -1,6 +1,6 @@
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
-import { Pause, Play, Repeat } from "lucide-react";
+import { Download, Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { knownShapes } from "@/lib/ahead";
 import { useDelayed } from "@/lib/use-motion";
@@ -40,6 +40,46 @@ export function fileTitle(ask: Ask, index: number) {
   const choice = ask.choices.findIndex((c) => c.file === index);
   const title = file.label ?? (choice >= 0 ? ask.choices[choice]!.label : file.name);
   return choice >= 0 && title === String.fromCharCode(65 + choice) ? file.name : title;
+}
+
+/** Saves an ask's file as it was sent: the same bytes, under its own name. The link is the
+ * page's own address, so the browser keeps the name and saves rather than opens. */
+export function DownloadLink({
+  ask,
+  index,
+  className,
+  icon = "size-4",
+}: {
+  ask: Ask;
+  index: number;
+  className?: string;
+  icon?: string;
+}) {
+  const file = ask.files[index];
+  if (!file) return null;
+  const label = `Download ${file.name}`;
+  return (
+    <a
+      href={fileUrl(ask, index)}
+      download={file.name}
+      aria-label={label}
+      title={`${label} (${KEYS.download})`}
+      className={cn("flex shrink-0 items-center justify-center", className)}
+    >
+      <Download className={icon} />
+    </a>
+  );
+}
+
+/** The download key: the same link, pressed. */
+export function downloadFile(ask: Ask, index: number) {
+  const file = ask.files[index];
+  if (!file) return false;
+  const link = document.createElement("a");
+  link.href = fileUrl(ask, index);
+  link.download = file.name;
+  link.click();
+  return true;
 }
 
 /** On the deck, holding a tab shows that file until the finger lifts. */
