@@ -27,15 +27,7 @@ import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
 import { bytes, relative } from "@/lib/format";
-import {
-  actionFor,
-  KEYS,
-  choiceKey,
-  choiceName,
-  PICK_ANY,
-  pickWords,
-  remarksIn,
-} from "@/lib/keys";
+import { actionFor, KEYS, choiceKey, choiceName, PICK_ANY, pickWords, remarksIn } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import {
   noMatch,
