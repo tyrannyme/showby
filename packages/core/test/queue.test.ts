@@ -129,6 +129,8 @@ describe("the window", () => {
       expect(q.window.map((x) => x.id)).toEqual([a.id, a2.id]);
       expect(q.snoozed).toBe(1);
       expect(q.held).toBe(1);
+      // Kept for pages and clients older than 0.4.81, which throw without it.
+      expect(q).toMatchObject({ waiting: { count: 0, price: 0 } });
     }
     {
       const r = rig();

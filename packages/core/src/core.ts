@@ -341,6 +341,15 @@ function requireLane(actor: Actor, where: LanePlace) {
   );
 }
 
+/**
+ * Only for pages and clients older than 0.4.81, which read these and throw without them: a page
+ * left open across the deploy, and the old command line's `showby settings`. Remove later.
+ */
+const OLD_READERS = {
+  queue: { waiting: { count: 0, price: 0 } },
+  settings: { price: {} },
+};
+
 function mergeSettings(base: Settings, change: SettingsChange): Settings {
   return {
     ...base,
@@ -1360,6 +1369,7 @@ export function createCore(deps: CoreDeps) {
         fyi: countState("unseen"),
         quick: view.quick.length,
         focus: focusNow(),
+        ...OLD_READERS.queue,
       };
     },
 
@@ -1652,7 +1662,7 @@ export function createCore(deps: CoreDeps) {
     },
 
     getSettings() {
-      return loadSettings();
+      return { ...loadSettings(), ...OLD_READERS.settings };
     },
 
     putSettings(actor, input, now) {
@@ -1665,7 +1675,7 @@ export function createCore(deps: CoreDeps) {
       emit("settings.changed", now, {
         data: { changed: Object.keys(input), by: parentOf(actor) },
       });
-      return merged;
+      return { ...merged, ...OLD_READERS.settings };
     },
 
     listThemes() {

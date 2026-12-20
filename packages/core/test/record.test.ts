@@ -4,6 +4,9 @@ import { createCore, PERSON, sha256Hex } from "../src/index.ts";
 import { migrate, SCHEMA_VERSION } from "../src/schema.ts";
 import { memorySql, refusal, rig } from "./helpers.ts";
 
+// What getSettings answers: the settings, and the empty price kept for clients older than 0.4.81.
+const SHOWN = { ...DEFAULT_SETTINGS, price: {} };
+
 describe("the record", () => {
   test("every change appends an event, an ask has a readable history, and lastSeq is 0 with none", () => {
     {
@@ -164,9 +167,9 @@ describe("the record", () => {
 describe("settings", () => {
   test("settings are the defaults until changed, and a change merges", () => {
     const r = rig();
-    expect(r.core.getSettings(PERSON, undefined)).toEqual(DEFAULT_SETTINGS);
+    expect(r.core.getSettings(PERSON, undefined)).toEqual(SHOWN);
     const changed = r.core.putSettings(PERSON, { laneLimit: 6, heldLanes: ["a/*"] });
-    expect(changed).toEqual({ ...DEFAULT_SETTINGS, laneLimit: 6, heldLanes: ["a/*"] });
+    expect(changed).toEqual({ ...SHOWN, laneLimit: 6, heldLanes: ["a/*"] });
     expect(r.core.putSettings(PERSON, { notNowMinutes: 5 }).laneLimit).toBe(6);
     expect(r.core.getSettings(PERSON, undefined).notNowMinutes).toBe(5);
     expect(r.core.events(PERSON, undefined).events.at(-1)?.type).toBe("settings.changed");
@@ -178,7 +181,7 @@ describe("settings", () => {
     r.core.putSettings(PERSON, { notify: { held: false } });
     r.core.putSettings(PERSON, { theme: { dark: "ink" } });
     expect(r.core.getSettings(PERSON, undefined)).toEqual({
-      ...DEFAULT_SETTINGS,
+      ...SHOWN,
       notify: { ...DEFAULT_SETTINGS.notify, held: false },
       theme: { ...DEFAULT_SETTINGS.theme, dark: "ink" },
     });
@@ -205,7 +208,7 @@ describe("settings", () => {
     );
     migrate(sql);
     const core = createCore({ sql, now: () => new Date() });
-    expect(core.getSettings(PERSON, undefined)).toEqual({ ...DEFAULT_SETTINGS, laneLimit: 7 });
+    expect(core.getSettings(PERSON, undefined)).toEqual({ ...SHOWN, laneLimit: 7 });
   });
 });
 
