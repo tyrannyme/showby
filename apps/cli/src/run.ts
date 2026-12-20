@@ -51,7 +51,8 @@ address, or if tailscale serve forwards to it.
 --after ID       replace that exact earlier ask
 --options        make each file a choice, labelled A, B, C… or by --label in order
 --label LABEL    a label per file, in order
---choice LABEL   add a named choice not tied to a file (repeatable)
+--choice LABEL   add a named choice not tied to a file (repeatable). Never "None": the
+                 person can always press "None of these".
 --about TEXT     what picking the option just before it means, shown under its label: put it
                  right after a --choice, or after a file or its --label with --options.
                  One short line, at most ${DESCRIPTION_MAX_CHARS} characters. Each option's meaning goes here.

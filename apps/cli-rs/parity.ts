@@ -326,7 +326,7 @@ async function suite() {
     "--label",
     "First",
     "--choice",
-    "Neither",
+    "Keep both",
     "--after",
     "4",
     "--note",
@@ -367,7 +367,7 @@ async function suite() {
     "--about",
     "Page",
     "--choice",
-    "Neither",
+    "Keep both",
     "--about",
     "Try again",
   ]);
@@ -1727,6 +1727,10 @@ async function wakes() {
   await check(["ask", "Which apply?", "--choice", "A", "--choice", "B", "--multi", "--no-wake"]);
   await check(["ask", "Which?", "--choice", "A", "--multi", "--no-wake"], { code: 1 });
   await check(["ask", "Keep?", "--quick", "--multi", "--no-wake"], { code: 1 });
+  // The server refuses a choice that only says "None of these"; both print its words.
+  await check(["ask", "Which?", "--choice", "Ring", "--choice", "None", "--multi", "--no-wake"], {
+    code: 1,
+  });
   // A Showby from before several picks makes an ask of one choice, which is taken back.
   await check(["ask", "Which apply?", "--choice", "A", "--choice", "B", "--multi", "--no-wake"], {
     reply: respond({
@@ -2228,7 +2232,7 @@ async function hall() {
       { ...picture("x.bin", 3, 512), kind: "other" },
     ],
     choices: [{ label: "A" }],
-    verdict: answered({ kind: "none", text: "Neither" }),
+    verdict: answered({ kind: "none", text: "Keep both" }),
   });
   const words = makeAsk({
     id: 4,

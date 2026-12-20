@@ -187,6 +187,17 @@ interface PluginRow {
 
 const UNANSWERED = "state IN ('held', 'open')";
 
+// Every ordinary ask already has "None of these", so a choice that only says that is refused.
+const NONE_LABELS = new Set([
+  "none",
+  "none of these",
+  "none of them",
+  "none of the above",
+  "neither",
+  "neither of these",
+  "neither of them",
+]);
+
 function minutesAgo(now: string, at: string): string {
   const minutes = Math.max(1, Math.round((Date.parse(now) - Date.parse(at)) / 60_000));
   return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
@@ -1241,6 +1252,22 @@ export function createCore(deps: CoreDeps) {
               ? "Ask without --quick to let the person pick several."
               : "Offer each option with --choice, or each file with --options.",
           },
+        );
+      }
+      const none = quick
+        ? undefined
+        : choices.find((c) =>
+            NONE_LABELS.has(
+              c.label
+                .trim()
+                .toLowerCase()
+                .replace(/[\s.!?,;:]+$/, ""),
+            ),
+          );
+      if (none) {
+        throw new ShowbyError(
+          "invalid",
+          `Choice "${none.label}" is an answer Showby already gives: the person can always press "None of these". Leave it out. If it means something else, say so in its label, as in "No border".`,
         );
       }
       if (files.length === 0 && choices.length === 0) {

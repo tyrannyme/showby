@@ -185,7 +185,7 @@ describe("ask", () => {
       "3.png",
       "--options",
       "--choice",
-      "Neither",
+      "Keep both",
     ]);
     expect(code).toBe(0);
     const input = client.calls.find((c) => c.method === "ask")?.args[0] as AskInput;
@@ -193,7 +193,7 @@ describe("ask", () => {
       { label: "A", file: 0 },
       { label: "B", file: 1 },
       { label: "C", file: 2 },
-      { label: "Neither" },
+      { label: "Keep both" },
     ]);
 
     // --label values name the options in order.
@@ -240,12 +240,12 @@ describe("ask", () => {
     const last = () => client.calls.findLast((c) => c.method === "ask")?.args[0] as AskInput;
     const run = (...args: string[]) => h.run(["ask", "Pick", ...args]);
     expect(
-      await run("1.png", "--about", "Warm light", "2.png", "--options", "--choice", "Neither"),
+      await run("1.png", "--about", "Warm light", "2.png", "--options", "--choice", "Keep both"),
     ).toBe(0);
     expect(last().choices).toEqual([
       { label: "A", file: 0, description: "Warm light" },
       { label: "B", file: 1 },
-      { label: "Neither" },
+      { label: "Keep both" },
     ]);
     await run(
       "1.png",
