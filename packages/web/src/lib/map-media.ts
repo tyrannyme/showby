@@ -12,7 +12,6 @@ export const mediaAskPlaceholder = {
   choices: [],
   files: [],
   state: "answered",
-  price: 0,
   createdAt: "",
   queuedAt: "",
 } as unknown as Ask;
@@ -34,7 +33,6 @@ export function mediaAsk(map: MapView, note: MapNote): Ask {
         size: f.size,
         mime: f.mime,
         kind: f.kind,
-        price: 0,
         ...(f.duration ? { duration: f.duration } : {}),
         ...(f.poster ? { poster: f.poster } : {}),
       },

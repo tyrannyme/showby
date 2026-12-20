@@ -19,7 +19,6 @@ function settingsClient(start: Partial<Settings> = {}) {
       settings = {
         ...settings,
         ...change,
-        price: { ...settings.price, ...change.price },
         theme: { ...settings.theme, ...change.theme },
         notify: { ...settings.notify, ...change.notify },
       };
@@ -128,19 +127,19 @@ describe("settings", () => {
     const s = settingsClient({ heldLanes: ["intern/*"] });
     const h = harness(s.client);
     expect(await h.run(["settings"])).toBe(0);
-    expect(h.out()).toMatch(/^windowSeconds\s+600$/m);
-    expect(h.out()).toMatch(/^price\.clipExtra\s+5$/m);
+    expect(h.out()).toMatch(/^laneLimit\s+4$/m);
     expect(h.out()).toMatch(/^heldLanes\s+intern\/\*$/m);
+    expect(h.out()).not.toContain("window");
+    expect(h.out()).not.toContain("price");
     const set = harness(s.client);
-    expect(await set.run(["settings", "set", "windowSeconds", "900"])).toBe(0);
-    expect(s.settings().windowSeconds).toBe(900);
-    expect(set.out()).toBe("windowSeconds is now 900 (it was 600)\n");
-    expect(await set.run(["settings", "set", "price.clipExtra", "2"])).toBe(0);
-    expect(s.settings().price).toEqual({ ...DEFAULT_SETTINGS.price, clipExtra: 2 });
+    expect(await set.run(["settings", "set", "laneLimit", "6"])).toBe(0);
+    expect(s.settings().laneLimit).toBe(6);
+    expect(set.out()).toBe("laneLimit is now 6 (it was 4)\n");
+    expect(await set.run(["settings", "set", "notNowMinutes", "45"])).toBe(0);
     // Only the key that changed is sent, so a change made elsewhere meanwhile stays.
     expect(s.client.calls.filter((c) => c.method === "putSettings").map((c) => c.args[0])).toEqual([
-      { windowSeconds: 900 },
-      { price: { clipExtra: 2 } },
+      { laneLimit: 6 },
+      { notNowMinutes: 45 },
     ]);
   });
 
@@ -150,7 +149,9 @@ describe("settings", () => {
       ["bogus", "1"],
       ["laneLimit", "0"],
       ["laneLimit", "1.5"],
-      ["windowSeconds", "lots"],
+      ["windowSeconds", "900"],
+      ["price.page", "8"],
+      ["notNowMinutes", "lots"],
       ["heldLanes", "x"],
     ]) {
       const h = harness(s.client);

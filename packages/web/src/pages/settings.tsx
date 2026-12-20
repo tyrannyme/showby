@@ -34,14 +34,13 @@ import { relative } from "@/lib/format";
 import {
   heldAfter,
   holdLane,
+  limitChange,
   NO_EDITS,
-  paceChange,
-  paceValue,
-  readPace,
+  readLimit,
   unholdLane,
-  type PaceEdits,
-  type PaceKey,
-} from "@/lib/pace";
+  type LimitEdits,
+  type LimitKey,
+} from "@/lib/limits";
 import {
   belowOf,
   endingQuestion,
@@ -66,7 +65,7 @@ import { EmptySection } from "@/components/empty-settings";
 const PARTS = {
   devices: "Devices",
   device: "Notifications",
-  pace: "Pace and held lanes",
+  limits: "Limits and held lanes",
   themes: "Themes",
   empty: "Empty queue",
   tokens: "Tokens",
@@ -95,7 +94,7 @@ export function SettingsPage({ part }: { part?: string }) {
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(1.5rem+var(--fab-room,0px)+var(--deck-bottom))] pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_input]:min-h-11 pointer-coarse:[&_select]:min-h-11">
             <div className="flex flex-col gap-8">
               {which === "device" && notified && <ThisDevice admin={admin} />}
-              {which === "pace" && watch && <PaceSection admin={admin} />}
+              {which === "limits" && watch && <LimitsSection admin={admin} />}
               {which === "themes" && watch && <ThemesSection admin={admin} />}
               {which === "empty" && (watch || answers) && <EmptySection canChange={answers} />}
               {which === "tokens" && admin && me.data && <TokensSection me={me.data} deck />}
@@ -122,7 +121,7 @@ export function SettingsPage({ part }: { part?: string }) {
           )}
           {watch && (
             <>
-              <PaceSection admin={admin} />
+              <LimitsSection admin={admin} />
               <ThemesSection admin={admin} />
               <Section
                 title="Empty queue"
@@ -140,16 +139,10 @@ export function SettingsPage({ part }: { part?: string }) {
   );
 }
 
-const NUMBERS: [label: string, note: string, key: PaceKey][] = [
-  ["Window", "seconds of price in front of you at once", "windowSeconds"],
+const NUMBERS: [label: string, note: string, key: LimitKey][] = [
   ["Per lane", "unanswered asks one lane may have at once", "laneLimit"],
   ["Quick per lane", "unanswered quick asks one lane may have at once", "quickLimit"],
   ["Not now", "minutes of the first time Not now offers", "notNowMinutes"],
-  ["Clip extra", "seconds added to a clip's length", "clipExtra"],
-  ["Sound extra", "seconds added to a sound's length", "soundExtra"],
-  ["Picture", "seconds per picture", "picture"],
-  ["Page", "seconds per page", "page"],
-  ["Unknown", "seconds when a length is not known", "unknown"],
 ];
 
 function allThemes(themes: Theme[] | undefined): Theme[] {
@@ -166,12 +159,12 @@ const usePlugins = (enabled = true) =>
     enabled,
   });
 
-function PaceSection({ admin }: { admin: boolean }) {
+function LimitsSection({ admin }: { admin: boolean }) {
   const settings = useSettings();
-  const [edits, setEdits] = useState<PaceEdits>(NO_EDITS);
+  const [edits, setEdits] = useState<LimitEdits>(NO_EDITS);
   const [lane, setLane] = useState("");
   const save = useMutation({
-    mutationFn: async ({ change, lanes }: { change: SettingsChange; lanes: PaceEdits }) => {
+    mutationFn: async ({ change, lanes }: { change: SettingsChange; lanes: LimitEdits }) => {
       if (lanes.added.length === 0 && lanes.removed.length === 0) {
         return client.putSettings(change);
       }
@@ -187,7 +180,7 @@ function PaceSection({ admin }: { admin: boolean }) {
   const value = settings.data;
   if (!value) return null;
   const heldLanes = heldAfter(value.heldLanes, edits);
-  const change = paceChange(value, edits);
+  const change = limitChange(value, edits);
   const dirty =
     Object.keys(edits.texts).length > 0 || edits.added.length > 0 || edits.removed.length > 0;
   const addLane = () => {
@@ -199,11 +192,14 @@ function PaceSection({ admin }: { admin: boolean }) {
 
   return (
     <>
-      <Section title="Pace" note="How much is in front of you, and what each ask costs.">
+      <Section
+        title="Limits"
+        note="How many asks each lane may have, and how long Not now puts one back."
+      >
         <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
           {NUMBERS.map(([label, note, key]) => {
             const text = edits.texts[key];
-            const read = text === undefined ? null : readPace(key, text);
+            const read = text === undefined ? null : readLimit(key, text);
             const problem = read !== null && typeof read !== "number" ? read.problem : null;
             return (
               <label key={label} className="flex items-center gap-3">
@@ -220,7 +216,7 @@ function PaceSection({ admin }: { admin: boolean }) {
                   min={0}
                   step="any"
                   disabled={!admin}
-                  value={text ?? String(paceValue(value, key))}
+                  value={text ?? String(value[key])}
                   aria-invalid={problem ? true : undefined}
                   onChange={(event) =>
                     setEdits({ ...edits, texts: { ...edits.texts, [key]: event.target.value } })
@@ -281,7 +277,7 @@ function PaceSection({ admin }: { admin: boolean }) {
             onClick={() => change && save.mutate({ change, lanes: edits })}
             className="h-9"
           >
-            {save.isPending ? "Saving…" : "Save pace and held lanes"}
+            {save.isPending ? "Saving…" : "Save limits and held lanes"}
           </Button>
           {dirty && (
             <Button variant="ghost" className="h-9" onClick={() => setEdits(NO_EDITS)}>
@@ -896,13 +892,12 @@ function DeckSettings() {
         )}
         {watch && s && (
           <>
-            <Group title="Pace">
+            <Group title="Limits">
               {[
-                ["Window", "Price in front of you at once", `${s.windowSeconds} s`],
                 ["Not now", "The first time Not now offers", `${s.notNowMinutes} min`],
                 ["Per lane", "Unanswered asks one lane may have", String(s.laneLimit)],
               ].map(([name, hint, value]) => (
-                <Row key={name} name={name!} hint={hint} value={value} href="/settings/pace" />
+                <Row key={name} name={name!} hint={hint} value={value} href="/settings/limits" />
               ))}
             </Group>
             <Group title="Look">
@@ -936,7 +931,9 @@ function DeckSettings() {
           </>
         )}
         <Group title="Showby">
-          {watch && s && <Row name="Held lanes" value={s.heldLanes.length} href="/settings/pace" />}
+          {watch && s && (
+            <Row name="Held lanes" value={s.heldLanes.length} href="/settings/limits" />
+          )}
           {admin && (
             <Row name="Tokens" value={tokens.data?.length ?? "–"} href="/settings/tokens" />
           )}

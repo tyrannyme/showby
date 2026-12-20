@@ -1,16 +1,6 @@
 use crate::{Args, Exit, Result, Value, api::Client, args::numeric, json, list, output, text};
 
-const KEYS: [&str; 9] = [
-    "windowSeconds",
-    "laneLimit",
-    "quickLimit",
-    "notNowMinutes",
-    "price.clipExtra",
-    "price.soundExtra",
-    "price.picture",
-    "price.page",
-    "price.unknown",
-];
+const KEYS: [&str; 3] = ["laneLimit", "quickLimit", "notNowMinutes"];
 
 pub fn admin(cmd: &str, err: Exit) -> Exit {
     if err.kind != "forbidden" {
@@ -169,7 +159,7 @@ pub fn run(cmd: &str, args: &Args) -> Result {
     }
     if args.first() != "set" || args.words.len() != 3 || args.words[1].is_empty() {
         return Err(Exit::error(
-            "showby settings takes nothing, or \"set <key> <value>\", such as: showby settings set windowSeconds 900",
+            "showby settings takes nothing, or \"set <key> <value>\", such as: showby settings set laneLimit 6",
         ));
     }
     let key = args.words[1].as_str();
@@ -180,12 +170,10 @@ pub fn run(cmd: &str, args: &Args) -> Result {
             KEYS.join(", ")
         )));
     }
-    let price = key.strip_prefix("price.");
     let n = numeric(raw)
         .filter(|&n| {
             !raw.trim().is_empty()
-                && n >= 0.
-                && (price.is_some() || n > 0.)
+                && n > 0.
                 && (!key.ends_with("Limit") || (n.fract() == 0. && n <= 9_007_199_254_740_991.))
                 && (key != "notNowMinutes" || n <= 525600.)
         })
@@ -195,19 +183,9 @@ pub fn run(cmd: &str, args: &Args) -> Result {
             } else {
                 "a number"
             };
-            let range = if price.is_some() {
-                "of 0 or more"
-            } else {
-                "above 0"
-            };
-            Exit::error(format!("{key} takes {kind} {range}; got \"{raw}\"."))
+            Exit::error(format!("{key} takes {kind} above 0; got \"{raw}\"."))
         })?;
-    let number = crate::args::number(n);
-    let patch = if let Some(sub) = price {
-        json!({"price":{(sub):number}})
-    } else {
-        json!({(key):number})
-    };
+    let patch = json!({(key): crate::args::number(n)});
     let client = Client::connect()?;
     let current = client
         .empty("getSettings")

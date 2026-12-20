@@ -84,7 +84,7 @@ describe("push devices in the core", () => {
         notify: { enabled: false, minGapMinutes: 0, held: true },
       });
       expect(saved.notify).toEqual({ enabled: false, minGapMinutes: 0, held: true });
-      expect(saved.windowSeconds).toBe(600);
+      expect(saved.laneLimit).toBe(4);
     }
     {
       const r = rig();

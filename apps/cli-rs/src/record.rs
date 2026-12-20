@@ -33,7 +33,6 @@ pub fn state(a: &Value) -> String {
         "" => return line,
         "window" if quick => "on the person's quick page".into(),
         "window" => "in front of the person now".into(),
-        "queued" => "waiting for room in the window".into(),
         "snoozed" => format!(
             "put back until {}{}",
             a["snoozedUntil"].as_str().unwrap_or("later"),
@@ -179,7 +178,6 @@ fn show(detail: &Value) {
         println!("  choices: {}", labels(a));
     }
     for f in list(&a["files"]) {
-        // The length, never the price: a clip's price adds a few seconds for looking at it.
         let length = f["duration"].as_f64().map_or(String::new(), |d| {
             let s = crate::args::to_fixed(d, 3);
             format!(", {} s", s.trim_end_matches('0').trim_end_matches('.'))

@@ -25,7 +25,6 @@ function entry(overrides: Partial<HallEntry> = {}): HallEntry {
       size: 512 * KB,
       mime: "image/png",
       kind: "picture",
-      price: 5,
     })),
     choices: [
       { label: "Islands", file: 0, description: "Floating islands round the city" },
@@ -58,7 +57,6 @@ describe("fame", () => {
             mime: "video/mp4",
             kind: "clip",
             duration: 8,
-            price: 13,
           },
         ],
       }),

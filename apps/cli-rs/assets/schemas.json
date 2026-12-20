@@ -22,10 +22,9 @@
                 "mime": { "type": "array", "items": { "type": "string" } }
               },
               "additionalProperties": false
-            },
-            "price": { "type": "number", "minimum": 0 }
+            }
           },
-          "required": ["kind", "name", "match", "price"],
+          "required": ["kind", "name", "match"],
           "additionalProperties": false
         }
       },

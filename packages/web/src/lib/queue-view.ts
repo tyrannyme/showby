@@ -1,6 +1,5 @@
 // The server's QueueView as the queue page draws it.
 import type { Ask, QueueView } from "@showby/protocol";
-import { rough } from "./format.ts";
 
 export interface QueueScreen {
   current: Ask | null;
@@ -10,7 +9,6 @@ export interface QueueScreen {
   focus: string | null;
   counts: {
     window: number;
-    waiting: number;
     snoozed: number;
     /** Held back by a paused project or another project's focus. */
     paused: number;
@@ -18,21 +16,15 @@ export interface QueueScreen {
     fyi: number;
     /** Quick asks waiting on the quick page, outside the window. */
     quick: number;
-    waitingTime: string;
   };
 }
 
-/** Once the server confirms an answer, the next ask is already here if the
- * whole line fits. Let the server decide who enters a full or empty window. */
+/** Once the server confirms an answer, the next ask is already here. Let the server decide what
+ * fills an empty window, such as an ask whose snooze has ended. */
 export function withoutAnswered(view: QueueView | undefined, id: number): QueueView | undefined {
-  if (!view || view.waiting.count || view.window.length < 2) return undefined;
-  const answered = view.window.find((ask) => ask.id === id);
-  if (!answered) return undefined;
-  return {
-    ...view,
-    window: view.window.filter((ask) => ask.id !== id),
-    windowPrice: view.windowPrice - answered.price,
-  };
+  if (!view || view.window.length < 2) return undefined;
+  if (!view.window.some((ask) => ask.id === id)) return undefined;
+  return { ...view, window: view.window.filter((ask) => ask.id !== id) };
 }
 
 /** A copy from getAsk may have left the queue or been replaced in the meantime. */
@@ -42,7 +34,7 @@ export function eligible(ask: Ask, view: QueueView): boolean {
     ask.state === "open" &&
     ask.replacedBy === undefined &&
     ask.snoozedUntil === undefined &&
-    (ask.place === "queued" || ask.place === "window") &&
+    ask.place === "window" &&
     (view.focus === null || ask.project === view.focus) &&
     !view.window.some((item) => item.replaces === ask.id)
   );
@@ -59,13 +51,12 @@ export function eligible(ask: Ask, view: QueueView): boolean {
 export function withoutGone(view: QueueView, given: readonly { ask: Ask }[]): QueueView {
   if (given.length === 0) return view;
   const gone = new Set(given.map((each) => each.ask.id));
-  const left = view.window.filter((ask) => gone.has(ask.id));
+  const left = view.window.some((ask) => gone.has(ask.id));
   const quick = given.filter((each) => each.ask.kind === "quick").length;
-  if (left.length === 0 && quick === 0) return view;
+  if (!left && quick === 0) return view;
   return {
     ...view,
     window: view.window.filter((ask) => !gone.has(ask.id)),
-    windowPrice: view.windowPrice - left.reduce((sum, ask) => sum + ask.price, 0),
     quick: Math.max(0, view.quick - quick),
   };
 }
@@ -93,13 +84,11 @@ export function shapeQueue(
     focus: view.focus,
     counts: {
       window: window.length,
-      waiting: view.waiting.count,
       snoozed: view.snoozed,
       paused: view.paused,
       held: view.held,
       fyi: view.fyi ?? 0,
       quick: view.quick,
-      waitingTime: rough(view.waiting.price),
     },
   };
 }

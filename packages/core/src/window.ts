@@ -1,17 +1,15 @@
-import type { Place, Settings } from "@showby/protocol";
+import type { Place } from "@showby/protocol";
 
 export interface OpenAsk {
   id: number;
   project: string;
   lane: string;
-  price: number;
   queuedAt: string;
   snoozedUntil: string | null;
 }
 
 export interface WindowView {
   window: number[];
-  windowPrice: number;
   places: Map<number, Place>;
 }
 
@@ -27,9 +25,9 @@ export interface Visibility {
 
 const EVERY_PROJECT: Visibility = { paused: new Set(), focus: null };
 
+/** Every open ask that is not put back, paused or out of focus is in the window, oldest first. */
 export function computeWindow(
   asks: OpenAsk[],
-  settings: Settings,
   now: string,
   visibility: Visibility = EVERY_PROJECT,
 ): WindowView {
@@ -42,24 +40,10 @@ export function computeWindow(
       (visibility.focus !== null && ask.project !== visibility.focus)
     ) {
       places.set(ask.id, "paused");
-    } else awake.push(ask);
-  }
-  awake.sort(byLine);
-
-  // Take asks in order while they fit. Never skip ahead to a cheaper one;
-  // the first may enter an empty window alone, however long it is.
-  const window: number[] = [];
-  let windowPrice = 0;
-  let full = false;
-  for (const ask of awake) {
-    if (!full && (window.length === 0 || windowPrice + ask.price <= settings.windowSeconds)) {
-      window.push(ask.id);
-      windowPrice += ask.price;
-      places.set(ask.id, "window");
     } else {
-      full = true;
-      places.set(ask.id, "queued");
+      awake.push(ask);
+      places.set(ask.id, "window");
     }
   }
-  return { window, windowPrice, places };
+  return { window: awake.toSorted(byLine).map((ask) => ask.id), places };
 }

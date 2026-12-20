@@ -78,7 +78,6 @@ export function goneWords(ask: Pick<Ask, "id" | "state" | "place" | "snoozedBy">
     return `${id} was put back by its agent.`;
   if (ask.place === "snoozed") return `${id} was put back elsewhere.`;
   if (ask.place === "paused") return `${id} is held back by a pause or a focus.`;
-  if (ask.place === "queued") return `${id} went back to the queue.`;
   return null;
 }
 

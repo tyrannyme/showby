@@ -150,7 +150,7 @@ export function PairPanel({ deck, scopes }: { deck: boolean; scopes: readonly Sc
           Let it change settings too
         </span>
         <span className={small(deck)}>
-          Tokens, plugins, pace and held lanes. Leave off for a phone you only answer on.
+          Tokens, plugins, limits and held lanes. Leave off for a phone you only answer on.
         </span>
       </span>
       <Switch

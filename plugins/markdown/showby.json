@@ -8,8 +8,7 @@
     {
       "kind": "doc",
       "name": "Markdown",
-      "match": { "ext": [".md", ".markdown"], "mime": ["text/markdown", "text/x-markdown"] },
-      "price": 30
+      "match": { "ext": [".md", ".markdown"], "mime": ["text/markdown", "text/x-markdown"] }
     }
   ]
 }

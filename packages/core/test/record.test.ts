@@ -165,26 +165,47 @@ describe("settings", () => {
   test("settings are the defaults until changed, and a change merges", () => {
     const r = rig();
     expect(r.core.getSettings(PERSON, undefined)).toEqual(DEFAULT_SETTINGS);
-    const changed = r.core.putSettings(PERSON, { windowSeconds: 300, heldLanes: ["a/*"] });
-    expect(changed).toEqual({ ...DEFAULT_SETTINGS, windowSeconds: 300, heldLanes: ["a/*"] });
-    expect(r.core.putSettings(PERSON, { notNowMinutes: 5 }).windowSeconds).toBe(300);
+    const changed = r.core.putSettings(PERSON, { laneLimit: 6, heldLanes: ["a/*"] });
+    expect(changed).toEqual({ ...DEFAULT_SETTINGS, laneLimit: 6, heldLanes: ["a/*"] });
+    expect(r.core.putSettings(PERSON, { notNowMinutes: 5 }).laneLimit).toBe(6);
     expect(r.core.getSettings(PERSON, undefined).notNowMinutes).toBe(5);
     expect(r.core.events(PERSON, undefined).events.at(-1)?.type).toBe("settings.changed");
-    expect(refusal(() => r.core.putSettings(PERSON, { windowSeconds: -1 })).code).toBe("invalid");
+    expect(refusal(() => r.core.putSettings(PERSON, { laneLimit: -1 })).code).toBe("invalid");
   });
 
-  test("a change may name one key of price, theme or notify, so two devices' changes both stay", () => {
+  test("a change may name one key of theme or notify, so two devices' changes both stay", () => {
     const r = rig();
-    r.core.putSettings(PERSON, { price: { picture: 9 } });
-    r.core.putSettings(PERSON, { price: { unknown: 45 }, notify: { held: false } });
+    r.core.putSettings(PERSON, { notify: { held: false } });
     r.core.putSettings(PERSON, { theme: { dark: "ink" } });
     expect(r.core.getSettings(PERSON, undefined)).toEqual({
       ...DEFAULT_SETTINGS,
-      price: { ...DEFAULT_SETTINGS.price, picture: 9, unknown: 45 },
       notify: { ...DEFAULT_SETTINGS.notify, held: false },
       theme: { ...DEFAULT_SETTINGS.theme, dark: "ink" },
     });
-    expect(refusal(() => r.core.putSettings(PERSON, { price: { page: -1 } })).code).toBe("invalid");
+  });
+
+  test("the window and prices are gone: an older client setting them is refused, and stored ones are dropped", () => {
+    const r = rig();
+    const error = refusal(() => r.core.putSettings(PERSON, { windowSeconds: 900 } as never));
+    expect(error.code).toBe("invalid");
+    expect(error.message).toContain('"windowSeconds" is not a setting');
+    expect(refusal(() => r.core.putSettings(PERSON, { price: { page: 8 } } as never)).code).toBe(
+      "invalid",
+    );
+    const sql = memorySql();
+    migrate(sql, SCHEMA_VERSION - 1);
+    sql.run(
+      "INSERT INTO settings (id, value) VALUES (1, ?)",
+      JSON.stringify({
+        ...DEFAULT_SETTINGS,
+        laneLimit: 7,
+        windowSeconds: 900,
+        price: { page: 60 },
+      }),
+    );
+    migrate(sql);
+    const core = createCore({ sql, now: () => new Date() });
+    expect(core.getSettings(PERSON, undefined)).toEqual({ ...DEFAULT_SETTINGS, laneLimit: 7 });
   });
 });
 

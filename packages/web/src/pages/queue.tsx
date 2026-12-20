@@ -825,8 +825,6 @@ function AskScreen({
     if (!file || reported.current.has(index) || !shouldReportDuration(file.duration, seconds))
       return;
     reported.current.add(index);
-    // Refetch here too: a server that writes no `ask.repriced` event
-    // would otherwise leave the old price on screen.
     void client
       .setDuration({ id: ask.id, index, duration: seconds })
       .then(() => queryClient.invalidateQueries({ queryKey: keys.queue }))
@@ -1281,7 +1279,7 @@ function AskScreen({
             take={<DeskTake stage={stage} onDuration={onDuration} />}
             column={
               <>
-                <ColumnTop right={`${screen.counts.waiting} waiting`}>
+                <ColumnTop>
                   <Along tight index={screen.index} count={screen.strip.length} onMove={onMove} />
                 </ColumnTop>
                 {top}

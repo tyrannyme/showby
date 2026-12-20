@@ -15,7 +15,7 @@ function installed(manifest: Partial<PluginManifest> & { id: string }, enabled =
 }
 
 function file(kind: string, index = 0): TakeFile {
-  return { index, name: `f${index}`, blob: "a".repeat(64), size: 1, mime: "x/y", kind, price: 5 };
+  return { index, name: `f${index}`, blob: "a".repeat(64), size: 1, mime: "x/y", kind };
 }
 
 function ask(...kinds: string[]): Ask {
@@ -28,7 +28,6 @@ function ask(...kinds: string[]): Ask {
     choices: [],
     files: kinds.map((k, i) => file(k, i)),
     state: "open",
-    price: 5,
     createdAt: "",
     queuedAt: "",
   };
@@ -194,7 +193,7 @@ describe("what the page shows", () => {
   test("a plugin kind resolves to its viewer, a failed plugin's to failed so the page shows the plain view, and other kinds fall back", () => {
     const entries = [
       ready(
-        { id: "markdown", kinds: [{ kind: "doc", name: "Doc", match: {}, price: 30 }] },
+        { id: "markdown", kinds: [{ kind: "doc", name: "Doc", match: {} }] },
         {
           viewers: { doc: viewer },
         },
@@ -208,7 +207,7 @@ describe("what the page shows", () => {
       {
         plugin: installed({
           id: "markdown",
-          kinds: [{ kind: "doc", name: "Doc", match: {}, price: 30 }],
+          kinds: [{ kind: "doc", name: "Doc", match: {} }],
         }),
         state: "failed" as const,
         error: "boom",

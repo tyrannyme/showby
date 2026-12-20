@@ -96,9 +96,7 @@ test("a sequence refreshes devices without watch and a failed event read falls b
 });
 
 const queueWith = (...ids: number[]) => ({
-  window: ids.map((id) => ({ id, price: 1 })),
-  windowPrice: ids.length,
-  waiting: { count: 0 },
+  window: ids.map((id) => ({ id })),
 });
 
 test("a hidden arrival outlives a delayed queue response and refreshes on a quick return", async () => {

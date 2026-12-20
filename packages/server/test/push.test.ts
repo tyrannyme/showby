@@ -271,7 +271,7 @@ describe("when to send", () => {
       expect(r.service.to(endpoint)).toHaveLength(2);
       expect(r.service.received[1]!.payload).toMatchObject({
         title: "5 asks are waiting",
-        body: "Question 1? (under a minute)",
+        body: "Question 1?",
         waiting: 5,
       });
       expect(r.app.nextTick()).toBeNull();
@@ -292,7 +292,7 @@ describe("when to send", () => {
         "An ask is waiting",
         "An ask is waiting",
       ]);
-      expect(r.service.received[1]!.payload.body).toBe("Next? (under a minute)");
+      expect(r.service.received[1]!.payload.body).toBe("Next?");
     }
     {
       // an ask answered during the gap is not announced when the gap ends
@@ -447,10 +447,7 @@ describe("when to send", () => {
       expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:07:00.000Z");
       r.advance(1);
       await r.app.tick();
-      expect(r.service.to(endpoint).map((m) => m.payload.body)).toEqual([
-        "Later? (under a minute)",
-        "Now? (under a minute)",
-      ]);
+      expect(r.service.to(endpoint).map((m) => m.payload.body)).toEqual(["Later?", "Now?"]);
       // Serving the retry did not lose the snooze's end.
       expect(r.app.nextTick()?.toISOString()).toBe("2026-11-28T09:10:00.000Z");
       r.advance(3);
@@ -533,8 +530,7 @@ describe("when to send", () => {
     {
       // the badge a push sets counts as the open page does
       const r = rig();
-      // A window too small for two: the first ask enters alone, the next two wait.
-      await r.person.putSettings({ heldLanes: ["intern/*"], windowSeconds: 1 });
+      await r.person.putSettings({ heldLanes: ["intern/*"] });
       const answerer = await r.device(await r.token("answer"));
       const reviewer = await r.device(await r.token("review"));
       const both = await r.device();
@@ -547,14 +543,8 @@ describe("when to send", () => {
 
       const queue = await r.person.queue();
       const held = (await r.person.held()).asks.length;
-      const page = (scopes: string[]) =>
-        badgeCount(scopes, {
-          window: queue.window.length,
-          waiting: queue.waiting.count,
-          held,
-        });
-      expect(queue.window.length).toBe(1);
-      expect(queue.waiting.count).toBe(2);
+      const page = (scopes: string[]) => badgeCount(scopes, { window: queue.window.length, held });
+      expect(queue.window.length).toBe(3);
       expect(r.service.to(answerer.endpoint).at(-1)!.payload.waiting).toBe(page(["answer"])!);
       expect(r.service.to(answerer.endpoint).at(-1)!.payload.waiting).toBe(3);
       expect(r.service.to(reviewer.endpoint).at(-1)!.payload.waiting).toBe(page(["review"])!);
@@ -591,7 +581,7 @@ describe("when to send", () => {
       expect(r.service.to(endpoint)).toHaveLength(2);
       expect(last).toMatchObject({
         title: "game: 2 asks are waiting",
-        body: "Walk A? (under a minute)",
+        body: "Walk A?",
       });
       expect(last.waiting).toBe(2);
     }
@@ -611,7 +601,7 @@ describe("when to send", () => {
       const [message] = r.service.to(endpoint).map((m) => m.payload);
       expect(message).toMatchObject({
         title: "tool: 2 asks are waiting",
-        body: "Tool first? (under a minute)",
+        body: "Tool first?",
       });
       // One message for the whole window; the game ask is held back by the focus.
       expect(message!.waiting).toBe(2);
@@ -748,7 +738,7 @@ describe("when to send", () => {
       r.advance(6);
       await r.ask("Next?");
       await r.settle();
-      expect(r.service.to(endpoint).map((m) => m.payload.body)).toEqual(["Next? (under a minute)"]);
+      expect(r.service.to(endpoint).map((m) => m.payload.body)).toEqual(["Next?"]);
     }
   });
 
@@ -873,7 +863,7 @@ describe("answers update what is shown", () => {
       quiet: true,
       count: 1,
       title: "An ask is waiting",
-      body: "Three? (under a minute)",
+      body: "Three?",
       tag: "showby-queue",
       waiting: 1,
     });

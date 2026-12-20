@@ -22,7 +22,7 @@ import {
   useSettings,
 } from "@/lib/data";
 import { installState, unblockHint, type InstallState, type PushState } from "@/lib/device";
-import { relative, rough } from "@/lib/format";
+import { relative } from "@/lib/format";
 import { addPasskey, passkeysHere } from "@/lib/passkeys";
 import { passkeyProblem } from "@/lib/webauthn";
 import {
@@ -409,9 +409,7 @@ export function FirstRunScreen() {
       ? "An ask is waiting"
       : `${count} asks are waiting`
     : "An ask is held for a second look";
-  const body = front[0]
-    ? `${front[0].question} (${rough(queue.data!.windowPrice)})`
-    : "The first question, and roughly how long the asks take.";
+  const body = front[0]?.question ?? "The first question.";
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6">
       <div className="flex flex-1 flex-col justify-center gap-3.5 py-6">

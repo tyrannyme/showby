@@ -10,7 +10,7 @@ Commands:
   answers   print the answers not yet read, then mark them read
   wait      wait for an answer, then print it and mark it read
   withdraw  take an unanswered ask or unseen fyi back
-  snooze    put asks back until a time: they leave the person's window and come back by themselves
+  snooze    put asks back until a time: they leave the person's queue and come back by themselves
   unsnooze  bring back now the asks an agent put back with showby snooze
   status    list the lane's unanswered asks and where they stand
   show      show one ask and its history
@@ -19,15 +19,15 @@ Commands:
   map       read and edit a map: a shared canvas of notes, pictures and clips the person sees
   projects  list the projects with their asks, and which is paused or has the focus
   project   give a project the icon the person sees wherever it is named, or remove it
-  pause     keep a project's asks out of the window until it is resumed
-  resume    let a paused project's asks back into the window
-  focus     let only one project's asks into the window, or lift the focus
+  pause     keep a project's asks out of the queue until it is resumed
+  resume    let a paused project's asks back into the queue
+  focus     let only one project's asks into the queue, or lift the focus
   held      list the held lane patterns and the asks waiting for a second look
   release   release a held ask into the queue, optionally rewording its question
   return    send a held ask back to its lane with a reason
   hold      hold new asks from matching lanes for a second look
   unhold    stop holding a lane pattern; asks already held stay held
-  settings  print the settings, or change one of the pace numbers
+  settings  print the settings, or change one of the numbers
   notify    print or change push notifications, and send a test to every device
   wake      the wake an ask carries when it names none, per project or lane
   waker     run stored wake commands when their answers arrive
@@ -103,7 +103,7 @@ Usage:
                  hour, is refused: never send the same files twice; replace with --after ID.
 --snooze-until TIME, --snooze-for WHILE
                  make the ask already put back, as showby snooze does: it waits out of the
-                 window until then and comes back by itself. For a lane the person cannot judge
+                 queue until then and comes back by itself. For a lane the person cannot judge
                  yet, such as sounds until 18:30. TIME and WHILE as for showby snooze.
 --wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the
                  server. Without it, the ask takes SHOWBY_WAKE, then in a T3 Code thread that
@@ -140,7 +140,7 @@ Usage:
              [--label LABEL]... [--json]
 
 An fyi is a heads-up: the person sees it in the FYI list and glances at it. It never enters
-the window, nothing comes back, and it does not count against the lane's limit of asks.
+the queue, nothing comes back, and it does not count against the lane's limit of asks.
 The line is at most 280 characters. Files are optional, such as a screenshot of the result.
 --thing T        names what this is about; a new fyi with the same thing replaces the unseen one
 --after ID       replace that exact unseen fyi
@@ -197,7 +197,7 @@ Usage:
   showby withdraw <id>
 
 ### snooze
-Put asks back until a time: they leave the person's window and come back by themselves.
+Put asks back until a time: they leave the person's queue and come back by themselves.
 
 Usage:
   showby snooze <id>... --until TIME | --for WHILE [--json]
@@ -205,7 +205,7 @@ Usage:
   showby snooze --mine --until TIME | --for WHILE [--json]
 
 When the person says they cannot look or listen until later, snooze the asks instead of
-withdrawing them and asking again. They wait out of the window, as after the person's own
+withdrawing them and asking again. They wait out of the queue, as after the person's own
 "not now", and come back by themselves at that time, keeping their place, answers and wakes.
 The person sees them under Put back, marked as put back by an agent, and can bring them back.
 --until TIME   when they come back, in this machine's local time: 18:30, 6:30pm, tomorrow 09:00, 2026-12-24 09:00, or a full ISO time such as 2026-12-24T09:00:00Z.
@@ -373,7 +373,7 @@ Prefer the project's own icon, logo or favicon from the repository over drawing 
 --clear       remove the icon; the person does this, so it needs the "answer" scope
 
 ### pause
-Keep a project's asks out of the window until it is resumed.
+Keep a project's asks out of the queue until it is resumed.
 
 Usage:
   showby pause <project>
@@ -382,7 +382,7 @@ Its agents can still ask, and answers already given still reach them.
 Pausing the project that has the focus lifts the focus. Needs the "answer" scope.
 
 ### resume
-Let a paused project's asks back into the window.
+Let a paused project's asks back into the queue.
 
 Usage:
   showby resume <project>
@@ -390,7 +390,7 @@ Usage:
 They rejoin the line where their age puts them.
 
 ### focus
-Let only one project's asks into the window, or lift the focus.
+Let only one project's asks into the queue, or lift the focus.
 
 Usage:
   showby focus <project>
@@ -438,14 +438,14 @@ Usage:
   showby unhold <project>/<lane pattern>
 
 ### settings
-Print the settings, or change one of the pace numbers.
+Print the settings, or change one of the numbers.
 
 Usage:
   showby settings [--json]
   showby settings set <key> <value>
 
-Keys: windowSeconds, laneLimit, quickLimit, notNowMinutes, and the prices
-price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown, in seconds.
+Keys: laneLimit and quickLimit, the unanswered asks and quick asks one lane may have, and
+notNowMinutes, how long the first "not now" puts an ask back.
 Held lanes change with "showby hold" and "showby unhold"; themes with "showby theme use".
 
 ### notify

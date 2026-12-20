@@ -86,7 +86,7 @@
     },
     {
       "name": "type-mono",
-      "about": "The font family of ids, prices, times and lanes.",
+      "about": "The font family of ids, times and lanes.",
       "kind": "font family",
       "room": "\"JetBrains Mono Variable\", \"JetBrains Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
       "paper": "\"JetBrains Mono Variable\", \"JetBrains Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace"

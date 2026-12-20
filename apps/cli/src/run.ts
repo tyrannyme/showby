@@ -76,7 +76,7 @@ address, or if tailscale serve forwards to it.
                  hour, is refused: never send the same files twice; replace with --after ID.
 --snooze-until TIME, --snooze-for WHILE
                  make the ask already put back, as showby snooze does: it waits out of the
-                 window until then and comes back by itself. For a lane the person cannot judge
+                 queue until then and comes back by itself. For a lane the person cannot judge
                  yet, such as sounds until 18:30. TIME and WHILE as for showby snooze.
 --wake COMMAND   run COMMAND on this machine when the answer arrives; it is never sent to the
                  server. Without it, the ask takes SHOWBY_WAKE, then in a T3 Code thread that
@@ -111,7 +111,7 @@ Exits 2 when refused, such as when the lane already has its limit of asks.`,
       'showby fyi "<line>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--label LABEL]... [--json]',
     about: "tell the person what happened, in one line, with nothing to answer",
     details: `An fyi is a heads-up: the person sees it in the FYI list and glances at it. It never enters
-the window, nothing comes back, and it does not count against the lane's limit of asks.
+the queue, nothing comes back, and it does not count against the lane's limit of asks.
 The line is at most ${FYI_MAX_CHARS} characters. Files are optional, such as a screenshot of the result.
 --thing T        names what this is about; a new fyi with the same thing replaces the unseen one
 --after ID       replace that exact unseen fyi
@@ -162,9 +162,9 @@ with the commands to release or return it.`,
   snooze: {
     usage:
       "showby snooze <id>... --until TIME | --for WHILE [--json]\nshowby snooze --lane L [--project P] --until TIME | --for WHILE [--json]\nshowby snooze --mine --until TIME | --for WHILE [--json]",
-    about: "put asks back until a time: they leave the person's window and come back by themselves",
+    about: "put asks back until a time: they leave the person's queue and come back by themselves",
     details: `When the person says they cannot look or listen until later, snooze the asks instead of
-withdrawing them and asking again. They wait out of the window, as after the person's own
+withdrawing them and asking again. They wait out of the queue, as after the person's own
 "not now", and come back by themselves at that time, keeping their place, answers and wakes.
 The person sees them under Put back, marked as put back by an agent, and can bring them back.
 --until TIME   when they come back, in this machine's local time: ${UNTIL_FORMS}.
@@ -236,20 +236,20 @@ Use it to look at what the person was shown, not whatever now has the same name 
   },
   pause: {
     usage: "showby pause <project>",
-    about: "keep a project's asks out of the window until it is resumed",
+    about: "keep a project's asks out of the queue until it is resumed",
     details: `Its agents can still ask, and answers already given still reach them.
 Pausing the project that has the focus lifts the focus. Needs the "answer" scope.`,
     run: pause,
   },
   resume: {
     usage: "showby resume <project>",
-    about: "let a paused project's asks back into the window",
+    about: "let a paused project's asks back into the queue",
     details: "They rejoin the line where their age puts them.",
     run: resume,
   },
   focus: {
     usage: "showby focus <project>\nshowby focus --off",
-    about: "let only one project's asks into the window, or lift the focus",
+    about: "let only one project's asks into the queue, or lift the focus",
     details: `Focusing a paused project resumes it. Asks from the other projects wait, and answers
 already given still reach them. Needs the "answer" scope.`,
     run: focus,
@@ -288,9 +288,9 @@ has anything unread, and showby answers there lists the asks still held. --no-wa
   },
   settings: {
     usage: "showby settings [--json]\nshowby settings set <key> <value>",
-    about: "print the settings, or change one of the pace numbers",
-    details: `Keys: windowSeconds, laneLimit, quickLimit, notNowMinutes, and the prices
-price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown, in seconds.
+    about: "print the settings, or change one of the numbers",
+    details: `Keys: laneLimit and quickLimit, the unanswered asks and quick asks one lane may have, and
+notNowMinutes, how long the first "not now" puts an ask back.
 Held lanes change with "showby hold" and "showby unhold"; themes with "showby theme use".`,
     run: settings,
   },

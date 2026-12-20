@@ -125,7 +125,7 @@ export class PluginHost {
     const { manifest } = plugin;
     let outcome: Pick<Entry, "state" | "error" | "module">;
     if (!manifest.entry) {
-      // A plugin with no module only declares kinds and their prices.
+      // A plugin with no module only declares kinds.
       outcome = { state: "ready", module: {} };
     } else {
       try {

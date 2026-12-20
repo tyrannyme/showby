@@ -144,7 +144,6 @@ function asAsk(shared: Shared): Ask {
     choices: shared.choices,
     files: shared.files,
     state: "open",
-    price: 0,
     createdAt: "",
     queuedAt: "",
   };

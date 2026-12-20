@@ -108,7 +108,7 @@ describe("local host", () => {
     const first = await next();
     expect(typeof first.seq).toBe("number");
     const changed = next();
-    expect((await post("putSettings", { windowSeconds: 600 })).status).toBe(200);
+    expect((await post("putSettings", { notNowMinutes: 30 })).status).toBe(200);
     expect((await changed).seq).toBeGreaterThan(first.seq);
     ws.close();
     const url = new URL(host.url);

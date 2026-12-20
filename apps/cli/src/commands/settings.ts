@@ -119,14 +119,11 @@ export async function unhold(argv: string[], ctx: Context): Promise<number> {
 
 /** The numbers `showby settings set` may change, as key → current value. */
 function numbers(current: Settings): Record<string, number> {
-  const out: Record<string, number> = {
-    windowSeconds: current.windowSeconds,
+  return {
     laneLimit: current.laneLimit,
     quickLimit: current.quickLimit,
     notNowMinutes: current.notNowMinutes,
   };
-  for (const [key, value] of Object.entries(current.price)) out[`price.${key}`] = value;
-  return out;
 }
 
 const NUMBER_KEYS = Object.keys(numbers(DEFAULT_SETTINGS));
@@ -156,7 +153,7 @@ export async function settings(argv: string[], ctx: Context): Promise<number> {
   if (verb !== "set" || !key || raw === undefined || positionals.length > 3) {
     throw new Exit(
       EXIT.error,
-      'showby settings takes nothing, or "set <key> <value>", such as: showby settings set windowSeconds 900',
+      'showby settings takes nothing, or "set <key> <value>", such as: showby settings set laneLimit 6',
     );
   }
   if (!NUMBER_KEYS.includes(key)) {
@@ -166,23 +163,14 @@ export async function settings(argv: string[], ctx: Context): Promise<number> {
     );
   }
   const value = Number(raw);
-  const [top, sub] = key.split(".") as [keyof Settings, string | undefined];
-  const schema = sub
-    ? Settings.shape.price.shape[sub as keyof Settings["price"]]
-    : Settings.shape[top];
-  if (raw.trim() === "" || !schema.safeParse(value).success) {
+  const top = key as "laneLimit" | "quickLimit" | "notNowMinutes";
+  if (raw.trim() === "" || !Settings.shape[top].safeParse(value).success) {
     const whole = key.endsWith("Limit") ? "a whole number" : "a number";
-    const least = key.endsWith("Limit") || key === "windowSeconds" || key === "notNowMinutes";
-    throw new Exit(
-      EXIT.error,
-      `${key} takes ${whole} ${least ? "above 0" : "of 0 or more"}; got "${raw}".`,
-    );
+    throw new Exit(EXIT.error, `${key} takes ${whole} above 0; got "${raw}".`);
   }
   const { client } = await connect(ctx);
   // Only the one key, so a change made meanwhile elsewhere is kept.
-  const { current, saved } = await change(client, "settings set", () =>
-    sub ? { price: { [sub]: value } } : { [top]: value },
-  );
+  const { current, saved } = await change(client, "settings set", () => ({ [top]: value }));
   line(ctx.stdout, `${key} is now ${numbers(saved)[key]} (it was ${numbers(current)[key]})`);
   return EXIT.done;
 }

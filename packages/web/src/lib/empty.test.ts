@@ -18,10 +18,8 @@ function ask(id: number, verdict?: VerdictInput, at = "2026-11-28T10:00:00Z"): A
       size: 1,
       mime: "image/png",
       kind: "picture",
-      price: 5,
     })),
     state: verdict ? "answered" : "open",
-    price: 10,
     createdAt: at,
     queuedAt: at,
     verdict: verdict ? { id, askId: id, at, answer: verdict } : undefined,
@@ -31,8 +29,6 @@ function ask(id: number, verdict?: VerdictInput, at = "2026-11-28T10:00:00Z"): A
 function view(window: Ask[]): QueueView {
   return {
     window,
-    windowPrice: 0,
-    waiting: { count: 0, price: 0 },
     snoozed: 0,
     paused: 0,
     held: 0,
@@ -46,8 +42,8 @@ describe("the empty queue", () => {
   test("the backdrop shows only when no ask is in front, and never with one on screen", () => {
     expect(emptyRoom(shapeQueue(view([]), null))).toBe(true);
     expect(emptyRoom(shapeQueue(view([ask(1)]), null))).toBe(false);
-    // An ask shown from outside the window (a replacement) is in front too.
-    const outside = { ...ask(9), place: "queued" as const };
+    // An ask shown from outside the cached window (a replacement) is in front too.
+    const outside = { ...ask(9), place: "window" as const };
     expect(emptyRoom(shapeQueue(view([]), 9, 0, outside))).toBe(false);
     // Before the queue is known, nothing is decided: no backdrop.
     expect(emptyRoom(null)).toBe(false);

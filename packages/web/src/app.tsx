@@ -210,7 +210,6 @@ function AppBadge({ me }: { me: Me }) {
       const view = await client.queue();
       return badgeCount(me.scopes, {
         window: view.window.length,
-        waiting: view.waiting.count,
         held: 0,
         quick: view.quick,
       });
@@ -226,7 +225,6 @@ function AppBadge({ me }: { me: Me }) {
   } else if (view.data && !view.isError && !(hidden && badge.isError)) {
     count = badgeCount(me.scopes, {
       window: queue.data?.window.length ?? 0,
-      waiting: queue.data?.waiting.count ?? 0,
       held: held.data?.length ?? 0,
       quick: queue.data?.quick ?? 0,
     });

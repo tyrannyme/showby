@@ -73,7 +73,7 @@ export function rig(start = "2026-11-28T09:00:00.000Z"): Rig {
   return r;
 }
 
-/** A clip of the given length, priced at length + 5 by default. */
+/** A clip of the given length. */
 export function clip(r: Rig, seconds: number): FileInput {
   return r.file("take.mp4", { blobMime: "video/mp4", blobDuration: seconds });
 }

@@ -25,7 +25,7 @@ function describe(p: ProjectSummary): string {
   const marks = [p.focused ? "focused" : "", p.paused ? "paused" : ""].filter(Boolean);
   const state = marks.length > 0 ? ` (${marks.join(", ")})` : "";
   const held = p.held > 0 ? `, ${p.held} held` : "";
-  return `${p.name}${state}: ${count(p.open, "open ask")}, ${p.inWindow} in the window${held}, ${iconMark(p)}`;
+  return `${p.name}${state}: ${count(p.open, "open ask")}, ${p.inWindow} in the queue${held}, ${iconMark(p)}`;
 }
 
 function iconMark(p: ProjectSummary): string {
@@ -69,7 +69,7 @@ async function setPaused(
   if (command === "pause") {
     line(
       ctx.stdout,
-      `paused ${p.name}: its ${count(p.open, "open ask")} wait out of the window, and new ones are still taken. Undo with: showby resume ${p.name}`,
+      `paused ${p.name}: its ${count(p.open, "open ask")} wait out of the queue, and new ones are still taken. Undo with: showby resume ${p.name}`,
     );
     if (focused === p.name) line(ctx.stdout, `the focus on ${p.name} is lifted`);
   } else {
@@ -95,7 +95,7 @@ export async function focus(argv: string[], ctx: Context): Promise<number> {
     }
     const { client } = await connect(ctx);
     await client.setFocus({ project: null }).catch(asPerson("focus"));
-    line(ctx.stdout, "no focus: every project's asks may enter the window");
+    line(ctx.stdout, "no focus: every project's asks are in the queue");
     return EXIT.done;
   }
   const name = projectName("focus", positionals);
@@ -103,7 +103,7 @@ export async function focus(argv: string[], ctx: Context): Promise<number> {
   const result = await client.setFocus({ project: name }).catch(asPerson("focus"));
   line(
     ctx.stdout,
-    `focused on ${result.focus}: only its asks enter the window until you run: showby focus --off`,
+    `focused on ${result.focus}: only its asks are in the queue until you run: showby focus --off`,
   );
   return EXIT.done;
 }

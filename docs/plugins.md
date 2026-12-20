@@ -7,7 +7,7 @@ A plugin is an addition the person turns on. Showby has two kinds, and both talk
 
 No plugin code runs on the server. A plugin's files are stored in the record like a take's bytes and served from `/plugins/<id>/`, so plugins work the same on a person's machine and on Cloudflare.
 
-The guide to writing one is [packages/plugin/README.md](../packages/plugin/README.md). The first-party plugins are in [plugins/](../plugins): `markdown` (a viewer with its own price), `rating` (a control that answers), `loop` (a control that only inspects), `lane-history` (a panel), and [examples/notify](../plugins/examples/notify) (an outside program).
+The guide to writing one is [packages/plugin/README.md](../packages/plugin/README.md). The first-party plugins are in [plugins/](../plugins): `markdown` (a viewer for a kind of its own), `rating` (a control that answers), `loop` (a control that only inspects), `lane-history` (a panel), and [examples/notify](../plugins/examples/notify) (an outside program).
 
 ## The manifest
 
@@ -22,8 +22,7 @@ The guide to writing one is [packages/plugin/README.md](../packages/plugin/READM
     {
       "kind": "doc",
       "name": "Markdown",
-      "match": { "ext": [".md"], "mime": ["text/markdown"] },
-      "price": 30
+      "match": { "ext": [".md"], "mime": ["text/markdown"] }
     }
   ],
   "controls": [{ "id": "score", "name": "Score", "kinds": ["clip"], "answers": true }],
@@ -37,12 +36,12 @@ The guide to writing one is [packages/plugin/README.md](../packages/plugin/READM
 | `name`        | yes      | Shown in Settings and in the note when the plugin fails.                                                                                                   |
 | `version`     | yes      | Installing a new version, or the same one again, makes the page load the module afresh.                                                                    |
 | `description` | no       | One sentence for Settings.                                                                                                                                 |
-| `entry`       | no       | Path of the ES module in the folder. Without it the plugin only declares kinds and prices.                                                                 |
-| `kinds`       | no       | New kinds of file. A file whose extension or MIME type matches gets the kind `"<id>/<kind>"` and costs `price` seconds.                                    |
+| `entry`       | no       | Path of the ES module in the folder. Without it the plugin only declares kinds.                                                                            |
+| `kinds`       | no       | New kinds of file. A file whose extension or MIME type matches gets the kind `"<id>/<kind>"`.                                                              |
 | `controls`    | no       | Controls on an ask. `kinds` lists the file kinds it applies to (built-in or plugin kinds); without it, every ask. `answers: true` lets it give a verdict.  |
 | `panels`      | no       | Panels. `slot` is `queue.side` (beside the queue), `queue.empty` (on the empty queue), `ask.below` (under the ask in front) or `page` (a page of its own). |
 
-The schema is `PluginManifest` in `packages/protocol/src/model.ts`. The core reads `kinds` as data to price files, so pricing never runs plugin code.
+The schema is `PluginManifest` in `packages/protocol/src/model.ts`. The core reads `kinds` as data to name a file's kind, so that never runs plugin code.
 
 ## The module and its three contexts
 

@@ -18,7 +18,6 @@ const entry = {
     choices: [{ label: "A" }],
     files: [],
     state: "answered",
-    price: 1,
     createdAt: "2026-12-19T10:00:00.000Z",
     queuedAt: "2026-12-19T10:00:00.000Z",
     verdict: {

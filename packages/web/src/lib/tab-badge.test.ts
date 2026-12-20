@@ -19,8 +19,8 @@ describe("the tab's badge", () => {
     expect(tabIcon(0)).not.toBe(tabIcon(1));
   });
 
-  test("the count is the app badge's: the window and those waiting, or held asks for a review-only device", () => {
-    const counts = { window: 2, waiting: 5, held: 3 };
+  test("the count is the app badge's: the asks in front and quick asks, or held asks for a review-only device", () => {
+    const counts = { window: 2, quick: 5, held: 3 };
     expect(tabTitle(badgeCount(["answer", "review"], counts))).toBe("(7) Showby");
     expect(tabTitle(badgeCount(["review"], counts))).toBe("(3) Showby");
     expect(tabTitle(badgeCount(["watch"], counts))).toBe("Showby");

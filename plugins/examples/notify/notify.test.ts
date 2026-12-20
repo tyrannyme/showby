@@ -23,7 +23,6 @@ test("notify follows the feed with a watch token, posts when an ask enters the q
         lane: "main",
         question: "Does the header fit?",
         state: "open",
-        price: 5,
       },
       3: {
         id: 3,
@@ -31,7 +30,6 @@ test("notify follows the feed with a watch token, posts when an ask enters the q
         lane: "one",
         question: "Is the logo right?",
         state: "open",
-        price: 12.4,
       },
     };
     // Ask 3 is held when its creation is looked up, and open by its release.
@@ -87,8 +85,8 @@ test("notify follows the feed with a watch token, posts when an ask enters the q
 
     expect(tokens.every((t) => t === "Bearer sby_watch")).toBe(true);
     expect(posted.map((p) => p.text)).toEqual([
-      'Showby #2 · site/main asks: "Does the header fit?" (5 s)',
-      'Showby #3 · held/one was released into the queue: "Is the logo right?" (12 s)',
+      'Showby #2 · site/main asks: "Does the header fit?"',
+      'Showby #3 · held/one was released into the queue: "Is the logo right?"',
     ]);
   }
   {

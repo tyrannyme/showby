@@ -49,13 +49,7 @@ const TOKEN_TABLE: [string, ThemeTokenKind, string, string, string][] = [
   ["danger", "colour", "#e86c64", "#b9332a", "Refusals, returns and destructive actions."],
   ["ok", "colour", "#7fb069", "#3b7128", "Answered asks in the record."],
   ["type-ui", "font family", UI_FONT, UI_FONT, "The font family of the page."],
-  [
-    "type-mono",
-    "font family",
-    MONO_FONT,
-    MONO_FONT,
-    "The font family of ids, prices, times and lanes.",
-  ],
+  ["type-mono", "font family", MONO_FONT, MONO_FONT, "The font family of ids, times and lanes."],
   [
     "radius",
     "length",

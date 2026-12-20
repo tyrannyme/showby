@@ -35,13 +35,12 @@ interface AskSummary {
   lane: string;
   question: string;
   state: string;
-  price: number;
 }
 
 /** The message for an ask that has just entered the queue. */
 export function message(ask: AskSummary, released: boolean): string {
   const how = released ? "was released into the queue" : "asks";
-  return `Showby #${ask.id} · ${ask.project}/${ask.lane} ${how}: "${ask.question}" (${Math.round(ask.price)} s)`;
+  return `Showby #${ask.id} · ${ask.project}/${ask.lane} ${how}: "${ask.question}"`;
 }
 
 export async function follow(options: NotifyOptions): Promise<void> {

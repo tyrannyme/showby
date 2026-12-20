@@ -7,7 +7,7 @@ const manifest: PluginManifest = {
   name: "Tools",
   version: "1.0.0",
   entry: "index.js",
-  kinds: [{ kind: "doc", name: "Doc", match: { ext: [".doc"] }, price: 20 }],
+  kinds: [{ kind: "doc", name: "Doc", match: { ext: [".doc"] } }],
   controls: [{ id: "rate", name: "Rate", answers: true }],
   panels: [{ id: "side", name: "Side", slot: "queue.side" }],
 };

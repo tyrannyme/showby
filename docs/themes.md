@@ -7,7 +7,7 @@ When the person asks for a new look for Showby ("make it calmer", "an Apple insp
 A theme is a named set of CSS custom properties for one scheme, light or dark. It sets:
 
 - the colours of the page, the chrome, buttons, borders, secondary text, the one accent, and the danger and ok marks;
-- the two font families: the page's, and the one for ids, prices and times;
+- the two font families: the page's, and the one for ids and times;
 - the corner radius;
 - the spacing unit.
 
@@ -44,7 +44,7 @@ Names are given without the leading `--`.
 | `danger`            | colour      | Refusals, returns and destructive actions.                                                  | `#e86c64`                                                                                          | `#b9332a`                                                                                          |
 | `ok`                | colour      | Answered asks in the record.                                                                | `#7fb069`                                                                                          | `#3b7128`                                                                                          |
 | `type-ui`           | font family | The font family of the page.                                                                | `"Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`       | `"Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`       |
-| `type-mono`         | font family | The font family of ids, prices, times and lanes.                                            | `"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace` | `"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace` |
+| `type-mono`         | font family | The font family of ids, times and lanes.                                                    | `"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace` | `"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace` |
 | `radius`            | length      | The corner radius; smaller and larger radii are derived from it.                            | `0.25rem`                                                                                          | `0.25rem`                                                                                          |
 | `space`             | length      | The spacing unit every gap and padding is a multiple of.                                    | `0.25rem`                                                                                          | `0.25rem`                                                                                          |
 

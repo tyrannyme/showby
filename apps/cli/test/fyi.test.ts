@@ -115,7 +115,6 @@ describe("files", () => {
     size: 4,
     mime: "text/plain",
     kind: "page",
-    price: 5,
   };
 
   test("reserves original and generated names regardless of case", () => {
@@ -172,7 +171,6 @@ describe("files", () => {
               size: 1,
               mime: "image/png",
               kind: "picture",
-              price: 5,
             },
             {
               index: 1,
@@ -181,7 +179,6 @@ describe("files", () => {
               size: 1,
               mime: "image/png",
               kind: "picture",
-              price: 5,
             },
           ],
         }),
@@ -210,7 +207,6 @@ describe("files", () => {
       size: 1,
       mime: "audio/wav",
       kind: "sound",
-      price: 5,
     }));
     const client = fakeClient({
       getAsk: () => ({ ask: makeAsk({ id: 12, files }) }),
@@ -226,7 +222,7 @@ describe("files", () => {
   test("--out refuses to replace a file with other bytes, unless --force; the same bytes are fine", async () => {
     const sent = "the old notes";
     const sha = new Bun.CryptoHasher("sha256").update(sent).digest("hex");
-    const file = { index: 0, name: "notes.txt", blob: sha, size: 13, kind: "page", price: 5 };
+    const file = { index: 0, name: "notes.txt", blob: sha, size: 13, kind: "page" };
     const client = fakeClient({
       getAsk: () => ({ ask: makeAsk({ id: 12, files: [file] as never }) }),
       readFile: () => new Response(sent),

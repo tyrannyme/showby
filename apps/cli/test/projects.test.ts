@@ -39,7 +39,7 @@ describe("projects on the command line", () => {
     const h = harness(client);
     expect(await h.run(["projects"])).toBe(0);
     expect(h.out()).toBe(
-      "game (focused): 2 open asks, 1 in the window, 1 held, icon set by an agent\ntool (paused): 1 open ask, 0 in the window, no icon\nan agent can add a missing icon with: showby project icon <file> --project tool\n",
+      "game (focused): 2 open asks, 1 in the queue, 1 held, icon set by an agent\ntool (paused): 1 open ask, 0 in the queue, no icon\nan agent can add a missing icon with: showby project icon <file> --project tool\n",
     );
     const empty = harness(fakeClient({ listProjects: () => ({ projects: [] }) }));
     expect(await empty.run(["projects"])).toBe(0);
@@ -87,7 +87,7 @@ describe("projects on the command line", () => {
     const off = harness(client);
     expect(await off.run(["focus", "--off"])).toBe(0);
     expect(client.calls.map((c) => c.args[0])).toEqual([{ project: "tool" }, { project: null }]);
-    expect(off.out()).toContain("every project's asks may enter the window");
+    expect(off.out()).toContain("every project's asks are in the queue");
     expect(await harness(client).run(["focus"])).toBe(1);
     expect(await harness(client).run(["focus", "tool", "--off"])).toBe(1);
   });

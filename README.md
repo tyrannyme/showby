@@ -18,7 +18,7 @@ One queue where AI agents show you what they made and ask one question about it.
 Agents make pictures, clips, sounds and pages faster than one person can look at them, and only a person can say whether they look or sound right. Today each agent asks in its own chat window, so you hunt for the ones that are waiting, get flooded when several finish at once, and relay answers by hand. Showby puts every ask in one place and sends each answer back to the agent that asked.
 
 - **One queue for every agent.** Claude Code, Codex, a shell script or you at a terminal all ask the same way: `showby ask "<question>" <files…>`. Each asker is a lane within a project, such as `my-game/main`, and one queue serves every project.
-- **A pace the queue protects.** Every ask has a price in seconds of attention: a picture 5 s, a clip its length plus 5 s, a page 60 s. You see at most 600 s of it at once, oldest first, and each lane may have at most four asks unanswered. The rest waits its turn.
+- **The whole queue in front of you.** Every open ask is on the page, oldest first, however many there are: a full queue looks full. Each lane may have at most four asks unanswered, and asking again about the same thing replaces the ask instead of stacking up.
 - **Answers go back to the agent that asked.** A choice, "none of these", a line of text (typed, or spoken where the browser can turn speech into text), or "not now", with files attached if the person wants: a picture, a clip, any file, picked, pasted or dropped. The agent reads it with `showby answers`, which saves the attached files and prints their paths, waits for it, or is woken if it had stopped.
 - **More than asking.** An fyi tells you what happened in one line, with nothing to answer, and a map is a canvas of notes, pictures and clips that you and your agents share.
 - **A record of everything.** Every ask, every take's bytes and every answer is kept. Nothing is deleted and ids are never reused.
@@ -99,7 +99,7 @@ ask 2: chose "Fractal"
   question: Which intro reads best on the title screen?
   thing: title-intro
   lane: game/ui-polish
-  at: 2026-12-19T18:01:28.082Z
+  at: 2026-12-20T06:29:08.399Z
 $ showby answers
 no answers yet in game/ui-polish
 ```
@@ -232,7 +232,7 @@ fyi 15 is posted; the person has not seen it yet
   lane: my-game/walking
 ```
 
-Fyis never enter the window, never notify, need no answer and do not count against the lane's limit. They wait in the FYI list, in the rail down the left edge (on a phone, in the menu), newest first, one line each, with how many are new; opening the list marks them seen. A new fyi with the same `--thing` replaces the lane's unseen one, so a lane reporting progress on one piece of work shows only its latest line. So you can follow what every agent did at a glance, instead of reading their long messages.
+Fyis never enter the queue, never notify, need no answer and do not count against the lane's limit. They wait in the FYI list, in the rail down the left edge (on a phone, in the menu), newest first, one line each, with how many are new; opening the list marks them seen. A new fyi with the same `--thing` replaces the lane's unseen one, so a lane reporting progress on one piece of work shows only its latest line. So you can follow what every agent did at a glance, instead of reading their long messages.
 
 ### Waking an agent that stopped
 
@@ -331,26 +331,26 @@ on my-game/boss-fight, as my-game/boss: http://127.0.0.1:4747/maps/my-game/boss-
 
 ### Several projects
 
-One Showby serves every project you work on. The project comes from the repository, or from `--project` and `SHOWBY_PROJECT`; inside a git worktree it is the repository the worktree belongs to, not the worktree's own folder. Every ask shows its project, and the pace numbers, themes and plugins are shared by all of them.
+One Showby serves every project you work on. The project comes from the repository, or from `--project` and `SHOWBY_PROJECT`; inside a git worktree it is the repository the worktree belongs to, not the worktree's own folder. Every ask shows its project, and the limits, themes and plugins are shared by all of them.
 
 ```console
 $ showby projects
-my-game: 3 open asks, 1 in the window, icon set by an agent
-my-tool: 1 open ask, 1 in the window, no icon
+my-game: 3 open asks, 3 in the queue, icon set by an agent
+my-tool: 1 open ask, 1 in the queue, no icon
 an agent can add a missing icon with: showby project icon <file> --project my-tool
 $ showby pause my-tool
-paused my-tool: its 1 open ask wait out of the window, and new ones are still taken. Undo with: showby resume my-tool
+paused my-tool: its 1 open ask wait out of the queue, and new ones are still taken. Undo with: showby resume my-tool
 $ showby focus my-game
-focused on my-game: only its asks enter the window until you run: showby focus --off
+focused on my-game: only its asks are in the queue until you run: showby focus --off
 ```
 
-A paused project's agents can still ask, and answers already given still reach them; its asks simply wait. A focus lets only one project's asks in. Neither changes an ask's place in line, so when you resume or lift the focus, each ask rejoins where its age puts it. Pausing the focused project lifts the focus, and focusing a paused project resumes it, so the two never leave the window empty between them. Notifications follow both, and name the project when every ask waiting belongs to one, such as "my-game: 3 asks are waiting".
+A paused project's agents can still ask, and answers already given still reach them; its asks simply wait. A focus lets only one project's asks in. Neither changes an ask's place in line, so when you resume or lift the focus, each ask rejoins where its age puts it. Pausing the focused project lifts the focus, and focusing a paused project resumes it, so the two never leave the queue empty between them. Notifications follow both, and name the project when every ask waiting belongs to one, such as "my-game: 3 asks are waiting".
 
 A project can have an icon, shown wherever the page names it and on its notifications. Agents add one with `showby project icon <file>`, preferring the project's own icon, logo or favicon, and `showby ask` reminds them once a day when a project has none. An icon you choose on the page is yours: agents cannot replace it. Removing one (`showby project icon --clear`) tells agents you want none, and they stop being reminded. Icons are PNG, JPEG, WebP or SVG files of at most 256 KB.
 
-On the page, the menu (`-`) shows the same: what waits, the asks in front, and each project with its counts; a tap on one opens Pause, Focus and its icon.
+On the page, the menu (`-`) shows the same: what is put back, paused and held, the asks in front, and each project with its counts; a tap on one opens Pause, Focus and its icon.
 
-<p align="center"><img alt="The menu open from the right over the desk: 4 waiting, 0 put back, 1 paused, 2 held; five asks in front, 2:02 in all, each with its number, project icon, question and price; and the projects game, 4 in front and 2 held, and site, 1 in front and 4 waiting, with their icons, and tools, paused, with no icon yet, each with Pause or Resume and Focus." src="docs/images/menu.webp" width="880"></p>
+<p align="center"><img alt="The menu open from the right over the desk: 0 put back, 1 paused, 2 held; all nine asks in front, each with its number, project icon and question; and the projects game, 4 in front and 2 held, and site, 5 in front, with their icons, and tools, paused, with 1 waiting and no icon yet, each with Pause or Resume and Focus." src="docs/images/menu.webp" width="880"></p>
 
 ## Running it somewhere else
 
@@ -484,7 +484,7 @@ A PNG, JPEG, WebP, AVIF or GIF of up to 8 MB. Small pixel art is drawn with cris
 
 | Plugin         | What it does                                                                 |
 | -------------- | ---------------------------------------------------------------------------- |
-| `markdown`     | Shows `.md` files as formatted text, priced at 30 s.                         |
+| `markdown`     | Shows `.md` files as formatted text.                                         |
 | `rating`       | Answer any ask with a score from 1 to 5, by key or by click.                 |
 | `loop`         | Play one stretch of a clip or sound over and over.                           |
 | `lane-history` | Under the ask, the same lane's recent asks in its project and their answers. |

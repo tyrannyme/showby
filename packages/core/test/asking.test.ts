@@ -124,13 +124,13 @@ describe("asking", () => {
     migrate(sql, 10);
     sql.run(
       "INSERT INTO settings (id, value) VALUES (1, ?)",
-      JSON.stringify({ laneFront: 1, laneWaiting: 12, windowSeconds: 900 }),
+      JSON.stringify({ laneFront: 1, laneWaiting: 12, notNowMinutes: 45 }),
     );
     migrate(sql);
     const core = createCore({ sql, now: () => new Date() });
     const settings = core.getSettings(PERSON, undefined);
     expect(settings.laneLimit).toBe(13);
-    expect(settings.windowSeconds).toBe(900);
+    expect(settings.notNowMinutes).toBe(45);
     expect(settings).not.toHaveProperty("laneFront");
   });
 
@@ -279,15 +279,14 @@ describe("asking", () => {
     }
     {
       const r = rig();
-      r.core.putSettings(PERSON, { windowSeconds: 5 });
       const a = r.ask({ lane: "a", thing: "x" }).ask;
       r.advance(1);
       const b = r.ask({ lane: "b", thing: "x" }).ask;
-      expect(r.core.queue(PERSON, undefined).window.map((x) => x.id)).toEqual([a.id]);
+      expect(r.core.queue(PERSON, undefined).window.map((x) => x.id)).toEqual([a.id, b.id]);
       r.advance(1);
       const a2 = r.ask({ lane: "a", thing: "x" }).ask;
       expect(a2.queuedAt > b.queuedAt).toBe(true);
-      expect(r.core.queue(PERSON, undefined).window.map((x) => x.id)).toEqual([b.id]);
+      expect(r.core.queue(PERSON, undefined).window.map((x) => x.id)).toEqual([b.id, a2.id]);
     }
     {
       const r = rig();

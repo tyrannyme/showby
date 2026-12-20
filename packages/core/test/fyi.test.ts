@@ -12,7 +12,7 @@ describe("fyis", () => {
         question: "Merged the title screen.",
         files: [],
       });
-      expect(ask).toMatchObject({ kind: "fyi", state: "unseen", price: 0, files: [] });
+      expect(ask).toMatchObject({ kind: "fyi", state: "unseen", files: [] });
       expect(ask.place).toBeUndefined();
       expect(warnings).toEqual([]);
       const queue = r.core.queue(PERSON, undefined);
@@ -39,7 +39,7 @@ describe("fyis", () => {
     }
   });
 
-  test("an fyi never counts on a badge: not in front, not waiting, not quick, never held", () => {
+  test("an fyi never counts on a badge: not in front, not quick, never held", () => {
     const r = rig();
     // A held lane holds asks; an fyi there stays unseen all the same.
     r.core.putSettings(PERSON, { heldLanes: ["*"] });
@@ -47,12 +47,11 @@ describe("fyis", () => {
     const queue = r.core.queue(PERSON, undefined);
     const counts = {
       window: queue.window.length,
-      waiting: queue.waiting.count,
       held: queue.held,
       quick: queue.quick,
     };
     expect(queue.fyi).toBe(3);
-    expect(counts).toEqual({ window: 0, waiting: 0, held: 0, quick: 0 });
+    expect(counts).toEqual({ window: 0, held: 0, quick: 0 });
     expect(badgeCount(["answer", "review", "watch"], counts)).toBe(0);
     expect(badgeCount(["review", "watch"], counts)).toBe(0);
   });
@@ -126,7 +125,7 @@ describe("fyis", () => {
 });
 
 describe("asking in words", () => {
-  test("an ask with choices needs no file and costs a picture; one with neither is refused with the ways out", () => {
+  test("an ask with choices needs no file; one with neither is refused with the ways out", () => {
     {
       const r = rig();
       const { ask } = r.ask({
@@ -135,7 +134,7 @@ describe("asking in words", () => {
         choices: [{ label: "Yes" }, { label: "No" }],
         thing: "ship",
       });
-      expect(ask).toMatchObject({ state: "open", place: "window", files: [], price: 5 });
+      expect(ask).toMatchObject({ state: "open", place: "window", files: [] });
     }
     {
       const r = rig();

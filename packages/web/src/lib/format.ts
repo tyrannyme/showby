@@ -16,16 +16,6 @@ export function playhead(seconds: number): string {
   return `${clock(whole)}.${Math.floor((safe - whole) * 10)}`;
 }
 
-/** A rough time for what waits. */
-export function rough(seconds: number): string {
-  if (seconds <= 0) return "nothing";
-  if (seconds < 60) return "under a minute";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `about ${minutes} min`;
-  const hours = Math.round((seconds / 3600) * 2) / 2;
-  return `about ${hours} h`;
-}
-
 /** "3 min ago", "in 20 min", or a date for anything older than a day. */
 export function relative(iso: string, now: number = Date.now()): string {
   const then = Date.parse(iso);

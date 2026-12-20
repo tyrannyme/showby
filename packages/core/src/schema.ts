@@ -41,6 +41,15 @@ function migrateLaneLimit(sql: Sql) {
   sql.run("UPDATE settings SET value = ? WHERE id = 1", JSON.stringify(settings));
 }
 
+/** The window and prices are gone, so their settings are dropped. */
+function dropTimeBudget(sql: Sql) {
+  const row = sql.all<{ value: string }>("SELECT value FROM settings WHERE id = 1")[0];
+  if (!row) return;
+  const { windowSeconds, price, ...settings } = JSON.parse(row.value) as Record<string, unknown>;
+  if (windowSeconds === undefined && price === undefined) return;
+  sql.run("UPDATE settings SET value = ? WHERE id = 1", JSON.stringify(settings));
+}
+
 const MIGRATIONS: Step[][] = [
   [
     `CREATE TABLE asks (
@@ -252,6 +261,8 @@ const MIGRATIONS: Step[][] = [
   [`ALTER TABLE asks ADD COLUMN multi INTEGER NOT NULL DEFAULT 0`],
   // Who put an ask back while snoozed_until holds: 'agent', or NULL for the person.
   [`ALTER TABLE asks ADD COLUMN snoozed_by TEXT`],
+  // No window and no prices: their settings go. The price columns stay, written 0 and never read.
+  [dropTimeBudget],
 ];
 
 /** The schema version this code expects. */

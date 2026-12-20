@@ -9,8 +9,6 @@ const question = (id: number) => `Keep take ${id}?`;
 
 async function seed({ client }: Sample, count: number) {
   if (!count) return;
-  // Keep the whole line reachable in the desk menu, even for the largest run.
-  await client.putSettings({ windowSeconds: 86_400 });
   const files = [];
   for (const [name, mime, kind, duration] of [MEDIA.picture, MEDIA["clip-a"], MEDIA.sound]) {
     const bytes = await Bun.file(join(import.meta.dir, "../packages/web/sample", name)).bytes();
@@ -27,6 +25,8 @@ async function seed({ client }: Sample, count: number) {
       choices: [{ label: "Keep" }, { label: "Try again" }],
       note: file ? undefined : "Check the spacing and the contrast of the labels. ".repeat(40),
       files: file ? [file] : [],
+      // The same few files go round, which a real ask may not do without saying so.
+      again: true,
     });
   }
   if ((await client.queue()).window.length !== count) throw new Error("Incomplete queue");
@@ -103,7 +103,11 @@ async function measure(page: Page, sample: Sample, count: number) {
   await page.until('document.querySelector("[data-stage-picture]")?.naturalWidth > 0');
   result.submitMs = await page.eval(`whenReady(() =>
     ${heading(id + 1)} && document.querySelector('${choice}'), '${choice}')`);
-  if ((await sample.client.getAsk({ id })).ask.state !== "answered") throw new Error("No answer");
+  // The page holds an answer for a few seconds, to be taken back, before it sends it.
+  for (let tries = 0; (await sample.client.getAsk({ id })).ask.state !== "answered"; tries++) {
+    if (tries === 80) throw new Error("No answer");
+    await Bun.sleep(100);
+  }
   await Bun.sleep(150);
   result.answerReads =
     (await page.eval<number>(
@@ -130,7 +134,7 @@ async function run(count: number) {
 
 const runs = Number(process.argv[2] ?? 5);
 if (!Number.isInteger(runs) || runs < 1) throw new Error("Give a positive number of runs.");
-for (const count of [0, 20, 200]) {
+for (const count of [0, 20, 200, 500]) {
   const samples = [];
   for (let i = 0; i < runs; i++) samples.push(await run(count));
   const median: Record<string, number> = {};

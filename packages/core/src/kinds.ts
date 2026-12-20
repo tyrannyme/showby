@@ -1,12 +1,5 @@
-// A plugin's kinds are data in its manifest, so a file is priced without running plugin code.
-import type {
-  AnswerFile,
-  BlobRecord,
-  FileInput,
-  PluginManifest,
-  Settings,
-  TakeFile,
-} from "@showby/protocol";
+// A plugin's kinds are data in its manifest, so a file's kind is known without running plugin code.
+import type { AnswerFile, BlobRecord, FileInput, PluginManifest, TakeFile } from "@showby/protocol";
 import { mimeFromName } from "./probe/index.ts";
 import { extensionOf, mimeMatches } from "./util.ts";
 
@@ -15,7 +8,6 @@ export interface FullKind {
   kind: string;
   ext: string[];
   mime: string[];
-  price: number;
 }
 
 export function pluginKinds(manifests: PluginManifest[]): FullKind[] {
@@ -24,7 +16,6 @@ export function pluginKinds(manifests: PluginManifest[]): FullKind[] {
       kind: `${manifest.id}/${k.kind}`,
       ext: (k.match.ext ?? []).map((e) => e.toLowerCase()),
       mime: k.match.mime ?? [],
-      price: k.price,
     })),
   );
 }
@@ -38,24 +29,10 @@ function kindFromMime(mime: string): string {
   return "file";
 }
 
-export function priceOf(
-  kind: string,
-  duration: number | undefined,
-  settings: Settings,
-  kinds: FullKind[],
-): number {
-  const p = settings.price;
-  const extra = kind === "clip" ? p.clipExtra : kind === "sound" ? p.soundExtra : undefined;
-  if (extra !== undefined) return duration === undefined ? p.unknown : duration + extra;
-  if (kind === "picture" || kind === "page") return p[kind];
-  return kinds.find((k) => k.kind === kind)?.price ?? p.unknown;
-}
-
 export function describeFile(
   input: FileInput,
   index: number,
   blob: BlobRecord,
-  settings: Settings,
   kinds: FullKind[],
 ): TakeFile {
   const mime = input.mime ?? blob.mime ?? mimeFromName(input.name) ?? "application/octet-stream";
@@ -74,7 +51,6 @@ export function describeFile(
     size: blob.size,
     mime,
     kind,
-    price: priceOf(kind, duration, settings, kinds),
   };
   if (input.label !== undefined) file.label = input.label;
   if (duration !== undefined) file.duration = duration;

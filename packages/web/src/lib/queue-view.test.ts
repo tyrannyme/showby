@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Ask, QueueView } from "@showby/protocol";
 import { clearDrafts, draftOf, keepDraft } from "./drafts.ts";
 import { replacementLookup } from "./replacements.ts";
-import { clock, playhead, rough } from "./format.ts";
+import { clock, playhead } from "./format.ts";
 import {
   askShape,
   layoutFor,
@@ -30,11 +30,9 @@ function ask(id: number, kinds: string[] = ["clip"]): Ask {
       size: 1,
       mime: "video/webm",
       kind,
-      price: 10,
     })),
     state: "open",
     place: "window",
-    price: 10,
     createdAt: "2026-11-28T10:00:00Z",
     queuedAt: "2026-11-28T10:00:00Z",
   };
@@ -43,8 +41,6 @@ function ask(id: number, kinds: string[] = ["clip"]): Ask {
 function view(ids: number[]): QueueView {
   return {
     window: ids.map((id) => ask(id)),
-    windowPrice: ids.length * 10,
-    waiting: { count: 5, price: 420 },
     snoozed: 1,
     paused: 3,
     held: 2,
@@ -55,10 +51,9 @@ function view(ids: number[]): QueueView {
 }
 
 describe("shaping the queue", () => {
-  test("an ask whose answer is held is out of the window, and its price with it", () => {
+  test("an ask whose answer is held is out of the window", () => {
     const shown = withoutGone(view([3, 4, 5]), [{ ask: ask(4) }, { ask: ask(9) }]);
     expect(shown.window.map((a) => a.id)).toEqual([3, 5]);
-    expect(shown.windowPrice).toBe(20);
     expect(shapeQueue(shown, 4, 1).current?.id).toBe(5);
     const same = view([3]);
     expect(withoutGone(same, [{ ask: ask(4) }])).toBe(same);
@@ -80,24 +75,12 @@ describe("shaping the queue", () => {
     expect(shapeQueue(view([]), 4, 1).current).toBeNull();
   });
 
-  test("counts and a rough time for what waits; times read as times", () => {
+  test("counts; times read as times", () => {
     const { counts } = shapeQueue(view([3]), null);
-    expect(counts).toEqual({
-      window: 1,
-      waiting: 5,
-      snoozed: 1,
-      paused: 3,
-      held: 2,
-      fyi: 0,
-      quick: 0,
-      waitingTime: "about 7 min",
-    });
+    expect(counts).toEqual({ window: 1, snoozed: 1, paused: 3, held: 2, fyi: 0, quick: 0 });
     expect(clock(65)).toBe("1:05");
     expect(clock(3725)).toBe("1:02:05");
     expect(playhead(3.24)).toBe("0:03.2");
-    expect(rough(30)).toBe("under a minute");
-    expect(rough(0)).toBe("nothing");
-    expect(rough(5400)).toBe("about 1.5 h");
   });
 
   test("a replacing ask from outside the window stays on screen, unless focus or a pause keeps it back", () => {
@@ -197,7 +180,7 @@ describe("a new version of the ask on screen", () => {
   test("a superseded ask can lead to a replacement outside the window without overwriting its edits", async () => {
     const queue = view([9]);
     const middle = detail({ ...ask(2), state: "superseded", replacedBy: 3 }, 1, 2, 3);
-    const last = detail({ ...ask(3), place: "queued" }, 1, 2, 3);
+    const last = detail({ ...ask(3), place: "window" }, 1, 2, 3);
     const read = async (id: number) => (id === 2 ? middle : last);
     const lookup = replacementLookup(read, () => queue);
     clearDrafts();
@@ -273,11 +256,10 @@ describe("a new version of the ask on screen", () => {
   });
 });
 
-test("only advance from a confirmed answer when the rest of the line is known", () => {
-  const all = { ...view([1, 2, 3]), waiting: { count: 0, price: 0 } };
-  expect(withoutAnswered(all, 2)).toEqual({ ...all, window: [ask(1), ask(3)], windowPrice: 20 });
+test("advance from a confirmed answer at once, unless it leaves the window empty", () => {
+  const all = view([1, 2, 3]);
+  expect(withoutAnswered(all, 2)).toEqual({ ...all, window: [ask(1), ask(3)] });
   expect(all.window).toHaveLength(3);
-  expect(withoutAnswered(view([1, 2]), 1)).toBeUndefined();
   expect(withoutAnswered(all, 4)).toBeUndefined();
   expect(withoutAnswered({ ...all, window: [ask(1)] }, 1)).toBeUndefined();
 });

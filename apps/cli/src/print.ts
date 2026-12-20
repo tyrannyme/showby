@@ -22,7 +22,7 @@ export function choiceList(ask: Pick<Ask, "choices" | "multi">): string {
   return ask.multi ? `${list}; the person may pick several` : list;
 }
 
-/** One line saying where an ask stands, e.g. "ask 12 is open, in the window". */
+/** One line saying where an ask stands, e.g. "ask 12 is open, in front of the person now". */
 export function askState(ask: Ask): string {
   if (ask.kind === "fyi") {
     if (ask.state === "unseen") return `fyi ${ask.id} is posted; the person has not seen it yet`;
@@ -39,7 +39,6 @@ export function askState(ask: Ask): string {
 function placeWords(ask: Ask): string {
   const words: Record<string, string> = {
     window: ask.kind === "quick" ? "on the person's quick page" : "in front of the person now",
-    queued: "waiting for room in the window",
     snoozed: `put back until ${ask.snoozedUntil ?? "later"}${ask.snoozedBy === "agent" ? " by an agent" : ask.snoozedBy === "person" ? " by the person" : ""}`,
     paused: `waiting while project ${ask.project} is paused or another project has the focus`,
   };
@@ -164,7 +163,6 @@ export function formatAsk(ask: Ask): string {
   if (ask.choices.length > 0) lines.push(`  choices: ${choiceList(ask)}`);
   for (const file of ask.files) {
     const label = file.label ? `${file.label}: ` : "";
-    // The length, never the price: a clip's price adds a few seconds for looking at it.
     const length = file.duration === undefined ? "" : `, ${+file.duration.toFixed(3)} s`;
     lines.push(`  file ${file.index}: ${label}${file.name} (${file.kind}${length})`);
   }

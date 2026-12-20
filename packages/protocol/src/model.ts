@@ -33,8 +33,6 @@ export const TakeFile = z.object({
   kind: FileKind,
   /** Seconds, for clips and sounds, when known. */
   duration: z.number().nonnegative().optional(),
-  /** Seconds of attention this file costs. */
-  price: z.number().nonnegative(),
   /** A clip's still, made when it was sent: its thumbnail, so a list never loads the clip. */
   poster: Sha256.optional(),
 });
@@ -71,7 +69,7 @@ export const AskState = z.enum([
 ]);
 export type AskState = z.infer<typeof AskState>;
 
-export const Place = z.enum(["window", "queued", "snoozed", "paused"]);
+export const Place = z.enum(["window", "snoozed", "paused"]);
 export type Place = z.infer<typeof Place>;
 
 export const AskKind = z.enum(["ask", "fyi", "quick"]);
@@ -243,8 +241,6 @@ export const Ask = z.object({
   files: z.array(TakeFile),
   state: AskState,
   place: Place.optional(),
-  /** Seconds of attention the whole ask costs. */
-  price: z.number().nonnegative(),
   createdAt: z.string(),
   queuedAt: z.string(),
   snoozedUntil: z.string().optional(),
@@ -361,7 +357,6 @@ export const EVENT_TYPES = [
   "ask.unsnoozed",
   "ask.withdrawn",
   "ask.superseded",
-  "ask.repriced",
   "ask.seen",
   "verdict.changed",
   "settings.changed",
@@ -396,18 +391,9 @@ export const ShowbyEvent = z.object({
 export type ShowbyEvent = z.infer<typeof ShowbyEvent>;
 
 export const Settings = z.object({
-  /** Seconds of price in front of the person at once. */
-  windowSeconds: z.number().positive(),
   laneLimit: z.number().int().positive(),
   /** Unanswered quick asks one lane may have; they do not count against laneLimit. */
   quickLimit: z.number().int().positive(),
-  price: z.object({
-    clipExtra: z.number().nonnegative(),
-    soundExtra: z.number().nonnegative(),
-    picture: z.number().nonnegative(),
-    page: z.number().nonnegative(),
-    unknown: z.number().nonnegative(),
-  }),
   /** Lanes held for a second look, matched against "<project>/<lane>"; `*` matches any run. */
   heldLanes: z.array(z.string()),
   notNowMinutes: z.number().positive().max(NOT_NOW_MAX_MINUTES),
@@ -424,18 +410,26 @@ export const Settings = z.object({
 });
 export type Settings = z.infer<typeof Settings>;
 
-/** A change to the settings: any of them, and within price, theme and notify any of their keys. */
-export const SettingsChange = Settings.extend({
-  price: Settings.shape.price.partial(),
-  theme: Settings.shape.theme.partial(),
-  notify: Settings.shape.notify.partial(),
-}).partial();
+/**
+ * A change to the settings: any of them, and within theme and notify any of their keys. A key it
+ * does not know is refused, so an older client setting the window or a price hears that it is gone.
+ */
+export const SettingsChange = z.strictObject(
+  Settings.extend({
+    theme: Settings.shape.theme.partial(),
+    notify: Settings.shape.notify.partial(),
+  }).partial().shape,
+  {
+    error: (issue) =>
+      issue.code === "unrecognized_keys"
+        ? `${issue.keys.map((key) => `"${key}"`).join(", ")} is not a setting. Showby has no window or prices any more: every open ask is in front of the person`
+        : undefined,
+  },
+);
 export type SettingsChange = z.infer<typeof SettingsChange>;
 
 export const QueueView = z.object({
   window: z.array(Ask),
-  windowPrice: z.number(),
-  waiting: z.object({ count: z.number().int(), price: z.number() }),
   snoozed: z.number().int(),
   paused: z.number().int(),
   held: z.number().int(),
@@ -510,7 +504,7 @@ export const ProjectSummary = z.object({
   focused: z.boolean(),
   open: z.number().int(),
   inWindow: z.number().int(),
-  /** Asks behind the window, paused or out of focus included. */
+  /** Asks out of the queue because their project is paused or out of focus. */
   waiting: z.number().int().default(0),
   /** Asks put back with "not now" that have not come back yet. */
   putBack: z.number().int().default(0),
@@ -541,8 +535,6 @@ export const PluginKind = z.object({
     ext: z.array(z.string()).optional(),
     mime: z.array(z.string()).optional(),
   }),
-  /** Seconds of attention a file of this kind costs. */
-  price: z.number().nonnegative(),
 });
 export type PluginKind = z.infer<typeof PluginKind>;
 

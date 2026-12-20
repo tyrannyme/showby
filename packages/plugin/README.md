@@ -32,8 +32,8 @@ Every file in the folder is uploaded and served from `/plugins/stars/`. Relative
 | Field      | Meaning                                                                                                                   |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `id`       | Lower case, digits and `-`. Names the plugin everywhere: `/plugins/<id>/`, kinds, controls.                               |
-| `entry`    | The module, relative to the folder. Leave it out for a plugin that only declares kinds and their prices.                  |
-| `kinds`    | `{ kind, name, match: { ext?, mime? }, price }`. A file of the kind is `"<id>/<kind>"`.                                   |
+| `entry`    | The module, relative to the folder. Leave it out for a plugin that only declares kinds.                                   |
+| `kinds`    | `{ kind, name, match: { ext?, mime? } }`. A file of the kind is `"<id>/<kind>"`.                                          |
 | `controls` | `{ id, name, kinds?, answers? }`. `kinds` limits it to asks with a file of those kinds.                                   |
 | `panels`   | `{ id, name, slot }`. The slot is `queue.side`, `queue.empty` (on the empty queue, with no `ask`), `ask.below` or `page`. |
 
@@ -85,9 +85,9 @@ showby plugin disable stars           # or remove
 
 The person turns a plugin on; nothing turns on by itself, and `showby plugin add` says so and prints the command that does. The page picks up the change at once.
 
-## Prices for new kinds
+## New kinds
 
-The price of a file is the seconds of attention it costs, and the queue's window is a budget of those seconds. A kind's `price` in the manifest is what one file of that kind costs. The server reads it as data when an ask arrives: a file whose extension or MIME type matches an enabled plugin's kind gets the kind `"<id>/<kind>"` and that price. Pick a price close to how long a person needs to judge one such file. Files of a kind no enabled plugin declares cost `price.unknown` from the settings.
+The server reads a plugin's kinds as data when an ask arrives: a file whose extension or MIME type matches an enabled plugin's kind gets the kind `"<id>/<kind>"`, and that plugin's viewer shows it.
 
 ## What a custom verdict looks like to the agent
 

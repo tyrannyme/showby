@@ -18,11 +18,9 @@ function ask(id: number, kinds: string[] = ["picture"]): Ask {
       size: 1,
       mime: "image/png",
       kind,
-      price: 10,
     })),
     state: "open",
     place: "window",
-    price: 10,
     createdAt: "2026-11-28T10:00:00Z",
     queuedAt: "2026-11-28T10:00:00Z",
   };
@@ -31,8 +29,6 @@ function ask(id: number, kinds: string[] = ["picture"]): Ask {
 function view(ids: number[]): QueueView {
   return {
     window: ids.map((id) => ask(id)),
-    windowPrice: ids.length * 10,
-    waiting: { count: 0, price: 0 },
     snoozed: 0,
     paused: 0,
     held: 0,

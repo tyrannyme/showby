@@ -684,9 +684,7 @@ async function suite() {
           ask: {
             ...ask,
             choices: [{ label: "A", description: "The first" }, { label: "B" }],
-            files: [
-              { name: "a.mp4", index: 0, kind: "clip", price: 9, blob: "x", duration: 2.0005 },
-            ],
+            files: [{ name: "a.mp4", index: 0, kind: "clip", blob: "x", duration: 2.0005 }],
             verdict: { ...letter.verdict, answer, views },
           },
           history: [],
@@ -763,7 +761,7 @@ async function suite() {
   await check(["settings"]);
   await check(["settings", "--json"]);
   await check(["settings", "set", "laneLimit", "6"]);
-  await check(["settings", "set", "price.page", "8.5"]);
+  await check(["settings", "set", "windowSeconds", "900"], { code: 1 });
   await check(["settings", "set", "notNowMinutes", "900000"], { code: 1 });
   await check(["hold", "test/*"]);
   await check(["hold", "bad"], { code: 1 });
@@ -1452,7 +1450,6 @@ async function downloads() {
       index,
       kind: "picture",
       label: "file " + index,
-      price: 5,
       blob: hash(bytes),
     }),
   );
@@ -2163,7 +2160,6 @@ async function hall() {
     name,
     index,
     kind: "picture",
-    price: 1,
     blob: "x",
     size,
   });
@@ -2171,7 +2167,6 @@ async function hall() {
     name: `take-${index}.webm`,
     index,
     kind: "clip",
-    price: 9,
     blob: "x",
     size: 800,
     duration,
@@ -3031,7 +3026,7 @@ async function plugins() {
     id: "demo",
     version: "1.0",
     entry: "lib/app.js",
-    kinds: [{ kind: "demo", name: "Demo", price: 1, match: { ext: [".test"] } }],
+    kinds: [{ kind: "demo", name: "Demo", match: { ext: [".test"] } }],
     panels: [{ slot: "page", id: "main", name: "Demo" }],
     controls: [{ id: "score", name: "Score", answers: true }],
   };
@@ -3071,7 +3066,7 @@ async function plugins() {
   for (const input of [
     "{",
     "{}",
-    JSON.stringify({ ...manifest, id: "A", kinds: [{ price: -1 }] }),
+    JSON.stringify({ ...manifest, id: "A", kinds: [{ kind: "Bad" }] }),
     ...malformed,
   ]) {
     await check(["plugin", "add", "."], {

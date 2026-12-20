@@ -13,17 +13,17 @@ const ids = readdirSync(import.meta.dir, { withFileTypes: true })
   .map((d) => d.name);
 
 describe("first-party plugins", () => {
-  test("there is one for each extension point, with the markdown kind's own price and only the rating control answering", async () => {
+  test("there is one for each extension point, with the markdown kind and only the rating control answering", async () => {
     {
       // there is one for each extension point
       expect(ids.toSorted()).toEqual(["lane-history", "loop", "markdown", "rating"]);
     }
     {
-      // the markdown kind has its own price
+      // the markdown kind is its own
       const manifest = PluginManifest.parse(
         await Bun.file(`${import.meta.dir}/markdown/showby.json`).json(),
       );
-      expect(manifest.kinds?.[0]).toMatchObject({ kind: "doc", price: 30 });
+      expect(manifest.kinds?.[0]).toMatchObject({ kind: "doc" });
       expect(manifest.kinds?.[0]?.match.ext).toContain(".md");
     }
     {
@@ -285,7 +285,6 @@ describe("loop and lane history", () => {
         question: "q",
         choices: [{ label: "Left" }, { label: "Right" }],
         files: [],
-        price: 5,
         createdAt: "",
         queuedAt: "",
       };

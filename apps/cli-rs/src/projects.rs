@@ -111,7 +111,7 @@ fn projects(args: &Args) -> Result {
             }
         };
         println!(
-            "{name}{state}: {}, {} in the window{held}, {icon}",
+            "{name}{state}: {}, {} in the queue{held}, {icon}",
             open_count(p),
             p["inWindow"]
         );
@@ -162,10 +162,10 @@ pub fn run(cmd: &str, args: &Args) -> Result {
             .post("setFocus", json!({"project":(!off).then_some(name)}))
             .map_err(person)?;
         if off {
-            println!("no focus: every project's asks may enter the window");
+            println!("no focus: every project's asks are in the queue");
         } else {
             println!(
-                "focused on {}: only its asks enter the window until you run: showby focus --off",
+                "focused on {}: only its asks are in the queue until you run: showby focus --off",
                 text(&result["focus"])
             );
         }
@@ -184,7 +184,7 @@ pub fn run(cmd: &str, args: &Args) -> Result {
     let open = open_count(&p);
     if pause {
         println!(
-            "paused {name}: its {open} wait out of the window, and new ones are still taken. Undo with: showby resume {name}"
+            "paused {name}: its {open} wait out of the queue, and new ones are still taken. Undo with: showby resume {name}"
         );
         if current.is_some_and(|q| q["focus"] == name) {
             println!("the focus on {name} is lifted");

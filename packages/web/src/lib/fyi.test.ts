@@ -12,7 +12,6 @@ function fyi(id: number, state: Ask["state"]): Ask {
     choices: [],
     files: [],
     state,
-    price: 0,
     createdAt: "2026-12-05T10:00:00Z",
     queuedAt: "2026-12-05T10:00:00Z",
   };

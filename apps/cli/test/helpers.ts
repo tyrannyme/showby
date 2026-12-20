@@ -79,7 +79,6 @@ export function makeAsk(overrides: Partial<Ask> = {}): Ask {
     files: [],
     state: "open",
     place: "window",
-    price: 5,
     createdAt: "2026-01-01T00:00:00.000Z",
     queuedAt: "2026-01-01T00:00:00.000Z",
     ...overrides,

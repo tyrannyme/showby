@@ -175,7 +175,6 @@ export function createNotifier(deps: NotifierDeps) {
     const quick = core.quick(NOTIFIER, undefined).asks;
     const tally = {
       window: queue.window.length,
-      waiting: queue.waiting.count,
       held: held.length,
       quick: quick.length,
     };
@@ -194,7 +193,7 @@ export function createNotifier(deps: NotifierDeps) {
           ...iconOf(core, queue.window),
           kind: "queue",
           title: count(queue.window, "is waiting", "are waiting"),
-          body: `${clip(queue.window[0]?.question ?? "")} (${rough(queue.windowPrice)})`,
+          body: clip(queue.window[0]?.question ?? ""),
           url: "/",
           tag: "showby-queue",
         }),
@@ -671,8 +670,4 @@ function list(words: readonly string[]): string {
   return words.length <= 1
     ? (words[0] ?? "")
     : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
-}
-
-function rough(seconds: number): string {
-  return seconds < 60 ? "under a minute" : `about ${Math.round(seconds / 60)} min`;
 }

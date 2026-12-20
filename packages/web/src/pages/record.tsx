@@ -35,7 +35,7 @@ import { hasFullView } from "@/lib/zoom";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
-import { bytes, clock, relative } from "@/lib/format";
+import { bytes, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName, PICK_ANY, pickWords } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import {
@@ -336,7 +336,6 @@ export function RecordPage() {
                   <th className="w-24 py-2 font-normal">State</th>
                   <th className="hidden w-52 py-2 font-normal md:table-cell">Project/lane</th>
                   <th className="py-2 font-normal">Question</th>
-                  <th className="hidden w-16 py-2 text-right font-normal sm:table-cell">Price</th>
                   <th className="hidden w-28 py-2 text-right font-normal lg:table-cell">Asked</th>
                 </tr>
               </thead>
@@ -362,9 +361,6 @@ export function RecordPage() {
                         {ask.question}
                       </Link>
                       {ask.thing && <span className="ml-2 text-xs text-dim">{ask.thing}</span>}
-                    </td>
-                    <td className="hidden py-2 text-right font-mono text-xs text-dim tabular sm:table-cell">
-                      {ask.kind === "fyi" ? "fyi" : clock(ask.price)}
                     </td>
                     <td className="hidden py-2 text-right text-xs text-dim lg:table-cell">
                       {relative(ask.createdAt)}
@@ -838,28 +834,18 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                 {share}
               </ColumnQuestion>
               <div className="flex flex-col gap-5 px-5 pt-4 text-sm">
-                {(ask.thing || ask.kind === "ask") && (
+                {ask.thing && (
                   <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-dim">
-                    {ask.thing && (
-                      <span>
-                        thing{" "}
-                        <Link
-                          href={recordHref({ q: ask.thing })}
-                          title="Search the record for this thing"
-                          className="font-mono text-foreground hover:underline"
-                        >
-                          {ask.thing}
-                        </Link>
-                      </span>
-                    )}
-                    {ask.kind === "ask" && (
-                      <span>
-                        price{" "}
-                        <span className="font-mono text-foreground tabular">
-                          {clock(ask.price)}
-                        </span>
-                      </span>
-                    )}
+                    <span>
+                      thing{" "}
+                      <Link
+                        href={recordHref({ q: ask.thing })}
+                        title="Search the record for this thing"
+                        className="font-mono text-foreground hover:underline"
+                      >
+                        {ask.thing}
+                      </Link>
+                    </span>
                   </p>
                 )}
                 {facts}

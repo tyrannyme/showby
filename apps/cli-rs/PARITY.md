@@ -33,7 +33,7 @@ All human output ends with a newline. JSON is two-space indented, in insertion o
 - [x] `project icon [FILE] [--project P] [--person] [--clear] [--json]` prints set or removal confirmation or project and optional icon.
 - [x] `pause PROJECT`, `resume PROJECT`, `focus PROJECT`, `focus --off` print the effect on the queue and any lifted focus.
 - [x] `hold PATTERN [--wake COMMAND]`, `unhold PATTERN` print the held lane pattern and effect. `--wake` sets a hold's wake that runs for each ask the pattern holds; unhold removes it.
-- [x] `settings [--json]` prints aligned values or Settings. `settings set KEY VALUE` prints new and old values even with `--json`. Keys are windowSeconds, laneLimit, notNowMinutes, price.clipExtra, price.soundExtra, price.picture, price.page and price.unknown.
+- [x] `settings [--json]` prints aligned values or Settings. `settings set KEY VALUE` prints new and old values even with `--json`. Keys are laneLimit, quickLimit and notNowMinutes.
 - [x] `notify [--json]` prints settings, devices and presence or notification fields, devices and looking. `notify on|off`, `notify held on|off`, `notify gap MINUTES` print confirmation. `notify test` prints delivery counts. `notify log [--json]` prints dated outcomes of every kind (asks waiting, held asks, quick asks, friends' views, test, and any other by the name the server gave it) or entries. A test that reaches no device exits 1. Changes and test ignore `--json`.
 - [x] `login URL [--token T]` prints saved path and connection, scopes and limits. Check failures warn on stderr after saving.
 - [x] `signin [--label NAME] [--scope S]… [--admin] [--no-qr] [--json]` prints pairing URL, code, ANSI half-block QR, expiry, scopes and limits plus replacement warning on stderr, or pairing JSON.

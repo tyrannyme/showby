@@ -45,7 +45,7 @@ import {
   useProjects,
 } from "@/lib/data";
 import { clearDrafts } from "@/lib/drafts";
-import { clock, playhead, relative, rough } from "@/lib/format";
+import { playhead, relative } from "@/lib/format";
 import { actionFor, KEYS } from "@/lib/keys";
 import { menuRows, stageHeight } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
@@ -449,7 +449,6 @@ export function Meta({ ask, ago = true }: { ask: Ask; ago?: boolean }) {
         <ProjectIcon project={ask.project} size={16} />
         <span className="truncate">{lanePath(ask)}</span>
       </span>
-      <span className="shrink-0 tabular">{clock(ask.price)}</span>
       {ago && <span className="shrink-0 font-sans">{relative(ask.queuedAt)}</span>}
       {ask.replaces !== undefined && (
         <span className="min-w-0 shrink-[100] truncate">replaces #{ask.replaces}</span>
@@ -968,15 +967,16 @@ export function MenuSheet({
     <div
       className={cn(
         "grid gap-2 border-b border-line px-5 pt-1 pb-3.5",
-        desk ? "grid-cols-4" : view.paused > 0 ? "grid-cols-4" : "grid-cols-3",
+        desk || view.paused > 0 ? "grid-cols-3" : "grid-cols-2",
       )}
     >
-      {!desk && <Count n={view.window.length} label="in front" sub={clock(view.windowPrice)} />}
-      <Count
-        n={view.waiting.count}
-        label="waiting"
-        sub={view.waiting.count ? rough(view.waiting.price) : "none"}
-      />
+      {!desk && (
+        <Count
+          n={view.window.length}
+          label="in front"
+          sub={view.window.length ? "to answer" : "none"}
+        />
+      )}
       {view.snoozed > 0 && watch ? (
         <button
           type="button"
@@ -1110,7 +1110,7 @@ export function MenuSheet({
               <h2 className="flex items-baseline gap-2 px-5 pt-3 pb-1.5 text-xs font-semibold tracking-[0.08em] text-dim uppercase">
                 In front
                 <span className="ml-auto font-mono text-[13px] font-normal tracking-normal normal-case tabular">
-                  {view.window.length} · {clock(view.windowPrice)}
+                  {view.window.length}
                 </span>
               </h2>
               <FrontList
@@ -1281,9 +1281,6 @@ function FrontList({
                 <span className="w-9 shrink-0 font-mono text-xs text-dim tabular">#{ask.id}</span>
                 <ProjectMark project={ask.project} url={icons.get(ask.project)} />
                 <span className="min-w-0 flex-1 truncate">{ask.question}</span>
-                <span className="shrink-0 font-mono text-xs text-dim tabular">
-                  {clock(ask.price)}
-                </span>
               </button>
             </li>
           );

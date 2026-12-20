@@ -136,7 +136,6 @@ describe("pause", () => {
       expect(later.place).toBe("paused");
       const q = r.core.queue(PERSON, undefined);
       expect(q.paused).toBe(2);
-      expect(q.waiting.count).toBe(0);
       // The lane limit still applies while paused.
       r.ask({ project: "game", thing: "3" });
       r.ask({ project: "game", thing: "4" });
@@ -144,7 +143,6 @@ describe("pause", () => {
     }
     {
       const r = rig();
-      r.core.putSettings(PERSON, { windowSeconds: 5 });
       const old = r.ask({ project: "game" }).ask;
       r.core.setProject(PERSON, { name: "game", paused: true });
       r.advance(10);
@@ -154,8 +152,7 @@ describe("pause", () => {
       r.core.setProject(PERSON, { name: "game", paused: false });
       const back = r.core.getAsk(PERSON, { id: old.id }).ask;
       expect(back.queuedAt).toBe(old.queuedAt);
-      expect(windowIds(r)).toEqual([old.id]);
-      expect(r.core.getAsk(PERSON, { id: newer.id }).ask.place).toBe("queued");
+      expect(windowIds(r)).toEqual([old.id, newer.id]);
     }
     {
       const r = rig();
@@ -374,7 +371,7 @@ function oldDatabase() {
   token("free", null);
   sql.run(
     "INSERT INTO settings (id, value) VALUES (1, ?)",
-    JSON.stringify({ heldLanes: ["intern/*", "loose", "*"], windowSeconds: 900 }),
+    JSON.stringify({ heldLanes: ["intern/*", "loose", "*"], notNowMinutes: 45 }),
   );
   return sql;
 }
@@ -422,7 +419,7 @@ describe("the migration to projects", () => {
       ]);
       const settings = core.getSettings(PERSON, undefined);
       expect(settings.heldLanes).toEqual(["intern/*", "default/loose", "*"]);
-      expect(settings.windowSeconds).toBe(900);
+      expect(settings.notNowMinutes).toBe(45);
       // The window still works over the moved rows.
       expect(core.queue(PERSON, undefined).window.map((a) => a.id)).toEqual([1, 3, 4, 5]);
     }

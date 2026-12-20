@@ -55,7 +55,7 @@ import { createBackdrops, lastAnsweredIds } from "./backdrops.ts";
 import { createShares } from "./shares.ts";
 import { createMaps } from "./maps.ts";
 import { createHall } from "./hall.ts";
-import { describeAttached, describeFile, pluginKinds, priceOf } from "./pricing.ts";
+import { describeAttached, describeFile, pluginKinds } from "./kinds.ts";
 import { migrate } from "./schema.ts";
 import { sha256Hex } from "./sha256.ts";
 import { base64url, matchesPattern, parse, present, sameShape } from "./util.ts";
@@ -83,7 +83,6 @@ interface AskRow {
   choices: string;
   multi: number;
   state: AskState;
-  price: number;
   created_at: string;
   queued_at: string;
   snoozed_until: string | null;
@@ -105,7 +104,6 @@ interface FileRow {
   mime: string;
   kind: string;
   duration: number | null;
-  price: number;
   poster: string | null;
 }
 
@@ -347,7 +345,6 @@ function mergeSettings(base: Settings, change: SettingsChange): Settings {
   return {
     ...base,
     ...change,
-    price: { ...base.price, ...change.price },
     theme: { ...base.theme, ...change.theme },
     notify: { ...base.notify, ...change.notify },
   };
@@ -364,8 +361,8 @@ function toVerdict(row: VerdictRow): Verdict {
 }
 
 function toFile(row: FileRow): TakeFile {
-  const { idx, name, label, blob, size, mime, kind, duration, price, poster } = row;
-  return present({ index: idx, name, blob, size, mime, kind, price, label, duration, poster });
+  const { idx, name, label, blob, size, mime, kind, duration, poster } = row;
+  return present({ index: idx, name, blob, size, mime, kind, label, duration, poster });
 }
 
 function toEvent(row: EventRow): ShowbyEvent {
@@ -540,7 +537,7 @@ export function createCore(deps: CoreDeps) {
 
   function openAsks() {
     return sql.all<OpenAsk & { kind: AskKind }>(
-      "SELECT id, kind, project, lane, price, queued_at AS queuedAt, snoozed_until AS snoozedUntil FROM asks WHERE state = 'open'",
+      "SELECT id, kind, project, lane, queued_at AS queuedAt, snoozed_until AS snoozedUntil FROM asks WHERE state = 'open'",
     );
   }
 
@@ -553,21 +550,16 @@ export function createCore(deps: CoreDeps) {
     return { paused: new Set(paused.map((r) => r.name)), focus: focusNow() };
   }
 
-  /** The window of ordinary asks, and the quick asks in their own line, which has no price limit. */
+  /** The window of ordinary asks, and the quick asks in their own line. */
   function windowNow(now: string): WindowView & { quick: number[] } {
     const open = openAsks();
-    const settings = loadSettings();
-    const seen = visibility();
-    const view = computeWindow(
-      open.filter((a) => a.kind === "ask"),
-      settings,
-      now,
-      seen,
-    );
-    const quick = open.filter((a) => a.kind === "quick");
-    const line = computeWindow(quick, { ...settings, windowSeconds: Infinity }, now, seen);
-    for (const [id, place] of line.places) view.places.set(id, place);
-    return { ...view, quick: line.window };
+    const view = computeWindow(open, now, visibility());
+    const quick = new Set(open.filter((a) => a.kind === "quick").map((a) => a.id));
+    return {
+      places: view.places,
+      window: view.window.filter((id) => !quick.has(id)),
+      quick: view.window.filter((id) => quick.has(id)),
+    };
   }
 
   interface ProjectRow {
@@ -642,7 +634,7 @@ export function createCore(deps: CoreDeps) {
       .all<FileRow>("SELECT * FROM ask_files WHERE ask_id = ? ORDER BY idx", row.id)
       .map(toFile);
     const sharing = shares.fieldsFor(row);
-    const { id, kind, project, lane, question, state, price, note, thing, replaces } = row;
+    const { id, kind, project, lane, question, state, note, thing, replaces } = row;
     return present({
       id,
       kind,
@@ -653,12 +645,11 @@ export function createCore(deps: CoreDeps) {
       multi: row.multi === 1 || undefined,
       files,
       state,
-      price,
       createdAt: row.created_at,
       queuedAt: row.queued_at,
       note,
       thing,
-      place: state === "open" ? (view.places.get(id) ?? "queued") : null,
+      place: state === "open" ? view.places.get(id) : null,
       snoozedUntil: row.snoozed_until,
       snoozedBy: snoozedBy(row),
       replaces,
@@ -934,7 +925,6 @@ export function createCore(deps: CoreDeps) {
     files: TakeFile[],
     made: {
       state: AskState;
-      price: number;
       choices: Choice[];
       snoozedUntil: string | null;
       snoozedBy?: "agent" | null;
@@ -949,9 +939,10 @@ export function createCore(deps: CoreDeps) {
       now,
     );
     const replaces = replaced[0]?.id ?? null;
+    // The price column is left from when asks had prices; it is never read.
     const id = sql.all<{ id: number }>(
       `INSERT INTO asks (kind, project, lane, question, note, thing, choices, multi, state, price, created_at, queued_at, snoozed_until, snoozed_by, replaces)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?) RETURNING id`,
       input.kind,
       input.project,
       input.lane,
@@ -961,7 +952,6 @@ export function createCore(deps: CoreDeps) {
       JSON.stringify(made.choices),
       input.multi ? 1 : 0,
       made.state,
-      made.price,
       now,
       now,
       made.snoozedUntil,
@@ -970,7 +960,7 @@ export function createCore(deps: CoreDeps) {
     )[0]!.id;
     for (const f of files) {
       sql.run(
-        "INSERT INTO ask_files (ask_id, idx, name, label, blob, size, mime, kind, duration, price, poster) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO ask_files (ask_id, idx, name, label, blob, size, mime, kind, duration, price, poster) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
         id,
         f.index,
         f.name,
@@ -980,7 +970,6 @@ export function createCore(deps: CoreDeps) {
         f.mime,
         f.kind,
         f.duration ?? null,
-        f.price,
         f.poster ?? null,
       );
     }
@@ -989,7 +978,6 @@ export function createCore(deps: CoreDeps) {
       ...(input.kind === "ask" ? {} : { kind: input.kind }),
       question: input.question,
       thing: input.thing,
-      price: made.price,
       replaced: ids,
     });
     for (const old of replaced) {
@@ -1033,7 +1021,7 @@ export function createCore(deps: CoreDeps) {
     const warnings = missed
       ? [`Ask ${input.after} is not an unseen fyi in this lane, so --after replaced nothing.`]
       : [];
-    const made = { state: "unseen" as const, price: 0, choices: [], snoozedUntil: null };
+    const made = { state: "unseen" as const, choices: [], snoozedUntil: null };
     return create(input, files, made, replaced, warnings, now);
   }
 
@@ -1198,7 +1186,7 @@ export function createCore(deps: CoreDeps) {
             { hint: "Upload the bytes first (PUT /api/blobs/<sha256>), then ask again." },
           );
         }
-        const described = describeFile(file, index, blob, settings, kinds);
+        const described = describeFile(file, index, blob, kinds);
         if (file.poster !== undefined) described.poster = checkPoster(file, described);
         return described;
       });
@@ -1294,11 +1282,8 @@ export function createCore(deps: CoreDeps) {
               snoozedUntil: kept?.snoozed_until ?? null,
               snoozedBy: kept?.snoozed_by === "agent" ? ("agent" as const) : null,
             };
-      // Words alone cost what a picture does: a moment to read.
-      const price =
-        files.length === 0 ? settings.price.picture : files.reduce((sum, f) => sum + f.price, 0);
       const state = held ? "held" : "open";
-      const made = { state, price, choices, ...snooze } as const;
+      const made = { state, choices, ...snooze } as const;
       return create(input, files, made, replaced, warnings, now);
     },
 
@@ -1359,8 +1344,6 @@ export function createCore(deps: CoreDeps) {
     queue(_actor, _input, now) {
       const view = windowNow(now);
       const window = view.window.map((id) => toAsk(askRow(id), view));
-      let count = 0;
-      let price = 0;
       let snoozed = 0;
       let paused = 0;
       for (const ask of openAsks()) {
@@ -1368,15 +1351,9 @@ export function createCore(deps: CoreDeps) {
         const place = view.places.get(ask.id);
         if (place === "snoozed") snoozed++;
         else if (place === "paused") paused++;
-        else if (place !== "window") {
-          count++;
-          price += ask.price;
-        }
       }
       return {
         window,
-        windowPrice: view.windowPrice,
-        waiting: { count, price },
         snoozed,
         paused,
         held: countState("held"),
@@ -1508,28 +1485,12 @@ export function createCore(deps: CoreDeps) {
         input.index,
       );
       if (!file) throw new ShowbyError("not_found", `Ask ${row.id} has no file ${input.index}.`);
-      const price = priceOf(
-        file.kind,
-        input.duration,
-        loadSettings(),
-        pluginKinds(enabledManifests()),
-      );
       sql.run(
-        "UPDATE ask_files SET duration = ?, price = ? WHERE ask_id = ? AND idx = ?",
+        "UPDATE ask_files SET duration = ? WHERE ask_id = ? AND idx = ?",
         input.duration,
-        price,
         row.id,
         input.index,
       );
-      sql.run(
-        "UPDATE asks SET price = (SELECT COALESCE(SUM(price), 0) FROM ask_files WHERE ask_id = ?) WHERE id = ? AND kind != 'fyi'",
-        row.id,
-        row.id,
-      );
-      const after = askRow(row.id);
-      if (after.price !== row.price) {
-        emitAsk("ask.repriced", now, row.id, row, { from: row.price, to: after.price });
-      }
       return askById(row.id, now);
     },
 

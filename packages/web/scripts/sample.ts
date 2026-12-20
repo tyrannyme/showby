@@ -109,8 +109,7 @@ export async function startSample(mode: Sample = "open", port = 0) {
     },
     label: "Firefox on Linux",
   });
-  // A three-minute window, so some wait behind it.
-  await client.putSettings({ heldLanes: ["game/levels", "game/icons"], windowSeconds: 180 });
+  await client.putSettings({ heldLanes: ["game/levels", "game/icons"] });
   let seen = 0;
   // Oldest first. Those with an answer are answered as they arrive.
   const ask = async (where: string, question: string, rest: Rest) => {
