@@ -279,13 +279,13 @@ await shoot(["magick"], async ({ open, base, work, remote }) => {
   await frame(desk);
   await save("queue", await desk.shot());
 
-  // The menu over it: the counts and the asks in front with their prices,
+  // The menu over it: the counts and the asks in front,
   // then the projects with their icons, pause and focus.
   await click(desk, "Menu");
   if (await shows(desk, "Dismiss")) await click(desk, "Dismiss");
   const inFront = `document.querySelector('section[aria-label="In front"]')`;
   await save(
-    "pace",
+    "front",
     await desk.shot(await menuPart(desk, `${inFront}.previousElementSibling`, inFront)),
   );
   const projects = `document.querySelector('section[aria-label="Projects"]')`;
