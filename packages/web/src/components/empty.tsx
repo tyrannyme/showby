@@ -438,6 +438,9 @@ export function LastAnswers({ deck }: { deck?: boolean }) {
                   <span className="min-w-0 truncate font-mono">{row.where}</span>
                   <span className="shrink-0 font-mono">· {relative(row.at)}</span>
                 </span>
+                {row.remarks && (
+                  <span className="mt-0.5 block truncate text-xs text-dim">{row.remarks}</span>
+                )}
               </span>
             </Link>
           </li>

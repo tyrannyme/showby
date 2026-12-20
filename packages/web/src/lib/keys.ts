@@ -5,6 +5,7 @@ import type { VerdictInput } from "@showby/protocol";
 export type KeyAction =
   | { type: "choice"; index: number }
   | { type: "pickAll" }
+  | { type: "remark" }
   | { type: "none" }
   | { type: "notNow" }
   | { type: "text" }
@@ -57,6 +58,7 @@ export interface KeyContext {
 export const KEYS = {
   none: "0",
   pickAll: "*",
+  remark: '"',
   notNow: "⌫",
   text: "/",
   submit: "↵",
@@ -144,6 +146,18 @@ export function pickWords(ask: Parameters<typeof choiceName>[0], picks: readonly
     .join(" · ");
 }
 
+/** The remarks an answer carries, on choices by index, or none. */
+export function remarksIn(answer?: VerdictInput): readonly { choice: number; text: string }[] {
+  return (answer && "remarks" in answer && answer.remarks) || [];
+}
+
+/** `B “too thin” · C “shorter”`: remarks, each after its choice's key. */
+export function remarkWords(answer?: VerdictInput): string {
+  return remarksIn(answer)
+    .map((remark) => `${choiceKey(remark.choice)} “${remark.text}”`)
+    .join(" · ");
+}
+
 function letterIndex(press: KeyPress): number {
   const fromCode = press.code?.match(/^Key([A-Z])$/)?.[1];
   const letter = fromCode ?? (press.key.length === 1 ? press.key.toUpperCase() : "");
@@ -220,6 +234,7 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
   if (context.mode === "queue") {
     if (press.key === "0") return { type: "none" };
     if (press.key === "*" && context.multi && context.choices > 1) return { type: "pickAll" };
+    if (press.key === '"' && context.choices > 0) return { type: "remark" };
     if (press.key === "&") return { type: "sendViews" };
     if (press.key === "Backspace") return { type: "notNow" };
     const index = letterIndex(press);
@@ -412,6 +427,9 @@ export function keySheet(context: SheetContext): SheetGroup[] {
                   ]
                 : []),
               row([KEYS.none], "none of these", [press("0", "none")]),
+              row([KEYS.remark], "remark on the open choice; in it ↑ ↓ move, ↵ or Esc leave", [
+                press('"', "remark", { press: { key: '"', shiftKey: true } }),
+              ]),
             ]
           : []),
         ...(choices && context.unfold

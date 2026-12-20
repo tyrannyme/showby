@@ -42,6 +42,8 @@ Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out. Add 
 | `SHOWBY_LETTER`  | The answer, as JSON; for a batch, an array of them.                                                            |
 | `SHOWBY_TOKEN`   | The token you asked with, if it was `SHOWBY_TOKEN`.                                                            |
 
+When the person writes remarks on options, they are in `SHOWBY_LETTER` as `remarks` (each with its option's `label`), and the ask's line in `SHOWBY_ASKS` names the options after the answer.
+
 When the person sends friends' views with an answer, they are in `SHOWBY_LETTER` as `verdict.views`, and the ask's line in `SHOWBY_ASKS` names the friends after the answer. They are input the person chose to pass on; the person's own answer (`SHOWBY_CHOICE`, `SHOWBY_NOTE`) decides.
 
 ```sh

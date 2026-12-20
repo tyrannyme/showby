@@ -27,7 +27,15 @@ import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
 import { bytes, relative } from "@/lib/format";
-import { actionFor, KEYS, choiceKey, choiceName, PICK_ANY, pickWords } from "@/lib/keys";
+import {
+  actionFor,
+  KEYS,
+  choiceKey,
+  choiceName,
+  PICK_ANY,
+  pickWords,
+  remarksIn,
+} from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import {
   noMatch,
@@ -613,6 +621,12 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                 <span className="break-words">
                   <Linked text={verdictText(ask, verdict)} />
                   <AnswerFiles verdict={verdict} />
+                  {remarksIn(verdict.answer).map((remark) => (
+                    <span key={remark.choice} className="block text-[13px] text-dim">
+                      Remark on {choiceKey(remark.choice)}, {choiceName(ask, remark.choice)}:{" "}
+                      <span className="text-foreground/85">“{remark.text}”</span>
+                    </span>
+                  ))}
                   {verdict.views && (
                     <span className="block text-[13px] text-dim">
                       Sent with {verdict.views.map((view) => `${view.label}'s`).join(", ")}{" "}

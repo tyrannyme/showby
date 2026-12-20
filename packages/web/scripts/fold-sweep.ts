@@ -1,5 +1,6 @@
 // bun run sweep:fold — before a release. Shows a long ask (six choices, each with its own
-// picture and a description), then one that takes several picks of ten, at the front of the queue in a development build, with
+// picture and a description), then one that takes several picks of ten, then seven with
+// remarks half-written on three of them, at the front of the queue in a development build, with
 // scrollbars that take room, and steps the window through every height at desk and phone
 // widths. Fails on any console error or a screen that stopped working: a layout that feeds on
 // its own measurement shows only at particular heights, which no unit test walks.
@@ -47,7 +48,28 @@ const ASKS = [
     labels: ["Court", "Drum", "Major", "Garden", "Fort", "Tower", "Arch", "Spire", "Dome", "Keep"],
     multi: true,
   },
+  {
+    labels: ["Court", "Drum", "Major", "Garden", "Fort", "Tower", "Arch"],
+    multi: true,
+    remarks: true,
+  },
 ];
+/** Remarks as the page keeps them half-written, in this tab (lib/drafts.ts), on an open Showby. */
+const remarked = (id: number) =>
+  JSON.stringify({
+    owner: "open",
+    drafts: [],
+    remarks: [
+      [
+        id,
+        [
+          [0, "too thin"],
+          [2, "this one, but shorter, and with less of the top so it reads from afar"],
+          [5, "keep"],
+        ],
+      ],
+    ],
+  });
 
 process.env.SHOWBY_DEV_SERVER = showby.url;
 const vite = await createServer({
@@ -62,7 +84,7 @@ const problems: string[] = [];
 try {
   for (const each of ASKS) {
     const { ask } = await long(each.labels, each.multi);
-    const kind = `${each.labels.length} choices${each.multi ? ", several picks" : ""}`;
+    const kind = `${each.labels.length} choices${each.multi ? ", several picks" : ""}${"remarks" in each ? ", remarks" : ""}`;
     for (const size of SIZES) {
       const page = await browser.open({
         width: size.width,
@@ -87,6 +109,15 @@ try {
       );
       await page.goto(pageUrl);
       await page.until(`document.querySelector("main h1")`, 30000);
+      if ("remarks" in each) {
+        // A phone's first run offers notifications over the ask; this walk has seen it.
+        await page.eval(`localStorage.setItem("showby.firstRun", "done")`);
+        await page.eval(
+          `sessionStorage.setItem("showby.drafts", ${JSON.stringify(remarked(ask.id))})`,
+        );
+        await page.goto(pageUrl);
+        await page.until(`document.body.innerText.includes("too thin")`, 30000);
+      }
       for (; height <= size.to; height += STEP) {
         await page.send("Emulation.setDeviceMetricsOverride", {
           width: size.width,

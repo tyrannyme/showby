@@ -17,6 +17,7 @@ import {
   POSTER_TYPES,
   inOrder,
   pickLabels,
+  labelledRemarks,
   QUICK,
   REPEAT,
   type Ask,
@@ -695,6 +696,10 @@ export function createCore(deps: CoreDeps) {
       choiceLabel,
       choiceDescription,
       pickLabels: answer?.kind === "picks" ? pickLabels(listed, answer.picks) : undefined,
+      remarks:
+        answer && "remarks" in answer && answer.remarks
+          ? labelledRemarks(listed, answer.remarks)
+          : undefined,
       reason,
     });
   }
@@ -779,9 +784,32 @@ export function createCore(deps: CoreDeps) {
     return { ...verdict, files };
   }
 
+  /** Remarks go on choices the ask has, each once, and never on a quick ask. */
+  function checkRemarks(row: AskRow, choices: Choice[], verdict: VerdictInput): void {
+    if (!("remarks" in verdict) || !verdict.remarks) return;
+    if (row.kind === "quick") {
+      throw new ShowbyError("invalid", `Ask ${row.id} is quick, so its choices take no remarks.`);
+    }
+    const seen = new Set<number>();
+    for (const { choice } of verdict.remarks) {
+      if (!choices[choice]) {
+        throw new ShowbyError(
+          "invalid",
+          `A remark is on choice ${choice}, but ask ${row.id} has ${choices.length === 0 ? "no choices" : `choices 0 to ${choices.length - 1}`}.`,
+        );
+      }
+      if (seen.has(choice)) {
+        throw new ShowbyError("invalid", `Choice ${choice} has more than one remark; give it one.`);
+      }
+      seen.add(choice);
+    }
+    verdict.remarks = verdict.remarks.toSorted((x, y) => x.choice - y.choice);
+  }
+
   function checkVerdict(row: AskRow, verdict: VerdictInput): string | undefined {
     const choices = JSON.parse(row.choices) as Choice[];
     const multi = row.multi === 1;
+    checkRemarks(row, choices, verdict);
     if (verdict.kind === "picks" || (verdict.kind === "choice" && multi)) {
       if (!multi) {
         throw new ShowbyError("invalid", `Ask ${row.id} takes one choice, not several picks.`, {

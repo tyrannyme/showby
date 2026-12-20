@@ -217,6 +217,9 @@ fn show(detail: &Value) {
         for (index, file) in letters::attached_files(answer).iter().enumerate() {
             println!("  attached {index}: {}", letters::attached(file));
         }
+        for line in letters::remark_lines(&answer["remarks"], &a["choices"]) {
+            println!("{line}");
+        }
         for line in letters::view_lines(&a["verdict"]["views"]) {
             println!("{line}");
         }

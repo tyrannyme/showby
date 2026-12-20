@@ -153,3 +153,54 @@ describe("several picks", () => {
     expect(wakeEnv([wake], {}).SHOWBY_CHOICE).toBe("Islands\nRivers");
   });
 });
+
+describe("remarks on choices", () => {
+  const choices = [{ label: "Islands" }, { label: "Ring" }, { label: "Rivers" }];
+  const remarks = [
+    { choice: 1, text: "too thin" },
+    { choice: 2, text: "this one, but shorter" },
+  ];
+  const answer = { kind: "picks" as const, picks: [0, 2], remarks };
+  const letter: Letter = {
+    id: 5,
+    project: "game",
+    lane: "main",
+    askId: 9,
+    question: "Which apply?",
+    kind: "verdict",
+    pickLabels: ["Islands", "Rivers"],
+    remarks: [
+      { choice: 1, label: "Ring", text: "too thin" },
+      { choice: 2, label: "Rivers", text: "this one, but shorter" },
+    ],
+    at,
+    verdict: { id: 3, askId: 9, at, answer },
+  };
+
+  test("answers, wait and show print one line per remark, naming its choice", () => {
+    const lines = [
+      '  remark on "Ring": "too thin"',
+      '  remark on "Rivers": "this one, but shorter"',
+    ];
+    expect(formatLetter(letter)).toStartWith(
+      ['ask 9: chose "Islands", "Rivers"', ...lines].join("\n"),
+    );
+    const ask = makeAsk({ state: "answered", choices, multi: true, verdict: letter.verdict });
+    expect(formatAsk(ask)).toContain(['  verdict: chose "Islands", "Rivers"', ...lines].join("\n"));
+  });
+
+  test("a wake's line names the choices remarked on, and SHOWBY_CHOICE and SHOWBY_NOTE stay as they were", () => {
+    const wake = {
+      askId: 9,
+      project: "game",
+      lane: "main",
+      server: "http://x",
+      letter,
+    } as Parameters<typeof lineOf>[0];
+    expect(lineOf(wake)).toBe(
+      '9 in game/main: "Islands", "Rivers"; with remarks on "Ring", "Rivers"',
+    );
+    expect(wakeEnv([wake], {}).SHOWBY_CHOICE).toBe("Islands\nRivers");
+    expect(wakeEnv([wake], {}).SHOWBY_NOTE).toBe("");
+  });
+});

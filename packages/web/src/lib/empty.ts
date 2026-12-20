@@ -1,7 +1,7 @@
 // The empty queue, as the page decides it: whether the backdrop may show
 // at all, and the last answers as rows. Pure, so it is tested without a browser.
 import type { Ask, VerdictInput } from "@showby/protocol";
-import { choiceName } from "./keys.ts";
+import { choiceName, remarkWords } from "./keys.ts";
 import { lanePath } from "./projects.ts";
 import type { QueueScreen } from "./queue-view.ts";
 
@@ -26,6 +26,8 @@ export interface AnswerRow {
   at: string;
   /** The file whose thumbnail stands for the take: the chosen one's, or the first. */
   file: number;
+  /** The remarks on choices, `B “too thin” · C “shorter”`, when there are any. */
+  remarks?: string;
 }
 
 /** The first few words of a line, so a long answer fits a row. */
@@ -91,6 +93,7 @@ export function answerRow(ask: Ask): AnswerRow | null {
     project: ask.project,
     at: verdict.at,
     file: Math.min(file, Math.max(0, ask.files.length - 1)),
+    ...(remarkWords(answer) && { remarks: remarkWords(answer) }),
   };
 }
 

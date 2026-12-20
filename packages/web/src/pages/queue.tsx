@@ -16,6 +16,7 @@ import {
   Eye,
   Megaphone,
   PauseCircle,
+  MessageSquareText,
   PenLine,
   Send,
   Zap,
@@ -89,7 +90,7 @@ import {
 import { relative } from "@/lib/format";
 import { FULL, measure, moveOpen, nextFit, openFor, ownFile, settled } from "@/lib/unfold";
 import { returnsWords } from "@/lib/put-back";
-import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
+import { draftOf, dropDraft, keepDraft, keepRemark, remarksOf, remarksToSend } from "@/lib/drafts";
 import { useDictation } from "@/lib/dictation";
 import {
   afterChange,
@@ -100,7 +101,7 @@ import {
   requestedMove,
   type Cause,
 } from "@/lib/front";
-import { actionFor, choiceKey, choiceName, KEYS, pickWords, picksOf } from "@/lib/keys";
+import { actionFor, choiceKey, choiceName, KEYS, pickWords, picksOf, remarksIn } from "@/lib/keys";
 import {
   eligible,
   moveFocus,
@@ -163,11 +164,13 @@ function verdictWords(ask: Ask, verdict: VerdictInput): string {
   const line =
     ("text" in verdict && verdict.text ? `, “${verdict.text}”` : "") +
     (files ? `, ${files === 1 ? "a file" : `${files} files`}` : "");
+  const n = remarksIn(verdict).length;
+  const remarks = n ? `, ${n === 1 ? "a remark" : `${n} remarks`}` : "";
   if (verdict.kind === "choice" || verdict.kind === "picks") {
-    return `${pickWords(ask, picksOf(verdict))}${line}`;
+    return `${pickWords(ask, picksOf(verdict))}${line}${remarks}`;
   }
-  if (verdict.kind === "none") return `none of these${line}`;
-  if (verdict.kind === "text") return line.slice(2);
+  if (verdict.kind === "none") return `none of these${line}${remarks}`;
+  if (verdict.kind === "text") return `${line.slice(2)}${remarks}`;
   if (verdict.kind === "custom") return `${verdict.control}${line}`;
   return "not now";
 }
@@ -643,12 +646,20 @@ function useAnswers(
   // Undo brings them back as they were.
   const [picks, setPicks] = useState<readonly number[]>(() => holds.picksBack(ask.id));
   useEffect(() => holds.forgetPicks(ask.id), [ask.id]);
+  // Remarks on choices are drafts like the line: kept until the answer is sent, so Undo and a
+  // reload bring them back. One is open for writing at a time; writing one picks nothing.
+  const [remarks, setRemarks] = useState(() => new Map(remarksOf(ask.id)));
+  const [remarking, setRemarking] = useState<number | null>(null);
   const submit = async (verdict: VerdictInput, which?: string) => {
     if (busy) return;
     dictation.abort();
     setBusy(true);
     setPressed(which ?? null);
     try {
+      // Remarks ride with any answer but Not now; on their own they answer nothing.
+      const remarked = remarksToSend(ask.id);
+      if (remarked.length > 0 && ["choice", "picks", "none", "text"].includes(verdict.kind))
+        verdict = { ...verdict, remarks: remarked } as VerdictInput;
       // Attached files go with any answer but Not now, once they are all uploaded.
       if (verdict.kind !== "not_now" && attach.list.length > 0) {
         const files = await attach.files();
@@ -671,6 +682,17 @@ function useAnswers(
     ask,
     picks,
     sendPicks,
+    remarks,
+    remarking,
+    /** Opens the remark on a choice for writing, or closes it with null. */
+    remarkOn: (choice: number | null) =>
+      setRemarking(choice === null ? null : Math.max(0, Math.min(ask.choices.length - 1, choice))),
+    /** Leaves this choice's remark, unless another is already open. */
+    leaveRemark: (choice: number) => setRemarking((now) => (now === choice ? null : now)),
+    onRemark: (choice: number, value: string) => {
+      keepRemark(ask.id, choice, value);
+      setRemarks(new Map(remarksOf(ask.id)));
+    },
     stage,
     input,
     text,
@@ -809,6 +831,7 @@ function AskScreen({
     const { type } = action;
     if (type === "choice") choose(action.index);
     else if (type === "pickAll") a.pickAll();
+    else if (type === "remark") remarkOn(a, fold, fold.open);
     // None of these waits until nothing is picked, so it never drops picks unseen.
     else if (type === "none" && (ask.choices.length > 0 || text.trim()) && !a.picks.length) none();
     else if (type === "notNow") notNow();
@@ -1354,6 +1377,11 @@ function useFold(
       setMoved((count) => count + 1);
     },
     settled: () => settled(openedAt.current, performance.now()),
+    /** Opens a choice to write its remark, leaving the stage as it is. */
+    openTo: (index: number) => {
+      openedAt.current = performance.now();
+      setOpen(index);
+    },
     /** Enter: shows the open choice when the stage shows another, and says whether it did. */
     showOpen: () => {
       if (!fit.unfold || stage.full !== null || stage.layout !== "flip") return false;
@@ -1396,7 +1424,7 @@ function Choices({
       {fold.unfold ? (
         <FoldedChoices a={a} fold={fold} desk={desk} compact={compact} />
       ) : (
-        <ChoiceButtons a={a} desk={desk} compact={compact} />
+        <ChoiceButtons a={a} fold={fold} desk={desk} compact={compact} />
       )}
     </div>
   );
@@ -1441,7 +1469,7 @@ function FoldedChoices({
         data-choice-open={open ? "" : undefined}
         data-pressed={a.pressed === `choice:${index}` ? "" : undefined}
         className={cn(
-          "answer flex shrink-0 items-start rounded-lg border",
+          "answer group flex shrink-0 flex-wrap items-start rounded-lg border",
           open ? "border-dim bg-line/50" : "border-line bg-raised",
           a.picks.includes(index)
             ? "border-foreground"
@@ -1519,6 +1547,7 @@ function FoldedChoices({
             </span>
           </span>
         </button>
+        <RemarkButton a={a} fold={fold} index={index} shown={open} desk={desk} />
         {opens && (
           <button
             type="button"
@@ -1532,82 +1561,203 @@ function FoldedChoices({
             <ChevronDown className="size-4" />
           </button>
         )}
+        <RemarkLine a={a} fold={fold} index={index} />
       </div>
     );
   });
 }
 
-function ChoiceButtons({ a, desk, compact }: { a: Answers; desk?: boolean; compact?: boolean }) {
+/** Opens the remark on a choice, and in a long ask's column unfolds that choice too. */
+function remarkOn(a: Answers, fold: Fold, index: number) {
+  a.remarkOn(index);
+  if (fold.unfold) fold.openTo(index);
+}
+
+/**
+ * The quiet button on a choice's row that writes a remark on it. It shows on the row under the
+ * pointer, the open row, a row with a remark and with the keyboard's focus; a phone always shows
+ * it, dim.
+ */
+function RemarkButton({
+  a,
+  fold,
+  index,
+  shown,
+  desk,
+}: {
+  a: Answers;
+  fold: Fold;
+  index: number;
+  /** Shown even without the pointer on it: the open row. */
+  shown?: boolean;
+  desk?: boolean;
+}) {
+  const has = !!a.remarks.get(index)?.trim();
+  const name = choiceName(a.ask, index);
+  return (
+    <button
+      type="button"
+      aria-label={`Remark on ${choiceKey(index)}, ${name}`}
+      title={desk ? `Remark on ${choiceKey(index)}, picked or not (${KEYS.remark})` : undefined}
+      onMouseDown={keepFocus}
+      onClick={() => (a.remarking === index ? a.remarkOn(null) : remarkOn(a, fold, index))}
+      disabled={a.busy}
+      className={cn(
+        "my-1.5 ml-1 flex shrink-0 items-center justify-center self-start rounded-md hover:bg-line hover:text-foreground focus-visible:opacity-100",
+        desk ? "size-8" : "mr-0.5 size-9",
+        has || a.remarking === index ? "text-foreground" : "text-dim",
+        !has &&
+          a.remarking !== index &&
+          !shown &&
+          "opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100",
+      )}
+    >
+      <MessageSquareText className="size-4" />
+    </button>
+  );
+}
+
+/**
+ * A choice's remark, under its row: the words cut short to one line, or a field while it is
+ * written. In it no answer key fires; Enter and Esc leave it and keep it, and ↑ and ↓ move to
+ * the choice above or below, so several are written in a row.
+ */
+function RemarkLine({ a, fold, index }: { a: Answers; fold: Fold; index: number }) {
+  const text = a.remarks.get(index) ?? "";
+  if (a.remarking === index) {
+    return (
+      <input
+        data-own-keys
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- opened by the person, to write in at once
+        autoFocus
+        value={text}
+        maxLength={2000}
+        enterKeyHint="done"
+        aria-label={`Remark on ${choiceKey(index)}, ${choiceName(a.ask, index)}`}
+        placeholder={`A remark on ${choiceKey(index)}, picked or not`}
+        onChange={(event) => a.onRemark(index, event.target.value)}
+        onBlur={() => a.leaveRemark(index)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter" || event.key === "Escape") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            event.preventDefault();
+            const next = index + (event.key === "ArrowUp" ? -1 : 1);
+            if (next >= 0 && next < a.ask.choices.length) remarkOn(a, fold, next);
+          }
+        }}
+        className="mx-2 mb-2 min-w-0 basis-full rounded-md border border-line bg-background px-2 py-1.5 text-sm outline-none placeholder:text-dim focus:border-dim"
+      />
+    );
+  }
+  if (!text.trim()) return null;
+  return (
+    <button
+      type="button"
+      onMouseDown={keepFocus}
+      onClick={() => remarkOn(a, fold, index)}
+      disabled={a.busy}
+      className="-mt-1 mb-1.5 flex min-w-0 basis-full items-center gap-1.5 px-3 text-left text-[13px] text-dim hover:text-foreground"
+    >
+      <MessageSquareText aria-hidden className="size-3.5 shrink-0" />
+      <span className="min-w-0 truncate">{text.trim()}</span>
+    </button>
+  );
+}
+
+function ChoiceButtons({
+  a,
+  fold,
+  desk,
+  compact,
+}: {
+  a: Answers;
+  fold: Fold;
+  desk?: boolean;
+  compact?: boolean;
+}) {
   const { ask, stage } = a;
   return ask.choices.map((choice, index) => {
     const file = ask.files.length > 1 ? choice.file : undefined;
     const shown = file !== undefined && (!desk || stage.layout === "flip") && file === stage.focus;
     const onScreen = <span className="ml-auto shrink-0 text-xs text-dim">on screen</span>;
     return (
-      <button
+      <div
         key={index}
-        type="button"
-        data-choice={index}
-        data-pressed={a.pressed === `choice:${index}` ? "" : undefined}
-        onClick={() => a.choose(index)}
-        onMouseDown={ask.multi ? keepFocus : undefined}
-        disabled={a.busy}
-        aria-pressed={ask.multi ? a.picks.includes(index) : undefined}
         className={cn(
-          "answer press flex w-full shrink-0 items-center rounded-lg border bg-raised text-left active:border-dim active:bg-line disabled:cursor-progress",
+          "group flex w-full shrink-0 flex-wrap items-center rounded-lg border bg-raised has-[[data-choice]:active]:border-dim has-[[data-choice]:active]:bg-line",
           a.picks.includes(index)
             ? "border-foreground"
             : desk
-              ? "border-line hover:border-dim"
+              ? "border-line has-[[data-choice]:hover]:border-dim"
               : "border-line",
-          desk
-            ? "min-h-[52px] gap-3 px-3"
-            : compact
-              ? "min-h-[52px] gap-3 px-3"
-              : "min-h-[52px] gap-3.5 pr-2.5 pl-4",
         )}
       >
-        {desk && (
-          <Key next className="h-6 min-w-6 text-xs">
+        <button
+          type="button"
+          data-choice={index}
+          data-pressed={a.pressed === `choice:${index}` ? "" : undefined}
+          onClick={() => a.choose(index)}
+          onMouseDown={ask.multi ? keepFocus : undefined}
+          disabled={a.busy}
+          aria-pressed={ask.multi ? a.picks.includes(index) : undefined}
+          className={cn(
+            "answer press flex min-w-0 flex-1 items-center rounded-lg text-left disabled:cursor-progress",
+            desk
+              ? "min-h-[52px] gap-3 pl-3"
+              : compact
+                ? "min-h-[52px] gap-3 pl-3"
+                : "min-h-[52px] gap-3.5 pl-4",
+          )}
+        >
+          {desk && (
+            <Key next className="h-6 min-w-6 text-xs">
+              {choiceKey(index)}
+            </Key>
+          )}
+          <span
+            className={cn(
+              "w-3 shrink-0 font-mono font-semibold text-key",
+              compact ? "text-sm" : "text-[15px]",
+              desk && "hidden pointer-coarse:inline",
+            )}
+          >
             {choiceKey(index)}
-          </Key>
-        )}
-        <span
-          className={cn(
-            "w-3 shrink-0 font-mono font-semibold text-key",
-            compact ? "text-sm" : "text-[15px]",
-            desk && "hidden pointer-coarse:inline",
-          )}
-        >
-          {choiceKey(index)}
-        </span>
-        {ask.multi && <PickBox picked={a.picks.includes(index)} />}
-        {/* A choice is read before it is picked: a long one wraps, never cut short. */}
-        <span
-          className={cn(
-            "min-w-0 flex-1 py-2.5 leading-snug [overflow-wrap:anywhere]",
-            compact || desk ? "text-[15px]" : "text-base",
-          )}
-        >
-          {/* Who picked it sits on the name's line, so a view arriving never makes the row taller. */}
-          <span className="flex items-baseline gap-2">
-            <span className="min-w-0">{choiceName(ask, index)}</span>
-            <PickedBy
-              ask={ask}
-              choice={index}
-              className="ml-auto max-w-[60%] min-w-0 shrink-0 self-center text-[13px]"
-            />
-            {choice.description && shown && onScreen}
           </span>
-          {choice.description && (
-            <span className="mt-0.5 block text-[13px] text-dim">{choice.description}</span>
+          {ask.multi && <PickBox picked={a.picks.includes(index)} />}
+          {/* A choice is read before it is picked: a long one wraps, never cut short. */}
+          <span
+            className={cn(
+              "min-w-0 flex-1 py-2.5 leading-snug [overflow-wrap:anywhere]",
+              compact || desk ? "text-[15px]" : "text-base",
+            )}
+          >
+            {/* Who picked it sits on the name's line, so a view arriving never makes the row taller. */}
+            <span className="flex items-baseline gap-2">
+              <span className="min-w-0">{choiceName(ask, index)}</span>
+              <PickedBy
+                ask={ask}
+                choice={index}
+                className="ml-auto max-w-[60%] min-w-0 shrink-0 self-center text-[13px]"
+              />
+              {choice.description && shown && onScreen}
+            </span>
+            {choice.description && (
+              <span className="mt-0.5 block text-[13px] text-dim">{choice.description}</span>
+            )}
+          </span>
+          {shown && !choice.description && onScreen}
+          {file !== undefined && !compact && (
+            <Thumb ask={ask} index={file} className={cn("h-[27px] w-12", !desk && "ml-1")} />
           )}
+        </button>
+        <span className={cn("self-center", desk ? "pr-1.5" : "pr-1")}>
+          <RemarkButton a={a} fold={fold} index={index} desk={desk} />
         </span>
-        {shown && !choice.description && onScreen}
-        {file !== undefined && !compact && (
-          <Thumb ask={ask} index={file} className={cn("h-[27px] w-12", !desk && "ml-1")} />
-        )}
-      </button>
+        <RemarkLine a={a} fold={fold} index={index} />
+      </div>
     );
   });
 }

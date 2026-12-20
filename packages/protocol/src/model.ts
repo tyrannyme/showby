@@ -140,6 +140,28 @@ export function quoted(labels: readonly string[]): string {
   return labels.map((label) => JSON.stringify(label)).join(", ");
 }
 
+/**
+ * A few words the person wrote on one of the ask's choices, picked or not: input on that choice,
+ * never an answer by itself. Choices by index; kept each once, in the order of the choices.
+ */
+export const Remark = z.object({ choice: z.number().int().nonnegative(), text: Line });
+export type Remark = z.infer<typeof Remark>;
+const Remarks = z.array(Remark).min(1).max(26).optional();
+
+/** A remark as the agent reads it: with the label of the choice it is about. */
+export const LabelledRemark = Remark.extend({ label: z.string() });
+export type LabelledRemark = z.infer<typeof LabelledRemark>;
+
+/** The remarks of an answer with their choices' labels, in the order of the choices. */
+export function labelledRemarks(
+  choices: readonly { label: string }[],
+  remarks: readonly Remark[] = [],
+): LabelledRemark[] {
+  return remarks
+    .toSorted((x, y) => x.choice - y.choice)
+    .map((r) => ({ ...r, label: choices[r.choice]?.label ?? `choice ${r.choice + 1}` }));
+}
+
 export const VerdictInput = z
   .discriminatedUnion("kind", [
     z.object({
@@ -147,12 +169,19 @@ export const VerdictInput = z
       choice: z.number().int().nonnegative(),
       text: Line.optional(),
       files: Attached,
+      remarks: Remarks,
     }),
     /** Every choice the person picked, on an ask that takes several. */
-    z.object({ kind: z.literal("picks"), picks: Picks, text: Line.optional(), files: Attached }),
-    z.object({ kind: z.literal("none"), text: Line.optional(), files: Attached }),
+    z.object({
+      kind: z.literal("picks"),
+      picks: Picks,
+      text: Line.optional(),
+      files: Attached,
+      remarks: Remarks,
+    }),
+    z.object({ kind: z.literal("none"), text: Line.optional(), files: Attached, remarks: Remarks }),
     /** A written answer: a line, files, or both. */
-    z.object({ kind: z.literal("text"), text: Line.optional(), files: Attached }),
+    z.object({ kind: z.literal("text"), text: Line.optional(), files: Attached, remarks: Remarks }),
     z.object({
       kind: z.literal("not_now"),
       minutes: z.number().positive().max(NOT_NOW_MAX_MINUTES).optional(),
@@ -342,6 +371,8 @@ export const Letter = z.object({
   choiceDescription: z.string().optional(),
   /** The labels of the picks, on an ask that takes several. */
   pickLabels: z.array(z.string()).optional(),
+  /** The person's remarks on choices, each with its choice's label, in the order of the choices. */
+  remarks: z.array(LabelledRemark).optional(),
   reason: z.string().optional(),
   at: z.string(),
 });

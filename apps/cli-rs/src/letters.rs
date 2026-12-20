@@ -131,6 +131,23 @@ pub fn view_lines(views: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The person's remarks on choices, one line each naming the choice: input on that choice, picked
+/// or not, never the answer: `remark on "Ring": "too thin"`. The label is the letter's, or else
+/// the choice's in `choices`.
+pub fn remark_lines(remarks: &Value, choices: &Value) -> Vec<String> {
+    list(remarks)
+        .iter()
+        .map(|r| {
+            let n = r["choice"].as_u64().unwrap_or(0);
+            let label = match r["label"].as_str().or(choices[n as usize]["label"].as_str()) {
+                Some(label) => json!(label),
+                None => json!(format!("choice {}", n + 1)),
+            };
+            format!("  remark on {label}: {}", r["text"])
+        })
+        .collect()
+}
+
 /// A file attached to an answer: its name, kind and size.
 pub fn attached(file: &Value) -> String {
     let mut facts = vec![];
@@ -182,6 +199,7 @@ fn show(letter: &Value, saved: &[Value]) -> String {
             letter["askId"]
         ));
     }
+    lines.extend(remark_lines(&letter["remarks"], &Value::Null));
     lines.extend(view_lines(&letter["verdict"]["views"]));
     lines.push(format!("  question: {}", text(&letter["question"])));
     if !text(&letter["thing"]).is_empty() {

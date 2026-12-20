@@ -5,7 +5,9 @@ import {
   type FriendView,
   hallWords,
   snoozeWords,
+  type LabelledRemark,
   type Letter,
+  labelledRemarks,
   pickLabels,
   quoted,
   type VerdictInput,
@@ -100,6 +102,14 @@ function viewLines(views: FriendView[] = []): string[] {
   return [head, ...views.map((view) => `  ${viewWords(view)}`)];
 }
 
+/**
+ * The person's remarks on choices, one line each naming the choice: input on that choice, picked
+ * or not, never the answer: `remark on "Ring": "too thin"`.
+ */
+export function remarkLines(remarks: LabelledRemark[] = []): string[] {
+  return remarks.map((r) => `  remark on ${JSON.stringify(r.label)}: ${JSON.stringify(r.text)}`);
+}
+
 /** A file attached to an answer, once the CLI has tried to save it. */
 export interface SavedAttachment {
   index: number;
@@ -145,6 +155,7 @@ export function formatLetter(letter: Letter, saved: SavedAttachment[] = []): str
   if (files.some((_, index) => !saved.find((e) => e.index === index)?.path)) {
     lines.push(`  to save the attached files: showby files ${letter.askId}`);
   }
+  lines.push(...remarkLines(letter.remarks));
   lines.push(...viewLines(letter.verdict?.views));
   lines.push(`  question: ${letter.question}`);
   if (letter.thing) lines.push(`  thing: ${letter.thing}`);
@@ -182,6 +193,8 @@ export function formatAsk(ask: Ask): string {
     for (const [index, file] of attachedFiles(answer).entries()) {
       lines.push(`  attached ${index}: ${attachedLine(file)}`);
     }
+    const remarks = "remarks" in answer ? answer.remarks : undefined;
+    lines.push(...remarkLines(labelledRemarks(ask.choices, remarks)));
     lines.push(...viewLines(ask.verdict.views));
   }
   return lines.join("\n");

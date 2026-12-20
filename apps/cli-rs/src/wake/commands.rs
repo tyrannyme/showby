@@ -212,6 +212,17 @@ fn line_of(w: &Value) -> String {
     } else {
         format!("; sent with friends' views from {}", names.join(", "))
     };
+    // Only the choices remarked on: the remarks themselves are in SHOWBY_LETTER.
+    let remarked: Vec<Value> = crate::list(&letter["remarks"])
+        .iter()
+        .map(|r| r["label"].clone())
+        .collect();
+    let views = if remarked.is_empty() {
+        views
+    } else {
+        let labels = crate::letters::quoted(&Value::Array(remarked));
+        format!("; with remarks on {labels}{views}")
+    };
     let wrote = if note.is_empty() {
         String::new()
     } else {

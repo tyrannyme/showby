@@ -24,6 +24,7 @@ If you are an AI agent asked to set this up, read https://showby.tyranny.me/setu
 ## Answers and waking
 
 - `showby answers` prints the answers not yet read and marks them read, saving any files the person attached and printing their paths. `showby wait --ask <id>` waits for one.
+- An answer may carry remarks: a few words the person wrote on any option, picked or not. `showby answers` prints each on a line, `remark on "Ring": "too thin"`.
 - An answer may carry friends' views: the person can share one ask by link, and a friend gives a pick and a line. The person's own answer decides; the views come with it, marked as friends', only if the person sends them.
 - `--wake '<command>'` on an ask runs that command on the agent's machine, in the folder where it asked, when the answer arrives. In a T3 Code thread no `--wake` is needed: the ask wakes that thread, once while it has anything unread.
 

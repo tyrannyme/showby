@@ -599,10 +599,23 @@ async function suite() {
     askId: 10,
     choiceLabel: undefined,
     pickLabels: ["Islands", "Rivers"],
+    // Remarks on choices print one line each, naming the choice, picked or not.
+    remarks: [
+      { choice: 1, label: "Ring", text: "too thin" },
+      { choice: 2, label: "Rivers", text: 'shorter, "like the first"' },
+    ],
     verdict: {
       ...letter.verdict,
       id: 4,
-      answer: { kind: "picks", picks: [0, 2], text: "Rivers most" },
+      answer: {
+        kind: "picks",
+        picks: [0, 2],
+        text: "Rivers most",
+        remarks: [
+          { choice: 1, text: "too thin" },
+          { choice: 2, text: 'shorter, "like the first"' },
+        ],
+      },
       views: [
         { label: "Aris", picks: [1], pickLabels: ["Ring"] },
         { label: "Bo", picks: [0] },
@@ -1973,6 +1986,14 @@ else {
       choiceLabel: undefined,
       pickLabels: ["Yes", "Maybe"],
       verdict: { ...letter.verdict, answer: { kind: "picks", picks: [0, 2], text: "Both" } },
+    },
+    {
+      ...letter,
+      remarks: [
+        { choice: 1, label: "No", text: "too thin" },
+        { choice: 2, label: "Maybe", text: "close" },
+      ],
+      verdict: views,
     },
   ];
   for (const [i, kept_] of kept.entries())
