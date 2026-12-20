@@ -1,7 +1,8 @@
 // Friends' views on an ask the person shared: each friend's name, their choice and their line.
 // They are not answers; the person still gives that. They stand apart from the note, in the
-// foreground colour, so the eye finds them when the ask comes back. Where the person answers, a
-// box beside them says whether they go to the agent with the answer, as views beside it.
+// foreground colour beside an accent rule, under an accent label, so the eye finds them in a busy
+// rail when the ask comes back. Where the person answers, a box beside them says whether they go to
+// the agent with the answer, as views beside it.
 import type { Ask, Opinion, OpinionChoice } from "@showby/protocol";
 import { cn } from "cn";
 import { UserRound } from "lucide-react";
@@ -75,26 +76,29 @@ export function Opinions({
       )}
       aria-label="Friends' views"
     >
-      {heading && (
-        <div className="flex items-center gap-3">
-          <h2 className="shrink-0 text-[11px] font-medium tracking-[0.07em] text-dim uppercase">
-            {opinions.length === 1 ? "A friend's view" : "Friends' views"}
-          </h2>
-          {passOn && <SendViews id={ask.id} />}
-        </div>
-      )}
-      <ul className={cn("flex flex-col gap-2", heading && "mt-1.5")}>
-        {opinions.map((opinion) => (
-          <li key={opinion.share} className="break-words">
-            <span className="font-medium">{opinion.label}</span>
-            {(opinion.choice !== undefined || opinion.picks) && (
-              <> picked {pickedWords(ask, opinion)}</>
-            )}
-            <span className="text-xs text-dim"> · {relative(opinion.at)}</span>
-            {opinion.text && <span className="mt-0.5 block">“{opinion.text}”</span>}
-          </li>
-        ))}
-      </ul>
+      <div className="border-l-2 border-key pl-3">
+        {heading && (
+          <div className="flex items-center gap-3">
+            {/* The accent leans toward the ink, so it stays readable on a light theme. */}
+            <h2 className="shrink-0 text-[11px] font-medium tracking-[0.07em] text-[color-mix(in_oklab,var(--accent)_80%,var(--foreground))] uppercase">
+              {opinions.length === 1 ? "A friend's view" : "Friends' views"}
+            </h2>
+            {passOn && <SendViews id={ask.id} />}
+          </div>
+        )}
+        <ul className={cn("flex flex-col gap-2", heading && "mt-1.5")}>
+          {opinions.map((opinion) => (
+            <li key={opinion.share} className="break-words">
+              <span className="font-medium">{opinion.label}</span>
+              {(opinion.choice !== undefined || opinion.picks) && (
+                <> picked {pickedWords(ask, opinion)}</>
+              )}
+              <span className="text-xs text-dim"> · {relative(opinion.at)}</span>
+              {opinion.text && <span className="mt-0.5 block">“{opinion.text}”</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
