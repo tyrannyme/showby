@@ -471,8 +471,6 @@ export const QueueView = z.object({
   /** Quick asks waiting on the quick page. */
   quick: z.number().int(),
   focus: z.string().nullable(),
-  /** The person's favorites, asks and fyis together. */
-  favorites: z.number().int().optional(),
 });
 export type QueueView = z.infer<typeof QueueView>;
 

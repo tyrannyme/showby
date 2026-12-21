@@ -1427,9 +1427,6 @@ export function createCore(deps: CoreDeps) {
         fyi: countState("unseen"),
         quick: view.quick.length,
         focus: focusNow(),
-        favorites:
-          get<{ n: number }>("SELECT COUNT(*) AS n FROM asks WHERE favorite_at IS NOT NULL")?.n ??
-          0,
         ...OLD_READERS.queue,
       };
     },

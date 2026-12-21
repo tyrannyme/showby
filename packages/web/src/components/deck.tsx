@@ -945,7 +945,7 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
   if (review) add("/review", <Eye />, "Second look", view?.held ?? held.data?.length);
   if (watch) add("/fyi", <Megaphone />, "FYI", view?.fyi);
   if (watch) add("/record", <RotateCcwClock />, "Record");
-  if (watch && answer) add(FAVORITES, <Star />, "Favorites", view?.favorites);
+  if (watch && answer) add(FAVORITES, <Star />, "Favorites");
   if (answer || review || watch) add("/hall", <Trophy />, "Hall of fame", hall.data?.length);
   if (answer || review || watch) {
     const unseen = maps.data?.reduce((sum, m) => sum + m.unseen, 0);

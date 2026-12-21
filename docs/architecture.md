@@ -234,8 +234,8 @@ The person may show one ask to a friend and hear what they think, while still an
 
 ### Favorites
 
-- A favorite is the person's own bookmark on an ask or fyi, in any state, so they can find it again: the column `asks.favorite_at`, when it was made one, or NULL. It is not the hall of fame, which agents read. `favorite { id, on }` (`answer`) sets or clears it, with an `ask.favorite` event when it changes; `listAsks { favorites: true }` (`answer` too) lists only favorites, the newest made first; `queue` counts them (`favorites`). Agents never see it: an ask's `favoriteAt` and its `ask.favorite` events are left out for any caller without `answer`, and no command reads or sets it.
-- On the page a star sits at the right end of the ask's top line, in the queue, on an entry in the Record and on an fyi's page: outline when off, filled in the accent when on. A tap, a click or `!` on the desk turns it on or off at once. "Favorites" sits under Record in the rail and the phone's menu, with its count; it is the Record keeping to favorites (`/record?favorites=1`), and each opens as a Record entry does.
+- A favorite is the person's own bookmark on an ask or fyi, in any state, so they can find it again: the column `asks.favorite_at`, when it was made one, or NULL. It is not the hall of fame, which agents read. `favorite { id, on }` (`answer`) sets or clears it, with an `ask.favorite` event when it changes; `listAsks { favorites: true }` (`answer` too) lists only favorites, the newest made first. Agents never see it: an ask's `favoriteAt` and its `ask.favorite` events are left out for any caller without `answer`, and no command reads or sets it.
+- On the page a star sits at the right end of the ask's top line, in the queue, on an entry in the Record and on an fyi's page: outline when off, filled in the accent when on. A tap, a click or `!` on the desk turns it on or off at once. "Favorites" sits under Record in the rail and the phone's menu, with no count; it is the Record keeping to favorites (`/record?favorites=1`), and each opens as a Record entry does.
 
 ### Plugins and themes
 

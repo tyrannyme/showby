@@ -13,11 +13,9 @@ describe("favorites", () => {
     expect(starred.favoriteAt).toBe(r.now());
     expect(r.core.getAsk(PERSON, { id: fyi.id }).ask.favoriteAt).toBe(r.now());
     r.core.favorite(PERSON, { id: ask.id, on: true });
-    expect(r.core.queue(PERSON, undefined).favorites).toBe(2);
 
     const off = r.core.favorite(PERSON, { id: fyi.id, on: false });
     expect(off).not.toHaveProperty("favoriteAt");
-    expect(r.core.queue(PERSON, undefined).favorites).toBe(1);
     // Saying it again changes nothing and writes no second event.
     r.core.favorite(PERSON, { id: fyi.id, on: false });
     const history = r.core.getAsk(PERSON, { id: fyi.id }).history.map((e) => e.type);
