@@ -514,7 +514,7 @@ export function Question({
             ? "truncate text-base leading-[1.3]"
             : meta
               ? "text-[19px] leading-[1.3] break-words"
-              : "text-[17px] leading-[1.4] break-words",
+              : "text-[17px] leading-[1.35] break-words",
         )}
       >
         {oneLine ? ask.question : <Linked text={ask.question} />}
@@ -644,6 +644,7 @@ export function DeckStage({
   sideways,
   bare,
   switcher = true,
+  tools,
   onDuration,
   stageRef,
 }: {
@@ -657,6 +658,8 @@ export function DeckStage({
   /** A row of thumbnails to move between several files. The queue leaves it out when the
    * files are the choices, whose own thumbnails show them. */
   switcher?: boolean;
+  /** More quiet icons for the line under the take, before its own. */
+  tools?: React.ReactNode;
   onDuration?: (index: number, seconds: number) => void;
   /** The take's box, to bring it into view. */
   stageRef?: React.Ref<HTMLDivElement>;
@@ -765,6 +768,7 @@ export function DeckStage({
   const line = (
     <div className="flex h-11 shrink-0 items-center gap-0.5 pr-1 pl-4">
       <StageLabel ask={ask} index={shown} />
+      {tools}
       {file.kind === "page" && (
         <span
           role="group"

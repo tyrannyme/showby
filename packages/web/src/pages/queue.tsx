@@ -70,7 +70,7 @@ import {
 } from "@/components/this-device";
 import { FullView } from "@/components/full-view";
 import { PutBack } from "@/components/put-back";
-import { openShare, ShareButton } from "@/components/share";
+import { openShare, ShareButton, SharedBefore, ShareIcon } from "@/components/share";
 import { useArriving, useKeys, useStage } from "@/components/stage";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { followingAsk, warmAhead } from "@/lib/ahead";
@@ -1035,7 +1035,7 @@ function AskScreen({
         "flex flex-col bg-background",
         sideways
           ? "gap-1.5 px-3 pt-1.5 pb-1"
-          : "gap-2 px-4 pt-3 pb-[calc(0.25rem+var(--deck-bottom))]",
+          : "gap-2 px-4 pt-2 pb-[calc(0.25rem+var(--deck-bottom))]",
         typing && !sideways && "pt-2.5 pb-2.5",
       )}
     >
@@ -1203,6 +1203,7 @@ function AskScreen({
       sideways={sideways}
     />
   );
+  const shareIcon = onShare && <ShareIcon ask={ask} onShare={onShare} />;
   const words = (
     <div ref={question} className="arrive">
       <Question
@@ -1210,9 +1211,16 @@ function AskScreen({
         passOn
         meta={false}
         oneLine={typing}
-        className={sideways ? "px-3.5" : undefined}
+        className={cn("pt-2 pb-2.5", sideways && "px-3.5")}
       >
-        {onShare && <ShareButton ask={ask} onShare={onShare} />}
+        {/* With a take, Ask a friend is a quiet icon on the line under it; with none, it stays
+            under the question. */}
+        {onShare &&
+          (ask.files.length > 0 ? (
+            <SharedBefore ask={ask} />
+          ) : (
+            <ShareButton ask={ask} onShare={onShare} />
+          ))}
       </Question>
     </div>
   );
@@ -1236,6 +1244,7 @@ function AskScreen({
         sideways
         bare={typing}
         switcher={!filesAreChoices(ask)}
+        tools={shareIcon}
         limit={{ width: Math.max(0, room.width - SIDE_COLUMN), height: room.height }}
         onDuration={onDuration}
       />
@@ -1266,6 +1275,7 @@ function AskScreen({
             stage={stage}
             bare={typing}
             switcher={!filesAreChoices(ask)}
+            tools={shareIcon}
             stageRef={stageBox}
             limit={{ width: room.width, height: stageRoom }}
             onDuration={onDuration}
@@ -1338,7 +1348,7 @@ function AskScreen({
 }
 
 /** The height of a phone's top line over the take. */
-const ASK_TOP = 48;
+const ASK_TOP = 44;
 
 /**
  * A phone's top line over the take: the ask's id (a tap copies it), its project and lane, the
@@ -1386,7 +1396,7 @@ function AskTop({
     );
   }
   return (
-    <div className="arrive flex h-12 shrink-0 items-center gap-1 pr-0.5 pl-4">
+    <div className="arrive flex h-11 shrink-0 items-center gap-1 pr-0.5 pl-4">
       <div className="flex min-w-0 flex-1 items-center gap-2.5 font-mono text-sm whitespace-nowrap text-dim">
         {id}
         {lane}
@@ -1437,7 +1447,7 @@ export function HairlineChoices({
               onMouseDown={ask.multi ? keepFocus : undefined}
               disabled={a.busy}
               aria-pressed={ask.multi ? picked : undefined}
-              className="answer press flex min-h-[52px] w-full min-w-0 items-start gap-3.5 py-3.5 pr-3 text-left disabled:cursor-progress"
+              className="answer press flex min-h-12 w-full min-w-0 items-start gap-3.5 py-3 pr-3 text-left disabled:cursor-progress"
             >
               {ask.multi && <PickBox picked={picked} className="mt-0.5 size-5" />}
               <span className="w-3 shrink-0 font-mono text-base leading-6 font-semibold text-key">
@@ -1464,8 +1474,8 @@ export function HairlineChoices({
                 {described && (
                   <span
                     className={cn(
-                      "block text-[15px] leading-snug text-foreground/70 [overflow-wrap:anywhere]",
-                      file !== undefined ? "mt-3" : "mt-1",
+                      "block text-[15px] leading-[1.3] text-foreground/70 [overflow-wrap:anywhere]",
+                      file !== undefined ? "mt-2.5" : "mt-1",
                     )}
                   >
                     {choice.description}
@@ -1473,7 +1483,7 @@ export function HairlineChoices({
                 )}
               </span>
             </button>
-            <span className="absolute top-1.5 right-0 flex h-10 items-center">
+            <span className="absolute top-1 right-0 flex h-10 items-center">
               {file !== undefined && (
                 <button
                   type="button"

@@ -257,30 +257,69 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
   );
 }
 
+/** What the share control says: Ask a friend with its links, or asking the friends of a replaced
+ * ask again. */
+function shareWords(ask: Ask) {
+  const links = ask.shares?.length ?? 0;
+  const before = ask.sharedBefore ?? [];
+  return before.length > 0
+    ? `Ask ${before.join(", ")} again: ${before.length === 1 ? "a new link" : "new links"}`
+    : `${ask.kind === "fyi" ? "Show a friend" : "Ask a friend"}${links > 0 ? ` · ${links} ${links === 1 ? "link" : "links"}` : ""}`;
+}
+
+/** After an ask that replaced a shared one: which friends' links ended. */
+export function SharedBefore({ ask }: { ask: Ask }) {
+  const before = ask.sharedBefore ?? [];
+  if (before.length === 0) return null;
+  return (
+    <p className="mt-2 text-[13px] leading-snug text-dim">
+      #{ask.replaces} was shared with {before.join(", ")}; this ask replaced it, so{" "}
+      {before.length === 1 ? "that link" : "those links"} ended.
+    </p>
+  );
+}
+
 /** Under the question: opens the sheet, and says how many links it has. After an ask that replaced a
  * shared one, it names those friends, and asks them again in one step. */
 export function ShareButton({ ask, onShare }: { ask: Ask; onShare: (again?: boolean) => void }) {
-  const links = ask.shares?.length ?? 0;
-  const before = ask.sharedBefore ?? [];
   return (
     <>
-      {before.length > 0 && (
-        <p className="mt-2 text-[13px] leading-snug text-dim">
-          #{ask.replaces} was shared with {before.join(", ")}; this ask replaced it, so{" "}
-          {before.length === 1 ? "that link" : "those links"} ended.
-        </p>
-      )}
+      <SharedBefore ask={ask} />
       <button
         type="button"
-        onClick={() => onShare(before.length > 0)}
+        onClick={() => onShare((ask.sharedBefore?.length ?? 0) > 0)}
         className="mt-2 -ml-1 flex min-h-9 items-center gap-2 rounded-md px-1 text-[13px] text-dim hover:text-foreground"
       >
         <UserRound className="size-4" />
-        {before.length > 0
-          ? `Ask ${before.join(", ")} again: ${before.length === 1 ? "a new link" : "new links"}`
-          : `${ask.kind === "fyi" ? "Show a friend" : "Ask a friend"}${links > 0 ? ` · ${links} ${links === 1 ? "link" : "links"}` : ""}`}
+        {shareWords(ask)}
         <Key>{KEYS.share}</Key>
       </button>
     </>
+  );
+}
+
+/** The same control as a quiet icon, for a phone's line under the take: its words are its label,
+ * and the count of links sits at its corner. */
+export function ShareIcon({ ask, onShare }: { ask: Ask; onShare: (again?: boolean) => void }) {
+  const links = ask.shares?.length ?? 0;
+  const words = shareWords(ask);
+  return (
+    <button
+      type="button"
+      aria-label={words}
+      title={`${words} (${KEYS.share})`}
+      onClick={() => onShare((ask.sharedBefore?.length ?? 0) > 0)}
+      className="relative flex size-11 shrink-0 items-center justify-center text-dim hover:text-foreground"
+    >
+      <UserRound className="size-[19px]" />
+      {links > 0 && (
+        <span
+          aria-hidden
+          className="absolute top-1.5 right-1 font-mono text-[11px] leading-none text-foreground tabular"
+        >
+          {links}
+        </span>
+      )}
+    </button>
   );
 }
