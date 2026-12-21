@@ -1,6 +1,6 @@
 // Records the real page on a sample Showby being answered, for the
 // top of the site: at a desk, a line typed and a key pressed, then the next ask;
-// on a phone, a take tapped and an answer tapped, then the next ask. Each is
+// on a phone, a choice's still tapped to show it and the choice tapped, then the next ask. Each is
 // encoded as WebM (VP9) and as MP4 (H.264, for Safari), with a WebP poster.
 //
 //   bun run site/recording.ts
@@ -98,7 +98,7 @@ await shoot(["ffmpeg", "magick"], async ({ open, work, again }) => {
   await click(phone, "Play");
   await record(phone, "hero-phone", 720, async () => {
     await Bun.sleep(1700);
-    await tap(phone, "2 Fractal");
+    await tap(phone, "Show B, Fractal");
     await Bun.sleep(1900);
     await tap(phone, "B Fractal");
     await Bun.sleep(2300);
