@@ -70,7 +70,8 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
     void make(opened.sharedBefore);
   }, []);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-  const links = ask.state === "open" ? (ask.shares ?? []) : [];
+  const fyi = ask.kind === "fyi";
+  const links = ask.state === "open" || fyi ? (ask.shares ?? []) : [];
   const rows = [
     ...links,
     ...ended.filter((link) => !links.some((live) => sameName(live.label, link.label))),
@@ -132,14 +133,23 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
   return (
     <div className="flex flex-col pb-1">
       <Head right={<HeadKey k={KEYS.blur}>close</HeadKey>}>
-        <h2 className="text-[15px] font-medium">Ask a friend about #{ask.id}</h2>
+        <h2 className="text-[15px] font-medium">
+          {fyi ? `Show #${ask.id} to a friend` : `Ask a friend about #${ask.id}`}
+        </h2>
       </Head>
-      <p className="px-4 pb-3 text-[13px] leading-snug text-dim">
-        A link for one friend shows them this question and its files, and lets them say what they
-        would pick. You still answer; their view goes to the agent with your answer unless you
-        untick it. The ask stays where it is in your queue. A link works for {SHARE.days} days at
-        most.
-      </p>
+      {fyi ? (
+        <p className="px-4 pb-3 text-[13px] leading-snug text-dim">
+          A link for one friend shows them this fyi and its files, only to look at. A link works for{" "}
+          {SHARE.days} days at most.
+        </p>
+      ) : (
+        <p className="px-4 pb-3 text-[13px] leading-snug text-dim">
+          A link for one friend shows them this question and its files, and lets them say what they
+          would pick. You still answer; their view goes to the agent with your answer unless you
+          untick it. The ask stays where it is in your queue. A link works for {SHARE.days} days at
+          most.
+        </p>
+      )}
       <form
         className="flex gap-2 px-4"
         onSubmit={(event) => {
@@ -268,9 +278,7 @@ export function ShareButton({ ask, onShare }: { ask: Ask; onShare: (again?: bool
         <UserRound className="size-4" />
         {before.length > 0
           ? `Ask ${before.join(", ")} again: ${before.length === 1 ? "a new link" : "new links"}`
-          : links > 0
-            ? `Ask a friend · ${links} ${links === 1 ? "link" : "links"}`
-            : "Ask a friend"}
+          : `${ask.kind === "fyi" ? "Show a friend" : "Ask a friend"}${links > 0 ? ` · ${links} ${links === 1 ? "link" : "links"}` : ""}`}
         <Key>{KEYS.share}</Key>
       </button>
     </>

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Actor, readShareSecret, SHARE } from "@showby/protocol";
 import { PERSON } from "../src/index.ts";
-import { refusal, rig, type Rig } from "./helpers.ts";
+import { clip, refusal, rig, type Rig } from "./helpers.ts";
 
 const secretOf = (url: string) => url.slice(url.indexOf("#") + 1);
 
@@ -104,9 +104,10 @@ describe("sharing an ask", () => {
     expect(r.core.giveOpinion(guest, { text: "x".repeat(SHARE.lineMax) }).opinion).toBeDefined();
   });
 
-  test("only an open ask that is not an fyi can be shared, by a caller holding answer", () => {
+  test("only an open ask, or an fyi still shown, can be shared, by a caller holding answer", () => {
     const r = rig();
     const fyi = r.ask({ kind: "fyi", question: "Built it" }).ask;
+    r.core.withdraw(PERSON, { id: fyi.id });
     expect(refusal(() => r.core.shareAsk(PERSON, { id: fyi.id, label: "Sam" })).code).toBe(
       "conflict",
     );
@@ -364,6 +365,82 @@ describe("sharing an ask", () => {
     expect(next.sharedBefore).toEqual(["Sam"]);
     r.core.shareAsk(PERSON, { id: next.id, label: "Sam" });
     expect(r.core.getAsk(PERSON, { id: next.id }).ask.sharedBefore).toBeUndefined();
+  });
+});
+
+describe("sharing an fyi", () => {
+  /** An fyi with a picture and a clip, shared with Sam; the friend's guest actor. */
+  function sharedFyi(r: Rig) {
+    const fyi = r.ask({
+      kind: "fyi",
+      question: "Built the title screen",
+      files: [r.file("still.png", { blobMime: "image/png" }), clip(r, 4)],
+    }).ask;
+    const made = r.core.shareAsk(PERSON, { id: fyi.id, label: "Sam" });
+    const opened = r.core.openShare(secretOf(made.url));
+    if ("error" in opened) throw opened.error;
+    return { fyi, made, guest: opened.actor, cookie: opened.secret };
+  }
+
+  test("the friend reads its line and files, and the fyi stays unseen where it was", () => {
+    const r = rig();
+    const { fyi, made, guest } = sharedFyi(r);
+    expect(made.share.expiresAt).toBe(
+      new Date(Date.parse(r.now()) + SHARE.days * 24 * 3600_000).toISOString(),
+    );
+    const view = r.core.sharedAsk(guest, undefined);
+    expect(view).toMatchObject({ askId: fyi.id, question: "Built the title screen", fyi: true });
+    expect(view.choices).toEqual([]);
+    expect(view.files.map((file) => file.kind)).toEqual(["picture", "clip"]);
+    const after = r.core.getAsk(PERSON, { id: fyi.id }).ask;
+    expect(after.state).toBe("unseen");
+    expect(after.queuedAt).toBe(fyi.queuedAt);
+    expect(after.shares?.map((s) => s.label)).toEqual(["Sam"]);
+  });
+
+  test("there is nothing to answer: a view is refused in plain words", () => {
+    const r = rig();
+    const { fyi, guest } = sharedFyi(r);
+    const given = refusal(() => r.core.giveOpinion(guest, { text: "Nice" }));
+    expect(given.code).toBe("invalid");
+    expect(given.message).toContain("nothing to answer");
+    expect(refusal(() => r.core.takeBackOpinion(guest, undefined)).code).toBe("invalid");
+    expect(r.core.getAsk(PERSON, { id: fyi.id }).ask.opinions).toBeUndefined();
+  });
+
+  test("its link outlives being seen, and ends when withdrawn, replaced, ended or out of days", () => {
+    {
+      const r = rig();
+      const { fyi, guest } = sharedFyi(r);
+      r.core.seeFyis(PERSON, undefined);
+      expect(r.core.getAsk(PERSON, { id: fyi.id }).ask.state).toBe("seen");
+      expect(r.core.sharedAsk(guest, undefined).askId).toBe(fyi.id);
+      expect(r.core.getAsk(PERSON, { id: fyi.id }).ask.shares).toHaveLength(1);
+    }
+    {
+      const r = rig();
+      const { fyi, guest, cookie } = sharedFyi(r);
+      r.core.withdraw(PERSON, { id: fyi.id });
+      ends(r, guest, cookie, "What this link showed was taken back");
+    }
+    {
+      const r = rig();
+      const { fyi, guest, cookie } = sharedFyi(r);
+      r.ask({ kind: "fyi", question: "Built it again", files: [], after: fyi.id });
+      ends(r, guest, cookie, "replaced by a newer version");
+    }
+    {
+      const r = rig();
+      const { made, guest, cookie } = sharedFyi(r);
+      r.core.revokeShare(PERSON, { id: made.share.id });
+      ends(r, guest, cookie, "turned it off");
+    }
+    {
+      const r = rig();
+      const { guest, cookie } = sharedFyi(r);
+      r.advance(SHARE.days * 24 * 3600);
+      ends(r, guest, cookie, "ran out");
+    }
   });
 });
 

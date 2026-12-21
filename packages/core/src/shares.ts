@@ -1,6 +1,7 @@
 // Sharing one ask with a friend. A link hangs from the device that made it, as a token does, and
-// works while it is live, its ask is open and nothing above it was thrown out. The friend spends it
-// on a guest session that can read that ask and give one opinion on it, and nothing else.
+// works while it is live, its ask is open (an fyi: not withdrawn or replaced) and nothing above it
+// was thrown out. The friend spends it on a guest session that can read that ask and give one
+// opinion on it (none on an fyi), and nothing else.
 import {
   type Actor,
   type AskState,
@@ -97,6 +98,9 @@ export interface ShareDeps {
 }
 
 const HOUR_MS = 60 * 60 * 1000;
+
+/** The states in which an ask's links work: an open ask, or an fyi still shown. */
+const SHOWN: readonly AskState[] = ["open", "unseen", "seen"];
 const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
 
 const ASK_PLACES =
@@ -104,6 +108,15 @@ const ASK_PLACES =
 
 function ended(message: string, hint = ASK_PLACES): ShowbyError {
   return new ShowbyError("unauthorized", message, { hint });
+}
+
+function refuseFyi(ask: AskFacts) {
+  if (ask.kind === "fyi") {
+    throw new ShowbyError(
+      "invalid",
+      "This is an fyi: there is nothing to answer, only to look at.",
+    );
+  }
 }
 
 function toLink(row: ShareRow): ShareLink {
@@ -149,23 +162,27 @@ export function createShares(deps: ShareDeps) {
   function whyEnded(share: ShareRow | undefined, now: string): ShowbyError | null {
     if (!share) return ended("This link does not work: it was copied wrong, or it has ended.");
     const ask = askFacts(share.ask_id);
+    const fyi = ask?.kind === "fyi";
+    const what = fyi ? "What this link showed" : "The question this link showed";
+    const hint = fyi ? "Ask the person who sent it for a new link." : ASK_PLACES;
     if (ask?.state === "answered") {
-      return ended("The question this link showed has been answered, so the link has ended.");
+      return ended(`${what} has been answered, so the link has ended.`, hint);
     }
     if (ask?.state === "superseded") {
       return ended(
-        "The question this link showed was replaced by a newer version, so this link has ended.",
+        `${what} was replaced by a newer version, so this link has ended.`,
         "The person who sent it may send you a new link to the newer version.",
       );
     }
-    if (ask?.state !== "open") {
-      return ended("The question this link showed was taken back, so the link has ended.");
+    if (!ask || !SHOWN.includes(ask.state)) {
+      return ended(`${what} was taken back, so the link has ended.`, hint);
     }
-    if (share.revoked_at !== null) return ended("The person who sent this link turned it off.");
+    if (share.revoked_at !== null)
+      return ended("The person who sent this link turned it off.", hint);
     if (share.expires_at <= now) {
-      return ended(`This link ran out: a link lasts ${SHARE.days} days.`);
+      return ended(`This link ran out: a link lasts ${SHARE.days} days.`, hint);
     }
-    if (!deps.notThrown(share.parent)) return ended("This link has ended.");
+    if (!deps.notThrown(share.parent)) return ended("This link has ended.", hint);
     return null;
   }
 
@@ -188,6 +205,7 @@ export function createShares(deps: ShareDeps) {
       note: ask.note,
       choices: JSON.parse(ask.choices) as Choice[],
       multi: ask.multi === 1 || undefined,
+      fyi: ask.kind === "fyi" || undefined,
       files: deps.files(ask.id),
       label: share.label,
       expiresAt: share.expires_at,
@@ -254,6 +272,7 @@ export function createShares(deps: ShareDeps) {
     giveOpinion(actor: Actor, input: OpinionInput, now: string) {
       const share = guestRow(actor);
       const ask = askFacts(share.ask_id);
+      refuseFyi(ask);
       const choices = JSON.parse(ask.choices) as Choice[];
       if (input.choice !== undefined && choices.length === 0) {
         throw new ShowbyError(
@@ -303,6 +322,7 @@ export function createShares(deps: ShareDeps) {
 
     takeBackOpinion(actor: Actor, now: string) {
       const share = guestRow(actor);
+      refuseFyi(askFacts(share.ask_id));
       if (share.opinion === null) return view(share);
       const ask = askFacts(share.ask_id);
       sql.run("UPDATE shares SET opinion = NULL, opinion_at = NULL WHERE id = ?", share.id);
@@ -408,7 +428,7 @@ export function createShares(deps: ShareDeps) {
      * whose links ended when it replaced a shared ask and who have no link to it yet. */
     fieldsFor(ask: { id: number; state: AskState; created_at: string }) {
       const rows = opinionRows(ask.id);
-      const open = ask.state === "open";
+      const open = SHOWN.includes(ask.state);
       const links = open ? liveLinks(ask.id, deps.now()) : [];
       const named = new Set(links.map((link) => link.label.toLowerCase()));
       const before = open

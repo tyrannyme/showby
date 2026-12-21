@@ -1,6 +1,6 @@
-// A friend's page, /shared#<secret>: one ask the person shared, and the friend's view of it. It
-// holds a guest cookie, never a session: it reads only this ask and its files, and gives one
-// opinion. Only built-in viewers: a plugin's module runs with the viewer's access, so none loads.
+// A friend's page, /shared#<secret>: one ask the person shared, and the friend's view of it, or an
+// fyi only to look at. It holds a guest cookie, never a session: it reads only this ask and its
+// files, and gives one opinion. Only built-in viewers: a plugin's module runs with the viewer's access, so none loads.
 import {
   type Ask,
   createClient,
@@ -136,7 +136,7 @@ export default function SharedPage() {
 function asAsk(shared: Shared): Ask {
   return {
     id: shared.askId,
-    kind: "ask",
+    kind: shared.fyi ? "fyi" : "ask",
     project: "",
     lane: "",
     question: shared.question,
@@ -156,7 +156,7 @@ const FRAME: Record<string, string> = {
   sound: "h-44",
 };
 
-function SharedAsk({
+export function SharedAsk({
   shared,
   onChange,
   onEnded,
@@ -191,8 +191,9 @@ function SharedAsk({
   return (
     <>
       <p className="text-[13px] text-dim">
-        {shared.label}, you were sent this for your view. The link works until {until}, or until the
-        question is answered.
+        {shared.fyi
+          ? `${shared.label}, you were sent this to look at. The link works until ${until}.`
+          : `${shared.label}, you were sent this for your view. The link works until ${until}, or until the question is answered.`}
       </p>
       <h1 className="mt-3 text-[21px] leading-[1.3] font-medium break-words">{ask.question}</h1>
       {ask.note && <Note text={ask.note} className="mt-1.5 leading-[1.45]" />}
@@ -251,7 +252,7 @@ function SharedAsk({
         {clocked && <TransportBar transport={transport} />}
       </div>
       <FullView stage={stage} />
-      <OpinionForm shared={shared} onChange={onChange} onEnded={onEnded} />
+      {!shared.fyi && <OpinionForm shared={shared} onChange={onChange} onEnded={onEnded} />}
     </>
   );
 }

@@ -395,7 +395,10 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
   const deck = useDeck();
   const [, navigate] = useLocation();
   const back = listBack(true);
-  const person = can(useMe().data?.scopes, "answer");
+  const me = useMe().data;
+  const person = can(me?.scopes, "answer");
+  // Shown to a friend from here, only to look at, until it is withdrawn or replaced.
+  const sharable = person && !me?.open && (ask.state === "unseen" || ask.state === "seen");
   useKeys((event, inText) => {
     if (inText || stage.full !== null) return;
     if (event.key === "Escape") {
@@ -411,11 +414,13 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
     });
     if (!action) return;
     const done =
-      action.type === "full"
-        ? (play.openFull(stage.focus), true)
-        : action.type === "file" || action.type === "download"
-          ? stage.handle(action)
-          : play.handle(action);
+      action.type === "share"
+        ? sharable && (openShare(ask), true)
+        : action.type === "full"
+          ? (play.openFull(stage.focus), true)
+          : action.type === "file" || action.type === "download"
+            ? stage.handle(action)
+            : play.handle(action);
     if (done) event.preventDefault();
   });
   const { head, rest } = headline(ask.question);
@@ -501,6 +506,7 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
             <span className="font-mono text-xs tabular">#{ask.id}</span>
             <FavoriteStar ask={ask} keyed className="ml-auto" />
           </p>
+          {sharable && <ShareButton ask={ask} onShare={() => openShare(ask)} />}
           {ask.files.length > 0 && (
             <div className="mt-6 flex flex-col gap-3">
               {ask.files.map((_, index) => (

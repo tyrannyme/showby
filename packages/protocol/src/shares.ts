@@ -78,6 +78,8 @@ export const Shared = z.object({
   choices: z.array(Choice),
   /** The friend may pick any number of the choices. */
   multi: z.boolean().optional(),
+  /** An fyi: only to look at, with no choices and nothing to answer. */
+  fyi: z.boolean().optional(),
   files: z.array(TakeFile),
   /** The name the person gave this friend. */
   label: z.string(),
