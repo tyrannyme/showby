@@ -142,6 +142,8 @@ export const OPERATIONS = {
     z.object({ seen: z.number().int() }),
   ),
   unsnooze: op("answer", Id, Ask),
+  /** The person stars an ask or fyi, in any state, to find it again, or takes the star off. */
+  favorite: op("answer", z.object({ id: z.number().int(), on: z.boolean() }), Ask),
   setDuration: op(
     "answer",
     z.object({ id: z.number().int(), index: z.number().int(), duration: z.number().nonnegative() }),
@@ -178,6 +180,8 @@ export const OPERATIONS = {
          * or "#1104" also finds that ask.
          */
         search: z.string().max(200).optional(),
+        /** Only the person's favorites, the newest made first. Needs `answer`. */
+        favorites: z.boolean().optional(),
         before: z.number().int().optional(),
         limit: z.number().int().min(1).max(200).optional(),
       })

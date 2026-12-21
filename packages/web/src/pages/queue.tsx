@@ -990,6 +990,7 @@ function AskScreen({
           choices: ask.choices.length,
           files: ask.files.length,
           share: !!onShare,
+          favorite: true,
           views: (ask.opinions?.length ?? 0) > 0,
           unfold: fold.unfold,
           multi: ask.multi,
@@ -1201,7 +1202,7 @@ function AskScreen({
         </div>
         {!typing && (
           <div className="arrive shrink-0 px-3.5 pb-1">
-            <Meta ask={ask} ago={false} />
+            <Meta ask={ask} ago={false} star />
             <h1 className="mt-1 text-[15px] leading-[1.3] font-medium">
               <Linked text={ask.question} />
             </h1>
@@ -1240,6 +1241,7 @@ function AskScreen({
           <Question
             ask={ask}
             passOn
+            star
             oneLine={typing}
             along={<Along edge index={screen.index} count={screen.strip.length} onMove={onMove} />}
           >
@@ -1309,7 +1311,7 @@ function AskScreen({
                 {/* One scrolling column: a long note or many choices scroll together, never squeezed. */}
                 <div ref={column} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                   <div className="arrive flex-1">
-                    <ColumnQuestion ask={ask} id passOn>
+                    <ColumnQuestion ask={ask} id passOn star>
                       {onShare && <ShareButton ask={ask} onShare={onShare} />}
                     </ColumnQuestion>
                     <div className="flex flex-col gap-3 px-5 pt-3 pb-3 empty:hidden">

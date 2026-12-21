@@ -89,6 +89,8 @@ interface AskRow {
   snoozed_until: string | null;
   /** 'agent' when an agent put it back; NULL for the person. Read only while snoozed_until holds. */
   snoozed_by: string | null;
+  /** When the person made it a favorite; NULL when it is not one. */
+  favorite_at: string | null;
   replaces: number | null;
   replaced_by: number | null;
   return_reason: string | null;
@@ -677,6 +679,7 @@ export function createCore(deps: CoreDeps) {
       replacedBy: row.replaced_by,
       returnReason: row.return_reason,
       verdict: verdictById(row.verdict_id),
+      favoriteAt: row.favorite_at,
       ...sharing,
     });
   }
@@ -1424,6 +1427,9 @@ export function createCore(deps: CoreDeps) {
         fyi: countState("unseen"),
         quick: view.quick.length,
         focus: focusNow(),
+        favorites:
+          get<{ n: number }>("SELECT COUNT(*) AS n FROM asks WHERE favorite_at IS NOT NULL")?.n ??
+          0,
         ...OLD_READERS.queue,
       };
     },
@@ -1475,6 +1481,15 @@ export function createCore(deps: CoreDeps) {
       );
       addLetter(row, now, { kind: "verdict", verdictId, choiceLabel });
       emitAsk("ask.answered", now, row.id, row, { verdict, choiceLabel });
+      return askById(row.id, now);
+    },
+
+    favorite(_actor, input, now) {
+      const row = askRow(input.id);
+      if ((row.favorite_at !== null) !== input.on) {
+        sql.run("UPDATE asks SET favorite_at = ? WHERE id = ?", input.on ? now : null, row.id);
+        emitAsk("ask.favorite", now, row.id, row, { on: input.on });
+      }
       return askById(row.id, now);
     },
 
@@ -1625,16 +1640,29 @@ export function createCore(deps: CoreDeps) {
       return present({ ask, verdicts, history, takes, hall: hall.markFor(ask.id) });
     },
 
-    listAsks(_actor, input, now) {
+    listAsks(actor, input, now) {
       const where: string[] = [];
       const params: SqlValue[] = [];
+      const favorites = input?.favorites === true;
+      if (favorites) {
+        if (!permits("answer", actor.scopes)) {
+          throw new ShowbyError("forbidden", "Only the person's own devices list favorites.");
+        }
+        where.push("favorite_at IS NOT NULL");
+      }
       for (const [key, test] of [
         ["project", "project = ?"],
         ["lane", "lane = ?"],
         ["state", "state = ?"],
         ["kind", "kind = ?"],
         ["thing", "thing = ?"],
-        ["before", "id < ?"],
+        // Favorites page by when each was made one, so the cursor is that ask's place in the order.
+        [
+          "before",
+          favorites
+            ? "(favorite_at, id) < (SELECT favorite_at, id FROM asks WHERE id = ?)"
+            : "id < ?",
+        ],
       ] as const) {
         const value = input?.[key];
         if (value === undefined) continue;
@@ -1650,7 +1678,7 @@ export function createCore(deps: CoreDeps) {
       }
       const limit = input?.limit ?? 50;
       const rows = sql.all<AskRow>(
-        `SELECT * FROM asks ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`,
+        `SELECT * FROM asks ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY ${favorites ? "favorite_at DESC, " : ""}id DESC LIMIT ?`,
         ...params,
         limit + 1,
       );
@@ -2211,7 +2239,9 @@ export function createCore(deps: CoreDeps) {
   return Object.assign(core, operations as Operations);
 }
 
-const PERSON_ONLY = new Set(["opinions", "shares", "sharedBefore"]);
+const PERSON_ONLY = new Set(["opinions", "shares", "sharedBefore", "favoriteAt"]);
+/** Events only the person reads: their favorites are their own bookmarks. */
+const PERSON_EVENTS = new Set(["ask.favorite"]);
 const SHARING_EVENTS = new Set([
   "ask.shared",
   "ask.unshared",
@@ -2235,7 +2265,11 @@ function withoutViews(output: unknown): unknown {
   }
   for (const key of ["events", "history"]) {
     const list = output[key];
-    if (Array.isArray(list)) kept[key] = list.map(eventWithoutViews);
+    if (Array.isArray(list)) {
+      kept[key] = list
+        .filter((event: unknown) => !(isPlain(event) && PERSON_EVENTS.has(event.type as string)))
+        .map(eventWithoutViews);
+    }
   }
   return kept;
 }

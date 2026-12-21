@@ -1,7 +1,8 @@
 import { AskState } from "@showby/protocol";
 
-/** What the record list shows: words to find, and a project and a state to keep to. */
-export type RecordFilters = { q?: string; project?: string; state?: AskState };
+/** What the record list shows: words to find, a project and a state to keep to, and whether only
+ * the person's favorites, which the list then calls Favorites. */
+export type RecordFilters = { q?: string; project?: string; state?: AskState; favorites?: boolean };
 
 /** The filters a record address names. Old addresses' lane and thing become words to find. */
 export function readRecordFilters(raw: string): RecordFilters {
@@ -15,6 +16,7 @@ export function readRecordFilters(raw: string): RecordFilters {
     state: (AskState.options as readonly string[]).includes(state)
       ? (state as AskState)
       : undefined,
+    favorites: search.has("favorites") || undefined,
   };
 }
 
@@ -24,6 +26,7 @@ export function recordHref(filters: RecordFilters): string {
   if (filters.q?.trim()) params.set("q", filters.q.trim());
   if (filters.project) params.set("project", filters.project);
   if (filters.state) params.set("state", filters.state);
+  if (filters.favorites) params.set("favorites", "1");
   const query = params.toString();
   return `/record${query ? `?${query}` : ""}`;
 }
@@ -35,6 +38,11 @@ export function noMatch(filters: RecordFilters): string {
     filters.project && `in ${filters.project}`,
     filters.state && `that are ${filters.state}`,
   ].filter(Boolean);
+  if (filters.favorites) {
+    return parts.length > 0
+      ? `No favorites ${parts.join(" ")}.`
+      : "No favorites yet. Tap the star on an ask or fyi to find it here again.";
+  }
   return parts.length > 0 ? `No asks ${parts.join(" ")}.` : "No asks yet.";
 }
 

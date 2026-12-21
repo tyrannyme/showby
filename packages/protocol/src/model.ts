@@ -285,6 +285,8 @@ export const Ask = z.object({
   shares: z.array(ShareLink).optional(),
   /** Friends whose links ended when this ask replaced a shared one. Only for `answer`. */
   sharedBefore: z.array(z.string()).optional(),
+  /** When the person made it a favorite, to find it again. Only for `answer`. */
+  favoriteAt: z.string().optional(),
 });
 export type Ask = z.infer<typeof Ask>;
 
@@ -406,6 +408,7 @@ export const EVENT_TYPES = [
   "map.changed",
   "map.seen",
   "hall.changed",
+  "ask.favorite",
 ] as const;
 export const EventType = z.enum(EVENT_TYPES);
 export type EventType = z.infer<typeof EventType>;
@@ -468,6 +471,8 @@ export const QueueView = z.object({
   /** Quick asks waiting on the quick page. */
   quick: z.number().int(),
   focus: z.string().nullable(),
+  /** The person's favorites, asks and fyis together. */
+  favorites: z.number().int().optional(),
 });
 export type QueueView = z.infer<typeof QueueView>;
 

@@ -263,6 +263,11 @@ const MIGRATIONS: Step[][] = [
   [`ALTER TABLE asks ADD COLUMN snoozed_by TEXT`],
   // No window and no prices: their settings go. The price columns stay, written 0 and never read.
   [dropTimeBudget],
+  // The person's favorites: when they starred an ask or fyi, to find it again. NULL when not one.
+  [
+    `ALTER TABLE asks ADD COLUMN favorite_at TEXT`,
+    `CREATE INDEX asks_favorite ON asks (favorite_at, id)`,
+  ],
 ];
 
 /** The schema version this code expects. */

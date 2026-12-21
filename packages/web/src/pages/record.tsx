@@ -41,6 +41,7 @@ import { Failed, Waiting } from "@/components/waiting";
 import { Linked } from "@/components/linked";
 import { Note } from "@/components/note";
 import { HallBox } from "@/components/hall";
+import { FavoriteStar } from "@/components/favorite";
 
 const STATES = AskState.options;
 
@@ -74,6 +75,11 @@ function historyWords(
   if (type === "ask.created") return `${ask.kind === "fyi" ? told : asked} by ${lanePath(ask)}`;
   const hall = hallWords(type, data) ?? snoozeWords(type, data, timeOf);
   if (hall) return hall;
+  if (type === "ask.favorite") {
+    return (data as { on?: unknown } | undefined)?.on
+      ? "made a favorite"
+      : "taken out of Favorites";
+  }
   // Sharing names the friend, so the record says whose view came when.
   const label = (data as { label?: unknown } | undefined)?.label;
   if (typeof label === "string") {
@@ -109,7 +115,8 @@ export function RecordPage() {
   const [shown, setShown] = useState(filters);
   const href = recordHref(filters);
   if (path === "/record" && href !== recordHref(shown)) setShown(filters);
-  if (path === "/record") rememberList(href, "Record");
+  const title = shown.favorites ? "Favorites" : "Record";
+  if (path === "/record") rememberList(href, filters.favorites ? "Favorites" : "Record");
 
   // The box follows the address, but never takes back a space typed before the next word.
   const [text, setText] = useState(shown.q ?? "");
@@ -133,6 +140,7 @@ export function RecordPage() {
     search: shown.q,
     project: shown.project,
     state: shown.state,
+    favorites: shown.favorites,
   });
   // A new search keeps the rows it replaces, dimmed, until its own arrive.
   const last = useRef<Ask[]>([]);
@@ -140,6 +148,8 @@ export function RecordPage() {
   const asks = list.isSuccess ? list.asks : last.current;
   const stale = !list.isSuccess && asks.length > 0;
   const filtered = !!(shown.q || shown.project || shown.state);
+  // Clear keeps to the list it is on: Favorites stays Favorites.
+  const cleared = recordHref({ favorites: shown.favorites });
 
   const projects = useProjects();
   const names = (projects.data ?? []).map((project) => project.name).toSorted();
@@ -225,7 +235,7 @@ export function RecordPage() {
       </label>
       {filtered && (
         <Link
-          href="/record"
+          href={cleared}
           className={cn(
             "flex shrink-0 items-center gap-1 text-sm text-dim hover:text-foreground",
             deck ? "min-h-11 px-1" : "h-9 px-1",
@@ -248,8 +258,8 @@ export function RecordPage() {
         <p className={cn("text-dim", deck && "p-4")}>
           {noMatch(shown)}{" "}
           {filtered && (
-            <Link href="/record" className="text-foreground underline underline-offset-2">
-              Show every ask
+            <Link href={cleared} className="text-foreground underline underline-offset-2">
+              {shown.favorites ? "Show every favorite" : "Show every ask"}
             </Link>
           )}
         </p>
@@ -267,14 +277,14 @@ export function RecordPage() {
           : "self-start rounded-md border border-line bg-raised px-3 py-1.5 hover:border-dim"
       }
     >
-      {list.loadingMore ? "Loading…" : "Older asks"}
+      {list.loadingMore ? "Loading…" : shown.favorites ? "More favorites" : "Older asks"}
     </button>
   );
 
   if (deck) {
     return (
       <>
-        <PlainTop title="Record" />
+        <PlainTop title={title} />
         {controls}
         <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--fab-room,0px)+var(--deck-bottom))]">
           {status}
@@ -313,7 +323,7 @@ export function RecordPage() {
 
   return (
     <>
-      <PlainTop title="Record" />
+      <PlainTop title={title} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 md:px-6">
           {controls}
@@ -385,6 +395,7 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
   const deck = useDeck();
   const [, navigate] = useLocation();
   const back = listBack(true);
+  const person = can(useMe().data?.scopes, "answer");
   useKeys((event, inText) => {
     if (inText || stage.full !== null) return;
     if (event.key === "Escape") {
@@ -426,6 +437,11 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
           </Link>
           <span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
             <Key>Esc</Key> back
+            {person && (
+              <>
+                <Key className="ml-2">{KEYS.favorite}</Key> favorite
+              </>
+            )}
             {play.players.some(Boolean) && (
               <>
                 <Key className="ml-2">{KEYS.playPause}</Key> play
@@ -483,6 +499,7 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
               </span>
             ))}
             <span className="font-mono text-xs tabular">#{ask.id}</span>
+            <FavoriteStar ask={ask} keyed className="ml-auto" />
           </p>
           {ask.files.length > 0 && (
             <div className="mt-6 flex flex-col gap-3">
@@ -706,7 +723,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
             limit={{ width: room.width, height: Math.max(0, room.height * 0.6) }}
           />
           <div className="px-4 pt-3">
-            <Meta ask={ask} />
+            <Meta ask={ask} star />
             <h1 className="mt-1 text-lg leading-[1.3] font-medium break-words">
               <Linked text={ask.question} />
             </h1>
@@ -761,7 +778,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
               </Link>
             </ColumnTop>
             <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-              <ColumnQuestion ask={ask} id>
+              <ColumnQuestion ask={ask} id star>
                 {share}
               </ColumnQuestion>
               <div className="flex flex-col gap-5 px-5 pt-4 text-sm">
@@ -791,6 +808,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                   readOnly: true,
                   share: !!sharable,
                   hall,
+                  favorite: can(me?.scopes, "answer"),
                 }}
               />
             </div>

@@ -1,6 +1,7 @@
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
 import { AskId } from "./ask-id";
+import { FavoriteStar } from "./favorite";
 import { Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { playhead, relative } from "@/lib/format";
@@ -88,12 +89,15 @@ export function ColumnQuestion({
   ask,
   id,
   passOn,
+  star,
   children,
 }: {
   ask: Ask;
   id?: boolean;
   /** The person answers here: friends' views carry the box that sends them with the answer. */
   passOn?: boolean;
+  /** The person's star, with its key, to find the ask again under Favorites. */
+  star?: boolean;
   children?: React.ReactNode;
 }) {
   return (
@@ -105,6 +109,7 @@ export function ColumnQuestion({
           <span className="truncate font-mono">{lanePath(ask)}</span>
         </span>
         <span className="shrink-0">{relative(ask.queuedAt)}</span>
+        {star && <FavoriteStar ask={ask} keyed className="ml-auto" />}
       </div>
       <h1 className="mt-1.5 text-[21px] leading-[1.3] font-medium break-words">
         <Linked text={ask.question} />

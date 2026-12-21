@@ -2,6 +2,7 @@ import type { Ask, Me } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { AskId } from "./ask-id";
+import { FavoriteStar } from "./favorite";
 import {
   AudioLines,
   Check,
@@ -24,6 +25,7 @@ import {
   RotateCcwClock,
   Settings,
   Smartphone,
+  Star,
   Trophy,
   UserRound,
   X,
@@ -31,7 +33,7 @@ import {
 } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { client } from "@/lib/client";
 import {
@@ -443,18 +445,21 @@ export function DeckNotice({
   );
 }
 
-export function Meta({ ask, ago = true }: { ask: Ask; ago?: boolean }) {
+export function Meta({ ask, ago = true, star }: { ask: Ask; ago?: boolean; star?: boolean }) {
   return (
-    <div className="flex gap-2.5 overflow-hidden font-mono text-xs whitespace-nowrap text-dim">
-      <AskId id={ask.id} />
-      <span className="flex min-w-0 items-center gap-1.5">
-        <ProjectIcon project={ask.project} size={16} />
-        <span className="truncate">{lanePath(ask)}</span>
-      </span>
-      {ago && <span className="shrink-0 font-sans">{relative(ask.queuedAt)}</span>}
-      {ask.replaces !== undefined && (
-        <span className="min-w-0 shrink-[100] truncate">replaces #{ask.replaces}</span>
-      )}
+    <div className="flex items-center gap-2.5">
+      <div className="flex min-w-0 flex-1 gap-2.5 overflow-hidden font-mono text-xs whitespace-nowrap text-dim">
+        <AskId id={ask.id} />
+        <span className="flex min-w-0 items-center gap-1.5">
+          <ProjectIcon project={ask.project} size={16} />
+          <span className="truncate">{lanePath(ask)}</span>
+        </span>
+        {ago && <span className="shrink-0 font-sans">{relative(ask.queuedAt)}</span>}
+        {ask.replaces !== undefined && (
+          <span className="min-w-0 shrink-[100] truncate">replaces #{ask.replaces}</span>
+        )}
+      </div>
+      {star && <FavoriteStar ask={ask} />}
     </div>
   );
 }
@@ -464,11 +469,14 @@ export function Question({
   oneLine,
   along,
   passOn,
+  star,
   className,
   children,
 }: {
   ask: Ask;
   oneLine?: boolean;
+  /** The person's star, to find the ask again under Favorites. */
+  star?: boolean;
   /** The person answers here: friends' views carry the box that sends them with the answer. */
   passOn?: boolean;
   /** "‹ 1 of 2 ›", beside the ask's id rather than in a row of its own above the take. */
@@ -481,12 +489,12 @@ export function Question({
       {along ? (
         <div className="flex items-center gap-1">
           <div className="min-w-0 flex-1">
-            <Meta ask={ask} ago={false} />
+            <Meta ask={ask} ago={false} star={star} />
           </div>
           <div className="-my-2.5 -mr-3 flex shrink-0 items-center">{along}</div>
         </div>
       ) : (
-        <Meta ask={ask} ago={!oneLine} />
+        <Meta ask={ask} ago={!oneLine} star={star} />
       )}
       <h1
         className={cn(
@@ -894,6 +902,9 @@ export function PutBackList({ onDone }: { onDone?: (id: number) => void }) {
   );
 }
 
+/** The Record keeping to the person's favorites. */
+const FAVORITES = "/record?favorites=1";
+
 export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
   const [location] = useLocation();
   const answer = can(me.scopes, "answer");
@@ -910,7 +921,16 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
   // An answer given here counts at once, as on the queue page, not when the server has it.
   const given = useGiven();
   const view = queue.data && withoutGone(queue.data, given);
-  const on = (href: string) => (href === "/" ? location === "/" : location.startsWith(href));
+  // Favorites is the Record keeping to the person's favorites, so the two are told apart by it.
+  const favorites = new URLSearchParams(useSearch()).has("favorites");
+  const on = (href: string) =>
+    href === "/"
+      ? location === "/"
+      : href === "/record"
+        ? location.startsWith(href) && !favorites
+        : href === FAVORITES
+          ? location === "/record" && favorites
+          : location.startsWith(href);
   const places: {
     href: string;
     icon: React.ReactNode;
@@ -925,6 +945,7 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
   if (review) add("/review", <Eye />, "Second look", view?.held ?? held.data?.length);
   if (watch) add("/fyi", <Megaphone />, "FYI", view?.fyi);
   if (watch) add("/record", <RotateCcwClock />, "Record");
+  if (watch && answer) add(FAVORITES, <Star />, "Favorites", view?.favorites);
   if (answer || review || watch) add("/hall", <Trophy />, "Hall of fame", hall.data?.length);
   if (answer || review || watch) {
     const unseen = maps.data?.reduce((sum, m) => sum + m.unseen, 0);

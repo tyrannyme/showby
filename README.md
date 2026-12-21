@@ -21,7 +21,7 @@ Agents make pictures, clips, sounds and pages faster than one person can look at
 - **The whole queue in front of you.** Every open ask is on the page, oldest first, however many there are: a full queue looks full. Each lane may have at most four asks unanswered, and asking again about the same thing replaces the ask instead of stacking up.
 - **Answers go back to the agent that asked.** A choice, "none of these", a line of text (typed, or spoken where the browser can turn speech into text), or "not now", with files attached if the person wants: a picture, a clip, any file, picked, pasted or dropped. A few words can go on any option too, picked or not ("too thin"), and the agent reads each against its option. The agent reads it with `showby answers`, which saves the attached files and prints their paths, waits for it, or is woken if it had stopped.
 - **More than asking.** An fyi tells you what happened in one line, with nothing to answer, and a map is a canvas of notes, pictures and clips that you and your agents share.
-- **A record of everything.** Every ask, every take's bytes and every answer is kept. Nothing is deleted and ids are never reused.
+- **A record of everything.** Every ask, every take's bytes and every answer is kept. Nothing is deleted and ids are never reused, and a star keeps any ask or fyi under Favorites to find again.
 
 ## Five-minute start
 

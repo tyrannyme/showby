@@ -32,6 +32,7 @@ export type KeyAction =
   | { type: "share" }
   | { type: "sendViews" }
   | { type: "hall" }
+  | { type: "favorite" }
   | { type: "download" };
 
 export interface KeyPress {
@@ -91,6 +92,7 @@ export const KEYS = {
   share: "@",
   sendViews: "&",
   hall: "H",
+  favorite: "!",
   dictate: "Ctrl+Shift+D",
 } as const;
 
@@ -231,6 +233,7 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
 
   // The queue, and the record of an open ask, show it to a friend.
   if (press.key === "@") return { type: "share" };
+  if (press.key === "!") return { type: "favorite" };
   if (context.mode === "queue") {
     if (press.key === "0") return { type: "none" };
     if (press.key === "*" && context.multi && context.choices > 1) return { type: "pickAll" };
@@ -375,6 +378,8 @@ export interface SheetContext {
   multi?: boolean;
   /** The record of an answered ask, which the person can put in the hall of fame. */
   hall?: boolean;
+  /** The person can star the ask, to find it again under Favorites. */
+  favorite?: boolean;
 }
 
 type Press = SheetRow["presses"][number];
@@ -395,6 +400,11 @@ const row = (keys: string[], what: string, presses: Press[], extra: Partial<Shee
   presses,
   ...extra,
 });
+
+const favoriteRow = () =>
+  row([KEYS.favorite], "favorite: star or unstar, to find it again", [
+    press("!", "favorite", { press: { key: "!", shiftKey: true } }),
+  ]);
 
 const shareRow = () =>
   row([KEYS.share], "ask a friend: a link for their view", [
@@ -457,6 +467,7 @@ export function keySheet(context: SheetContext): SheetGroup[] {
         row([KEYS.notNow], "not now: pick when it comes back", [press("Backspace", "notNow")]),
         row([KEYS.undo], "undo the answer just given, for 4 s", [press("z", "undo")]),
         ...(context.share ? [shareRow()] : []),
+        ...(context.favorite ? [favoriteRow()] : []),
         ...(context.views
           ? [
               row([KEYS.sendViews], "send friends' views with the answer, or not", [
@@ -467,11 +478,15 @@ export function keySheet(context: SheetContext): SheetGroup[] {
       ],
     });
   }
-  if (context.readOnly && (context.share || context.hall)) {
+  if (context.readOnly && (context.share || context.hall || context.favorite)) {
     const hall = row([KEYS.hall], "hall of fame: put it in, or change why", [press("h", "hall")]);
     groups.push({
       title: "Ask",
-      rows: [...(context.share ? [shareRow()] : []), ...(context.hall ? [hall] : [])],
+      rows: [
+        ...(context.share ? [shareRow()] : []),
+        ...(context.hall ? [hall] : []),
+        ...(context.favorite ? [favoriteRow()] : []),
+      ],
     });
   }
   if (context.mode === "review" && !context.readOnly) {
