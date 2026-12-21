@@ -1403,7 +1403,7 @@ function AskTop({
  * never picks. The open choice shows its description, as does any choice with no picture of its
  * own; the thumbnail of the picture on screen is ringed.
  */
-function HairlineChoices({
+export function HairlineChoices({
   a,
   fold,
   onShow,
