@@ -47,9 +47,10 @@ import {
 import { clearDrafts } from "@/lib/drafts";
 import { playhead, relative } from "@/lib/format";
 import { actionFor, KEYS } from "@/lib/keys";
-import { menuRows, stageHeight } from "@/lib/layout";
+import { DESK_PAGE, menuRows, PHONE_PAGE, stageHeight, startPageWidth } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
+import { currentLayout } from "@/lib/use-layout";
 import { useChangedBy } from "@/lib/use-motion";
 import { focusLabel, lanePath } from "@/lib/projects";
 import { hasClock, withoutGone } from "@/lib/queue-view";
@@ -550,8 +551,6 @@ export function defaultAspect(kind: string, pageWidth: number = DESK_PAGE): numb
   return 16 / 9;
 }
 
-const PHONE_PAGE = 390;
-const DESK_PAGE = 1280;
 const TRANSPORT = 44;
 const INFO = 44;
 const TABS = 48;
@@ -616,7 +615,7 @@ export function DeckStage({
   const { ask, transport } = stage;
   const [shapes, onShape] = useShapes(ask);
   const { held, setHeld } = stage;
-  const [pageWidth, setPageWidth] = useState(DESK_PAGE);
+  const [pageWidth, setPageWidth] = useState(() => startPageWidth(currentLayout()));
   if (ask.files.length === 0) {
     return (
       <div className="flex min-h-16 shrink-0 items-center justify-center bg-stage px-4 text-[13px] text-dim">

@@ -27,6 +27,15 @@ export function layoutMode({ width, height, coarse }: ScreenFacts): LayoutMode {
   return width > height && width >= SIDEWAYS_WIDTH ? "deck-landscape" : "deck";
 }
 
+/** The widths an HTML file is drawn at, scaled to fit: a phone's and a desk's. */
+export const PHONE_PAGE = 390;
+export const DESK_PAGE = 1280;
+
+/** An HTML file starts at the width of the screen it is read on, so a phone's text is readable. */
+export function startPageWidth(layout: LayoutMode): number {
+  return layout === "desk" ? DESK_PAGE : PHONE_PAGE;
+}
+
 export const COLUMN_MAX = 400;
 export const COLUMN_MIN = 300;
 

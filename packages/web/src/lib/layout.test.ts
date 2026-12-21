@@ -6,6 +6,7 @@ import {
   layoutMode,
   sidewaysWidth,
   stageHeight,
+  startPageWidth,
 } from "./layout.ts";
 
 describe("layoutMode", () => {
@@ -20,6 +21,14 @@ describe("layoutMode", () => {
     expect(layoutMode({ width: 820, height: 1180, coarse: true })).toBe("desk");
     expect(layoutMode({ width: 1180, height: 820, coarse: true })).toBe("desk");
     expect(layoutMode({ width: 500, height: 300, coarse: false })).toBe("deck");
+  });
+});
+
+describe("an HTML file's start width", () => {
+  test("390 on a phone, either way up, and 1280 on the desk", () => {
+    expect(startPageWidth(layoutMode({ width: 390, height: 844, coarse: true }))).toBe(390);
+    expect(startPageWidth(layoutMode({ width: 844, height: 390, coarse: true }))).toBe(390);
+    expect(startPageWidth(layoutMode({ width: 1440, height: 900, coarse: false }))).toBe(1280);
   });
 });
 
