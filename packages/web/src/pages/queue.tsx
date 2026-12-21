@@ -30,9 +30,7 @@ import {
   type NoticeTone,
   FocusBar,
   DeckStage,
-  Meta,
   MenuButton,
-  BarMenuButton,
   useOwnMenu,
   PutBackList,
   Question,
@@ -57,10 +55,11 @@ import {
   keepAttachments,
   useAttachments,
 } from "@/components/attach";
+import { AskId } from "@/components/ask-id";
+import { FavoriteStar } from "@/components/favorite";
 import { Key } from "@/components/key";
-import { Linked } from "@/components/linked";
-import { Note } from "@/components/note";
-import { Opinions, PickedBy } from "@/components/opinions";
+import { ProjectIcon } from "@/components/project-icon";
+import { PickedBy } from "@/components/opinions";
 import { PickAll, PickBox } from "@/components/pick-box";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import {
@@ -88,7 +87,17 @@ import {
   useProjects,
 } from "@/lib/data";
 import { relative } from "@/lib/format";
-import { FULL, measure, moveOpen, nextFit, openFor, ownFile, settled } from "@/lib/unfold";
+import {
+  filesAreChoices,
+  FULL,
+  measure,
+  moveOpen,
+  nextFit,
+  openFor,
+  ownFile,
+  settled,
+  thumbTap,
+} from "@/lib/unfold";
 import { returnsWords } from "@/lib/put-back";
 import { draftOf, dropDraft, keepDraft, keepRemark, remarksOf, remarksToSend } from "@/lib/drafts";
 import { useDictation } from "@/lib/dictation";
@@ -121,7 +130,7 @@ import { Failed, Waiting } from "@/components/waiting";
 import type { LayoutMode } from "@/lib/layout";
 import { useLayout, useSize } from "@/lib/use-layout";
 import { usePushState } from "@/lib/push";
-import { emptyWords, type WayOut } from "@/lib/projects";
+import { emptyWords, lanePath, type WayOut } from "@/lib/projects";
 import { emptyRoom } from "@/lib/empty";
 import { closeShownNotifications } from "@/lib/pwa";
 import {
@@ -855,8 +864,8 @@ function AskScreen({
   };
 
   const column = useRef<HTMLDivElement>(null);
-  const choicesBox = useRef<HTMLDivElement>(null);
-  const fold = useFold(ask, stage, layout === "desk" ? column : choicesBox, layout === "desk");
+  const noBox = useRef<HTMLDivElement>(null);
+  const fold = useFold(ask, stage, layout === "desk" ? column : noBox, layout === "desk");
   const sideways = layout === "deck-landscape";
   // On a phone the answers carry the menu button, so the floating one never covers them.
   useOwnMenu(layout !== "desk");
@@ -908,7 +917,7 @@ function AskScreen({
       className="arrive flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3"
     >
       <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
-      <Choices a={a} fold={fold} desk />
+      <Choices a={a} fold={fold} />
       <SendPicks a={a} desk />
       {choices && (
         <DeskRow
@@ -1017,27 +1026,20 @@ function AskScreen({
     </div>
   );
   // The field stays mounted throughout, so a tap that focuses it opens the keyboard at once.
-  const deckAnswers = (
+  // A phone's answers that stay in reach at the bottom: Send with Pick all, the line, and one
+  // row of plain buttons. The choices are above, in the page that scrolls.
+  const deckFoot = (
     <div
       data-waiting={a.waiting ? "" : undefined}
       className={cn(
-        "flex flex-col",
+        "flex flex-col bg-background",
         sideways
-          ? "gap-1.5 px-3.5 pt-1.5 pb-1"
-          : "gap-2 border-t border-line bg-surface px-4 pt-3 pb-[calc(0.5rem+var(--deck-bottom))]",
+          ? "gap-1.5 px-3 pt-1.5 pb-1"
+          : "gap-2 px-4 pt-3 pb-[calc(0.25rem+var(--deck-bottom))]",
         typing && !sideways && "pt-2.5 pb-2.5",
       )}
     >
-      {!typing && (
-        <>
-          <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
-          {!choices && !attached && (
-            <p className="text-[13px] text-dim">No named choices. Answer with a line or a file.</p>
-          )}
-          <Choices a={a} fold={fold} box={choicesBox} compact={sideways} />
-          <SendPicks a={a} />
-        </>
-      )}
+      {!typing && <SendPicks a={a} />}
       <label
         data-pressed={pressed === "text" ? "" : undefined}
         data-tapped={tapped ? "" : undefined}
@@ -1114,7 +1116,8 @@ function AskScreen({
         </div>
       )}
       {!typing && (
-        <div className={cn("flex", sideways ? "gap-1.5" : "gap-2")}>
+        // Plain icon-and-text buttons, no boxes: the choices above are the answers to look at.
+        <div className={cn("-mx-2 flex items-stretch", choices ? "justify-between" : "")}>
           {[
             choices && {
               icon: <Ban />,
@@ -1140,22 +1143,21 @@ function AskScreen({
                   disabled={busy || (cell.which === "none" && a.picks.length > 0)}
                   data-pressed={cell.which && pressed === cell.which ? "" : undefined}
                   className={cn(
-                    "answer press relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-lg border border-line bg-raised px-1 text-foreground active:border-dim active:bg-line disabled:cursor-progress [&_svg]:size-[19px]",
+                    "answer press flex min-w-0 items-center gap-2 rounded-lg px-2 whitespace-nowrap text-foreground active:bg-raised disabled:cursor-progress [&_svg]:shrink-0",
                     sideways
-                      ? "min-h-[52px] text-[11.5px] [&_svg]:size-[17px]"
-                      : "min-h-14 text-[12.5px]",
+                      ? "min-h-11 text-[13.5px] [&_svg]:size-[17px]"
+                      : "min-h-[52px] text-[15px] [&_svg]:size-5",
                     cell.which === "none" &&
                       a.picks.length > 0 &&
                       "disabled:cursor-default disabled:opacity-50",
                   )}
                 >
-                  <Key className="absolute top-1 right-1">{cell.k}</Key>
                   {cell.icon}
                   <span className="truncate">{cell.label}</span>
+                  <Key className="max-[460px]:hidden">{cell.k}</Key>
                 </button>
               ),
           )}
-          {!sideways && <BarMenuButton />}
         </div>
       )}
     </div>
@@ -1164,110 +1166,115 @@ function AskScreen({
   const room = useSize(root);
   const panel = useRef<HTMLDivElement>(null);
   const panelSize = useSize(panel);
-  const position = <Along index={screen.index} count={screen.strip.length} onMove={onMove} />;
+  const scroller = useRef<HTMLDivElement>(null);
+  const stageBox = useRef<HTMLDivElement>(null);
+  // A thumbnail's tap shows its picture: when the take has scrolled out of sight, back to it.
+  const show = (index: number) => {
+    fold.show(index);
+    const box = stageBox.current?.getBoundingClientRect();
+    const view = scroller.current;
+    if (!box || !view || sideways) return;
+    if (box.top + box.height / 2 < view.getBoundingClientRect().top) {
+      view.scrollTo({ top: 0, behavior: lastInput() === "keyboard" ? "auto" : "smooth" });
+    }
+  };
+  // Pinned at the bottom of the page that scrolls, so the answers stay under the thumb however
+  // long the list of choices.
   const foot = (
-    <div ref={panel} className="arrive shrink-0">
-      {deckAnswers}
+    <div ref={panel} className="arrive sticky bottom-0 z-10 mt-auto shrink-0">
+      {deckFoot}
     </div>
   );
-  // While typing, the take gives up the room the question and the friends' views need,
-  // and so it does while the person reads a note too long for the two lines under the take.
+  // While typing, the take gives up the room the question and the friends' views need.
   const question = useRef<HTMLDivElement>(null);
   const questionSize = useSize(question);
-  const words = useRef<HTMLDivElement>(null);
-  const wordsSize = useSize(words);
-  const [reading, setReading] = useState(false);
-  // Cut when the words overflow their place; while read, until they would fit the usual room.
-  const cut = !typing && questionSize.height > (reading ? QUESTION_ROOM : wordsSize.height) + 1;
-  // No row above the take: the line floats, and "‹ 1 of 2 ›" sits beside the ask's id.
-  // At most half the room: many views scroll, and the take stays in sight.
-  const above =
-    typing || (reading && cut)
-      ? Math.min(Math.max(60, questionSize.height), room.height / 2)
-      : QUESTION_ROOM;
-  const stageRoom = Math.max(0, room.height - panelSize.height - above);
+  const overTake = sideways ? 0 : ASK_TOP;
+  // The whole question shows, never cut: the page scrolls instead. The take keeps at most 60%
+  // of the room, so a tall one leaves the start of the question in sight.
+  const stageRoom = typing
+    ? Math.max(0, room.height - panelSize.height - overTake - Math.min(questionSize.height, 160))
+    : Math.round(room.height * 0.6);
+  const askTop = (
+    <AskTop
+      ask={ask}
+      index={screen.index}
+      count={screen.strip.length}
+      onMove={onMove}
+      sideways={sideways}
+    />
+  );
+  const words = (
+    <div ref={question} className="arrive">
+      <Question
+        ask={ask}
+        passOn
+        meta={false}
+        oneLine={typing}
+        className={sideways ? "px-3.5" : undefined}
+      >
+        {onShare && <ShareButton ask={ask} onShare={onShare} />}
+      </Question>
+    </div>
+  );
+  const rows = !typing && (
+    <div className="arrive flex flex-col">
+      <div className={cn("flex flex-col gap-3 pb-3 empty:hidden", sideways ? "px-3.5" : "px-4")}>
+        <PluginPanels slot="ask.below" ask={ask} />
+        {!sideways && <PluginPanels slot="queue.side" />}
+        <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
+        {!choices && !attached && (
+          <p className="text-[13px] text-dim">No named choices. Answer with a line or a file.</p>
+        )}
+      </div>
+      <HairlineChoices a={a} fold={fold} onShow={show} />
+    </div>
+  );
   const deckView = sideways ? (
     <div ref={root} className="flex min-h-0 flex-1 pb-[var(--deck-bottom)]">
       <DeckStage
         stage={stage}
         sideways
         bare={typing}
+        switcher={!filesAreChoices(ask)}
         limit={{ width: Math.max(0, room.width - SIDE_COLUMN), height: room.height }}
         onDuration={onDuration}
       />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-11 shrink-0 items-center">
-          <MenuButton />
-          {position}
+      <div
+        ref={scroller}
+        className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
+        style={{ scrollPaddingBottom: panelSize.height }}
+      >
+        <div className="flex min-h-full flex-col">
+          {askTop}
+          {words}
+          {rows}
+          {foot}
         </div>
-        {!typing && (
-          <div className="arrive shrink-0 px-3.5 pb-1">
-            <Meta ask={ask} ago={false} star />
-            <h1 className="mt-1 text-[15px] leading-[1.3] font-medium">
-              <Linked text={ask.question} />
-            </h1>
-          </div>
-        )}
-        <div className="arrive min-h-0 flex-1 overflow-y-auto">
-          <Opinions ask={ask} passOn className="mx-3.5 mb-2" />
-          {!typing && ask.note && <Note text={ask.note} className="px-3.5 text-[13px]" />}
-          {!typing && (
-            <div className="px-3.5 pt-2 empty:hidden">
-              <PluginPanels slot="ask.below" ask={ask} />
-            </div>
-          )}
-        </div>
-        {foot}
       </div>
     </div>
   ) : (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
-      <DeckStage
-        stage={stage}
-        bare={typing}
-        limit={{ width: room.width, height: stageRoom }}
-        onDuration={onDuration}
-      />
-      <div ref={words} className="arrive min-h-0 flex-1 overflow-y-auto">
-        <div
-          ref={question}
-          onClick={(event) => {
-            // A tap on the words opens the whole note, and folds it again; never on a control.
-            if (cut && !(event.target as Element).closest("a, button, input, label")) {
-              setReading(!reading);
-            }
-          }}
-        >
-          <Question
-            ask={ask}
-            passOn
-            star
-            oneLine={typing}
-            along={<Along edge index={screen.index} count={screen.strip.length} onMove={onMove} />}
-          >
-            {onShare && <ShareButton ask={ask} onShare={onShare} />}
-          </Question>
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        // A row brought into view lands above the answers pinned at the bottom, not under them.
+        style={{ scrollPaddingBottom: panelSize.height }}
+      >
+        <div className="flex min-h-full flex-col">
+          {askTop}
+          <DeckStage
+            stage={stage}
+            bare={typing}
+            switcher={!filesAreChoices(ask)}
+            stageRef={stageBox}
+            limit={{ width: room.width, height: stageRoom }}
+            onDuration={onDuration}
+          />
+          {words}
+          {rows}
+          {foot}
         </div>
-        {cut && (
-          <button
-            type="button"
-            onClick={() => setReading(!reading)}
-            className={cn(
-              "sticky bottom-0 flex w-full justify-end px-4 pt-3 pb-1 text-[13px] text-dim",
-              !reading && "-mt-8 bg-linear-to-b from-transparent to-background to-60%",
-            )}
-          >
-            <span className="bg-background pl-2">{reading ? "Less" : "Read it all"}</span>
-          </button>
-        )}
-        {!typing && (
-          <div className="flex flex-col gap-3 px-4 pb-3 empty:hidden">
-            <PluginPanels slot="ask.below" ask={ask} />
-            <PluginPanels slot="queue.side" />
-          </div>
-        )}
       </div>
-      {foot}
     </div>
   );
 
@@ -1330,9 +1337,178 @@ function AskScreen({
   );
 }
 
+/** The height of a phone's top line over the take. */
+const ASK_TOP = 48;
+
+/**
+ * A phone's top line over the take: the ask's id (a tap copies it), its project and lane, the
+ * star, "‹ 2 of 5 ›" and the menu.
+ */
+function AskTop({
+  ask,
+  index,
+  count,
+  onMove,
+  sideways,
+}: {
+  ask: Ask;
+  index: number;
+  count: number;
+  onMove: (by: number) => void;
+  /** Beside the take on a phone on its side: the column is narrow, so the lane gets a row. */
+  sideways?: boolean;
+}) {
+  const id = <AskId id={ask.id} className="shrink-0" />;
+  const lane = (
+    <>
+      <span className="flex min-w-0 items-center gap-2">
+        <ProjectIcon project={ask.project} size={sideways ? 16 : 20} />
+        <span className="truncate">{lanePath(ask)}</span>
+      </span>
+      <FavoriteStar ask={ask} className="-ml-1" />
+    </>
+  );
+  const moves = (
+    <div className="flex shrink-0 items-center">
+      <Along narrow index={index} count={count} onMove={onMove} />
+      <MenuButton />
+    </div>
+  );
+  if (sideways) {
+    return (
+      <div className="arrive shrink-0 font-mono whitespace-nowrap text-dim">
+        <div className="flex h-11 items-center gap-1 pr-0.5 pl-3.5 text-sm">
+          <span className="flex-1">{id}</span>
+          {moves}
+        </div>
+        <div className="-mt-1 flex h-9 items-center gap-2.5 px-3.5 text-xs">{lane}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="arrive flex h-12 shrink-0 items-center gap-1 pr-0.5 pl-4">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 font-mono text-sm whitespace-nowrap text-dim">
+        {id}
+        {lane}
+      </div>
+      {moves}
+    </div>
+  );
+}
+
+/**
+ * A phone's choices: rows between thin lines, no boxes. A tap on a row picks it, or answers a
+ * single-choice ask, with the same half-second guard as ever. A choice with its own picture
+ * carries its thumbnail: a tap on it shows that picture on the stage and opens the choice,
+ * never picks. The open choice shows its description, as does any choice with no picture of its
+ * own; the thumbnail of the picture on screen is ringed.
+ */
+function HairlineChoices({
+  a,
+  fold,
+  onShow,
+}: {
+  a: Answers;
+  fold: Fold;
+  onShow: (index: number) => void;
+}) {
+  const { ask, stage } = a;
+  if (ask.choices.length === 0) return null;
+  return (
+    <div role="group" aria-label="Choices" className="ml-4 flex flex-col border-b border-line">
+      {ask.choices.map((choice, index) => {
+        const file = ownFile(ask, index);
+        const open = index === fold.open;
+        const shown = file !== undefined && file === stage.focus;
+        const described = !!choice.description && (file === undefined || open);
+        const picked = a.picks.includes(index);
+        const name = choiceName(ask, index);
+        return (
+          <div
+            key={index}
+            data-choice-open={open && file !== undefined ? "" : undefined}
+            className="group relative flex flex-col border-t border-line"
+          >
+            <button
+              type="button"
+              data-choice={index}
+              data-pressed={a.pressed === `choice:${index}` ? "" : undefined}
+              onClick={() => fold.settled() && a.choose(index)}
+              onMouseDown={ask.multi ? keepFocus : undefined}
+              disabled={a.busy}
+              aria-pressed={ask.multi ? picked : undefined}
+              className="answer press flex min-h-[52px] w-full min-w-0 items-start gap-3.5 py-3.5 pr-3 text-left disabled:cursor-progress"
+            >
+              {ask.multi && <PickBox picked={picked} className="mt-0.5 size-5" />}
+              <span className="w-3 shrink-0 font-mono text-base leading-6 font-semibold text-key">
+                {choiceKey(index)}
+              </span>
+              <span className="min-w-0 flex-1">
+                {/* The first line leaves room for the thumbnail and the remark button; the
+                    description runs under them, to the row's end. */}
+                <span
+                  className={cn(
+                    "flex items-baseline gap-2",
+                    file !== undefined ? "pr-24" : "pr-11",
+                  )}
+                >
+                  <span className="min-w-0 text-base leading-6 [overflow-wrap:anywhere]">
+                    {name}
+                  </span>
+                  <PickedBy
+                    ask={ask}
+                    choice={index}
+                    className="ml-auto max-w-[55%] min-w-0 shrink-0 self-center text-[13px]"
+                  />
+                </span>
+                {described && (
+                  <span
+                    className={cn(
+                      "block text-[15px] leading-snug text-foreground/70 [overflow-wrap:anywhere]",
+                      file !== undefined ? "mt-3" : "mt-1",
+                    )}
+                  >
+                    {choice.description}
+                  </span>
+                )}
+              </span>
+            </button>
+            <span className="absolute top-1.5 right-0 flex h-10 items-center">
+              {file !== undefined && (
+                <button
+                  type="button"
+                  aria-label={`Show ${choiceKey(index)}, ${name}`}
+                  aria-pressed={shown}
+                  onClick={() => onShow(index)}
+                  onMouseDown={keepFocus}
+                  className="flex shrink-0 touch-manipulation p-1"
+                >
+                  <span
+                    className={cn(
+                      "flex rounded-[3px] ring-offset-2 ring-offset-background",
+                      shown && "ring-2 ring-foreground",
+                    )}
+                  >
+                    <Thumb ask={ask} index={file} className="h-8 w-12" />
+                  </span>
+                </button>
+              )}
+              <RemarkButton a={a} fold={fold} index={index} className="ml-1" />
+            </span>
+            <RemarkLine
+              a={a}
+              fold={fold}
+              index={index}
+              hairline={ask.multi ? "ml-[60px]" : "ml-[26px]"}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Which choice is open, and whether the choices unfold at all (lib/unfold.ts). */
-/** The room under the take on a phone for the ask's id, question and the start of its note. */
-const QUESTION_ROOM = 84;
 
 function useFold(
   ask: Ask,
@@ -1341,6 +1517,8 @@ function useFold(
   desk: boolean,
 ) {
   const described = ask.choices.some((choice) => choice.description);
+  // On a phone the open choice is always the one on the stage: its thumbnail opens it.
+  const phoneUnfold = ask.choices.some((_, index) => ownFile(ask, index) !== undefined);
   const [fit, setFit] = useState(FULL);
   // A new size draws again, and the box is measured after every draw, before it is painted.
   useSize(box);
@@ -1363,15 +1541,22 @@ function useFold(
   const openedAt = useRef(-Infinity);
   const file = ownFile(ask, open);
   return {
-    unfold: fit.unfold,
+    unfold: desk ? fit.unfold : phoneUnfold,
     open,
     moved,
-    /** A row's chevron. On a phone the open choice is the one on the stage, so it shows it there. */
+    /** A row's chevron, on the desk. */
     openAt: (index: number) => {
       openedAt.current = performance.now();
-      const own = ownFile(ask, index);
-      if (!desk && own !== undefined) stage.setFocus(own);
-      else setOpen(index);
+      setOpen(index);
+    },
+    /** A phone's thumbnail: shows the choice's own file on the stage and opens the choice. It
+     * never picks, and a press just after it answers nothing, as after any open. */
+    show: (index: number) => {
+      const tap = thumbTap(ask, index);
+      if (!tap) return;
+      openedAt.current = performance.now();
+      stage.setFocus(tap.show);
+      setOpen(tap.open);
     },
     move: (by: number) => {
       openedAt.current = performance.now();
@@ -1395,39 +1580,13 @@ function useFold(
 }
 type Fold = ReturnType<typeof useFold>;
 
-function Choices({
-  a,
-  fold,
-  box,
-  desk,
-  compact,
-}: {
-  a: Answers;
-  fold: Fold;
-  /** The box measured on a phone, whose choices scroll on their own. */
-  box?: React.RefObject<HTMLDivElement | null>;
-  desk?: boolean;
-  compact?: boolean;
-}) {
+/** The desk's choices, in the column that scrolls as one. A phone draws HairlineChoices. */
+function Choices({ a, fold }: { a: Answers; fold: Fold }) {
   const { ask } = a;
   if (ask.choices.length === 0) return null;
-  // On the desk the whole column scrolls. On a phone many choices scroll in their own box,
-  // so the take and the other answers stay in view.
   return (
-    <div
-      ref={box}
-      className={cn(
-        "flex shrink-0 flex-col",
-        !desk &&
-          "-mx-1 max-h-[calc(var(--vv-height,100dvh)*0.45)] overflow-y-auto overscroll-contain px-1",
-        fold.unfold ? "gap-1.5" : compact ? "gap-1.5" : "gap-2",
-      )}
-    >
-      {fold.unfold ? (
-        <FoldedChoices a={a} fold={fold} desk={desk} compact={compact} />
-      ) : (
-        <ChoiceButtons a={a} fold={fold} desk={desk} compact={compact} />
-      )}
+    <div className={cn("flex shrink-0 flex-col", fold.unfold ? "gap-1.5" : "gap-2")}>
+      {fold.unfold ? <FoldedChoices a={a} fold={fold} /> : <ChoiceButtons a={a} fold={fold} />}
     </div>
   );
 }
@@ -1438,17 +1597,7 @@ function Choices({
  * chevron opens it, and a press just after a row opens answers nothing, while the rows move.
  * Nothing opens on hover.
  */
-function FoldedChoices({
-  a,
-  fold,
-  desk,
-  compact,
-}: {
-  a: Answers;
-  fold: Fold;
-  desk?: boolean;
-  compact?: boolean;
-}) {
+function FoldedChoices({ a, fold }: { a: Answers; fold: Fold }) {
   const { ask, stage } = a;
   // A choice opened by ↑ or ↓ is brought into view once it has unfolded.
   useEffect(() => {
@@ -1463,8 +1612,8 @@ function FoldedChoices({
     const file = ownFile(ask, index);
     const open = index === fold.open;
     const name = choiceName(ask, index);
-    const shown = file !== undefined && (!desk || stage.layout === "flip") && file === stage.focus;
-    const opens = !open && (!!choice.description || (desk && file !== undefined));
+    const shown = file !== undefined && stage.layout === "flip" && file === stage.focus;
+    const opens = !open && (!!choice.description || file !== undefined);
     return (
       <div
         key={index}
@@ -1473,9 +1622,7 @@ function FoldedChoices({
         className={cn(
           "answer group flex shrink-0 flex-wrap items-start rounded-lg border",
           open ? "border-dim bg-line/50" : "border-line bg-raised",
-          a.picks.includes(index)
-            ? "border-foreground"
-            : desk && "has-[[data-choice]:hover]:border-dim",
+          a.picks.includes(index) ? "border-foreground" : "has-[[data-choice]:hover]:border-dim",
         )}
       >
         <button
@@ -1490,38 +1637,29 @@ function FoldedChoices({
         >
           <span
             className={cn(
-              "flex w-full items-center gap-3 pl-3 text-[15px]",
-              desk ? "min-h-11" : "min-h-12",
+              "flex min-h-11 w-full items-center gap-3 pl-3 text-[15px]",
               !opens && "pr-3",
             )}
           >
-            {desk && (
-              <Key next className="h-6 min-w-6 text-xs">
-                {choiceKey(index)}
-              </Key>
-            )}
-            <span
-              className={cn(
-                "w-3 shrink-0 font-mono font-semibold text-key",
-                compact ? "text-sm" : "text-[15px]",
-                desk && "hidden pointer-coarse:inline",
-              )}
-            >
+            <Key next className="h-6 min-w-6 text-xs">
+              {choiceKey(index)}
+            </Key>
+            <span className="hidden w-3 shrink-0 font-mono text-[15px] font-semibold text-key pointer-coarse:inline">
               {choiceKey(index)}
             </span>
             {ask.multi && <PickBox picked={a.picks.includes(index)} />}
             <span className={cn("min-w-0 truncate", open && "font-medium")}>{name}</span>
             <span className="ml-auto flex min-w-0 shrink-0 items-center gap-2 text-xs text-dim">
               <PickedBy ask={ask} choice={index} className="max-w-40 min-w-0 text-[13px]" />
-              {open && desk && ask.choices.length > 1 && (
+              {open && ask.choices.length > 1 && (
                 <span className="pointer-coarse:hidden">
                   {KEYS.openPrevious}
                   {KEYS.openNext} move{file !== undefined && !shown && ` · ${KEYS.full} shows it`}
                   {shown && " · on screen"}
                 </span>
               )}
-              {shown && !(open && desk && ask.choices.length > 1) && <span>on screen</span>}
-              {file !== undefined && !compact && !(open && desk) && (
+              {shown && !(open && ask.choices.length > 1) && <span>on screen</span>}
+              {file !== undefined && !open && (
                 <Thumb ask={ask} index={file} className="h-[27px] w-12" />
               )}
             </span>
@@ -1532,7 +1670,7 @@ function FoldedChoices({
             className="grid w-full transition-[grid-template-rows] duration-(--motion-base) ease-(--ease-out) in-data-[input=keyboard]:transition-none motion-reduce:transition-none"
           >
             <span className="block min-h-0 overflow-hidden">
-              {desk && file !== undefined && (
+              {file !== undefined && (
                 <span className="block px-3 pb-2">
                   <Thumb
                     ask={ask}
@@ -1549,15 +1687,14 @@ function FoldedChoices({
             </span>
           </span>
         </button>
-        <RemarkButton a={a} fold={fold} index={index} shown={open} desk={desk} />
+        <RemarkButton a={a} fold={fold} index={index} shown={open} desk />
         {opens && (
           <button
             type="button"
             aria-label={`Show more about ${name}`}
             onClick={() => fold.openAt(index)}
             className={cn(
-              "my-1.5 mr-1.5 ml-1 flex shrink-0 items-center justify-center self-start rounded-md border border-line text-dim hover:border-dim hover:bg-line hover:text-foreground",
-              desk ? "size-8" : "size-9",
+              "my-1.5 mr-1.5 ml-1 flex size-8 shrink-0 items-center justify-center self-start rounded-md border border-line text-dim hover:border-dim hover:bg-line hover:text-foreground",
             )}
           >
             <ChevronDown className="size-4" />
@@ -1586,6 +1723,7 @@ function RemarkButton({
   index,
   shown,
   desk,
+  className,
 }: {
   a: Answers;
   fold: Fold;
@@ -1593,6 +1731,7 @@ function RemarkButton({
   /** Shown even without the pointer on it: the open row. */
   shown?: boolean;
   desk?: boolean;
+  className?: string;
 }) {
   const has = !!a.remarks.get(index)?.trim();
   const name = choiceName(a.ask, index);
@@ -1605,7 +1744,8 @@ function RemarkButton({
       onClick={() => (a.remarking === index ? a.remarkOn(null) : remarkOn(a, fold, index))}
       disabled={a.busy}
       className={cn(
-        "my-1.5 ml-1 flex shrink-0 items-center justify-center self-start rounded-md hover:bg-line hover:text-foreground focus-visible:opacity-100",
+        "flex shrink-0 items-center justify-center rounded-md hover:bg-line hover:text-foreground focus-visible:opacity-100",
+        className ?? "my-1.5 ml-1 self-start",
         desk ? "size-8" : "mr-0.5 size-9",
         has || a.remarking === index ? "text-foreground" : "text-dim",
         !has &&
@@ -1624,7 +1764,18 @@ function RemarkButton({
  * written. In it no answer key fires; Enter and Esc leave it and keep it, and ↑ and ↓ move to
  * the choice above or below, so several are written in a row.
  */
-function RemarkLine({ a, fold, index }: { a: Answers; fold: Fold; index: number }) {
+function RemarkLine({
+  a,
+  fold,
+  index,
+  hairline,
+}: {
+  a: Answers;
+  fold: Fold;
+  index: number;
+  /** A phone's row: under the choice's label, at its left edge. */
+  hairline?: string;
+}) {
   const text = a.remarks.get(index) ?? "";
   if (a.remarking === index) {
     return (
@@ -1650,7 +1801,10 @@ function RemarkLine({ a, fold, index }: { a: Answers; fold: Fold; index: number 
             if (next >= 0 && next < a.ask.choices.length) remarkOn(a, fold, next);
           }
         }}
-        className="mx-2 mb-2 min-w-0 basis-full rounded-md border border-line bg-background px-2 py-1.5 text-sm outline-none placeholder:text-dim focus:border-dim"
+        className={cn(
+          "min-w-0 basis-full rounded-md border border-line bg-background px-2 py-1.5 text-sm outline-none placeholder:text-dim focus:border-dim",
+          hairline ? `-mt-1.5 mr-3 mb-3 ${hairline} text-base` : "mx-2 mb-2",
+        )}
       />
     );
   }
@@ -1661,7 +1815,10 @@ function RemarkLine({ a, fold, index }: { a: Answers; fold: Fold; index: number 
       onMouseDown={keepFocus}
       onClick={() => remarkOn(a, fold, index)}
       disabled={a.busy}
-      className="-mt-1 mb-1.5 flex min-w-0 basis-full items-center gap-1.5 px-3 text-left text-[13px] text-dim hover:text-foreground"
+      className={cn(
+        "flex min-w-0 basis-full items-center gap-1.5 text-left text-[13px] text-dim hover:text-foreground",
+        hairline ? `-mt-2 mr-3 mb-3 ${hairline} text-sm` : "-mt-1 mb-1.5 px-3",
+      )}
     >
       <MessageSquareText aria-hidden className="size-3.5 shrink-0" />
       <span className="min-w-0 truncate">{text.trim()}</span>
@@ -1669,21 +1826,11 @@ function RemarkLine({ a, fold, index }: { a: Answers; fold: Fold; index: number 
   );
 }
 
-function ChoiceButtons({
-  a,
-  fold,
-  desk,
-  compact,
-}: {
-  a: Answers;
-  fold: Fold;
-  desk?: boolean;
-  compact?: boolean;
-}) {
+function ChoiceButtons({ a, fold }: { a: Answers; fold: Fold }) {
   const { ask, stage } = a;
   return ask.choices.map((choice, index) => {
     const file = ask.files.length > 1 ? choice.file : undefined;
-    const shown = file !== undefined && (!desk || stage.layout === "flip") && file === stage.focus;
+    const shown = file !== undefined && stage.layout === "flip" && file === stage.focus;
     const onScreen = <span className="ml-auto shrink-0 text-xs text-dim">on screen</span>;
     return (
       <div
@@ -1692,9 +1839,7 @@ function ChoiceButtons({
           "group flex w-full shrink-0 flex-wrap items-center rounded-lg border bg-raised has-[[data-choice]:active]:border-dim has-[[data-choice]:active]:bg-line",
           a.picks.includes(index)
             ? "border-foreground"
-            : desk
-              ? "border-line has-[[data-choice]:hover]:border-dim"
-              : "border-line",
+            : "border-line has-[[data-choice]:hover]:border-dim",
         )}
       >
         <button
@@ -1705,37 +1850,17 @@ function ChoiceButtons({
           onMouseDown={ask.multi ? keepFocus : undefined}
           disabled={a.busy}
           aria-pressed={ask.multi ? a.picks.includes(index) : undefined}
-          className={cn(
-            "answer press flex min-w-0 flex-1 items-center rounded-lg text-left disabled:cursor-progress",
-            desk
-              ? "min-h-[52px] gap-3 pl-3"
-              : compact
-                ? "min-h-[52px] gap-3 pl-3"
-                : "min-h-[52px] gap-3.5 pl-4",
-          )}
+          className="answer press flex min-h-[52px] min-w-0 flex-1 items-center gap-3 rounded-lg pl-3 text-left disabled:cursor-progress"
         >
-          {desk && (
-            <Key next className="h-6 min-w-6 text-xs">
-              {choiceKey(index)}
-            </Key>
-          )}
-          <span
-            className={cn(
-              "w-3 shrink-0 font-mono font-semibold text-key",
-              compact ? "text-sm" : "text-[15px]",
-              desk && "hidden pointer-coarse:inline",
-            )}
-          >
+          <Key next className="h-6 min-w-6 text-xs">
+            {choiceKey(index)}
+          </Key>
+          <span className="hidden w-3 shrink-0 font-mono text-[15px] font-semibold text-key pointer-coarse:inline">
             {choiceKey(index)}
           </span>
           {ask.multi && <PickBox picked={a.picks.includes(index)} />}
           {/* A choice is read before it is picked: a long one wraps, never cut short. */}
-          <span
-            className={cn(
-              "min-w-0 flex-1 py-2.5 leading-snug [overflow-wrap:anywhere]",
-              compact || desk ? "text-[15px]" : "text-base",
-            )}
-          >
+          <span className="min-w-0 flex-1 py-2.5 text-[15px] leading-snug [overflow-wrap:anywhere]">
             {/* Who picked it sits on the name's line, so a view arriving never makes the row taller. */}
             <span className="flex items-baseline gap-2">
               <span className="min-w-0">{choiceName(ask, index)}</span>
@@ -1751,12 +1876,10 @@ function ChoiceButtons({
             )}
           </span>
           {shown && !choice.description && onScreen}
-          {file !== undefined && !compact && (
-            <Thumb ask={ask} index={file} className={cn("h-[27px] w-12", !desk && "ml-1")} />
-          )}
+          {file !== undefined && <Thumb ask={ask} index={file} className="h-[27px] w-12" />}
         </button>
-        <span className={cn("self-center", desk ? "pr-1.5" : "pr-1")}>
-          <RemarkButton a={a} fold={fold} index={index} desk={desk} />
+        <span className="self-center pr-1.5">
+          <RemarkButton a={a} fold={fold} index={index} desk />
         </span>
         <RemarkLine a={a} fold={fold} index={index} />
       </div>
@@ -1795,6 +1918,7 @@ function SendPicks({ a, desk }: { a: Answers; desk?: boolean }) {
         onMouseDown={keepFocus}
         disabled={a.busy}
         k={desk ? KEYS.pickAll : undefined}
+        className={desk ? undefined : "ml-1.5 border border-line px-5 text-[15px] text-foreground"}
       />
     </div>
   );

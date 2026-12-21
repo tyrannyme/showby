@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  choiceOf,
+  filesAreChoices,
   FULL,
   measure,
   MOST_BACKS,
@@ -9,6 +11,7 @@ import {
   ownFile,
   SETTLE_MS,
   settled,
+  thumbTap,
 } from "./unfold";
 
 const pictures = {
@@ -33,6 +36,31 @@ describe("which choice is open", () => {
     expect(moveOpen(0, 1, 7)).toBe(1);
     expect(moveOpen(0, -1, 7)).toBe(0);
     expect(moveOpen(6, 1, 7)).toBe(6);
+  });
+});
+
+describe("a phone's thumbnails and file switcher", () => {
+  test("the files are the choices when every file is one choice's own picture", () => {
+    expect(filesAreChoices(pictures)).toBe(true);
+    expect(choiceOf(pictures, 2)).toBe(2);
+  });
+
+  test("files that are not the choices keep a switcher: pictures and Yes / No, or a file more", () => {
+    expect(filesAreChoices({ choices: [{}, {}], files: [{}, {}, {}] })).toBe(false);
+    expect(filesAreChoices({ ...pictures, files: [{}, {}, {}, {}] })).toBe(false);
+    expect(filesAreChoices({ choices: [], files: [{}, {}] })).toBe(false);
+    expect(choiceOf({ ...pictures, files: [{}, {}, {}, {}] }, 3)).toBeUndefined();
+  });
+
+  test("one file needs no switcher, even when a choice names it", () => {
+    expect(filesAreChoices({ choices: [{ file: 0 }, {}], files: [{}] })).toBe(false);
+  });
+
+  test("a thumbnail's tap shows its file and opens its choice, and never picks", () => {
+    const tap = thumbTap(pictures, 1);
+    expect(tap).toEqual({ show: 1, open: 1 });
+    expect(Object.keys(tap!)).not.toContain("pick");
+    expect(thumbTap({ choices: [{}, {}], files: [{}] }, 0)).toBeUndefined();
   });
 });
 

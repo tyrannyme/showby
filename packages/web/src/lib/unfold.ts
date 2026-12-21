@@ -11,10 +11,32 @@ export function ownFile(ask: Shape, choice: number): number | undefined {
   return ask.files.length > 1 ? ask.choices[choice]?.file : undefined;
 }
 
+/** The choice whose own picture this file is, if any. */
+export function choiceOf(ask: Shape, file: number): number | undefined {
+  const index = ask.choices.findIndex((_, choice) => ownFile(ask, choice) === file);
+  return index >= 0 ? index : undefined;
+}
+
+/**
+ * Whether the files are the choices: every file is one choice's own picture. Then a phone needs
+ * no file switcher, since each choice's thumbnail shows its file.
+ */
+export function filesAreChoices(ask: Shape): boolean {
+  return ask.files.length > 1 && ask.files.every((_, file) => choiceOf(ask, file) !== undefined);
+}
+
+/**
+ * What a tap on a choice's thumbnail does on a phone: shows its file on the stage and opens that
+ * choice. It never picks or answers.
+ */
+export function thumbTap(ask: Shape, choice: number): { show: number; open: number } | undefined {
+  const file = ownFile(ask, choice);
+  return file === undefined ? undefined : { show: file, open: choice };
+}
+
 /** The open choice once `file` is on the stage: the choice it belongs to, else the same one. */
 export function openFor(ask: Shape, file: number, open: number): number {
-  const index = ask.choices.findIndex((_, choice) => ownFile(ask, choice) === file);
-  return index >= 0 ? index : open;
+  return choiceOf(ask, file) ?? open;
 }
 
 /** The open choice after ↑ or ↓, stopping at the first and the last. */

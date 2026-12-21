@@ -48,7 +48,7 @@ import {
 } from "@/lib/data";
 import { clearDrafts } from "@/lib/drafts";
 import { playhead, relative } from "@/lib/format";
-import { actionFor, KEYS } from "@/lib/keys";
+import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import { DESK_PAGE, menuRows, PHONE_PAGE, stageHeight, startPageWidth } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
@@ -57,6 +57,7 @@ import { useChangedBy } from "@/lib/use-motion";
 import { focusLabel, lanePath } from "@/lib/projects";
 import { hasClock, withoutGone } from "@/lib/queue-view";
 import { useGiven } from "@/lib/hold";
+import { choiceOf } from "@/lib/unfold";
 import { hasFullView } from "@/lib/zoom";
 import { ProjectIcon, ProjectMark, useProjectIcons } from "./project-icon";
 import { FocusWords, ProjectList } from "./projects";
@@ -66,7 +67,7 @@ import { FirstRun, PasskeyOffer, useOfferWaiting } from "./this-device";
 import {
   Buffering,
   DownloadLink,
-  FileTabs,
+  FileStrip,
   FileView,
   fileTitle,
   Scrubber,
@@ -245,6 +246,7 @@ export function Along({
   title,
   tight,
   edge,
+  narrow,
 }: {
   index: number;
   count: number;
@@ -255,9 +257,11 @@ export function Along({
   /** A phone's row: "2 of 5 ‹ ›", both arrows at the end of the row, so a thumb landing
    * mid-row taps nothing. */
   edge?: boolean;
+  /** A phone's ask: "‹ 2 of 5 ›" in less width, beside the menu on the ask's top line. */
+  narrow?: boolean;
 }) {
   const several = count > 1 || (index < 0 && count > 0);
-  const button = tight ? "w-6 text-dim" : "text-dim";
+  const button = tight ? "w-6 text-dim" : narrow ? "w-9 text-dim" : "text-dim";
   const arrow = tight ? "size-[18px]" : "size-[22px]";
   const previous = (
     <IconButton label="Previous" className={button} disabled={!several} onClick={() => onMove(-1)}>
@@ -271,7 +275,11 @@ export function Along({
       <span
         className={cn(
           "text-center font-mono text-[13px] tabular",
-          tight ? "px-0.5 whitespace-nowrap" : edge ? "mr-2 whitespace-nowrap" : "min-w-[52px]",
+          tight || narrow
+            ? "px-0.5 whitespace-nowrap"
+            : edge
+              ? "mr-2 whitespace-nowrap"
+              : "min-w-[52px]",
         )}
       >
         {index >= 0 ? index + 1 : "–"} of {count}
@@ -470,11 +478,14 @@ export function Question({
   along,
   passOn,
   star,
+  meta = true,
   className,
   children,
 }: {
   ask: Ask;
   oneLine?: boolean;
+  /** The id and lane over the question; a phone's ask has them on its top line instead. */
+  meta?: boolean;
   /** The person's star, to find the ask again under Favorites. */
   star?: boolean;
   /** The person answers here: friends' views carry the box that sends them with the answer. */
@@ -486,7 +497,7 @@ export function Question({
 }) {
   return (
     <div className={cn("shrink-0 px-4 pt-2.5 pb-3", className)}>
-      {along ? (
+      {!meta ? null : along ? (
         <div className="flex items-center gap-1">
           <div className="min-w-0 flex-1">
             <Meta ask={ask} ago={false} star={star} />
@@ -498,8 +509,12 @@ export function Question({
       )}
       <h1
         className={cn(
-          "mt-1 font-medium",
-          oneLine ? "truncate text-base leading-[1.3]" : "text-[19px] leading-[1.3] break-words",
+          meta ? "mt-1 font-medium" : "font-semibold",
+          oneLine
+            ? "truncate text-base leading-[1.3]"
+            : meta
+              ? "text-[19px] leading-[1.3] break-words"
+              : "text-[17px] leading-[1.4] break-words",
         )}
       >
         {oneLine ? ask.question : <Linked text={ask.question} />}
@@ -560,22 +575,17 @@ export function defaultAspect(kind: string, pageWidth: number = DESK_PAGE): numb
 }
 
 const TRANSPORT = 44;
-const INFO = 44;
-const TABS = 48;
+const LINE = 44;
+const STRIP = 52;
 /** A sound's waveform is this tall, whatever the width. */
 const SOUND = 260;
 
-function DeckTransport({
-  transport,
-  download,
-}: {
-  transport: Transport;
-  download?: React.ReactNode;
-}) {
+/** Play, the playhead, the time and loop: the row under a clip or a sound. */
+function DeckTransport({ transport }: { transport: Transport }) {
   useTransportState(transport);
   const { playing, time, duration, loop } = transport;
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1.5 bg-stage px-1">
+    <div className="flex h-11 shrink-0 items-center gap-1.5 px-1">
       <IconButton label={playing ? "Pause" : "Play"} onClick={() => transport.toggle()}>
         {playing ? <Pause className="size-[22px]" /> : <Play className="size-[22px]" />}
       </IconButton>
@@ -593,8 +603,23 @@ function DeckTransport({
       >
         <Repeat className="size-[18px]" />
       </IconButton>
-      {download}
     </div>
+  );
+}
+
+/** What is on screen, in the words the person answers with: a choice's letter and label when
+ * the file is that choice's own, else the file's title. */
+export function StageLabel({ ask, index }: { ask: Ask; index: number }) {
+  const choice = choiceOf(ask, index);
+  return (
+    <span className="flex min-w-0 flex-1 items-baseline gap-2.5 text-[15px]">
+      {choice !== undefined && (
+        <span className="shrink-0 font-mono font-semibold text-key">{choiceKey(choice)}</span>
+      )}
+      <span className="min-w-0 truncate">
+        {choice !== undefined ? choiceName(ask, choice) : fileTitle(ask, index)}
+      </span>
+    </span>
   );
 }
 
@@ -602,12 +627,25 @@ function DeckTransport({
 export const noFiles = (ask: Ask) =>
   ask.kind === "fyi" ? "Nothing to answer." : "No files: answer from the words alone.";
 
+/** A file the page has no viewer for shows its own Download in the stage. */
+const ownDownload = (kind: string) =>
+  !["clip", "picture", "sound", "page"].includes(kind) && !kind.includes("/");
+
+/** The room the stage's rows under the take need, for the stage's limit. */
+export function underStage(ask: Ask, switcher = true): number {
+  if (ask.files.length === 0) return 0;
+  const clocked = ask.files.some((each) => hasClock(each.kind));
+  return (clocked ? TRANSPORT : 0) + LINE + (switcher && ask.files.length > 1 ? STRIP : 0);
+}
+
 export function DeckStage({
   stage,
   limit,
   sideways,
   bare,
+  switcher = true,
   onDuration,
+  stageRef,
 }: {
   stage: StageState;
   /** The most room the stage may take, everything under the take included. */
@@ -616,7 +654,12 @@ export function DeckStage({
   sideways?: boolean;
   /** Only the take: no transport, facts or tabs (while writing a line). */
   bare?: boolean;
+  /** A row of thumbnails to move between several files. The queue leaves it out when the
+   * files are the choices, whose own thumbnails show them. */
+  switcher?: boolean;
   onDuration?: (index: number, seconds: number) => void;
+  /** The take's box, to bring it into view. */
+  stageRef?: React.Ref<HTMLDivElement>;
 }) {
   // No subscription to the transport here: it ticks every frame while playing, and
   // only the transport bar and the viewers, which subscribe themselves, change with it.
@@ -632,6 +675,7 @@ export function DeckStage({
     );
   }
   const several = ask.files.length > 1;
+  const strip = several && switcher;
   const side = several && stage.layout === "side";
   const shown = held ?? stage.focus;
   const file = ask.files[shown] ?? ask.files[0]!;
@@ -647,9 +691,7 @@ export function DeckStage({
     return defaultAspect(each.kind, pageWidth);
   };
 
-  const below = bare
-    ? 0
-    : (clocked ? TRANSPORT : 0) + (hasFullView(file.kind) ? INFO : 0) + (several ? TABS : 0);
+  const below = bare ? 0 : underStage(ask, switcher);
   const aspect = side
     ? ask.files.reduce((sum, _, index) => sum + aspectOf(index), 0)
     : aspectOf(shown);
@@ -679,14 +721,9 @@ export function DeckStage({
     />
   );
 
-  // At the right end of the first row under the take: the transport's, or the file's own row.
-  // A file of an unknown kind on its own has its Download in the stage.
-  const download = (
-    <DownloadLink ask={ask} index={shown} className="size-11 text-dim" icon="size-[18px]" />
-  );
-
   const box = (
     <div
+      ref={stageRef}
       className="relative shrink-0 overflow-hidden bg-stage"
       style={{ width: sideways ? width : "100%", height }}
     >
@@ -723,75 +760,74 @@ export function DeckStage({
     </div>
   );
 
+  // One line under the take: what is on screen, then the quiet tools for it. Download is last,
+  // at the right end; a file of an unknown kind has its Download in the stage instead.
+  const line = (
+    <div className="flex h-11 shrink-0 items-center gap-0.5 pr-1 pl-4">
+      <StageLabel ask={ask} index={shown} />
+      {file.kind === "page" && (
+        <span
+          role="group"
+          aria-label="Page width"
+          className="mr-1 ml-2 flex shrink-0 overflow-hidden rounded-md border border-line"
+        >
+          {[
+            { value: DESK_PAGE, icon: <Monitor className="size-[14px]" /> },
+            { value: PHONE_PAGE, icon: <Smartphone className="size-[14px]" /> },
+          ].map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={pageWidth === option.value}
+              onClick={() => setPageWidth(option.value)}
+              className={cn(
+                "flex h-8 items-center gap-1 px-2",
+                pageWidth === option.value ? "bg-raised text-foreground" : "text-dim",
+              )}
+            >
+              {option.icon}
+              <span className="font-mono text-xs tabular">{option.value}</span>
+            </button>
+          ))}
+        </span>
+      )}
+      {several && (
+        <IconButton
+          label={side ? "One at a time" : "Side by side"}
+          aria-pressed={side}
+          className={side ? "text-foreground" : "text-dim"}
+          onClick={stage.toggleLayout}
+        >
+          <Columns3 className="size-[19px]" />
+        </IconButton>
+      )}
+      {hasFullView(file.kind) && (
+        <IconButton label="Full size" className="text-dim" onClick={() => stage.openFull(shown)}>
+          <Maximize2 className="size-[18px]" />
+        </IconButton>
+      )}
+      {!ownDownload(file.kind) && (
+        <DownloadLink ask={ask} index={shown} className="size-11 text-dim" icon="size-[19px]" />
+      )}
+    </div>
+  );
+
   return (
     <div
-      className={cn("flex shrink-0 flex-col bg-stage", sideways && "h-full justify-center")}
+      className={cn("flex shrink-0 flex-col", sideways && "h-full justify-center")}
       style={sideways ? { width } : undefined}
     >
       {box}
-      {!bare && clocked && <DeckTransport transport={transport} download={download} />}
-      {!bare && hasFullView(file.kind) && file.kind !== "page" && (
-        <div className="flex h-11 shrink-0 items-center gap-2 bg-stage pr-1 pl-4 text-xs text-dim">
-          <span className="min-w-0 truncate font-mono">
-            {file.name}
-            {shapes[shown] ? ` · ${shapes[shown]!.width} × ${shapes[shown]!.height}` : ""}
-          </span>
-          <button
-            type="button"
-            onClick={() => stage.openFull(shown)}
-            className="ml-auto flex min-h-11 shrink-0 items-center gap-1.5 px-2 text-foreground"
-          >
-            <Maximize2 className="size-[18px]" />
-            Full size
-          </button>
-          {!clocked && download}
-        </div>
-      )}
-      {!bare && file.kind === "page" && (
-        <div className="flex h-11 shrink-0 items-center gap-1 bg-stage pr-1 pl-4 text-[13px]">
-          <span className="min-w-0 truncate font-mono text-xs text-dim">{file.name}</span>
-          <span
-            role="group"
-            aria-label="Page width"
-            className="ml-auto flex shrink-0 overflow-hidden rounded-lg border border-line"
-          >
-            {[
-              { value: DESK_PAGE, icon: <Monitor className="size-[15px]" /> },
-              { value: PHONE_PAGE, icon: <Smartphone className="size-[15px]" /> },
-            ].map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={pageWidth === option.value}
-                onClick={() => setPageWidth(option.value)}
-                className={cn(
-                  "flex h-[34px] items-center gap-1.5 px-3",
-                  pageWidth === option.value ? "bg-raised text-foreground" : "text-dim",
-                )}
-              >
-                {option.icon}
-                <span className="font-mono text-xs tabular">{option.value}</span>
-              </button>
-            ))}
-          </span>
-          <IconButton label="Full size" onClick={() => stage.openFull(shown)}>
-            <Maximize2 className="size-[18px]" />
-          </IconButton>
-          {!clocked && download}
-        </div>
-      )}
-      {!bare && several && (
-        <div className="flex h-12 shrink-0 items-stretch border-t border-line/40">
-          <FileTabs ask={ask} selected={shown} onSelect={stage.setFocus} onHold={setHeld} />
-          <IconButton
-            label={side ? "Show tabs" : "Side by side"}
-            aria-pressed={side}
-            className={cn("ml-auto w-12", side ? "text-foreground" : "text-dim")}
-            onClick={stage.toggleLayout}
-          >
-            <Columns3 className="size-5" />
-          </IconButton>
-        </div>
+      {!bare && clocked && <DeckTransport transport={transport} />}
+      {!bare && line}
+      {!bare && strip && (
+        <FileStrip
+          ask={ask}
+          selected={shown}
+          onSelect={stage.setFocus}
+          onHold={setHeld}
+          thumb={(index) => <Thumb ask={ask} index={index} className="h-9 w-14" />}
+        />
       )}
     </div>
   );

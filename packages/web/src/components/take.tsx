@@ -82,7 +82,59 @@ export function downloadFile(ask: Ask, index: number) {
   return true;
 }
 
-/** On the deck, holding a tab shows that file until the finger lifts. */
+/**
+ * A press that picks a file, and held down shows that file until the finger lifts (onHold). The
+ * same handlers serve the desk's tabs and a phone's strip of thumbnails.
+ */
+function useHoldToPeek(onSelect: (index: number) => void, onHold?: (index: number | null) => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const held = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (index: number, current: boolean) => ({
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.key === "Enter" && !current) {
+        event.preventDefault();
+        event.stopPropagation();
+        onSelect(index);
+      }
+    },
+    onClick: (event: React.MouseEvent) => {
+      if (!held.current || event.detail === 0) onSelect(index);
+      held.current = false;
+    },
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      held.current = false;
+      if (!onHold || event.button !== 0) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        held.current = true;
+        onHold(index);
+      }, 250);
+    },
+    onContextMenu: onHold ? (event: React.MouseEvent) => event.preventDefault() : undefined,
+    onLostPointerCapture: () => {
+      clearTimeout(timer.current);
+      if (held.current) onHold?.(null);
+    },
+  });
+}
+
+/** Keeps the selected one of a row that scrolls sideways in view. */
+function useInView(selected: number) {
+  const active = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const tab = active.current;
+    const strip = tab?.parentElement;
+    if (!tab || !strip || strip.scrollWidth <= strip.clientWidth) return;
+    const bounds = strip.getBoundingClientRect();
+    const { left, right } = tab.getBoundingClientRect();
+    strip.scrollLeft += Math.min(0, left - bounds.left) + Math.max(0, right - bounds.right);
+  }, [selected]);
+  return active;
+}
+
+/** The desk's tabs, one per file. */
 export function FileTabs({
   ask,
   selected,
@@ -94,19 +146,8 @@ export function FileTabs({
   onSelect: (index: number) => void;
   onHold?: (index: number | null) => void;
 }) {
-  const active = useRef<HTMLButtonElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const held = useRef(false);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  useEffect(() => {
-    const tab = active.current;
-    const strip = tab?.parentElement;
-    if (!tab || !strip || strip.scrollWidth <= strip.clientWidth) return;
-    const bounds = strip.getBoundingClientRect();
-    const { left, right } = tab.getBoundingClientRect();
-    strip.scrollLeft += Math.min(0, left - bounds.left) + Math.max(0, right - bounds.right);
-  }, [selected]);
-
+  const active = useInView(selected);
+  const press = useHoldToPeek(onSelect, onHold);
   return (
     <div
       role="tablist"
@@ -130,35 +171,65 @@ export function FileTabs({
                 ? "border-foreground text-foreground"
                 : "border-transparent text-dim hover:text-foreground",
             )}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !current) {
-                event.preventDefault();
-                event.stopPropagation();
-                onSelect(index);
-              }
-            }}
-            onClick={(event) => {
-              if (!held.current || event.detail === 0) onSelect(index);
-              held.current = false;
-            }}
-            onPointerDown={(event) => {
-              held.current = false;
-              if (!onHold || event.button !== 0) return;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              clearTimeout(timer.current);
-              timer.current = setTimeout(() => {
-                held.current = true;
-                onHold(index);
-              }, 250);
-            }}
-            onContextMenu={onHold ? (event) => event.preventDefault() : undefined}
-            onLostPointerCapture={() => {
-              clearTimeout(timer.current);
-              if (held.current) onHold?.(null);
-            }}
+            {...press(index, current)}
           >
             <span className="font-mono text-xs">{index + 1}</span>
             <span className="max-w-48 truncate">{title}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * A phone's way between files that are not the choices: a row of thumbnails, the one on screen
+ * ringed. Holding one shows that file until the finger lifts.
+ */
+export function FileStrip({
+  ask,
+  selected,
+  onSelect,
+  onHold,
+  thumb,
+}: {
+  ask: Ask;
+  selected: number;
+  onSelect: (index: number) => void;
+  onHold?: (index: number | null) => void;
+  /** Draws one file's thumbnail. */
+  thumb: (index: number) => React.ReactNode;
+}) {
+  const active = useInView(selected);
+  const press = useHoldToPeek(onSelect, onHold);
+  return (
+    <div
+      role="tablist"
+      aria-label="Files"
+      className="flex shrink-0 gap-3 overflow-x-auto px-4 pt-1 pb-3"
+    >
+      {ask.files.map((_, index) => {
+        const current = selected === index;
+        return (
+          <button
+            key={index}
+            ref={current ? active : undefined}
+            type="button"
+            role="tab"
+            aria-selected={current}
+            aria-label={`${index + 1}, ${fileTitle(ask, index)}`}
+            title={fileTitle(ask, index)}
+            className="flex shrink-0 touch-manipulation select-none p-0.5"
+            {...press(index, current)}
+          >
+            <span
+              className={cn(
+                "flex rounded-[3px] ring-offset-2 ring-offset-background",
+                current ? "ring-2 ring-foreground" : "opacity-70",
+              )}
+            >
+              {thumb(index)}
+            </span>
           </button>
         );
       })}
