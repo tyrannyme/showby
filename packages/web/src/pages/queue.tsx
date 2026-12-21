@@ -112,6 +112,7 @@ import {
 } from "@/lib/front";
 import { actionFor, choiceKey, choiceName, KEYS, pickWords, picksOf, remarksIn } from "@/lib/keys";
 import {
+  answerLineGone,
   eligible,
   moveFocus,
   noticeShows,
@@ -238,6 +239,11 @@ export function QueuePage() {
   // held. It stays gone while the answer is on the way, until the queue is read without it.
   const held = useHeld();
   const heldIds = new Set(held.map((each) => each.ask.id));
+  // Once an answer is sent, the line that offered Undo goes: nothing says it was sent.
+  const answerSent = answerLineGone(notice, heldIds);
+  useEffect(() => {
+    if (answerSent) setNotice((was) => (answerLineGone(was, heldIds) ? null : was));
+  });
   const given = useGiven();
   const screen = queue.data
     ? shapeQueue(withoutGone(queue.data, given), focusId, lastIndex, outside)
@@ -501,9 +507,10 @@ export function QueuePage() {
   // The line says what happened to the ask before: it waits while that ask is on screen,
   // keeping the line as it was, and arrives with the ask that follows.
   const onScreen = current?.id ?? null;
-  const waitingLine = notice !== null && !noticeShows(notice, onScreen);
+  const live = answerSent ? null : notice;
+  const waitingLine = live !== null && !noticeShows(live, onScreen);
   const lastLine = useRef<Notice | null>(null);
-  const shownLine = waitingLine ? lastLine.current : notice;
+  const shownLine = waitingLine ? lastLine.current : live;
   lastLine.current = shownLine;
   const line = useLine(shownLine);
   const arrivedBy =

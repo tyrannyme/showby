@@ -102,6 +102,18 @@ export function noticeShows(
   return notice.after === undefined || notice.after !== onScreen;
 }
 
+/**
+ * The line saying what was answered is there only while the answer is held, to offer Undo: once
+ * it is sent the line goes. A put-back line stays, since it offers Bring back.
+ */
+export function answerLineGone(
+  notice: { undo?: number; back?: number } | null,
+  held: ReadonlySet<number>,
+): boolean {
+  if (!notice || notice.undo === undefined || notice.back !== undefined) return false;
+  return !held.has(notice.undo);
+}
+
 export function replacedWords(oldId: number, newId: number, answering: boolean): string {
   return answering
     ? `Your answer to #${oldId} was not sent: its agent had just sent a new version. This is it, #${newId}.`

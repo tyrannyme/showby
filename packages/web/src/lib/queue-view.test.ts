@@ -4,6 +4,7 @@ import { clearDrafts, draftOf, keepDraft } from "./drafts.ts";
 import { replacementLookup } from "./replacements.ts";
 import { clock, playhead } from "./format.ts";
 import {
+  answerLineGone,
   askShape,
   layoutFor,
   moveFocus,
@@ -150,6 +151,18 @@ describe("the line saying what just happened", () => {
     expect(noticeShows({ after: 131 }, null)).toBe(true);
     expect(noticeShows({}, 131)).toBe(true);
     expect(noticeShows(null, 131)).toBe(false);
+  });
+
+  test("the line saying what was answered shows while the answer is held, and nothing once it is sent", () => {
+    const answered = { undo: 131 };
+    expect(answerLineGone(answered, new Set([131]))).toBe(false);
+    expect(answerLineGone(answered, new Set())).toBe(true);
+    // Another answer held does not keep it.
+    expect(answerLineGone(answered, new Set([132]))).toBe(true);
+    // Put back keeps its line, to bring it back; warnings and news are not answers.
+    expect(answerLineGone({ undo: 131, back: 131 }, new Set())).toBe(false);
+    expect(answerLineGone({}, new Set())).toBe(false);
+    expect(answerLineGone(null, new Set())).toBe(false);
   });
 });
 
