@@ -22,6 +22,7 @@ import {
   signedInAgain,
   wasSignedOut,
 } from "./client.ts";
+import { warmArrival } from "./ahead.ts";
 import { withoutAnswered } from "./queue-view.ts";
 import { clearDrafts, restoreDrafts } from "./drafts.ts";
 import { keys, refreshBatch, staleFor } from "./stale.ts";
@@ -112,6 +113,33 @@ function invalidateLive(queryKey: QueryKey | undefined, refetch: boolean) {
   return queryClient.invalidateQueries({ queryKey, refetchType: refetch ? "active" : "none" });
 }
 
+/** The queue a hidden tab read for its badge, kept so that coming back shows it at once. */
+let readHidden: { view: QueueView; at: number } | null = null;
+
+/** Reads the queue for the badge alone. The take on screen stays as it is until the tab is back;
+ * the pictures of the ask it will show are fetched meanwhile. */
+export async function queueForBadge(): Promise<QueueView> {
+  const at = Date.now();
+  const view = await client.queue();
+  if (hidden()) {
+    readHidden = { view, at };
+    const known = queryClient.getQueryData<QueueView>(keys.queue)?.window ?? [];
+    const front = view.window[0];
+    if (front && !known.some((ask) => ask.id === front.id)) warmArrival(front, client.fileUrl);
+  }
+  return view;
+}
+
+/** What the hidden tab read, if newer, stands in for the queue while it is read again. */
+function showHiddenRead() {
+  const state = queryClient.getQueryState<QueueView>(keys.queue);
+  if (readHidden && state?.isInvalidated && readHidden.at > state.dataUpdatedAt) {
+    queryClient.setQueryData(keys.queue, readHidden.view, { updatedAt: readHidden.at });
+    void queryClient.invalidateQueries({ queryKey: keys.queue, refetchType: "none" });
+  }
+  readHidden = null;
+}
+
 function shown() {
   if (hidden()) {
     void queryClient.invalidateQueries({ queryKey: keys.badge }, { cancelRefetch: false });
@@ -119,6 +147,7 @@ function shown() {
     // Disabling an observer leaves its request alive. Discard that request
     // before a visible read can overtake it, keeping the last completed count.
     void queryClient.cancelQueries({ queryKey: keys.badge });
+    showHiddenRead();
     // A quick return can be within staleTime. Join any read already started by focus.
     for (const queryKey of [keys.queue, keys.held]) {
       if (queryClient.getQueryState(queryKey)?.isInvalidated) {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SESSION_COOKIE } from "@showby/protocol";
-import { FRAME_STYLE, MAX_JSON_BYTES } from "../src/app.ts";
+import { MAX_JSON_BYTES } from "../src/app.ts";
+import { FRAME_STYLE } from "../src/files.ts";
 import type { AppDeps } from "../src/contract.ts";
 import { AGENT_TOKEN, ORIGIN, PERSON_TOKEN, setup, sha256Hex } from "./fake.ts";
 

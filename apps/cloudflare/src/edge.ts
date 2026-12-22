@@ -1,49 +1,50 @@
-// A take's bytes from the data center nearest the person. Every request otherwise travels to the
-// one Durable Object and reads R2 from there, which a phone's video pays on every ranged read.
-// The object still decides who may read what: when it serves a picture, clip or sound it names
-// the blob, and the Worker keeps a short grant for that credential and address and the bytes,
-// which never change, in this data center's cache. A repeat read within the grant, ranged or
-// not, is answered here. A signed-out device keeps reading what it was already reading for at
-// most GRANT_SECONDS.
-import { BLOB_HEADER, GUEST_COOKIE, SESSION_COOKIE } from "@showby/protocol";
+// What the Worker answers itself, from the data center nearest the person. Everything else travels
+// to the one Durable Object, which may be a continent away.
+//
+// The page's own files are the same for everyone, so they never go to the object. A take's bytes
+// are private: the object alone decides who may read what. Each reply that lets a caller read files
+// (one file, or the queue that lists them) names them (FILES_HEADER), and the Worker keeps that as
+// a short grant for that credential and address. Within it the file is sent from here: from this
+// data center's cache, or else straight from R2. The bytes never change, and an upload that came
+// through this data center left them here. A signed-out device can go on reading what it was shown
+// for at most GRANT_SECONDS.
+import {
+  type BlobRecord,
+  FILES_HEADER,
+  GUEST_COOKIE,
+  SESSION_COOKIE,
+  type TakeFile,
+} from "@showby/protocol";
+import { serveFile, type StoredFile } from "@showby/server";
 
-/** How long one check by the object lets a credential read one address from the cache. */
+/** How long one check by the object lets a credential read one address from here. */
 export const GRANT_SECONDS = 60;
 /** The Cache API keeps objects up to 512 MB. */
 export const MAX_CACHED_BYTES = 512 * 1024 ** 2;
+/** An upload up to this size is kept here at once: it is about to be looked at. */
+export const MAX_UPLOAD_KEPT: TakeFile["size"] = 40 * 1024 ** 2;
 
 const FILE = /^\/api\/(files|answers|maps)\/\d+\/\d+(\/poster)?$/;
-/** Only inert types go through here, whose headers do not depend on how they are asked for. */
-const CACHED = /^(image|video|audio)\//;
-/** The object's headers a cached reply repeats. Length and range come from the cache. */
-const KEPT = [
-  "content-type",
-  "content-disposition",
-  "content-security-policy",
-  "x-content-type-options",
-  "cache-control",
-  "accept-ranges",
-  "vary",
-];
+const UPLOAD = /^\/api\/blobs\/[0-9a-f]{64}(\/join)?$/;
 
 export interface EdgeCache {
   match(request: Request): Promise<Response | undefined>;
   put(request: Request, response: Response): Promise<void>;
 }
 
+type Range = { offset: number; length?: number };
+
 export interface EdgeDeps {
   cache: EdgeCache;
   /** The Durable Object. */
   origin: (request: Request) => Promise<Response>;
-  /** The blob's bytes, straight from R2. */
-  read: (sha256: string) => Promise<{ body: ReadableStream<Uint8Array>; size: number } | null>;
+  /** The blob's bytes, straight from R2; `size` is the whole blob's. */
+  read: (
+    sha256: string,
+    range?: Range,
+  ) => Promise<{ body: ReadableStream<Uint8Array>; size: number } | null>;
   sha256: (text: string) => Promise<string>;
   waitUntil: (work: Promise<unknown>) => void;
-}
-
-interface Grant {
-  blob: string;
-  headers: [string, string][];
 }
 
 /** Every credential the server reads on the request: a grant is for exactly that set, so a friend's
@@ -64,105 +65,129 @@ function credential(request: Request): string | null {
   return found.length > 0 ? found.sort().join("\n") : null;
 }
 
-/** Whether this request may be answered here at all. */
-export function edgeServes(request: Request): boolean {
-  if (request.method !== "GET") return false;
-  if (!FILE.test(new URL(request.url).pathname)) return false;
-  // Opened as a page, a file is a download; the object says so.
-  return request.headers.get("sec-fetch-dest") !== "document";
+/** One of the page's own files: not the API, and not a plugin's file, which needs a sign-in. */
+export function isPageFile(request: Request): boolean {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  const { pathname } = new URL(request.url);
+  return !/^\/(api|plugins)(\/|$)/.test(pathname);
 }
 
-export async function edgeFile(request: Request, deps: EdgeDeps): Promise<Response> {
+/** Whether a take's file may be sent from here at all. */
+export function edgeServes(request: Request): boolean {
+  return request.method === "GET" && FILE.test(new URL(request.url).pathname);
+}
+
+export async function edge(request: Request, deps: EdgeDeps): Promise<Response> {
   const url = new URL(request.url);
   const who = credential(request);
-  if (!edgeServes(request) || !who) return passOn(await deps.origin(request));
-  const grantKey = new Request(
-    `${url.origin}/__edge/grant/${await deps.sha256(who)}${url.pathname}`,
-  );
-  const grant = await deps.cache.match(grantKey);
-  if (grant) {
-    const { blob, headers } = (await grant.json()) as Grant;
-    const range = request.headers.get("range");
-    const hit = await deps.cache.match(
-      new Request(blobUrl(url, blob), range ? { headers: { range } } : undefined),
-    );
-    if (hit && (hit.status === 200 || hit.status === 206)) {
-      const out = new Headers(headers);
-      for (const name of ["content-length", "content-range"]) {
-        const value = hit.headers.get(name);
-        if (value) out.set(name, value);
-      }
-      out.set("server-timing", 'edge;desc="hit"');
-      return new Response(hit.body, { status: hit.status, headers: out });
+  const grantKey = async (path: string) =>
+    new Request(`${url.origin}/__edge/grant/${await deps.sha256(who ?? "")}${path}`);
+  const serves = edgeServes(request) && who !== null;
+  if (serves) {
+    const grant = await deps.cache.match(await grantKey(url.pathname));
+    if (grant) {
+      const sent = await sendFromHere(request, (await grant.json()) as StoredFile, url, deps);
+      if (sent) return sent;
     }
   }
   const started = Date.now();
   const response = await deps.origin(request);
-  const blob = response.headers.get(BLOB_HEADER);
-  const type = response.headers.get("content-type") ?? "";
-  const size = totalSize(response);
-  if (
-    blob &&
-    (response.status === 200 || response.status === 206) &&
-    CACHED.test(type) &&
-    !response.headers.has("set-cookie") &&
-    size !== null &&
-    size <= MAX_CACHED_BYTES
-  ) {
-    const headers = KEPT.flatMap((name) => {
-      const value = response.headers.get(name);
-      return value === null ? [] : [[name, value] as [string, string]];
-    });
-    deps.waitUntil(keep(deps, url, grantKey, { blob, headers }, size).catch(() => {}));
+  const out = new Response(response.body, response);
+  out.headers.delete(FILES_HEADER);
+  const files = readFiles(response.headers.get(FILES_HEADER));
+  // A reply that sets a cookie was for a credential that is no longer the one to come.
+  if (who !== null && response.ok && !response.headers.has("set-cookie") && files.length > 0) {
+    const grants = async () => {
+      if (serves) await keep(deps, url, files[0]![1].blob, files[0]![1].size);
+      await Promise.all(
+        files.map(async ([path, file]) =>
+          deps.cache.put(
+            await grantKey(path),
+            new Response(JSON.stringify(file), {
+              headers: {
+                "content-type": "application/json",
+                "cache-control": `public, max-age=${GRANT_SECONDS}`,
+              },
+            }),
+          ),
+        ),
+      );
+    };
+    deps.waitUntil(grants().catch(() => {}));
   }
-  const out = passOn(response);
-  out.headers.set("server-timing", `edge;desc="miss";dur=${Date.now() - started}`);
-  return out;
+  if (serves) out.headers.set("server-timing", `edge;desc="miss";dur=${Date.now() - started}`);
+  if (!response.ok || !isUpload(request, url)) return out;
+  // Small, and read here too: the record names the file just stored.
+  const record = await out.text();
+  deps.waitUntil(keepUpload(deps, url, record).catch(() => {}));
+  return new Response(record, out);
 }
 
-function blobUrl(url: URL, blob: string): string {
-  return `${url.origin}/__edge/blob/${blob}`;
+async function sendFromHere(
+  request: Request,
+  file: StoredFile,
+  url: URL,
+  deps: EdgeDeps,
+): Promise<Response | null> {
+  let from = "hit";
+  const get = async (sha256: string, range?: Range) => {
+    const headers = range
+      ? {
+          range: `bytes=${range.offset}-${range.offset + (range.length ?? file.size - range.offset) - 1}`,
+        }
+      : undefined;
+    const kept = await deps.cache.match(new Request(blobUrl(url, sha256), { headers }));
+    if (kept?.body && kept.status === (range ? 206 : 200)) {
+      return { body: kept.body, size: file.size };
+    }
+    from = "near";
+    deps.waitUntil(keep(deps, url, sha256, file.size).catch(() => {}));
+    return deps.read(sha256, range);
+  };
+  // Anything that goes wrong here is the object's to answer.
+  const response = await serveFile(request, file, { get }).catch(() => null);
+  response?.headers.set("server-timing", `edge;desc="${from}"`);
+  return response;
 }
 
-/** The whole file's size, from a full reply's length or a ranged reply's total. */
-function totalSize(response: Response): number | null {
-  const total = response.headers.get("content-range")?.match(/\/(\d+)$/)?.[1];
-  const value = total ?? (response.status === 200 ? response.headers.get("content-length") : null);
-  const size = value === null || value === undefined ? NaN : Number(value);
-  return Number.isSafeInteger(size) ? size : null;
-}
-
-/** The bytes first, if this data center lacks them; then the grant, so a grant always finds them. */
-async function keep(deps: EdgeDeps, url: URL, grantKey: Request, grant: Grant, size: number) {
-  const key = new Request(blobUrl(url, grant.blob));
-  if (!(await deps.cache.match(key))) {
-    const stored = await deps.read(grant.blob);
-    if (!stored || stored.size !== size) return;
-    await deps.cache.put(
-      key,
-      new Response(stored.body, {
-        headers: {
-          "content-length": String(stored.size),
-          "content-type": "application/octet-stream",
-          "cache-control": "public, max-age=31536000, immutable",
-        },
-      }),
-    );
+function readFiles(header: string | null): [path: string, file: StoredFile][] {
+  if (!header) return [];
+  try {
+    return JSON.parse(decodeURIComponent(header));
+  } catch {
+    return [];
   }
+}
+
+const blobUrl = (url: URL, blob: string) => `${url.origin}/__edge/blob/${blob}`;
+
+/** The whole file, if this data center lacks it. */
+async function keep(deps: EdgeDeps, url: URL, sha256: string, size: number) {
+  if (size > MAX_CACHED_BYTES) return;
+  const key = new Request(blobUrl(url, sha256));
+  const kept = await deps.cache.match(key);
+  if (kept) return void (await kept.body?.cancel());
+  const stored = await deps.read(sha256);
+  if (!stored || stored.size !== size) return;
   await deps.cache.put(
-    grantKey,
-    new Response(JSON.stringify(grant), {
+    key,
+    new Response(stored.body, {
       headers: {
-        "content-type": "application/json",
-        "cache-control": `public, max-age=${GRANT_SECONDS}`,
+        "content-length": String(size),
+        "content-type": "application/octet-stream",
+        "cache-control": "public, max-age=31536000, immutable",
       },
     }),
   );
 }
 
-/** The object's reply without the blob's name, with headers that may be changed. */
-function passOn(response: Response): Response {
-  const out = new Response(response.body, response);
-  out.headers.delete(BLOB_HEADER);
-  return out;
+/** A whole file stored under its SHA-256, checked by the object; a part of one is not a file. */
+const isUpload = (request: Request, url: URL) =>
+  UPLOAD.test(url.pathname) &&
+  !url.searchParams.has("part") &&
+  request.method === (url.pathname.endsWith("/join") ? "POST" : "PUT");
+
+async function keepUpload(deps: EdgeDeps, url: URL, record: string) {
+  const { sha256, size } = JSON.parse(record) as BlobRecord;
+  if (size <= MAX_UPLOAD_KEPT) await keep(deps, url, sha256, size);
 }

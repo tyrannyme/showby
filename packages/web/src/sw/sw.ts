@@ -26,7 +26,7 @@ const PREFIX = "showby-shell-";
 const CACHE = `${PREFIX}${SHOWBY_BUILD}`;
 const SHELL = new Set(SHOWBY_PRECACHE);
 /** How long a navigation waits for the network before opening the kept page. */
-const NAVIGATION_TIMEOUT_MS = 4000;
+const NAVIGATION_TIMEOUT_MS = 1000;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

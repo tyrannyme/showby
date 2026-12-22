@@ -9,6 +9,7 @@ import {
   type ShowbyEvent,
 } from "@showby/protocol";
 import { createAccessWatch } from "./access.ts";
+import { early } from "./early.ts";
 import {
   type LivePhase,
   type LiveSignal,
@@ -64,8 +65,10 @@ export function signedInAgain() {
 
 /** fetch, with every answer shown to the access watch. */
 const watched = async (input: RequestInfo | URL, init?: RequestInit) => {
-  const response = await globalThis.fetch(input, init);
-  access.response(typeof input === "string" ? input : String(input), response.status);
+  const url = typeof input === "string" ? input : String(input);
+  const sent = init?.method === "POST" && init.body === undefined ? await early(url) : undefined;
+  const response = sent ?? (await globalThis.fetch(input, init));
+  access.response(url, response.status);
   return response;
 };
 
@@ -84,8 +87,22 @@ export function servedFrom<T extends object>(ask: T, url: (index: number) => str
   return ask;
 }
 
+/** What the live socket says: the newest event's number, and the events after `after` themselves when
+ * they are few and this device may watch. */
+interface News {
+  seq: number;
+  after?: number;
+  events?: ShowbyEvent[];
+}
+
 const listeners = new Set<(event: ShowbyEvent) => void>();
-let feed: { catchUp: (hint?: number) => Promise<void>; refresh: () => void } | undefined;
+let feed:
+  | {
+      catchUp: (hint?: number) => Promise<void>;
+      take: (news: News) => boolean;
+      refresh: () => void;
+    }
+  | undefined;
 let socket: WebSocket | undefined;
 let retry = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -152,7 +169,16 @@ export function followFeed(scopes: readonly Scope[], refresh: () => void) {
       }
     }
   }
-  const current = { catchUp, refresh };
+  /** Events that came with the wake, and follow on from the last one heard, need no request. */
+  function take({ seq, after, events }: News): boolean {
+    if (!watch || fetching || !events || after === undefined) return false;
+    if (lastSeq === undefined || after > lastSeq) return false;
+    const fresh = events.filter((event) => event.seq > lastSeq!);
+    lastSeq = Math.max(lastSeq, seq);
+    for (const event of fresh) listeners.forEach((listener) => listener(event));
+    return true;
+  }
+  const current = { catchUp, take, refresh };
   feed = current;
   return () => {
     if (feed === current) feed = undefined;
@@ -177,14 +203,15 @@ function connect() {
     sense({ kind: "connected" });
   });
   ws.addEventListener("message", (message) => {
-    let seq: number | undefined;
+    let news: News | undefined;
     try {
-      const data = JSON.parse(String(message.data)) as { seq?: unknown };
-      if (typeof data.seq === "number") seq = data.seq;
+      const data = JSON.parse(String(message.data)) as News;
+      if (typeof data.seq === "number") news = data;
     } catch {
       // Not ours to read; still a sign that something changed.
     }
-    void feed?.catchUp(seq);
+    if (news && feed?.take(news)) return;
+    void feed?.catchUp(news?.seq);
   });
   ws.addEventListener("close", (event) => {
     if (socket !== ws) return;

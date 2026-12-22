@@ -65,6 +65,7 @@ describe("fetching ahead", () => {
     const plan = warmPlan(ask(7, ["picture", "page", "clip", "file", "sound"]), url);
     expect(plan.map(({ url, how }) => ({ url, how }))).toEqual([
       { url: "/api/files/7/0", how: "picture" },
+      { url: "/api/files/7/1", how: "page" },
       { url: "/api/files/7/2", how: "clip" },
       { url: "/api/files/7/4", how: "sound" },
     ]);

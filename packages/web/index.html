@@ -17,6 +17,40 @@
     <meta name="apple-mobile-web-app-title" content="Showby" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Showby</title>
+    <!-- Sent while the script below is still loading, and taken by it (lib/early.ts). -->
+    <script>
+      (() => {
+        const at = location.pathname;
+        if (at === "/pair" || at === "/shared") return;
+        const early = (window.showbyEarly = {});
+        const start = (path, init) => {
+          early[path] = fetch(path, init);
+          early[path].catch(() => {});
+          return early[path];
+        };
+        // Too late to be true by then.
+        setTimeout(() => (window.showbyEarly = undefined), 15000);
+        start("/api/me", { method: "POST" });
+        start("/api/queue", { method: "POST" })
+          .then((response) => (response.ok ? response.clone().json() : null))
+          .then((view) => {
+            if (!view || at !== "/" || document.hidden || navigator.connection?.saveData) return;
+            const id = Number(new URLSearchParams(location.search).get("ask"));
+            const front = view.window.find((ask) => ask.id === id) ?? view.window[0];
+            front?.files.forEach((file, index) => {
+              const path = `/api/files/${front.id}/${index}`;
+              if (file.kind === "picture") {
+                // Kept, so the browser does not drop it before the page draws it.
+                (early.pictures ??= []).push(Object.assign(new Image(), { src: path }));
+              } else if (index === 0 && (file.kind === "clip" || file.kind === "page")) {
+                // A clip above WHOLE_CLIP_BYTES streams.
+                if (file.size <= 40 * 1024 ** 2) start(path);
+              }
+            });
+          })
+          .catch(() => {});
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

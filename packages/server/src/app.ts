@@ -10,6 +10,7 @@ import {
 } from "@showby/core";
 import {
   type Actor,
+  type Ask,
   type BlobRecord,
   type Looker,
   type Me,
@@ -20,17 +21,16 @@ import {
   SERVER_OPERATIONS,
   type ServerOperationName,
   SESSION_COOKIE,
-  BLOB_HEADER,
+  FILES_HEADER,
   GUEST,
   GUEST_COOKIE,
   SESSION_PREFIX,
   SHARE,
   ShowbyError,
-  PAGE_SANDBOX,
   PATHS,
 } from "@showby/protocol";
 import { Hono } from "hono";
-import type { App, AppDeps } from "./contract.ts";
+import type { App, AppDeps, News } from "./contract.ts";
 import {
   clearedCookie,
   deviceLabel,
@@ -38,6 +38,7 @@ import {
   normalizeOrigin,
   sessionCookie,
 } from "./devices.ts";
+import { parseType, posterFile, serveFile, type StoredFile } from "./files.ts";
 import { disposition, isDocumentRequest, servePicture, sniffPicture } from "./pictures.ts";
 import { createNotifier, ORIGIN_KEY } from "./push/notifier.ts";
 
@@ -48,6 +49,13 @@ const MAX_PARTS = 10_000;
 /** Every JSON body is small; only blob uploads are large, and they are streamed. */
 export const MAX_JSON_BYTES = 1024 * 1024;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+/** Any of these reads any ask's files. */
+const READER_SCOPES = new Set<Scope>(["answer", "review", "watch"]);
+/** The replies whose files the page shows next, and how many of them a reply names. */
+const LISTS_ASKS = new Set<OperationName>(["queue", "quick", "held", "getAsk", "listAsks"]);
+const MAX_NAMED_FILES = 24;
+const MAX_NEWS_EVENTS = 20;
+const MAX_NEWS = 16 * 1024;
 const WAITING_OPERATIONS = new Set<OperationName>(["inbox", "events"]);
 
 export function createApp(deps: AppDeps): App {
@@ -65,7 +73,7 @@ export function createApp(deps: AppDeps): App {
 
   const accessEnded = () => callEach(accessListeners, "An access listener failed:");
 
-  const listeners = new Set<(seq: number) => void>();
+  const listeners = new Set<(news: News) => void>();
   const waiters = new Set<() => void>();
   let seen = core.lastSeq();
 
@@ -82,6 +90,7 @@ export function createApp(deps: AppDeps): App {
   function noticeChanges(schedule = true) {
     const seq = core.lastSeq();
     if (seq <= seen) return;
+    const after = seen;
     seen = seq;
     // Delivery can itself wake a snoozed ask. Decide before the host sets its next alarm.
     try {
@@ -93,7 +102,14 @@ export function createApp(deps: AppDeps): App {
     // Deciding reads the queue, which can end a "not now".
     seen = Math.max(seen, core.lastSeq());
     for (const wake of waiters) wake();
-    callEach(listeners, "A change listener failed:", seen);
+    callEach(listeners, "A change listener failed:", newsSince(after));
+  }
+
+  /** With the events themselves when they are few and short, so a page need not come back for them. */
+  function newsSince(after: number): News {
+    const { events } = core.events(PERSON, { after, limit: MAX_NEWS_EVENTS + 1 });
+    const whole = events.length <= MAX_NEWS_EVENTS && JSON.stringify(events).length <= MAX_NEWS;
+    return { seq: seen, ...(whole ? { after, events } : {}) };
   }
 
   function nextChange(ms: number, signal: AbortSignal): Promise<void> {
@@ -189,7 +205,7 @@ export function createApp(deps: AppDeps): App {
     // An ask in the hall of fame is a model for every agent, whatever its token keeps to.
     if (Number.isSafeInteger(askId) && core.inHall(askId)) {
       requireActor(request, ["answer", "review", "watch", "ask"]);
-    } else requireActor(request, ["answer", "review", "watch"]);
+    } else requireActor(request, [...READER_SCOPES]);
   }
 
   /** A cookie from before sessions holds a token: it is spent once on a session, and the cookie replaced. */
@@ -601,6 +617,48 @@ export function createApp(deps: AppDeps): App {
     return new Uint8Array(await new Response(stored.body).arrayBuffer());
   }
 
+  // On Cloudflare, the reply names the files the caller may read, so the Worker near them can send
+  // the bytes from there (FILES_HEADER).
+  const named = (files: [path: string, file: StoredFile][]): Record<string, string> =>
+    deps.host === "cloudflare" && files.length > 0
+      ? { [FILES_HEADER]: encodeURIComponent(JSON.stringify(files)) }
+      : {};
+
+  async function sendFile(request: Request, file: StoredFile): Promise<Response> {
+    const response = await serveFile(request, file, blobs);
+    const { pathname } = new URL(request.url);
+    for (const [name, value] of Object.entries(named([[pathname, file]]))) {
+      response.headers.set(name, value);
+    }
+    return response;
+  }
+
+  async function sendPoster(
+    request: Request,
+    poster: { blob: string; mime: string; size: number } | null,
+  ): Promise<Response> {
+    if (!poster) throw new ShowbyError("not_found", "This file has no poster.");
+    return sendFile(request, posterFile(poster));
+  }
+
+  /** The files of the asks in a reply, for a caller who may read any ask's files. */
+  function filesOf(name: OperationName, actor: Actor, output: unknown) {
+    const found: [string, StoredFile][] = [];
+    if (deps.host !== "cloudflare" || !LISTS_ASKS.has(name) || !isRecord(output)) return found;
+    if (!actor.scopes.some((scope) => READER_SCOPES.has(scope))) return found;
+    const asks = [output.window ?? output.asks ?? output.ask ?? []].flat() as Ask[];
+    for (const ask of asks) {
+      for (const { index } of ask.files ?? []) {
+        const file = core.fileBlob(ask.id, index);
+        if (file) found.push([PATHS.file(ask.id, index), file]);
+        const poster = core.posterBlob(ask.id, index);
+        if (poster) found.push([PATHS.poster(ask.id, index), posterFile(poster)]);
+        if (found.length >= MAX_NAMED_FILES) return found;
+      }
+    }
+    return found;
+  }
+
   app.get("/api/files/:ask/:index", async (c) => {
     const askId = Number(c.req.param("ask"));
     requireReader(c.req.raw, askId);
@@ -610,7 +668,7 @@ export function createApp(deps: AppDeps): App {
         ? core.fileBlob(askId, index)
         : null;
     if (!file) throw new ShowbyError("not_found", "There is no such file.");
-    return serveFile(c.req.raw, file);
+    return sendFile(c.req.raw, file);
   });
 
   // What the person attached to an answer. The agent that asked reads it with its own token.
@@ -623,46 +681,8 @@ export function createApp(deps: AppDeps): App {
         ? core.answerFileBlob(actor, verdictId, index)
         : null;
     if (!file) throw new ShowbyError("not_found", "There is no such file.");
-    return serveFile(c.req.raw, file);
+    return sendFile(c.req.raw, file);
   });
-
-  async function serveFile(
-    request: Request,
-    file: { blob: string; mime: string; name: string; size: number },
-  ): Promise<Response> {
-    // A take is someone else's bytes: only inert types go as themselves, every response is
-    // sandboxed, only HTML may run script (in its opaque origin), and never as a whole page here.
-    const served = fileType(file.mime);
-    const headers = new Headers({
-      "Content-Type": served.type,
-      "Content-Disposition": disposition(
-        isDocumentRequest(request) ? "attachment" : "inline",
-        file.name,
-      ),
-      "Content-Security-Policy": served.scripts ? `sandbox ${PAGE_SANDBOX}` : "sandbox",
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, max-age=31536000, immutable",
-      "Accept-Ranges": "bytes",
-      Vary: "Sec-Fetch-Dest, Accept",
-      [BLOB_HEADER]: file.blob,
-    });
-    const range = parseRange(request.headers.get("range") ?? undefined, file.size);
-    if (range === "unsatisfiable") {
-      headers.set("Content-Range", `bytes */${file.size}`);
-      return new Response(null, { status: 416, headers });
-    }
-    const { offset, length } = range ?? { offset: 0, length: file.size };
-    // A download, a range and the stored bytes stay exactly as they were sent.
-    const framed = !range && served.type === "text/html" && isFrameRequest(request, file.mime);
-    headers.set("Content-Length", String(framed ? length + FRAME_STYLE.length : length));
-    if (range) headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${file.size}`);
-    const status = range ? 206 : 200;
-    if (request.method === "HEAD") return new Response(null, { status, headers });
-    const stored = await blobs.get(file.blob, range ? { offset, length } : undefined);
-    if (!stored) throw new ShowbyError("not_found", "This file's bytes are missing from storage.");
-    const body = framed ? stored.body.pipeThrough(appending(FRAME_STYLE)) : stored.body;
-    return new Response(body, { status, headers });
-  }
 
   app.get("/api/files/:ask/:index/poster", async (c) => {
     const askId = Number(c.req.param("ask"));
@@ -672,7 +692,7 @@ export function createApp(deps: AppDeps): App {
       Number.isSafeInteger(askId) && Number.isSafeInteger(index)
         ? core.posterBlob(askId, index)
         : null;
-    return servePoster(c.req.raw, poster);
+    return sendPoster(c.req.raw, poster);
   });
 
   // A map note's picture or clip, and a clip's still, under a take's protections.
@@ -685,37 +705,11 @@ export function createApp(deps: AppDeps): App {
   app.get("/api/maps/:map/:note", async (c) => {
     const file = mapFile(c.req.raw, c.req.param("map"), c.req.param("note"), false);
     if (!file) throw new ShowbyError("not_found", "There is no such file.");
-    return serveFile(c.req.raw, file);
+    return sendFile(c.req.raw, file);
   });
   app.get("/api/maps/:map/:note/poster", async (c) =>
-    servePoster(c.req.raw, mapFile(c.req.raw, c.req.param("map"), c.req.param("note"), true)),
+    sendPoster(c.req.raw, mapFile(c.req.raw, c.req.param("map"), c.req.param("note"), true)),
   );
-
-  async function servePoster(
-    request: Request,
-    poster: { blob: string; mime: string; size: number } | null,
-  ): Promise<Response> {
-    if (!poster) throw new ShowbyError("not_found", "This file has no poster.");
-    // Its type was sniffed when it came; it is never sniffed again, and never a page here.
-    const headers = new Headers({
-      "Content-Type": poster.mime,
-      "Content-Disposition": disposition(
-        isDocumentRequest(request) ? "attachment" : "inline",
-        `poster.${poster.mime.slice("image/".length).replace("jpeg", "jpg")}`,
-      ),
-      "Content-Security-Policy": "sandbox",
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, max-age=31536000, immutable",
-      "Content-Length": String(poster.size),
-      Vary: "Sec-Fetch-Dest, Accept",
-      [BLOB_HEADER]: poster.blob,
-    });
-    if (request.method === "HEAD") return new Response(null, { headers });
-    const stored = await blobs.get(poster.blob);
-    if (!stored)
-      throw new ShowbyError("not_found", "This poster's bytes are missing from storage.");
-    return new Response(stored.body, { headers });
-  }
 
   app.get("/plugins/:id/:path{.+}", async (c) => {
     requireActor(c.req.raw, null);
@@ -777,7 +771,8 @@ export function createApp(deps: AppDeps): App {
     const share = isRecord(input) && typeof input.share === "number" ? input.share : undefined;
     const actor = guest ? requireGuest(c.req.raw, share) : requireActor(c.req.raw, null);
     if (operation === "me") return Response.json(me(actor));
-    return Response.json(await run(operation, actor, input, c.req.raw));
+    const output = await run(operation, actor, input, c.req.raw);
+    return Response.json(output, { headers: named(filesOf(operation, actor, output)) });
   });
 
   async function run(name: OperationName, actor: Actor, input: unknown, request: Request) {
@@ -1033,7 +1028,7 @@ function isEmpty(output: unknown): boolean {
   return Array.isArray(list) && list.length === 0;
 }
 
-function usablePersonToken(token: string | undefined): boolean {
+export function usablePersonToken(token: string | undefined): boolean {
   if (!token || token.length < 24) return false;
   const lower = token.toLowerCase();
   return !lower.includes("change-me") && !lower.includes("changeme") && !lower.includes("replace");
@@ -1130,59 +1125,6 @@ function declaredType(request: Request): string | undefined {
   return type && type !== "application/octet-stream" ? type : undefined;
 }
 
-const TYPE_TOKEN = /^[a-z0-9!#$&^_.+-]+$/;
-
-/** One type, lower-cased, keeping only a charset. Null for anything else, a list included. */
-function parseType(stored: string): { essence: string; charset?: string } | null {
-  const value = stored.trim().toLowerCase();
-  if (value.includes(",")) return null;
-  const [essence = "", ...params] = value.split(";").map((part) => part.trim());
-  const [top = "", sub = "", ...rest] = essence.split("/");
-  if (rest.length > 0 || !TYPE_TOKEN.test(top) || !TYPE_TOKEN.test(sub)) return null;
-  let charset: string | undefined;
-  for (const param of params) {
-    const match = /^charset=("?)([a-z0-9_.:-]+)\1$/.exec(param);
-    if (match) charset = match[2];
-  }
-  return { essence, charset };
-}
-
-/** HTML and SVG go as themselves only because every file response is sandboxed and never a top-level page. */
-export function fileType(stored: string): { type: string; scripts: boolean } {
-  const parsed = parseType(stored);
-  if (!parsed) return { type: "application/octet-stream", scripts: false };
-  const { essence, charset } = parsed;
-  if (essence === "text/html") return { type: essence, scripts: true };
-  if (essence === "image/svg+xml") return { type: essence, scripts: false };
-  if (essence === "text/plain") {
-    return { type: charset ? `text/plain; charset=${charset}` : essence, scripts: false };
-  }
-  const [top, sub = ""] = essence.split("/");
-  const media = top === "image" || top === "video" || top === "audio";
-  if (media && !/xml|svg|html/.test(sub)) return { type: essence, scripts: false };
-  return { type: "application/octet-stream", scripts: false };
-}
-
-/** Thin scrollbars at zero specificity, so a page's own styles win; appended, so never before a doctype. */
-export const FRAME_STYLE = new TextEncoder().encode(
-  "\n<style data-showby-frame>:where(*){scrollbar-width:thin}" +
-    ":where(:root){scrollbar-color:rgb(128 128 128 / 0.5) transparent}</style>\n",
-);
-
-/** A page's frame asking for a take whose text an ASCII style can follow (not UTF-16). */
-function isFrameRequest(request: Request, mime: string): boolean {
-  if (request.headers.get("sec-fetch-dest")?.toLowerCase() !== "iframe") return false;
-  return !/utf-?16/i.test(parseType(mime)?.charset ?? "");
-}
-
-function appending(tail: Uint8Array): TransformStream<Uint8Array, Uint8Array> {
-  return new TransformStream({
-    flush(controller) {
-      controller.enqueue(tail);
-    },
-  });
-}
-
 function closedPage(): Response {
   const html = `<!doctype html>
 <html lang="en">
@@ -1217,25 +1159,4 @@ pre { background: #262626; padding: 12px 16px; border-radius: 6px; overflow-x: a
       "Cache-Control": "no-store",
     },
   });
-}
-
-function parseRange(
-  header: string | undefined,
-  size: number,
-): { offset: number; length: number } | null | "unsatisfiable" {
-  const match = header ? /^bytes=(\d*)-(\d*)$/.exec(header.trim()) : null;
-  if (!match) return null;
-  const [, from = "", to = ""] = match;
-  if (from === "" && to === "") return null;
-  let start: number;
-  let end: number;
-  if (from === "") {
-    start = Math.max(0, size - Number(to));
-    end = size - 1;
-  } else {
-    start = Number(from);
-    end = to === "" ? size - 1 : Math.min(Number(to), size - 1);
-  }
-  if (start >= size || end < start) return "unsatisfiable";
-  return { offset: start, length: end - start + 1 };
 }

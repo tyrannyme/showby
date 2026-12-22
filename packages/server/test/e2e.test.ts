@@ -1,8 +1,9 @@
 // The app over the real core: upload, ask, answer, read the letter, ack.
 import { expect, test } from "bun:test";
 import { createCore } from "@showby/core";
-import { createClient } from "@showby/protocol";
+import { createClient, FILES_HEADER, type Scope } from "@showby/protocol";
 import { createApp } from "../src/app.ts";
+import { type News, newsFor } from "../src/contract.ts";
 import { appFetch, memoryBlobs, ORIGIN, PERSON_TOKEN, sha256Hex } from "./fake.ts";
 import { memorySql } from "./sqlite.ts";
 
@@ -251,4 +252,53 @@ test("a map note's picture and a clip's still are served as a take's are, to who
   const bytes = await (await watcher.readMapFile(map.id, 1)).arrayBuffer();
   expect(new Uint8Array(bytes)).toEqual(png);
   expect((await agent.readMapFile(map.id, 9).catch((error) => error)).code).toBe("not_found");
+});
+
+test("on Cloudflare a reply names the files its caller may read, and the live news carries the events", async () => {
+  const core = createCore({ sql: memorySql(), now: () => new Date() });
+  core.migrate();
+  const { blobs } = memoryBlobs();
+  const setup = { core, blobs, version: "test", open: false, personToken: PERSON_TOKEN };
+  const app = createApp({ ...setup, host: "cloudflare" });
+  const news: News[] = [];
+  app.onChange((each) => news.push(each));
+  const person = createClient({ baseUrl: ORIGIN, token: PERSON_TOKEN, fetch: appFetch(app) });
+  const token = (name: string, scopes: Scope[]) => person.createToken({ name, scopes });
+  const agent = await token("agent", ["ask"]);
+  const reviewer = await token("reviewer", ["review"]);
+  const bytes = new TextEncoder().encode("<h1>Hello</h1>");
+  const blob = await sha256Hex(bytes);
+  await person.putBlob(blob, bytes);
+  const files = [{ name: "héllo.html", mime: "text/html", blob }];
+  const { ask } = await createClient({
+    baseUrl: ORIGIN,
+    token: agent.secret,
+    fetch: appFetch(app),
+  }).ask({ project: "repo", lane: "main", question: "Is this page right?", files });
+
+  const named = async (path: string, secret: string, on = app, method = "POST") => {
+    const response = await on.fetch(
+      new Request(ORIGIN + path, { method, headers: { Authorization: `Bearer ${secret}` } }),
+    );
+    const header = response.headers.get(FILES_HEADER);
+    return header && JSON.parse(decodeURIComponent(header));
+  };
+  const file = { blob, mime: "text/html", name: "héllo.html", size: bytes.length };
+  const path = `/api/files/${ask.id}/0`;
+  expect(await named("/api/queue", PERSON_TOKEN)).toEqual([[path, file]]);
+  expect(await named(path, reviewer.secret, app, "GET")).toEqual([[path, file]]);
+  // An agent may not read them, and a local Showby has nobody to tell.
+  expect(await named("/api/queue", agent.secret)).toBeNull();
+  expect(await named(path, agent.secret, app, "GET")).toBeNull();
+  expect(
+    await named("/api/queue", PERSON_TOKEN, createApp({ ...setup, host: "local" })),
+  ).toBeNull();
+
+  const last = news.at(-1)!;
+  expect(last.events!.map((event) => event.type)).toContain("ask.created");
+  expect(last.events!.every((event) => event.seq > last.after! && event.seq <= last.seq)).toBe(
+    true,
+  );
+  expect(JSON.parse(newsFor(last, false))).toEqual({ seq: last.seq });
+  expect(JSON.parse(newsFor(last, true))).toHaveProperty("events");
 });

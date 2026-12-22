@@ -1,5 +1,5 @@
 import type { Blobs, Core } from "@showby/core";
-import type { Actor, LiveBeat } from "@showby/protocol";
+import type { Actor, LiveBeat, ShowbyEvent } from "@showby/protocol";
 import type { Looking, WatchScope } from "./presence.ts";
 
 export interface UploadHasher {
@@ -36,12 +36,24 @@ export interface AppDeps {
   publicOrigin?: string;
 }
 
+/** What the live socket says after a change: the newest event's number, and, for a socket that may
+ * `watch`, the events after `after` that led to it. */
+export interface News {
+  seq: number;
+  after?: number;
+  events?: ShowbyEvent[];
+}
+
+/** The message for a live socket whose caller may `watch`, or may not. */
+export const newsFor = ({ seq, ...rest }: News, watch: boolean): string =>
+  JSON.stringify(watch ? { seq, ...rest } : { seq });
+
 export interface App {
   fetch(request: Request): Promise<Response>;
   authenticate(request: Request): Actor | null;
   /** Who is opening the live socket, or the refusal to send: closed, another site's page, or no sign-in. */
   liveActor(request: Request): Actor | Response;
-  onChange(listener: (seq: number) => void): () => void;
+  onChange(listener: (news: News) => void): () => void;
   /** Send what has come due: a notification held back by the gap, a retry, an ask back from "not now". */
   tick(): Promise<void>;
   /** When `tick` should next run, or null when nothing is waiting on time. */

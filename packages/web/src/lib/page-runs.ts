@@ -2,6 +2,8 @@
 // The first waits for the person to start it. Told from the file itself, so an agent marks nothing
 // and an ask made before this knew works too. A wrong "runs" costs one press.
 
+import { early } from "./early.ts";
+
 const has = (html: string, ...words: string[]) => words.some((word) => html.includes(word));
 
 /** It draws in a loop, makes sound, reads a gamepad or plays media as soon as it opens. */
@@ -25,7 +27,7 @@ export async function pageRuns(url: string): Promise<boolean> {
   const before = known.get(url);
   if (before !== undefined) return before;
   try {
-    const response = await fetch(url);
+    const response = (await early(url)) ?? (await fetch(url));
     if (!response.ok) return true;
     const runs = runsByItself(await response.text());
     known.set(url, runs);

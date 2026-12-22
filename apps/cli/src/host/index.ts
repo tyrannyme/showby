@@ -7,6 +7,7 @@ import {
   createApp,
   lookingNow,
   type Looking,
+  newsFor,
   type Presence,
   presenceAfter,
   presenceLimits,
@@ -36,7 +37,6 @@ export interface LocalHost {
   stop(): Promise<void>;
 }
 
-const LIVE_TOPIC = "live";
 /** Remote mode drops a silent connection after this, well past `wait`'s 55 seconds. */
 const REMOTE_IDLE_SECONDS = 120;
 /** setTimeout's longest wait; a later tick is simply rescheduled. */
@@ -44,6 +44,8 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 interface LiveData {
   viewing: ("answer" | "review")[];
+  /** May hear what changed, not only that something did. */
+  watch: boolean;
   access: string;
   label: string;
   /** Set by its last "here" beat; none means nobody is at that page. */
@@ -188,6 +190,7 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
           if (actor instanceof Response) return actor;
           const data: LiveData = {
             viewing: viewingScopes(request, actor),
+            watch: actor.scopes.includes("watch"),
             access: app.accessKey(actor),
             label: app.liveLabel(request, actor),
           };
@@ -197,7 +200,6 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
         websocket: {
           open(ws) {
             sockets.add(ws);
-            ws.subscribe(LIVE_TOPIC);
             ws.send(JSON.stringify({ seq: core.lastSeq() }));
           },
           close(ws) {
@@ -227,9 +229,9 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
     app.tick().catch(logFailure).finally(schedule);
 
     // A lapsed session is noticed before every broadcast; it gets nothing more.
-    const unsubscribe = app.onChange((seq) => {
+    const unsubscribe = app.onChange((news) => {
       closeEnded();
-      server.publish(LIVE_TOPIC, JSON.stringify({ seq }));
+      for (const ws of sockets) ws.send(newsFor(news, ws.data.watch));
     });
     // A sign-out, a revoked token or a removed passkey closes its live sockets at once.
     cleanup.push(unsubscribe, app.onAccessEnded(closeEnded), () => {

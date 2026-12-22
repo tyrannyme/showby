@@ -2,6 +2,7 @@
 // streams by itself in many ranged requests, and each one pays the trip to the server before its
 // first byte, so a phone stalls on a clip the connection could carry many times over.
 import { useEffect, useSyncExternalStore } from "react";
+import { early } from "./early.ts";
 
 /** Clips up to this size are fetched whole; larger ones stream as before. */
 export const WHOLE_CLIP_BYTES = 40 * 1024 ** 2;
@@ -32,7 +33,7 @@ function update(entry: Entry, view: View) {
 
 async function load(url: string, size: number, mime: string, entry: Entry) {
   try {
-    const response = await fetch(url, { signal: entry.stop.signal });
+    const response = (await early(url)) ?? (await fetch(url, { signal: entry.stop.signal }));
     if (!response.ok || !response.body) throw new Error(`status ${response.status}`);
     const total = Number(response.headers.get("content-length")) || size;
     const reader = response.body.getReader();

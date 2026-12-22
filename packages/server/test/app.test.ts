@@ -658,7 +658,7 @@ describe("waiting", () => {
       const { app } = setup();
       const client = createClient({ baseUrl: ORIGIN, fetch: appFetch(app) });
       const changes: number[] = [];
-      app.onChange((seq) => changes.push(seq));
+      app.onChange((news) => changes.push(news.seq));
       const started = Date.now();
       const waiting = client.inbox({ project: "repo", lane: "main", wait: 10 });
       await Bun.sleep(30);

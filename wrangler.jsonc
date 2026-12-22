@@ -8,8 +8,8 @@
   "compatibility_date": "2026-11-24",
   "workers_dev": true,
   "observability": { "enabled": true },
-  // The page. Every request reaches the Worker first, which hands it to the
-  // queue, so an unconfigured copy refuses the page too (W6).
+  // The page. Every request reaches the Worker first, so an unconfigured copy
+  // refuses the page too (W6).
   "assets": {
     "directory": "packages/web/dist",
     "binding": "ASSETS",

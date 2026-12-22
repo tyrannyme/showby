@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { BLOB_HEADER } from "@showby/protocol";
-import { type EdgeCache, type EdgeDeps, edgeFile, edgeServes } from "../src/edge.ts";
+import { FILES_HEADER } from "@showby/protocol";
+import { serveFile } from "@showby/server";
+import { edge, type EdgeCache, type EdgeDeps, edgeServes, isPageFile } from "../src/edge.ts";
 
 /** Keeps whole responses by URL and answers a Range from one with a length, as Cloudflare's does. */
 function fakeCache(): EdgeCache & { keys: () => string[] } {
@@ -33,41 +34,50 @@ function fakeCache(): EdgeCache & { keys: () => string[] } {
 const CLIP = new TextEncoder().encode("0123456789abcdef");
 const SHA = "ab".repeat(32);
 
-function setup(type = "video/mp4", extra: Record<string, string> = {}) {
+const named = (files: unknown) => encodeURIComponent(JSON.stringify(files));
+
+function setup(mime = "video/mp4", extra: Record<string, string> = {}) {
   const cache = fakeCache();
   const work: Promise<unknown>[] = [];
   const calls = { origin: 0, read: 0 };
+  const file = { blob: SHA, mime, name: "take é.mp4", size: CLIP.length };
+  const body = (range?: { offset: number; length?: number }) =>
+    new Response(range ? CLIP.slice(range.offset, range.offset + range.length!) : CLIP).body!;
   const deps: EdgeDeps = {
     cache,
+    // The object: a take's file, the queue that lists two, or an upload it accepted.
     origin: async (request) => {
       calls.origin++;
-      const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range") ?? "");
-      const headers = new Headers({
-        "content-type": type,
-        "cache-control": "private, max-age=31536000, immutable",
-        "accept-ranges": "bytes",
-        "content-disposition": 'inline; filename="take.mp4"',
-        [BLOB_HEADER]: SHA,
-        ...extra,
-      });
-      if (!range) {
-        headers.set("content-length", String(CLIP.length));
-        return new Response(CLIP, { headers });
+      const { pathname } = new URL(request.url);
+      if (pathname === "/api/queue") {
+        const files = [0, 1].map((index) => [`/api/files/1480/${index}`, file]);
+        return Response.json(
+          { window: [] },
+          { headers: { [FILES_HEADER]: named(files), ...extra } },
+        );
       }
-      const [from, to] = [Number(range[1]), Number(range[2])];
-      headers.set("content-range", `bytes ${from}-${to}/${CLIP.length}`);
-      return new Response(CLIP.slice(from, to + 1), { status: 206, headers });
+      if (pathname.startsWith("/api/blobs/")) {
+        return Response.json({ sha256: SHA, size: CLIP.length });
+      }
+      const response = await serveFile(request, file, {
+        get: async (_, range) => ({ body: body(range), size: CLIP.length }),
+      });
+      response.headers.set(FILES_HEADER, named([[pathname, file]]));
+      for (const [name, value] of Object.entries(extra)) response.headers.set(name, value);
+      return response;
     },
-    read: async () => {
+    read: async (_, range) => {
       calls.read++;
-      return { body: new Response(CLIP).body!, size: CLIP.length };
+      return { body: body(range), size: CLIP.length };
     },
-    sha256: async (text) => `h(${text.length})`,
+    sha256: async (text) => new Bun.CryptoHasher("sha256").update(text).digest("hex"),
     waitUntil: (each) => void work.push(each),
   };
+  const send = (path: string, init?: RequestInit) =>
+    edge(new Request(`https://queue.example${path}`, init), deps);
   const get = (headers: Record<string, string>, path = "/api/files/1480/0") =>
-    edgeFile(new Request(`https://queue.example${path}`, { headers }), deps);
-  return { cache, calls, work, get };
+    send(path, { headers });
+  return { cache, calls, work, get, send };
 }
 
 const phone = { cookie: "showby_session=sbs_abc", range: "bytes=4-7" };
@@ -77,7 +87,7 @@ test("the first read goes to the object; later ones, ranged, come from this data
   const first = await get(phone);
   expect(first.status).toBe(206);
   expect(await first.text()).toBe("4567");
-  expect(first.headers.has(BLOB_HEADER)).toBe(false);
+  expect(first.headers.has(FILES_HEADER)).toBe(false);
   expect(first.headers.get("server-timing")).toContain("miss");
   await Promise.all(work);
   expect(cache.keys().some((key) => key.endsWith(`/__edge/blob/${SHA}`))).toBe(true);
@@ -88,9 +98,10 @@ test("the first read goes to the object; later ones, ranged, come from this data
   expect(again.headers.get("content-range")).toBe("bytes 10-15/16");
   expect(again.headers.get("content-type")).toBe("video/mp4");
   expect(again.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
-  expect(again.headers.get("content-disposition")).toBe('inline; filename="take.mp4"');
+  expect(again.headers.get("content-disposition")).toBe(first.headers.get("content-disposition"));
+  expect(again.headers.get("content-disposition")).toStartWith("inline;");
   expect(again.headers.get("server-timing")).toContain("hit");
-  expect(again.headers.has(BLOB_HEADER)).toBe(false);
+  expect(again.headers.has(FILES_HEADER)).toBe(false);
   expect(calls).toEqual({ origin: 1, read: 1 });
 
   const whole = await get({ cookie: phone.cookie });
@@ -142,20 +153,78 @@ test("a friend's guest cookie is a credential of its own, and beside a session i
   expect(calls.origin).toBe(5);
 });
 
-test("a page, a refusal, a reply that sets a cookie, or a type that is not inert is never kept", async () => {
-  for (const [type, extra] of [
-    ["text/html", {}],
-    ["video/mp4", { "set-cookie": "showby_session=new" }],
-  ] as const) {
-    const { work, get, cache } = setup(type, extra);
-    await get(phone);
-    await Promise.all(work);
-    expect(cache.keys()).toEqual([]);
-  }
-  const { cache, work, get } = setup();
-  await get({ ...phone, "sec-fetch-dest": "document" });
+test("the queue's reply lets that credential, and no other, read its files from here at once", async () => {
+  const { calls, work, get, send } = setup("image/png");
+  const queue = await send("/api/queue", { method: "POST", headers: { cookie: phone.cookie } });
+  expect(queue.headers.has(FILES_HEADER)).toBe(false);
+  expect(await queue.json()).toEqual({ window: [] });
+  await Promise.all(work);
+  expect(calls).toEqual({ origin: 1, read: 0 });
+
+  const first = await get({ cookie: phone.cookie }, "/api/files/1480/1");
+  expect(first.headers.get("server-timing")).toContain("near");
+  expect(await first.text()).toBe("0123456789abcdef");
+  expect(calls.origin).toBe(1);
+  await Promise.all(work);
+  const again = await get({ cookie: phone.cookie }, "/api/files/1480/1");
+  expect(again.headers.get("server-timing")).toContain("hit");
+
+  await get({ cookie: "showby_session=sbs_someone_else" }, "/api/files/1480/1");
+  await get({}, "/api/files/1480/1");
+  await get({ cookie: phone.cookie }, "/api/files/1481/0");
+  expect(calls.origin).toBe(4);
+});
+
+test("a page file is sent from here under the same sandbox, and as a download when opened itself", async () => {
+  const { calls, work, get } = setup("text/html");
+  const ask = (dest: string) => get({ cookie: phone.cookie, "sec-fetch-dest": dest });
+  const origin = await ask("iframe");
+  const framed = await origin.text();
+  await Promise.all(work);
+  const here = await ask("iframe");
+  expect(await here.text()).toBe(framed);
+  expect(here.headers.get("content-security-policy")).toBe(
+    "sandbox allow-scripts allow-pointer-lock",
+  );
+  expect(here.headers.get("content-length")).toBe(String(framed.length));
+  expect(await (await ask("empty")).text()).toBe("0123456789abcdef");
+  expect((await ask("document")).headers.get("content-disposition")).toStartWith("attachment;");
+  expect(calls.origin).toBe(1);
+});
+
+test("an upload is kept here for the first look, but lets nobody read it", async () => {
+  const { calls, cache, work, get, send } = setup();
+  const init = { method: "PUT", body: CLIP, headers: { authorization: "Bearer agent" } };
+  await send(`/api/blobs/${SHA}?part`, init);
   await Promise.all(work);
   expect(cache.keys()).toEqual([]);
+  await send(`/api/blobs/${SHA}`, init);
+  await Promise.all(work);
+  expect(cache.keys()).toEqual([`https://queue.example/__edge/blob/${SHA}`]);
+  await get({ authorization: "Bearer agent" });
+  expect(calls.origin).toBe(3);
+});
+
+test("a refusal, or a reply that sets a cookie, grants nothing", async () => {
+  const { cache, work, get, send } = setup("video/mp4", { "set-cookie": "showby_session=new" });
+  await get(phone);
+  await send("/api/queue", { method: "POST", headers: phone });
+  // Past the file's end.
+  await setup().get({ ...phone, range: "bytes=99-" });
+  await Promise.all(work);
+  expect(cache.keys()).toEqual([]);
+});
+
+test("the page's own files never travel to the object; the API and a plugin's files do", () => {
+  const at = (path: string, method = "GET") =>
+    isPageFile(new Request(`https://queue.example${path}`, { method }));
+  for (const path of ["/", "/record/12", "/assets/index-abcd1234.js", "/sw.js", "/apiary"]) {
+    expect(at(path)).toBe(true);
+  }
+  for (const path of ["/api/queue", "/api", "/plugins/markdown/index.js"]) {
+    expect(at(path)).toBe(false);
+  }
+  expect(at("/", "POST")).toBe(false);
 });
 
 test("only GETs of a take's file, poster or attachment come here", () => {

@@ -1,6 +1,7 @@
 // Fetches the next ask's files while the person looks at one, so its take is
 // whole, and laid out right, in its first frame.
 import type { Ask } from "@showby/protocol";
+import { pageRuns } from "./page-runs.ts";
 import { drawsWaveform } from "./waveform.ts";
 import { fetchesWhole, holdClip } from "./whole-clip.ts";
 
@@ -15,7 +16,7 @@ export function followingAsk(window: Ask[], index: number): Ask | null {
   return window[index + 1] ?? window[index - 1] ?? null;
 }
 
-export type Warming = "picture" | "clip" | "sound";
+export type Warming = "picture" | "clip" | "sound" | "page";
 
 /** Fetched the way its viewer asks for it, so the cache answers the viewer (responses vary by what asked). */
 export function warmPlan(
@@ -25,6 +26,7 @@ export function warmPlan(
   return ask.files.flatMap((file, index) =>
     file.kind === "picture" ||
     file.kind === "clip" ||
+    file.kind === "page" ||
     (file.kind === "sound" && drawsWaveform(file))
       ? [{ url: fileUrl(ask.id, index), how: file.kind, file }]
       : [],
@@ -74,6 +76,23 @@ export function warmAhead(
   for (const item of plan) if (!warming.has(item.url)) warming.set(item.url, warm(item));
 }
 
+/** The pictures of an ask that came while the tab was hidden, held until the page is back. */
+let arrived: { id: number; pictures: HTMLImageElement[] } | null = null;
+
+export function warmArrival(
+  ask: Pick<Ask, "id" | "files"> | null,
+  fileUrl: (askId: number, index: number) => string,
+) {
+  if (arrived?.id === ask?.id) return;
+  const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
+  arrived = ask && {
+    id: ask.id,
+    pictures: (saveData ? [] : warmPlan(ask, fileUrl))
+      .filter(({ how }) => how === "picture")
+      .map(({ url }) => Object.assign(new Image(), { src: url })),
+  };
+}
+
 function warm({
   url,
   how,
@@ -100,6 +119,10 @@ function warm({
         picture = null;
       };
     }
+    case "page":
+      // Whether it waits to be started is known before it is on screen.
+      void pageRuns(url);
+      return () => {};
     case "clip": {
       // A clip the viewer fetches whole is fetched whole here, into the same memory.
       if (file && fetchesWhole(file)) return holdClip(url, file.size, file.mime);

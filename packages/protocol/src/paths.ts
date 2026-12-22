@@ -25,7 +25,8 @@ import type { OperationName } from "./operations.ts";
  *   POST   /api/pair                  { secret, label? } or { code, label? } -> Me, sets the cookie
  *   POST   /api/passkey/options       -> PasskeyRequestOptions
  *   POST   /api/passkey/verify        PasskeyAssertion -> Me, sets the cookie
- *   GET    /api/live                  WebSocket; {"seq":n} after each change, presence beats in (scope: any)
+ *   GET    /api/live                  WebSocket; {"seq":n} after each change, with the new events when they
+ *                                      are few and the caller may watch; presence beats in (scope: any)
  *
  * A token travels as `Authorization: Bearer <secret>`. The session cookie holds
  * a session's secret, never a token; the three sign-in routes need no token.
@@ -54,9 +55,10 @@ export const PATHS = {
 
 export const SESSION_COOKIE = "showby_session";
 
-/** On a served picture, clip or sound: the blob it is, so a host may keep the bytes near the
- * reader. The Cloudflare Worker reads it and never sends it on. */
-export const BLOB_HEADER = "Showby-Blob";
+/** On a reply from the Cloudflare host's object: the files its caller may read, as URI-encoded JSON
+ * `[path, { blob, mime, name, size }][]`, so the Worker may send them from near the reader. The
+ * Worker reads it and never sends it on. */
+export const FILES_HEADER = "Showby-Files";
 
 /**
  * What an HTML file may do inside its sandbox: the page's frame and the file's own

@@ -126,11 +126,36 @@ function sharedPage(): Plugin {
   };
 }
 
+/** The two faces every screen uses, fetched with the script rather than once it has drawn. */
+function fontsFirst(): Plugin {
+  return {
+    name: "showby-fonts-first",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler: (_, { bundle }) =>
+        Object.keys(bundle ?? {})
+          .filter((file) => /\/(inter|jetbrains-mono)-latin-wght-normal-/.test(file))
+          .map((file) => ({
+            tag: "link",
+            attrs: {
+              rel: "preload",
+              as: "font",
+              type: "font/woff2",
+              href: `/${file}`,
+              crossorigin: "",
+            },
+            injectTo: "head" as const,
+          })),
+    },
+  };
+}
+
 export default defineConfig({
   base: "/",
   define: { SHOWBY_OPERATION_NAMES: JSON.stringify(Object.keys(OPERATIONS)) },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  plugins: [tailwindcss(), react(), serviceWorker(), sharedPage()],
+  plugins: [tailwindcss(), react(), fontsFirst(), serviceWorker(), sharedPage()],
   server: {
     proxy: {
       "/api": { target: server, ws: true },

@@ -64,7 +64,8 @@ export function staleFor(event: Pick<ShowbyEvent, "type" | "askId">): (readonly 
   return touched;
 }
 
-/** A hidden page refetches only the badge's counts, so a background tab pulls no asks or media. */
+/** A hidden page refetches only the badge, which reads the queue once and leaves the take on screen
+ * as it is (`queueForBadge`); nothing else is pulled in the background. */
 export function refreshFor(
   event: Pick<ShowbyEvent, "type" | "askId">,
   hidden: boolean,

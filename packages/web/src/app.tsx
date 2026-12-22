@@ -13,7 +13,17 @@ import { DeckScreen, Plain, SignedFrame } from "@/components/screens";
 import { Button } from "@/components/ui/button";
 import { PluginPanels, usePluginPages } from "@/plugins";
 import { client } from "@/lib/client";
-import { can, describe, keep, kept, keys, useLive, useMe, useSignedOut } from "@/lib/data";
+import {
+  can,
+  describe,
+  keep,
+  kept,
+  keys,
+  queueForBadge,
+  useLive,
+  useMe,
+  useSignedOut,
+} from "@/lib/data";
 import { keptSlot, settingsPart, type Kept } from "@/lib/kept";
 import { PAIR_PATH } from "@/lib/pair-route";
 import { PairPage, SignIn } from "@/pages/signin";
@@ -24,17 +34,42 @@ import { useTheme } from "@/lib/use-theme";
 import { QueuePage } from "@/pages/queue";
 import { useGone, useHeld } from "@/lib/hold";
 
-const FyiPage = lazyView(async () => ({ default: (await import("@/pages/fyi")).FyiPage }));
-const QuickPage = lazyView(async () => ({ default: (await import("@/pages/quick")).QuickPage }));
-const ReviewPage = lazyView(async () => ({ default: (await import("@/pages/review")).ReviewPage }));
-const RecordPage = lazyView(async () => ({ default: (await import("@/pages/record")).RecordPage }));
+/** The other screens' scripts, fetched when first opened, or ahead once the page is at rest. */
+const screens = {
+  fyi: () => import("@/pages/fyi"),
+  quick: () => import("@/pages/quick"),
+  record: () => import("@/pages/record"),
+  review: () => import("@/pages/review"),
+  settings: () => import("@/pages/settings"),
+  hall: () => import("@/pages/hall"),
+  maps: () => import("@/pages/maps"),
+  page: () => import("@/components/page-viewer"),
+};
+/** How long after the page came up the other screens are fetched, clear of the first ask's files. */
+const SCREENS_AHEAD_MS = 4000;
+
+function useScreensAhead() {
+  useEffect(() => {
+    if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const timer = setTimeout(() => {
+      // One that fails is fetched again when it is opened.
+      for (const load of Object.values(screens)) load().catch(() => {});
+    }, SCREENS_AHEAD_MS);
+    return () => clearTimeout(timer);
+  }, []);
+}
+
+const FyiPage = lazyView(async () => ({ default: (await screens.fyi()).FyiPage }));
+const QuickPage = lazyView(async () => ({ default: (await screens.quick()).QuickPage }));
+const ReviewPage = lazyView(async () => ({ default: (await screens.review()).ReviewPage }));
+const RecordPage = lazyView(async () => ({ default: (await screens.record()).RecordPage }));
 const RecordAskPage = lazyView(async () => ({
-  default: (await import("@/pages/record")).RecordAskPage,
+  default: (await screens.record()).RecordAskPage,
 }));
-const HallPage = lazyView(async () => ({ default: (await import("@/pages/hall")).HallPage }));
-const MapsPage = lazyView(async () => ({ default: (await import("@/pages/maps")).MapsPage }));
+const HallPage = lazyView(async () => ({ default: (await screens.hall()).HallPage }));
+const MapsPage = lazyView(async () => ({ default: (await screens.maps()).MapsPage }));
 const SettingsPage = lazyView(async () => ({
-  default: (await import("@/pages/settings")).SettingsPage,
+  default: (await screens.settings()).SettingsPage,
 }));
 
 /** A friend's page from a shared link: none of the person's app, and no sign-in. */
@@ -207,7 +242,7 @@ function AppBadge({ me }: { me: Me }) {
     refetchOnWindowFocus: false,
     queryFn: async () => {
       if (!answer) return (await client.held()).asks.length;
-      const view = await client.queue();
+      const view = await queueForBadge();
       return badgeCount(me.scopes, {
         window: view.window.length,
         held: 0,
@@ -250,6 +285,7 @@ function AppBadge({ me }: { me: Me }) {
 
 function Signed({ me }: { me: Me }) {
   useLive(me.scopes);
+  useScreensAhead();
   const [path] = useLocation();
   const pages = usePluginPages();
   const answer = can(me.scopes, "answer");
