@@ -119,7 +119,7 @@ It cannot point at `apps/cloudflare`. Cloudflare "treats this subdirectory as th
 | `.dev.vars.example`                      | The button asks for each secret listed there. It lists only `SHOWBY_PERSON_TOKEN`, with a placeholder the server refuses, so a person who skips it gets a copy that refuses everything.                                                                                               |
 | `bun.lock`                               | "The lockfile in your repository still determines which package manager installs your dependencies" ([build image](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/)). Bun 1.4.4 is the default; `packageManager` in `package.json` or `BUN_VERSION` pins another. |
 
-The binary build is `bun run build:binary`, which builds the page and then the `showby` binaries.
+The binary build is `bun run build:binary`, which builds the page and then the `showby` binary for the machine it runs on.
 
 What the documentation confirms, as of November 2026:
 

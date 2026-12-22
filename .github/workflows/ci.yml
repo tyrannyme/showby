@@ -44,22 +44,21 @@ jobs:
   check:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         # macOS runners often wait 5 to 15 minutes for a machine, and sometimes never get one, so
         # macOS is checked on releases and pull requests, not on every push to main.
-        os: ${{ github.ref == 'refs/heads/main' && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest","macos-latest","windows-latest"]') }}
+        os: ${{ github.ref == 'refs/heads/main' && fromJSON('["ubuntu-latest","ubuntu-24.04-arm","windows-latest"]') || fromJSON('["ubuntu-latest","ubuntu-24.04-arm","macos-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      # The version release.yml builds the binaries with, so the tests run on what ships.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.1
+          bun-version: 1.5.0
 
       - run: bun install --frozen-lockfile
 
@@ -72,3 +71,26 @@ jobs:
         run: choco install ffmpeg -y --no-progress
 
       - run: bun run test
+
+      # Bun compiles a binary only on the platform it is for, so each is built here, run here, and
+      # on a release handed to release.yml.
+      - run: bun run build:binary
+
+      - run: bun run --filter showby smoke
+
+      # The Intel Mac's binary, from the Intel Bun under Rosetta: no second Mac to wait for.
+      - if: runner.os == 'macOS'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/bun.zip" https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64.zip
+          unzip -qjo "$RUNNER_TEMP/bun.zip" '*/bun' -d "$RUNNER_TEMP/intel"
+          cd apps/cli
+          "$RUNNER_TEMP/intel/bun" scripts/build.ts
+          "$RUNNER_TEMP/intel/bun" scripts/smoke.ts
+
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v7
+        with:
+          name: binaries-${{ matrix.os }}
+          path: apps/cli/out/showby-*
+          if-no-files-found: error
+          retention-days: 7

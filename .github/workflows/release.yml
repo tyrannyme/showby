@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Format, lint, typecheck and the tests on Linux, macOS and Windows, exactly as CI runs them.
+  # Format, lint, typecheck and the tests on Linux, macOS and Windows, exactly as CI runs them,
+  # and the binary of each, built and run there.
   check:
     uses: ./.github/workflows/ci.yml
     permissions:
@@ -28,12 +29,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.1
-
-      - run: bun install --frozen-lockfile
-
       - name: Check the tag matches the version
         run: |
           version="v$(jq -r .version apps/cli/package.json)"
@@ -42,12 +37,19 @@ jobs:
             exit 1
           fi
 
-      - name: Build the page
-        run: bun run build
+      # Built, run and tested on their own platforms by the check job.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: binaries-*
+          path: out
+          merge-multiple: true
 
-      - name: Build the binaries
-        working-directory: apps/cli
-        run: bun run scripts/build.ts --all
+      - name: Check every binary is there
+        working-directory: out
+        run: |
+          sha256sum showby-linux-x64 showby-linux-arm64 showby-darwin-x64 showby-darwin-arm64 \
+            showby-windows-x64.exe > checksums.txt
+          cat checksums.txt
 
       - name: Publish the release
         env:
@@ -57,5 +59,5 @@ jobs:
           prerelease=""
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" \
-            apps/cli/out/showby-* apps/cli/out/checksums.txt \
+            out/showby-* out/checksums.txt \
             --title "$GITHUB_REF_NAME" --generate-notes --verify-tag $prerelease

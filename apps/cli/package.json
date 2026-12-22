@@ -8,7 +8,8 @@
   "type": "module",
   "scripts": {
     "dev": "bun run src/main.ts serve",
-    "build": "bun run scripts/build.ts"
+    "build": "bun run scripts/build.ts",
+    "smoke": "bun run scripts/smoke.ts"
   },
   "dependencies": {
     "@showby/core": "workspace:*",

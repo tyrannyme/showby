@@ -33,7 +33,7 @@ bun install
 bun run dev            # runs showby serve from source
 bun run build          # builds the page only, into packages/web/dist
 bun run --filter @showby/web sample [remote|empty]   # serves it on sample data at :4747
-bun run build:binary   # builds the page, then the showby binaries
+bun run build:binary   # builds the page, then the showby binary for this machine
 ```
 
 From source, the command line is `bun run apps/cli/src/main.ts <command>`.
@@ -50,7 +50,7 @@ bun run check       # bun check
 bun run test
 ```
 
-Tests run on Linux, macOS and Windows; formatting, lint and types on Linux. `bun run fmt` fixes formatting.
+Tests run on Linux, macOS and Windows, and so does `bun run --filter showby smoke`, which runs the built binary; formatting, lint and types on Linux. The binary leaves out the parts of Bun named in `UNUSED` in `apps/cli/scripts/build.ts`: code that starts using one works from source and fails in the binary, so take it off that list and add a step to `smoke.ts`. `bun run fmt` fixes formatting.
 
 After a change to the page, `bun run site/readme.ts` remakes the README's pictures in `docs/images` and `bun run site/captures.ts` the site's, from the art in `site/harbour`; each needs Chrome and ImageMagick, and the build needs neither.
 

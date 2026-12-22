@@ -56,7 +56,7 @@ jobs:
       - if: steps.changes.outputs.deploy == 'true'
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.1
+          bun-version: 1.5.0
 
       - if: steps.changes.outputs.deploy == 'true'
         run: bun install --frozen-lockfile
