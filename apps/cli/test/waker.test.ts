@@ -307,11 +307,11 @@ describe("waker", () => {
     const stateDir = tempDir();
     // A waker that took the lock and was killed, leaving its lock file behind.
     const store = resolve(import.meta.dir, "../src/waker/store.ts");
-    const holder = Bun.spawn(
+    await using holder = Bun.spawn(
       [
         process.execPath,
         "-e",
-        `const { lockWaker } = await import(${JSON.stringify(store)}); lockWaker(${JSON.stringify(stateDir)}); console.log("held"); setInterval(() => {}, 1000);`,
+        `const { lockWaker } = await import(${JSON.stringify(store)}); lockWaker(${JSON.stringify(stateDir)}); await Bun.sleep(1); Bun.gc(true); console.log("held"); setInterval(() => {}, 1000);`,
       ],
       { stdout: "pipe" },
     );

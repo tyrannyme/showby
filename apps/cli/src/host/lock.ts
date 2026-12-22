@@ -1,6 +1,9 @@
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 
+/** A database nobody refers to is closed when garbage is collected, which would drop its lock. */
+const held = new Set<Database>();
+
 /**
  * Holds `path` locked until released. The operating system drops the lock if
  * the process dies, so it is never stale. Undefined when another holds it.
@@ -15,8 +18,10 @@ export function tryLock(path: string): { release(): void } | undefined {
     db.close();
     return undefined;
   }
+  held.add(db);
   return {
     release() {
+      held.delete(db);
       try {
         db.run("ROLLBACK");
       } catch {
