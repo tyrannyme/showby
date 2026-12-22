@@ -1549,13 +1549,15 @@ function useFold(
   // The open choice follows the file the stage shows; ↑ and ↓ move it without the stage.
   const [open, setOpen] = useState(() => openFor(ask, stage.focus, 0));
   const [seen, setSeen] = useState(stage.focus);
+  // When a row last opened: the rows below move, so a press just after it answers nothing.
+  const openedAt = useRef(-Infinity);
   if (seen !== stage.focus) {
     setSeen(stage.focus);
+    // A swipe on a phone's stage opens the row of the picture it brings.
+    if (!desk && phoneUnfold) openedAt.current = performance.now();
     setOpen(openFor(ask, stage.focus, open));
   }
   const [moved, setMoved] = useState(0);
-  // When a row last opened: the rows below move, so a press just after it answers nothing.
-  const openedAt = useRef(-Infinity);
   const file = ownFile(ask, open);
   return {
     unfold: desk ? fit.unfold : phoneUnfold,

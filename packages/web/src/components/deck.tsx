@@ -638,6 +638,28 @@ export function underStage(ask: Ask, switcher = true): number {
   return (clocked ? TRANSPORT : 0) + LINE + (switcher && ask.files.length > 1 ? STRIP : 0);
 }
 
+/** Several files, all pictures: a finger swipes between them on the stage. */
+export const swipes = (ask: Pick<Ask, "files">) =>
+  ask.files.length > 1 && ask.files.every((file) => file.kind === "picture");
+
+/** The browser's own sideways scroll, one picture a stop, kept in step with the file shown. */
+function usePager(on: boolean, shown: number, width: number, onShow: (index: number) => void) {
+  const pager = useRef<HTMLDivElement>(null);
+  const at = (box: HTMLDivElement) =>
+    box.clientWidth > 0 ? Math.round(box.scrollLeft / box.clientWidth) : shown;
+  // Moved from elsewhere (a thumbnail, the full-size view, a new width): there at once. Moved by
+  // the finger, the picture is already there and the swipe finishes by itself.
+  useLayoutEffect(() => {
+    const box = pager.current;
+    if (on && box && at(box) !== shown) box.scrollLeft = shown * box.clientWidth;
+  }, [on, shown, width]);
+  const onScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const index = at(event.currentTarget);
+    if (index !== shown) onShow(index);
+  };
+  return { ref: pager, onScroll: on ? onScroll : undefined };
+}
+
 export function DeckStage({
   stage,
   limit,
@@ -670,6 +692,8 @@ export function DeckStage({
   const [shapes, onShape] = useShapes(ask);
   const { held, setHeld } = stage;
   const [pageWidth, setPageWidth] = useState(() => startPageWidth(currentLayout()));
+  const paged = swipes(ask) && stage.layout !== "side";
+  const pager = usePager(paged, held ?? stage.focus, limit.width, stage.setFocus);
   if (ask.files.length === 0) {
     return (
       <div className="flex min-h-16 shrink-0 items-center justify-center bg-stage px-4 text-[13px] text-dim">
@@ -695,9 +719,16 @@ export function DeckStage({
   };
 
   const below = bare ? 0 : underStage(ask, switcher);
+  // Swiped pictures share one box, the size of the largest, so nothing jumps under the finger;
+  // one still loading takes the shape of the one shown.
+  const aspects = ask.files.map((_, index) => aspectOf(paged && !shapes[index] ? shown : index));
   const aspect = side
-    ? ask.files.reduce((sum, _, index) => sum + aspectOf(index), 0)
-    : aspectOf(shown);
+    ? aspects.reduce((sum, each) => sum + each, 0)
+    : paged
+      ? sideways
+        ? Math.max(...aspects)
+        : Math.min(...aspects)
+      : aspectOf(shown);
   const roomHeight = Math.max(0, limit.height - below);
   let width: number;
   let height: number;
@@ -715,7 +746,7 @@ export function DeckStage({
       ask={ask}
       index={index}
       transport={transport}
-      visible={side || index === shown}
+      visible={side || paged || index === shown}
       focused={index === shown && stage.full === null}
       onOpen={() => stage.openFull(index)}
       onDuration={onDuration}
@@ -731,19 +762,30 @@ export function DeckStage({
       style={{ width: sideways ? width : "100%", height }}
     >
       <div
+        {...pager}
+        tabIndex={paged ? -1 : undefined}
         className={cn(
           "relative size-full",
-          side ? "flex" : "grid",
+          side
+            ? "flex"
+            : paged
+              ? "flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]"
+              : "grid",
           file.kind === "sound" && !side && "px-3 py-5",
         )}
       >
         {ask.files.map((_, index) => (
           <div
             key={index}
+            aria-hidden={paged && index !== shown ? true : undefined}
             className={cn(
               "relative min-h-0 min-w-0",
-              side ? "h-full flex-1" : "[grid-area:1/1]",
-              !side && index !== shown && "invisible",
+              side
+                ? "h-full flex-1"
+                : paged
+                  ? "size-full shrink-0 snap-start snap-always"
+                  : "[grid-area:1/1]",
+              !side && !paged && index !== shown && "invisible",
             )}
             style={side ? { flexGrow: aspectOf(index) } : undefined}
             onPointerDown={side ? () => stage.setFocus(index) : undefined}

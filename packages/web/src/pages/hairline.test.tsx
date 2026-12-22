@@ -3,7 +3,7 @@ import type { Ask } from "@showby/protocol";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Router } from "wouter";
-import { DeckStage } from "../components/deck.tsx";
+import { DeckStage, swipes } from "../components/deck.tsx";
 import { useStage } from "../components/stage.tsx";
 import { filesAreChoices } from "../lib/unfold.ts";
 import { HairlineChoices } from "./queue.tsx";
@@ -71,6 +71,17 @@ test("the file switcher goes when the files are the choices, and stays when they
   expect(files).toContain('role="tablist"');
   expect(files.match(/role="tab"/g)).toHaveLength(3);
   expect(files).toContain('aria-selected="true"');
+});
+
+test("several pictures swipe on the stage; any other file, or one picture, does not", () => {
+  const html = render(<Stage ask={studios} />);
+  expect(html).toContain("snap-x");
+  expect(html.match(/snap-start/g)).toHaveLength(3);
+  // All are drawn from the start, so the next one is there as the finger drags it in.
+  expect(html.match(/data-stage-picture/g)).toHaveLength(3);
+  const [first, ...rest] = studios.files;
+  expect(swipes({ files: [{ ...first!, kind: "clip" }, ...rest] })).toBe(false);
+  expect(swipes({ files: [first!] })).toBe(false);
 });
 
 function Rows({ ask, focus = 0, open = 0 }: { ask: Ask; focus?: number; open?: number }) {
