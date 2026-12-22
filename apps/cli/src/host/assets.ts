@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
+import { isCompiled } from "../platform.ts";
 
 export type AssetSource = (path: string) => Promise<Blob | null>;
 
@@ -99,7 +100,7 @@ export function createAssets(source: AssetSource | null) {
 
 /** The files embedded by `bun build --compile`, else packages/web/dist, else null. */
 export async function pageSource(): Promise<AssetSource | null> {
-  if (import.meta.url.includes("$bunfs") || import.meta.url.includes("~BUN")) {
+  if (isCompiled()) {
     try {
       const { files } = await import("./embedded.generated.ts");
       if (Object.keys(files).length > 0) return mapSource(files);

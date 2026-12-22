@@ -2,13 +2,17 @@ import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname, resolve as absolute } from "node:path";
 
+/** Whether this is the built binary, whose own files are under a folder that exists only in it. */
+export function isCompiled(main = Bun.main): boolean {
+  return main.startsWith("/$bunfs/") || /[\\/]~BUN[\\/]/.test(main);
+}
+
 /**
  * How to run this same program again. A compiled binary is its own
  * executable; under `bun run src/main.ts` it is bun plus the script.
  */
 export function selfCommand(main = Bun.main, execPath = process.execPath): string[] {
-  const compiled = main.startsWith("/$bunfs/") || /[\\/]~BUN[\\/]/.test(main);
-  return compiled ? [execPath] : [execPath, main];
+  return isCompiled(main) ? [execPath] : [execPath, main];
 }
 
 /**
