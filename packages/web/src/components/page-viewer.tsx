@@ -1,6 +1,8 @@
 import { PAGE_SANDBOX } from "@showby/protocol";
 import { cn } from "cn";
+import { Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { pageRuns, pageRunsKnown } from "@/lib/page-runs";
 import { useSize } from "@/lib/use-layout";
 import type { ViewerProps } from "./viewers";
 
@@ -9,13 +11,30 @@ import type { ViewerProps } from "./viewers";
 // on white, as in a tab: a page whose scheme differs from its frame's gets its own canvas.
 const FRAME = "border-0 bg-stage [color-scheme:dark]";
 
-/** A page take in a sandbox. Keys go to it once clicked into; the pointer leaving gives them back.
+/** A page take in a sandbox. One to read opens at once. One that runs, such as a game, waits for the
+ * person to start it, and is gone again once it leaves the screen, since nothing outside a frame can
+ * pause what is in it. Keys go to it once clicked into; the pointer leaving gives them back.
  * Over the whole screen (lib/full-screen.ts) it has the keys until Escape. */
-export default function PageViewer({ file, url, pageWidth }: ViewerProps) {
+export default function PageViewer({ file, url, pageWidth, visible = true }: ViewerProps) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [inside, setInside] = useState(false);
   const [whole, setWhole] = useState(false);
+  const [runs, setRuns] = useState(() => pageRunsKnown(url));
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    let here = true;
+    void pageRuns(url).then((now) => here && setRuns(now));
+    return () => void (here = false);
+  }, [url]);
+  // Also when Showby shows another of its pages, which keeps this one mounted but hidden.
+  useEffect(() => {
+    if (visible) return () => setStarted(false);
+  }, [visible]);
+  // Started by hand, it has the keys at once.
+  useEffect(() => {
+    if (started) frame.current?.focus();
+  }, [started]);
   const room = useSize(box);
   // Drawn at the width the page was made for, then scaled down to the stage.
   const scale = pageWidth && room.width > 0 ? Math.min(1, room.width / pageWidth) : 1;
@@ -38,8 +57,11 @@ export default function PageViewer({ file, url, pageWidth }: ViewerProps) {
     const changed = () => {
       const now = document.fullscreenElement === element;
       setWhole(now);
-      if (now) frame.current?.focus();
-      else element.focus({ preventScroll: true });
+      if (now) {
+        // Asking for the whole screen starts one that waits.
+        setStarted(true);
+        frame.current?.focus();
+      } else element.focus({ preventScroll: true });
     };
     element.addEventListener("fullscreenchange", changed);
     return () => element.removeEventListener("fullscreenchange", changed);
@@ -59,6 +81,20 @@ export default function PageViewer({ file, url, pageWidth }: ViewerProps) {
     return () => document.removeEventListener("pointermove", giveBack);
   }, [inside, whole]);
 
+  const wait = (
+    <button
+      type="button"
+      data-start-page={url}
+      onClick={() => setStarted(true)}
+      aria-label={`Start ${file.label ?? file.name}`}
+      className="group flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-3 outline-offset-[-4px]"
+    >
+      <span className="flex size-16 items-center justify-center rounded-full bg-raised group-hover:bg-line">
+        <Play className="ml-0.5 size-7 fill-current" />
+      </span>
+      <span className="max-w-[80%] truncate text-sm text-dim">{file.label ?? file.name}</span>
+    </button>
+  );
   const iframe = (
     <iframe
       ref={frame}
@@ -66,8 +102,8 @@ export default function PageViewer({ file, url, pageWidth }: ViewerProps) {
       title={file.label ?? file.name}
       sandbox={PAGE_SANDBOX}
       // A game's pad. Said outright, since a browser may keep it from a frame of another origin.
-      // Sound needs nothing: a click in the page starts it, and `autoplay` would let it start alone.
-      allow="gamepad"
+      // One started by hand may sound at once. In any other a click starts it, never the page alone.
+      allow={runs ? "gamepad; autoplay" : "gamepad"}
       className={cn(FRAME, pageWidth ? "absolute top-0 origin-top-left" : "min-h-0 w-full flex-1")}
       style={
         pageWidth
@@ -94,7 +130,13 @@ export default function PageViewer({ file, url, pageWidth }: ViewerProps) {
       }}
       className="flex size-full flex-col bg-stage outline-none"
     >
-      {pageWidth ? <div className="relative min-h-0 flex-1 overflow-hidden">{iframe}</div> : iframe}
+      {runs === undefined ? null : runs && !started ? (
+        wait
+      ) : pageWidth ? (
+        <div className="relative min-h-0 flex-1 overflow-hidden">{iframe}</div>
+      ) : (
+        iframe
+      )}
       {inside && !whole && (
         <p role="status" className="shrink-0 bg-surface px-2 py-1 text-xs text-dim">
           Keys go to this page now. Move the pointer off it to answer by keyboard.

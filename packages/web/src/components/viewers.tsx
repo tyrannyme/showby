@@ -83,12 +83,13 @@ export function useJoin(
     if (!element) return;
     let leave: (() => void) | undefined;
     const ready = () => {
-      if (leave) return;
+      // Again when a parked element gets its source back: its length is known anew.
+      leave?.();
       if (Number.isFinite(element.duration)) report.current?.(element.duration);
       leave = playback.join(mediaMember(element));
     };
     if (element.readyState >= 1) ready();
-    else element.addEventListener("loadedmetadata", ready);
+    element.addEventListener("loadedmetadata", ready);
     return () => {
       element.removeEventListener("loadedmetadata", ready);
       leave?.();

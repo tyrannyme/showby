@@ -64,7 +64,7 @@ import { hasFullView } from "@/lib/zoom";
 import { ProjectIcon, ProjectMark, useProjectIcons } from "./project-icon";
 import { FocusWords, ProjectList } from "./projects";
 import { openShare } from "./share";
-import { shared, useKeys, type StageState } from "./stage";
+import { behind, shared, useKeys, type StageState } from "./stage";
 import { FirstRun, PasskeyOffer, useOfferWaiting } from "./this-device";
 import {
   Buffering,
@@ -825,7 +825,7 @@ export function DeckStage({
       ask={ask}
       index={index}
       transport={transport}
-      visible={side || paged || index === shown}
+      visible={(side || paged || index === shown) && !behind(stage, index)}
       focused={index === shown && stage.full === null}
       onOpen={() => stage.openFull(index)}
       onDuration={onDuration}
@@ -948,7 +948,10 @@ export function DeckStage({
       style={sideways ? { width } : undefined}
     >
       {box}
-      {!bare && clocked && <DeckTransport transport={transport} />}
+      {/* The row stays with nothing to play in it, so the tabs under it never move. */}
+      {!bare &&
+        clocked &&
+        (stage.still ? <div className="h-11 shrink-0" /> : <DeckTransport transport={transport} />)}
       {!bare && line}
       {!bare && strip && (
         <FileStrip

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { client } from "@/lib/client";
 import { playhead } from "@/lib/format";
 import { KEYS, type KeyAction } from "@/lib/keys";
-import { oneAtATime, stepRate, Transport, whenJoined } from "@/lib/playback";
+import { oneAtATime, pauseWhenAway, stepRate, Transport, whenJoined } from "@/lib/playback";
 import { hasFullView } from "@/lib/zoom";
 import type { StageState } from "./stage";
 import { Buffering, DownloadLink, FileView, Scrubber, useTransportState } from "./take";
@@ -29,8 +29,10 @@ export function useColumnPlay(stage: StageState) {
   useEffect(() => {
     const each = players.filter((player) => player !== null);
     const off = oneAtATime(each);
+    const stay = pauseWhenAway(each);
     return () => {
       off();
+      stay();
       for (const player of each) player.dispose();
     };
   }, [players]);

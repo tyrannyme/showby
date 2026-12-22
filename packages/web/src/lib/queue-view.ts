@@ -146,6 +146,11 @@ export function hasClock(kind: string): boolean {
   return kind === "clip" || kind === "sound";
 }
 
+/** Nothing in it to play or seek. A plugin's own kind may join the transport, so it is not one. */
+export function isStill(kind: string): boolean {
+  return !hasClock(kind) && !kind.includes("/");
+}
+
 export function shouldReportDuration(recorded: number | undefined, real: number): boolean {
   if (!Number.isFinite(real) || real <= 0) return false;
   return recorded === undefined || Math.abs(recorded - real) > 0.1;

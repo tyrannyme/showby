@@ -284,7 +284,7 @@ function Room({
   // Only whether there is a clock, not its every frame: the bar subscribes for itself.
   const clocked = useSyncExternalStore(
     (listener) => transport.subscribe(listener),
-    () => transport.duration > 0,
+    () => !stage.still && transport.duration > 0,
   );
   const room = useSize(box);
   // The stage's picture is already loaded: its size is known before this one loads.

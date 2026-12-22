@@ -207,6 +207,8 @@ export class Transport implements Playback {
     const joined: Joined = { member, quietUntil: 0, resting: true };
     this.#members.add(joined);
     member.setRate(this.#rate);
+    // One that comes playing would run on with the playhead standing still.
+    if (!this.#playing) member.pause();
     this.#drive(this.time, false);
     this.#emit();
     return () => {
@@ -341,6 +343,16 @@ export function whenJoined(transport: Transport, then: () => void) {
     off();
     then();
   });
+}
+
+/** Pauses the transports as the app goes to the background. On the window's way down, so it is
+ * before each element is parked (lib/media-park.ts) and the playhead keeps its place. */
+export function pauseWhenAway(transports: Transport[]) {
+  const away = () => {
+    if (document.visibilityState === "hidden") for (const each of transports) each.pause();
+  };
+  window.addEventListener("visibilitychange", away, true);
+  return () => window.removeEventListener("visibilitychange", away, true);
 }
 
 /** Transports of which one plays at a time: one starting pauses the others. */

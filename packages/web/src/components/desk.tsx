@@ -23,7 +23,7 @@ import { useChangedBy, usePresence } from "@/lib/use-motion";
 import { defaultAspect, noFiles, setDeck, useDeckField } from "./deck";
 import { Key } from "./key";
 import { ProjectIcon } from "./project-icon";
-import { useKeys, type StageState } from "./stage";
+import { behind, useKeys, type StageState } from "./stage";
 import {
   Buffering,
   DownloadLink,
@@ -321,7 +321,7 @@ export function DeskTake({
   const n = ask.files.length;
   const several = n > 1;
   const side = several && stage.layout === "side";
-  const clocked = ask.files.some((file) => hasClock(file.kind));
+  const clocked = !stage.still && ask.files.some((file) => hasClock(file.kind));
 
   const aspectOf = (index: number) => {
     const known = shapes[index];
@@ -344,7 +344,7 @@ export function DeskTake({
       ask={ask}
       index={index}
       transport={transport}
-      visible={side || index === stage.focus}
+      visible={(side || index === stage.focus) && !behind(stage, index)}
       focused={index === stage.focus && stage.full === null}
       onOpen={() => stage.openFull(index)}
       onDuration={onDuration}
@@ -423,7 +423,7 @@ export function DeskTake({
           );
         })}
       </div>
-      {/* The same bar for every kind, so the download sits in one place and the stage never
+      {/* As tall with nothing to play, so the download sits in one place and the stage never
           changes height between files. */}
       {clocked ? (
         <DeskTransport transport={transport} download={download} />

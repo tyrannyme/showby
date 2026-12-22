@@ -25,7 +25,7 @@ function element(src: string | null) {
   return e;
 }
 
-test("off screen, a playing clip lets go of its source; back, it plays on from where it was", () => {
+test("off screen, a playing clip lets go of its source; back, it waits where it was", () => {
   const clip = element("blob:clip");
   park(clip as unknown as HTMLMediaElement);
   expect(clip.paused).toBe(true);
@@ -36,7 +36,7 @@ test("off screen, a playing clip lets go of its source; back, it plays on from w
   expect(clip.getAttribute("src")).toBe("blob:clip");
   clip.metadata();
   expect(clip.currentTime).toBe(7.5);
-  expect(clip.plays).toBe(1);
+  expect(clip.plays).toBe(0);
 });
 
 test("a paused clip stays paused when it comes back, and a source set meanwhile wins", () => {

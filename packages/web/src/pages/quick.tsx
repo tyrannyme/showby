@@ -1,11 +1,12 @@
 // The quick page: gut checks one card at a time. Right picks the first answer, left the second,
 // up is not now. N opens a one-line note that goes with the answer. Each answer waits HOLD_MS on
-// the page (lib/hold.ts), so Z takes it back before anyone sees it. A tap on the card's picture or clip, or F,
-// opens it full size, where the answer keys rest until it closes.
+// the page (lib/hold.ts), so Z takes it back before anyone sees it. A tap on the card's clip, or Space, plays
+// and pauses it there; nothing plays by itself. A tap on its picture, or F, opens it full size, where
+// the answer keys rest until it closes.
 import type { Ask, ShowbyClient, VerdictInput } from "@showby/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { PenLine, X, ZoomIn } from "lucide-react";
+import { Pause, PenLine, Play, X, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { BarMenuButton, Meta, PlainTop, useOwnMenu } from "@/components/deck";
@@ -13,7 +14,8 @@ import { useDeck } from "@/lib/use-layout";
 import { Key } from "@/components/key";
 import { DictationProblem, keepFocus, MicButton } from "@/components/mic";
 import { FullView } from "@/components/full-view";
-import { useClipPixels } from "@/components/viewers";
+import { useTransportState } from "@/components/take";
+import { useClipPixels, useJoin } from "@/components/viewers";
 import { useKeys, useStage, type StageState } from "@/components/stage";
 import { Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
@@ -172,7 +174,10 @@ export function QuickPage() {
       openNote();
     } else if ((event.key === "f" || event.key === "F" || event.key === "Enter") && zoomable) {
       event.preventDefault();
-      if (stage) openFull(stage);
+      stage?.openFull(0);
+    } else if (event.key === " " && top?.files[0]) {
+      event.preventDefault();
+      if (stage) playCard(stage);
     }
   });
 
@@ -233,7 +238,7 @@ export function QuickPage() {
               {zoomable && !noteOpen && (
                 <button
                   type="button"
-                  onClick={() => viewing.current && openFull(viewing.current)}
+                  onClick={() => viewing.current?.openFull(0)}
                   className="flex h-9 items-center gap-2 rounded-md bg-raised px-3 text-dim hover:text-foreground"
                 >
                   <ZoomIn className="size-4" />
@@ -369,14 +374,17 @@ function Answer({
   );
 }
 
-/** Opens the card's file full size; a clip plays there from the start. */
-function openFull(stage: StageState) {
-  stage.openFull(0);
-  if (stage.ask.files[0]?.kind === "clip") stage.transport.play();
+/** Plays or pauses the card's clip or sound. A sound has the browser's own controls, so it is
+ * played itself, not through the transport. */
+function playCard(stage: StageState) {
+  if (stage.ask.files[0]?.kind !== "sound") return stage.transport.toggle();
+  const sound = document.querySelector<HTMLAudioElement>(`audio[data-card="${stage.ask.id}"]`);
+  if (sound?.paused) void sound.play().catch(() => {});
+  else sound?.pause();
 }
 
 /** One card. A finger drags it; let go past a quarter of the way and it goes. Keys never move it.
- * A tap on its picture or clip, without a drag, opens it full size. */
+ * A tap without a drag plays or pauses its clip, and opens its picture full size. */
 function Card({
   ask,
   behind,
@@ -423,7 +431,7 @@ function Card({
     const dy = event.clientY - start.current.y;
     if (onMedia.current && Math.hypot(dx, dy) < 8 && hasFullView(ask.files[0]?.kind ?? "")) {
       place(0, 0, false);
-      return openFull(stage);
+      return ask.files[0]?.kind === "clip" ? stage.transport.toggle() : stage.openFull(0);
     }
     const way = wayOf({ dx, dy, vx: moved.vx, vy: moved.vy }, card.getBoundingClientRect());
     if (!way || !onWay) return place(0, 0, false);
@@ -479,7 +487,7 @@ function Card({
     >
       <div className="relative min-h-0 flex-1 bg-stage" data-quick-media={file ? "" : undefined}>
         {file ? (
-          <Media ask={ask} still={behind || viewed} origin={!behind} />
+          <Media stage={stage} still={behind} viewed={viewed} />
         ) : (
           <h1 className="flex size-full items-center justify-center p-6 text-center text-2xl font-medium">
             {ask.question}
@@ -521,52 +529,87 @@ function Stamp({ way, label }: { way: Way; label?: string }) {
   );
 }
 
-/** The one file, as large as fits. A clip or sound loops; the card behind stays still.
+const NO_MEDIA = { current: null };
+
+/** On a clip that is not playing. A press goes through it to the card, which can be dragged by it. */
+function PlayMark({ stage }: { stage: StageState }) {
+  useTransportState(stage.transport);
+  const { playing } = stage.transport;
+  return (
+    <button
+      type="button"
+      aria-label={playing ? "Pause" : "Play"}
+      onClick={() => stage.transport.toggle()}
+      className={cn(
+        "pointer-events-none absolute inset-0 m-auto flex size-16 items-center justify-center rounded-full bg-background/70",
+        playing && "opacity-0 focus-visible:opacity-100",
+      )}
+    >
+      {playing ? (
+        <Pause className="size-7 fill-current" />
+      ) : (
+        <Play className="ml-0.5 size-7 fill-current" />
+      )}
+    </button>
+  );
+}
+
+/** The one file, as large as fits. A clip or sound waits to be played, then loops.
  * The top card's picture is where its full-size view grows from and goes back to. */
-function Media({ ask, still, origin }: { ask: Ask; still?: boolean; origin?: boolean }) {
+function Media({
+  stage,
+  still,
+  viewed,
+}: {
+  stage: StageState;
+  /** The card behind. */
+  still?: boolean;
+  /** Its full-size view is open, and is the one heard. */
+  viewed: boolean;
+}) {
+  const { ask, transport } = stage;
   const file = ask.files[0]!;
   const url = client.fileUrl(ask.id, 0);
   const media = useRef<HTMLMediaElement>(null);
   const pixels = useClipPixels(media as React.RefObject<HTMLVideoElement | null>);
   const { src } = useWholeClip(url, file);
+  useJoin(file.kind === "clip" ? media : NO_MEDIA, transport);
   useParkedMedia(media);
-  useEffect(() => {
-    const element = media.current;
-    if (!element || still || src === undefined) return;
-    // Sound is allowed once the person has pressed or touched the page; until then, play muted.
-    element.play().catch(() => {
-      element.muted = true;
-      void element.play().catch(() => {});
-    });
-    // Hidden while another page shows, it goes quiet until it is back.
-    return () => element.pause();
-  }, [still, url, src]);
   if (file.kind === "clip") {
     return (
-      <video
-        ref={media as React.RefObject<HTMLVideoElement>}
-        src={src}
-        poster={file.poster ? `${url}/poster` : undefined}
-        loop
-        playsInline
-        preload={still ? "metadata" : "auto"}
-        onClick={(event) => (event.currentTarget.muted = false)}
-        className="size-full"
-        style={pixels}
-      />
+      <>
+        <video
+          ref={media as React.RefObject<HTMLVideoElement>}
+          src={src}
+          poster={file.poster ? `${url}/poster` : undefined}
+          muted={viewed}
+          playsInline
+          preload={still ? "metadata" : "auto"}
+          className="size-full"
+          style={pixels}
+        />
+        {!still && <PlayMark stage={stage} />}
+      </>
     );
   }
   if (file.kind === "sound") {
     return (
       <div className="flex size-full items-center justify-center p-6">
-        <audio ref={media} src={url} loop controls preload={still ? "none" : "auto"} />
+        <audio
+          ref={media}
+          data-card={ask.id}
+          src={url}
+          loop
+          controls
+          preload={still ? "none" : "auto"}
+        />
       </div>
     );
   }
   return (
     <img
       src={url}
-      data-stage-picture={origin ? url : undefined}
+      data-stage-picture={still ? undefined : url}
       alt={file.label ?? file.name}
       draggable={false}
       className="size-full object-contain"

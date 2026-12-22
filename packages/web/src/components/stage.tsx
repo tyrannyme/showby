@@ -3,8 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { fileUrl } from "@/lib/client";
 import { enterFullScreen } from "@/lib/full-screen";
 import { ownsKey, type Focused, type KeyAction } from "@/lib/keys";
-import { stepRate, Transport } from "@/lib/playback";
-import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
+import { startPage } from "@/lib/page-runs";
+import { pauseWhenAway, stepRate, Transport } from "@/lib/playback";
+import { askShape, isStill, layoutFor, type Layout } from "@/lib/queue-view";
 import { FIT, hasFullView, type View } from "@/lib/zoom";
 import { downloadFile } from "./take";
 
@@ -26,12 +27,21 @@ function rememberLayout(shape: string, layout: Layout) {
   }
 }
 
+const PLAYS = new Set<KeyAction["type"]>(["playPause", "seek", "step", "rate", "loop"]);
+
 export type StageState = ReturnType<typeof useStage>;
 
-/** Render the component that calls this with `key={ask.id}`, so a new ask starts fresh. */
-export function useStage(ask: Ask) {
+/** Render the component that calls this with `key={ask.id}`, so a new ask starts fresh. `column`
+ * when its files stand one under another, all on screen at once. */
+export function useStage(ask: Ask, { column = false } = {}) {
   const transport = useMemo(() => new Transport(), [ask.id]);
-  useEffect(() => () => transport.dispose(), [transport]);
+  useEffect(() => {
+    const stay = pauseWhenAway([transport]);
+    return () => {
+      stay();
+      transport.dispose();
+    };
+  }, [transport]);
   const shape = askShape(ask);
   const [layout, setLayout] = useState<Layout>(() => layoutFor(ask, readLayouts()));
   const [focus, setFocus] = useState(0);
@@ -40,13 +50,19 @@ export function useStage(ask: Ask) {
   const shown = held ?? focus;
   const [full, setFull] = useState<number | null>(null);
   const [view, setView] = useState<View>(FIT);
+  // One file on screen, with nothing to play: the clips behind it wait, and no key starts them.
+  const alone = full !== null || (!column && layout !== "side");
+  const still = alone && isStill(ask.files[full ?? shown]?.kind ?? "");
+  useEffect(() => {
+    if (still) transport.pause();
+  }, [still, transport]);
   // Runs after the render that moves `muted` to the file now shown, so only it sounds the restart.
   const heard = useRef(shown);
   useEffect(() => {
     if (heard.current === shown) return;
     heard.current = shown;
-    transport.refocus();
-  }, [shown, transport]);
+    if (!still) transport.refocus();
+  }, [shown, still, transport]);
 
   const toggleLayout = useCallback(() => {
     setLayout((current) => {
@@ -77,6 +93,10 @@ export function useStage(ask: Ask) {
 
   const handle = (action: KeyAction): boolean => {
     const { type } = action;
+    const at = full ?? focus;
+    const page = ask.files[at]?.kind === "page";
+    if (type === "playPause" && page && startPage(fileUrl(ask, at))) return true;
+    if (still && PLAYS.has(type)) return true;
     if (type === "playPause") transport.toggle();
     else if (type === "seek") transport.seek(transport.time + action.by);
     else if (type === "step") {
@@ -102,6 +122,7 @@ export function useStage(ask: Ask) {
   return {
     ask,
     transport,
+    still,
     layout,
     focus,
     setFocus,
@@ -117,6 +138,10 @@ export function useStage(ask: Ask) {
     handle,
   };
 }
+
+/** A page on the stage while the full-size view shows its own copy: a game runs once. */
+export const behind = (stage: StageState, index: number) =>
+  stage.full !== null && stage.ask.files[index]?.kind === "page";
 
 export function useKeys(handler: (event: KeyboardEvent, inText: boolean) => void) {
   const [current] = useState(() => ({ handler }));

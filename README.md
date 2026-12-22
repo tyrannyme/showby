@@ -135,7 +135,7 @@ $ showby ask "Which empty home on the phone?" band.png lists.png --options \
 
 ### Quick asks
 
-For a gut check the person can give at a glance, add `--quick`. It skips the queue and goes to the quick page, where you go through cards one at a time: drag right or press `→` for the first answer, left or `←` for the second, up or `↓` for not now, and `Z` to take back an answer in the 4 s before it is sent. Tap the picture or clip, or press `F`, to see it full size and zoom in. To say a few words with the answer, press Note or `N`, type or speak one line, press Enter, then answer: the note comes back to you as the answer's note, as in `showby answers` and `SHOWBY_NOTE`.
+For a gut check the person can give at a glance, add `--quick`. It skips the queue and goes to the quick page, where you go through cards one at a time: drag right or press `→` for the first answer, left or `←` for the second, up or `↓` for not now, and `Z` to take back an answer in the 4 s before it is sent. A clip or sound waits: tap the clip or press `Space` to play it. Tap a picture, or press `F`, to see it full size and zoom in. To say a few words with the answer, press Note or `N`, type or speak one line, press Enter, then answer: the note comes back to you as the answer's note, as in `showby answers` and `SHOWBY_NOTE`.
 
 ```console
 $ showby ask "Is the icon readable at 16 px?" icon-16.png --quick --thing icon-16

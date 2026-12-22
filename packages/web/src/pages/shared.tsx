@@ -20,7 +20,7 @@ import { FullView } from "@/components/full-view";
 import { Note } from "@/components/note";
 import { pickedWords } from "@/components/opinions";
 import { PickAll, PickBox } from "@/components/pick-box";
-import { useKeys, useStage } from "@/components/stage";
+import { behind, useKeys, useStage } from "@/components/stage";
 import { FullScreenButton, TransportBar } from "@/components/take";
 import { BuiltinViewer } from "@/components/viewers";
 import { Waiting } from "@/components/waiting";
@@ -167,7 +167,7 @@ export function SharedAsk({
 }) {
   const ask = useMemo(() => asAsk(shared), [shared]);
   // The queue's own stage, for its full-size view; it holds the transport and the file in focus.
-  const stage = useStage(ask);
+  const stage = useStage(ask, { column: true });
   const { transport, focus, setFocus } = stage;
   // Enter opens the full-size view, and the transport's keys work, as in the record.
   useKeys((event, inText) => {
@@ -217,7 +217,7 @@ export function SharedAsk({
                 url={guest.fileUrl(ask.id, index)}
                 playback={transport}
                 focused={focus === index && stage.full === null}
-                visible
+                visible={!behind(stage, index)}
                 onOpen={() => stage.openFull(index)}
                 onShape={(width, height) =>
                   width > 0 &&

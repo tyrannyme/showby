@@ -1,13 +1,13 @@
 // A clip or sound that has played keeps the phone's media controls (a "Showby" player in the
 // notification shade) for as long as its element holds a source. So an element that leaves the
 // screen (its page hidden or gone) or the app (the tab in the background) is parked: paused, its
-// place kept, and its source let go. It takes them back when it is on screen again.
+// place kept, and its source let go. It takes them back when it is on screen again, and waits there:
+// only the person starts a clip or a sound.
 import { useEffect } from "react";
 
 interface Parked {
   src: string;
   time: number;
-  playing: boolean;
 }
 
 const parked = new WeakMap<HTMLMediaElement, Parked>();
@@ -15,10 +15,9 @@ const parked = new WeakMap<HTMLMediaElement, Parked>();
 export function park(element: HTMLMediaElement) {
   if (parked.has(element)) return;
   const src = element.getAttribute("src");
-  const playing = !element.paused;
   element.pause();
   if (!src) return;
-  parked.set(element, { src, time: element.currentTime, playing });
+  parked.set(element, { src, time: element.currentTime });
   element.removeAttribute("src");
   element.load();
 }
@@ -38,7 +37,6 @@ export function unpark(element: HTMLMediaElement) {
       { once: true },
     );
   }
-  if (was.playing) void element.play().catch(() => {});
 }
 
 /** Parks the element while it is off screen or the app is in the background. */
