@@ -34,6 +34,7 @@ import {
 import { Collapsible } from "@base-ui/react/collapsible";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { client } from "@/lib/client";
 import {
@@ -243,6 +244,7 @@ export function Along({
   index,
   count,
   onMove,
+  asks,
   title,
   tight,
   edge,
@@ -251,6 +253,8 @@ export function Along({
   index: number;
   count: number;
   onMove: (by: number) => void;
+  /** The asks counted, on the desk's queue: a press on the count lists them, to jump to one. */
+  asks?: Ask[];
   title?: string;
   /** The desk's column: the arrows close beside the count, as one "‹ 2 of 5 ›". */
   tight?: boolean;
@@ -268,27 +272,86 @@ export function Along({
       <ChevronLeft className={arrow} />
     </IconButton>
   );
+  const place = `${index >= 0 ? index + 1 : "–"} of ${count}`;
   return (
     <>
       {!edge && previous}
       {title && <span className="mr-1 text-[15px] font-medium">{title}</span>}
-      <span
-        className={cn(
-          "text-center font-mono text-[13px] tabular",
-          tight || narrow
-            ? "px-0.5 whitespace-nowrap"
-            : edge
-              ? "mr-2 whitespace-nowrap"
-              : "min-w-[52px]",
-        )}
-      >
-        {index >= 0 ? index + 1 : "–"} of {count}
-      </span>
+      {asks && several ? (
+        <JumpList asks={asks} index={index} place={place} />
+      ) : (
+        <span
+          className={cn(
+            "text-center font-mono text-[13px] tabular",
+            tight || narrow
+              ? "px-0.5 whitespace-nowrap"
+              : edge
+                ? "mr-2 whitespace-nowrap"
+                : "min-w-[52px]",
+          )}
+        >
+          {place}
+        </span>
+      )}
       {edge && previous}
       <IconButton label="Next" className={button} disabled={!several} onClick={() => onMove(1)}>
         <ChevronRight className={arrow} />
       </IconButton>
     </>
+  );
+}
+
+/** "2 of 5" as a button: every ask in the queue, in order, and a press brings one in front. */
+function JumpList({ asks, index, place }: { asks: Ask[]; index: number; place: string }) {
+  const [open, setOpen] = useState(false);
+  const here = useRef<HTMLButtonElement>(null);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        aria-label={`${place}: jump to an ask`}
+        title="Jump to an ask"
+        className="min-h-8 rounded-md px-1.5 font-mono text-[13px] whitespace-nowrap tabular hover:bg-raised data-popup-open:bg-raised"
+      >
+        {place}
+      </PopoverTrigger>
+      <PopoverContent
+        data-own-keys
+        align="start"
+        initialFocus={here}
+        aria-label="Jump to an ask"
+        className="max-h-[min(70vh,560px)] w-[340px] gap-0 overflow-y-auto p-1"
+        onKeyDown={(event) => {
+          const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+          if (!by) return;
+          event.preventDefault();
+          const rows = [...event.currentTarget.querySelectorAll("button")];
+          rows[rows.indexOf(document.activeElement as HTMLButtonElement) + by]?.focus();
+        }}
+      >
+        {asks.map((ask, at) => (
+          <button
+            key={ask.id}
+            ref={at === index ? here : undefined}
+            type="button"
+            aria-current={at === index ? "true" : undefined}
+            onClick={() => {
+              setOpen(false);
+              setDeck({ focus: ask.id });
+            }}
+            className={cn(
+              "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-line/60 focus-visible:bg-line/60",
+              at === index && "bg-line/60",
+            )}
+          >
+            <span className="w-5 shrink-0 text-right font-mono text-xs text-dim tabular">
+              {at + 1}
+            </span>
+            <ProjectIcon project={ask.project} size={18} />
+            <span className="min-w-0 flex-1 truncate">{ask.question}</span>
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
   );
 }
 

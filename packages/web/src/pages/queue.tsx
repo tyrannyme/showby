@@ -1329,7 +1329,13 @@ function AskScreen({
             column={
               <>
                 <ColumnTop>
-                  <Along tight index={screen.index} count={screen.strip.length} onMove={onMove} />
+                  <Along
+                    tight
+                    index={screen.index}
+                    count={screen.strip.length}
+                    asks={screen.strip}
+                    onMove={onMove}
+                  />
                 </ColumnTop>
                 {top}
                 {/* One scrolling column: a long note or many choices scroll together, never squeezed. */}
