@@ -9,10 +9,10 @@
   ],
   "type": "module",
   "scripts": {
-    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/plugin && tsc --noEmit -p plugins && tsc --noEmit -p site && bun run --filter @showby/web check && bun run --filter @showby/cloudflare check",
-    "lint": "oxlint && oxlint --react-plugin -A all -D react-hooks/rules-of-hooks",
-    "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
+    "check": "bun check && bun check -p packages/plugin && bun check -p plugins && bun check -p site && bun run --filter @showby/web check && bun run --filter @showby/cloudflare check",
+    "lint": "bun lint && bun lint -c .oxlintrc.hooks.json",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --check",
     "test": "bun test --parallel",
     "dev": "bun run --filter showby dev",
     "build": "bun run --filter @showby/web build",
@@ -23,10 +23,7 @@
     "site:build": "bun run site/build.ts"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
-    "typescript": "7.0.2",
+    "@types/bun": "1.5.0",
     "wrangler": "4.169.0"
   },
   "cloudflare": {

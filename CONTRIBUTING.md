@@ -24,7 +24,7 @@ If you are unsure, open an issue and ask before you build.
 
 ## Setup
 
-You need [Bun](https://bun.sh) 1.4.1 or later. Nothing else.
+You need [Bun](https://bun.sh) 1.5.0 or later. Nothing else.
 
 ```sh
 git clone https://github.com/tyrannyme/showby.git
@@ -44,9 +44,9 @@ CI runs these on every pull request. Run them from the repository root before yo
 
 ```sh
 bun install --frozen-lockfile
-bun run fmt:check   # oxfmt
-bun run lint        # oxlint
-bun run check       # tsc
+bun run fmt:check   # bun fmt
+bun run lint        # bun lint
+bun run check       # bun check
 bun run test
 ```
 
@@ -56,7 +56,7 @@ After a change to the page, `bun run site/readme.ts` remakes the README's pictur
 
 ## Rules
 
-- **Bun and TypeScript only.** Lint with oxlint and format with oxfmt; do not add ESLint or Prettier.
+- **Bun and TypeScript only.** Format, lint and type check with `bun fmt`, `bun lint` and `bun check`; do not add another formatter or linter.
 - **No one-shot package runners.** Do not use `bunx`, `npx` or `pnpm dlx`, in code, scripts or docs. Add the tool as a dev dependency and run it from a package script.
 - **The core stays pure.** `packages/core` and `packages/protocol` import nothing from Bun, Node or Cloudflare.
 - **One way in.** Everything goes through the operations in `packages/protocol`.

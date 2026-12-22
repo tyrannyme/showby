@@ -141,7 +141,7 @@ Other ways the button fails:
 ## Development
 
 ```sh
-bun run --filter @showby/cloudflare check    # tsc, with the Workers types
+bun run --filter @showby/cloudflare check    # bun check, with the Workers types
 bun test apps/cloudflare                     # the SQLite and R2 adapters
 bun run --filter @showby/cloudflare types    # after changing the root wrangler.jsonc
 bun run --filter @showby/cloudflare dev      # wrangler dev, needs the root .dev.vars and a built page

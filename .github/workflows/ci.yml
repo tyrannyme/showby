@@ -18,6 +18,29 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Format, lint and type check give the same answer everywhere, so they run once. They are Bun's
+  # own, from 1.5 on.
+  static:
+    name: Format, lint and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - run: bun install --frozen-lockfile
+
+      - run: bun run fmt:check
+
+      - run: bun run lint
+
+      - run: bun run check
+
   check:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -33,21 +56,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # The version release.yml builds the binaries with, so the tests run on what ships.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.1
 
       - run: bun install --frozen-lockfile
-
-      # Format, lint and typecheck give the same answer everywhere, so they run once.
-      - if: runner.os == 'Linux'
-        run: bun run fmt:check
-
-      - if: runner.os == 'Linux'
-        run: bun run lint
-
-      - if: runner.os == 'Linux'
-        run: bun run check
 
       # ffmpeg makes a clip's poster; with it here the test of that runs, not skips. macOS spawns
       # it as Linux does, and its install takes minutes, so it runs there only where present.
@@ -75,7 +89,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.1
+          bun-version: 1.5.0
 
       - run: bun install --frozen-lockfile
         working-directory: .

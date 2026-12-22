@@ -24,15 +24,15 @@ Run these from the repository root. All four must pass before a change is done.
 
 ```sh
 bun install
-bun run fmt:check   # oxfmt
-bun run lint        # oxlint
-bun run check       # tsc
+bun run fmt:check   # bun fmt
+bun run lint        # bun lint
+bun run check       # bun check
 bun run test
 ```
 
 ## Rules
 
-- **Bun and TypeScript only.** Use Bun as the runtime, package manager and test runner. Lint with oxlint and format with oxfmt.
+- **Bun and TypeScript only.** Use Bun as the runtime, package manager and test runner. Format, lint and type check with `bun fmt`, `bun lint` and `bun check` (Bun 1.5 or later).
 - **No one-shot package runners.** Do not use `bunx`, `npx` or `pnpm dlx`. Add a tool as a dev dependency and run it from a package script.
 - **The core stays pure.** `packages/core` and `packages/protocol` import nothing from Bun, Node or Cloudflare, so the same rules run on every host.
 - **One way in.** Everything talks to Showby through the operations in `packages/protocol`. Do not add a second path to the data.

@@ -1,6 +1,5 @@
 // Refresh the static text and sample art from the reference CLI. No server or login.
 import { join } from "node:path";
-import { format } from "oxfmt";
 import {
   COLOUR_NAMES,
   CONTRAST_PAIRS,
@@ -58,9 +57,8 @@ await Bun.write(import.meta.dir + "/assets/mime.txt", lines.join("\n") + "\n");
 // Keep the data and file field order in sync with the protocol.
 async function snapshot(name: string, value: unknown) {
   const path = join(import.meta.dir, "assets", name);
-  const result = await format(path, JSON.stringify(value), { printWidth: 100 });
-  if (result.errors.length) throw new Error(JSON.stringify(result.errors));
-  await Bun.write(path, result.code);
+  await Bun.write(path, JSON.stringify(value));
+  await Bun.$`bun fmt --no-script ${path}`.quiet();
 }
 await snapshot("schemas.json", {
   plugin: PluginManifest.toJSONSchema(),

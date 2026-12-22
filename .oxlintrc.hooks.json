@@ -1,0 +1,6 @@
+{
+  "plugins": ["react"],
+  "categories": { "correctness": "off" },
+  "rules": { "react-hooks/rules-of-hooks": "error" },
+  "ignorePatterns": ["**/dist/**", "**/out/**", "packages/web/src/components/ui/**"]
+}
