@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Ask } from "@showby/protocol";
-import { dayLabel, groupFyis, headline, newestUnseen, shownFyis, timeOfDay } from "./fyi";
+import {
+  dayLabel,
+  groupFyis,
+  headline,
+  leadPicture,
+  newestUnseen,
+  shortLine,
+  shownFyis,
+} from "./fyi";
 
 function fyi(id: number, state: Ask["state"]): Ask {
   return {
@@ -52,27 +60,50 @@ describe("scanning the fyi list", () => {
     expect(headline("Nothing after: ").head).toBeUndefined();
   });
 
-  test("groups by day, then by runs of one lane, keeping time order; another year says its year; a row shows its local time", () => {
+  test("a row is the headline, or the first sentence of a line without one", () => {
+    expect(shortLine("Crafting works: every boss drops its own material")).toBe("Crafting works");
+    expect(shortLine("Loads in 0.4 s now. Try it from the town.")).toBe("Loads in 0.4 s now");
+    expect(shortLine("Merged the new title screen")).toBe("Merged the new title screen");
+  });
+
+  test("a block's picture is its newest: a picture, or a clip that has a still", () => {
+    const file = (kind: string, poster?: string) =>
+      ({
+        name: "f",
+        mime: "x/y",
+        kind,
+        size: 1,
+        sha256: "a",
+        poster,
+      }) as unknown as Ask["files"][0];
+    const words = fyi(4, "seen");
+    const bare = { ...fyi(3, "seen"), files: [file("clip"), file("sound")] };
+    const clip = { ...fyi(2, "seen"), files: [file("page"), file("clip", "still")] };
+    const picture = { ...fyi(1, "seen"), files: [file("picture")] };
+    expect(leadPicture([words, bare, clip, picture])).toEqual({ ask: clip, index: 1 });
+    expect(leadPicture([words, bare])).toBeUndefined();
+  });
+
+  test("groups by day, then one block per project, the latest first; another year says its year", () => {
     const now = new Date(2026, 11, 6, 18, 0).getTime();
     const days = groupFyis(
       [
         at(6, iso(6, 12)),
-        at(5, iso(6, 11)),
+        at(5, iso(6, 11), "main", "site"),
         at(4, iso(6, 10), "lane/outline"),
-        at(3, iso(6, 9)),
         at(2, iso(5, 12)),
         at(1, iso(2, 12)),
       ],
       now,
     );
     expect(days.map((day) => day.label)).toEqual(["Today", "Yesterday", "Dec 2"]);
-    expect(days[0]!.runs.map((run) => [run.lane, run.asks.map((ask) => ask.id)])).toEqual([
-      ["main", [6, 5]],
-      ["lane/outline", [4]],
-      ["main", [3]],
+    expect(
+      days[0]!.blocks.map((block) => [block.project, block.asks.map((ask) => ask.id)]),
+    ).toEqual([
+      ["game", [6, 4]],
+      ["site", [5]],
     ]);
     const january = new Date(2026, 0, 3, 12, 0).getTime();
     expect(dayLabel(new Date(2025, 11, 30, 12, 0).toISOString(), january)).toBe("Dec 30, 2025");
-    expect(timeOfDay(new Date(2026, 11, 6, 9, 47).toISOString())).toBe("09:47");
   });
 });

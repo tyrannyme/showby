@@ -1,26 +1,21 @@
-import type { Ask } from "@showby/protocol";
-import { cn } from "cn";
-import { ChevronDown, X } from "lucide-react";
+import { Play, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
 import { PlainTop, Thumb } from "@/components/deck";
-import { Linked } from "@/components/linked";
 import { ProjectIcon } from "@/components/project-icon";
 import { Waiting } from "@/components/waiting";
 import { client } from "@/lib/client";
-import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
-import { groupFyis, headline, newestUnseen, shownFyis, timeOfDay } from "@/lib/fyi";
-import { lanePath } from "@/lib/projects";
+import { can, describe, keys, useAskList, useMe } from "@/lib/data";
+import {
+  fyiHref,
+  groupFyis,
+  leadPicture,
+  newestUnseen,
+  shortLine,
+  shownFyis,
+  type FyiBlock,
+} from "@/lib/fyi";
 import { rememberList } from "@/lib/record";
-
-/** The list's address, showing only a project, or one of its lanes. */
-function fyiHref(project?: string, lane?: string): string {
-  const params = new URLSearchParams();
-  if (project) params.set("project", project);
-  if (project && lane) params.set("lane", lane);
-  const query = params.toString();
-  return `/fyi${query ? `?${query}` : ""}`;
-}
 
 export function FyiPage() {
   const me = useMe();
@@ -28,15 +23,11 @@ export function FyiPage() {
   // URLSearchParams needs the raw query. Wouter's useSearch already decodes it.
   const router = useRouter();
   const search = new URLSearchParams(router.searchHook(router));
-  const [path, navigate] = useLocation();
+  const [path] = useLocation();
   const project = search.get("project") || undefined;
   const lane = (project && search.get("lane")) || undefined;
   // Hidden while an fyi shows, the page reads that address; only its own counts.
   if (path === "/fyi") rememberList(fyiHref(project, lane), "FYI");
-  const projects = useProjects();
-  const names = (projects.data ?? []).map((each) => each.name).toSorted();
-  // A project named in the address but not (yet) listed still shows as chosen.
-  if (project && !names.includes(project)) names.push(project);
   const list = useAskList([...keys.asks, "fyi", project, lane], { kind: "fyi", project, lane });
   const fyis = shownFyis(list.asks);
 
@@ -59,50 +50,27 @@ export function FyiPage() {
   return (
     <>
       <PlainTop title="FYI" right={count > 0 ? `${count} new` : undefined} />
-      {(names.length > 1 || project) && (
+      {project && (
         <div className="shrink-0 border-b border-line">
-          <div className="mx-auto flex w-full max-w-2xl gap-2 px-4 py-2.5 text-sm">
-            <label className="relative flex min-h-11 max-w-56 min-w-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-3 hover:border-dim">
-              {project && <ProjectIcon project={project} size={16} />}
-              <span className="truncate font-mono">{project ?? "All projects"}</span>
-              <ChevronDown className="size-[15px] shrink-0" />
-              <select
-                aria-label="Project"
-                value={project ?? ""}
-                onChange={(event) => navigate(fyiHref(event.target.value || undefined))}
-                className="absolute inset-0 opacity-0"
-              >
-                <option value="">All projects</option>
-                {names.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {lane ? (
-              <Link
-                href={fyiHref(project)}
-                aria-label={`Every lane, not only ${lane}`}
-                className="flex min-h-11 min-w-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-3 font-mono hover:border-dim"
-              >
+          <div className="mx-auto flex w-full max-w-5xl gap-2 px-4 py-2 text-sm md:px-8">
+            <Only href="/fyi" label={`Every project, not only ${project}`}>
+              <ProjectIcon project={project} size={16} />
+              <span className="truncate">{project}</span>
+            </Only>
+            {lane && (
+              <Only href={fyiHref(project)} label={`Every lane, not only ${lane}`}>
                 <span className="truncate">{lane}</span>
-                <X className="size-[15px] shrink-0" />
-              </Link>
-            ) : (
-              <span className="flex min-w-0 items-center text-dim">
-                <span className="truncate">Pick a lane by its name below.</span>
-              </span>
+              </Only>
             )}
           </div>
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--fab-room,0px)+var(--deck-bottom))]">
-        <div className="mx-auto w-full max-w-2xl">
-          {list.isPending && <Waiting className="p-4 text-dim">Loading…</Waiting>}
-          {list.isError && <p className="p-4">{describe(list.error).message}</p>}
+        <div className="mx-auto w-full max-w-5xl px-4 pt-5 pb-10 md:px-8 md:pt-8">
+          {list.isPending && <Waiting className="text-dim">Loading…</Waiting>}
+          {list.isError && <p>{describe(list.error).message}</p>}
           {list.isSuccess && fyis.length === 0 && project && (
-            <p className="p-5 text-[15px] text-dim">
+            <p className="text-[15px] text-dim">
               No fyis from {lane ? `${project}/${lane}` : project}.{" "}
               <Link href="/fyi" className="text-foreground underline underline-offset-2">
                 Show every project
@@ -110,7 +78,7 @@ export function FyiPage() {
             </p>
           )}
           {list.isSuccess && fyis.length === 0 && !project && (
-            <div className="flex flex-col gap-2 p-5 text-[15px]">
+            <div className="flex flex-col gap-2 text-[15px]">
               <p>Nothing yet.</p>
               <p className="text-dim">
                 Agents tell you what they did here, one line at a time, with{" "}
@@ -122,29 +90,18 @@ export function FyiPage() {
             </div>
           )}
           {groupFyis(fyis).map((day) => (
-            <section key={day.date}>
-              <h2 className="sticky top-0 z-10 border-b border-line bg-background/95 px-4 py-2 text-xs font-medium tracking-wide text-dim uppercase backdrop-blur">
-                {day.label}
-              </h2>
-              {day.runs.map((run) => (
-                <div key={run.asks[0]!.id} className="border-b border-line">
-                  <h3 className="px-4 pt-3 pb-1 pl-[34px] font-mono text-xs text-dim">
-                    <Link
-                      href={fyiHref(run.project, run.lane)}
-                      title="Only this lane"
-                      className="inline-flex max-w-full items-center gap-1.5 hover:text-foreground"
-                    >
-                      <ProjectIcon project={run.project} size={14} />
-                      <span className="truncate">{lanePath(run)}</span>
-                    </Link>
-                  </h3>
-                  <ul>
-                    {run.asks.map((ask) => (
-                      <FyiRow key={ask.id} ask={ask} fresh={fresh.current.ids.has(ask.id)} />
-                    ))}
-                  </ul>
-                </div>
-              ))}
+            <section key={day.date} className="mb-9">
+              <h2 className="mb-4 text-xl font-semibold md:text-[22px]">{day.label}</h2>
+              <div className="flex flex-col gap-8">
+                {day.blocks.map((block) => (
+                  <Block
+                    key={block.project}
+                    block={block}
+                    fresh={fresh.current.ids}
+                    all={project !== undefined}
+                  />
+                ))}
+              </div>
             </section>
           ))}
           {list.more && (
@@ -152,7 +109,7 @@ export function FyiPage() {
               type="button"
               onClick={list.showMore}
               disabled={list.loadingMore}
-              className="m-4 min-h-11 rounded-lg border border-line bg-raised px-4 hover:border-dim"
+              className="min-h-11 rounded-lg border border-line bg-raised px-4 hover:border-dim"
             >
               {list.loadingMore ? "Loading…" : "Older"}
             </button>
@@ -163,41 +120,109 @@ export function FyiPage() {
   );
 }
 
-function FyiRow({ ask, fresh }: { ask: Ask; fresh: boolean }) {
-  const { head, rest } = headline(ask.question);
+/** What the list is kept to; a press shows the rest again. */
+function Only({
+  href,
+  label,
+  children,
+}: {
+  href: string;
+  label: string;
+  children: React.ReactNode;
+}) {
   return (
-    // The whole row opens the fyi; a web address in its line opens itself, above the row's link.
-    <li className="relative flex gap-3 px-4 py-2 hover:bg-raised/60 active:bg-surface">
-      <Link href={`/record/${ask.id}`} className="absolute inset-0">
-        <span className="sr-only">
-          {fresh && "New: "}
-          {ask.question}
-        </span>
-      </Link>
-      <span
-        aria-hidden
-        className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", fresh && "bg-foreground")}
-      />
-      <span className="min-w-0 flex-1 text-[15px] leading-snug break-words">
-        {head && <span className="font-semibold">{head}</span>}
-        {head && <span className="text-dim">: </span>}
-        <span className={cn(head && "text-dim")}>
-          <Linked text={rest} />
-        </span>
-      </span>
-      {ask.files.length > 0 && (
-        <span className="pointer-events-none relative shrink-0">
-          <Thumb ask={ask} index={0} className="h-11 w-16" />
-          {ask.files.length > 1 && (
-            <span className="absolute right-0.5 bottom-0.5 rounded-[2px] bg-background/85 px-1 font-mono text-[11px] leading-4 tabular">
-              +{ask.files.length - 1}
+    <Link
+      href={href}
+      aria-label={label}
+      title={label}
+      className="flex min-h-11 min-w-0 items-center gap-1.5 rounded-lg border border-line bg-raised px-3 hover:border-dim"
+    >
+      {children}
+      <X className="size-[15px] shrink-0" />
+    </Link>
+  );
+}
+
+/** How many headlines a block shows before the rest fold. */
+const SHOWN = 5;
+
+/** One project's day: its newest picture beside a few words on each fyi. */
+function Block({
+  block,
+  fresh,
+  all,
+}: {
+  block: FyiBlock;
+  fresh: ReadonlySet<number>;
+  /** The page is kept to this project, so nothing folds. */
+  all: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const { project, asks } = block;
+  const lead = leadPicture(asks);
+  const shown = all || open ? asks : asks.slice(0, SHOWN);
+  const folded = asks.slice(shown.length);
+  return (
+    <div className="flex flex-col gap-3 md:flex-row md:gap-7">
+      {lead && (
+        <Link
+          href={`/record/${lead.ask.id}`}
+          aria-label={shortLine(lead.ask.question)}
+          className="relative block shrink-0 self-start max-md:w-full md:w-[min(440px,45%)]"
+        >
+          <Thumb ask={lead.ask} index={lead.index} className="aspect-video w-full rounded-lg" />
+          {lead.ask.files[lead.index]!.kind === "clip" && (
+            <span className="absolute bottom-2.5 left-2.5 flex size-8 items-center justify-center rounded-full bg-black/65 text-white">
+              <Play className="ml-0.5 size-4 fill-current" />
             </span>
           )}
-        </span>
+        </Link>
       )}
-      <span className="w-10 shrink-0 pt-[3px] text-right font-mono text-xs text-dim">
-        {timeOfDay(ask.createdAt)}
-      </span>
-    </li>
+      <div className="min-w-0 flex-1">
+        <h3>
+          <Link
+            href={fyiHref(project)}
+            title={`Only ${project}`}
+            className="inline-flex min-h-8 max-w-full items-center gap-2.5 text-sm text-dim hover:text-foreground max-md:min-h-11"
+          >
+            <ProjectIcon project={project} size={22} />
+            <span className="truncate">{project}</span>
+          </Link>
+        </h3>
+        <ul className="md:mt-1">
+          {shown.map((ask) => (
+            <li key={ask.id}>
+              <Link
+                href={`/record/${ask.id}`}
+                title={ask.question}
+                className="relative flex items-center py-[5px] leading-snug underline-offset-4 hover:underline max-md:min-h-11"
+              >
+                {fresh.has(ask.id) && <NewDot />}
+                <span className="line-clamp-2 min-w-0 break-words">{shortLine(ask.question)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        {folded.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="relative flex items-center py-[5px] text-dim hover:text-foreground max-md:min-h-11"
+          >
+            {folded.some((ask) => fresh.has(ask.id)) && <NewDot />}
+            and {folded.length} more
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** In the margin, so the words keep one left edge. */
+function NewDot() {
+  return (
+    <span className="absolute top-1/2 -left-3 size-1.5 -translate-y-1/2 rounded-full bg-key">
+      <span className="sr-only">New: </span>
+    </span>
   );
 }

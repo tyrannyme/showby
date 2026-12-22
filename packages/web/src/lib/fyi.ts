@@ -1,6 +1,15 @@
 // The fyi list's rules, apart from the page so they can be tested alone.
 import type { Ask } from "@showby/protocol";
 
+/** The list's address, showing only a project, or one of its lanes. */
+export function fyiHref(project?: string, lane?: string): string {
+  const params = new URLSearchParams();
+  if (project) params.set("project", project);
+  if (project && lane) params.set("lane", lane);
+  const query = params.toString();
+  return `/fyi${query ? `?${query}` : ""}`;
+}
+
 /** What the list shows: an fyi replaced by a newer one, or taken back, is only in the record. */
 export function shownFyis(asks: readonly Ask[]): Ask[] {
   return asks.filter((ask) => ask.state === "unseen" || ask.state === "seen");
@@ -27,9 +36,24 @@ export function headline(line: string): { head?: string; rest: string } {
   return { head: line.slice(0, at), rest };
 }
 
-export interface FyiRun {
+/** The few words the list shows: the headline, or the first sentence of a line without one. */
+export function shortLine(line: string): string {
+  return headline(line).head ?? line.split(/(?<=[.!?])\s/, 1)[0]!.replace(/\.$/, "");
+}
+
+/** The fyi whose picture stands for a block, and which of its files: the newest that has one. */
+export function leadPicture(asks: readonly Ask[]): { ask: Ask; index: number } | undefined {
+  for (const ask of asks) {
+    const index = ask.files.findIndex(
+      (file) => file.kind === "picture" || (file.kind === "clip" && file.poster !== undefined),
+    );
+    if (index >= 0) return { ask, index };
+  }
+  return undefined;
+}
+
+export interface FyiBlock {
   project: string;
-  lane: string;
   asks: Ask[];
 }
 
@@ -37,7 +61,7 @@ export interface FyiDay {
   /** The local date, YYYY-MM-DD, which keys the day. */
   date: string;
   label: string;
-  runs: FyiRun[];
+  blocks: FyiBlock[];
 }
 
 function localDate(time: number): string {
@@ -63,14 +87,7 @@ export function dayLabel(iso: string, now: number = Date.now()): string {
   });
 }
 
-/** The local time of day, "09:47". */
-export function timeOfDay(iso: string): string {
-  const then = new Date(iso);
-  if (Number.isNaN(then.getTime())) return iso;
-  return `${String(then.getHours()).padStart(2, "0")}:${String(then.getMinutes()).padStart(2, "0")}`;
-}
-
-/** Days, each in runs of one lane; a lane that comes back starts a new run, so nothing moves. */
+/** Days, each with one block per project; the project told about last comes first. */
 export function groupFyis(asks: readonly Ask[], now: number = Date.now()): FyiDay[] {
   const days: FyiDay[] = [];
   for (const ask of asks) {
@@ -78,12 +95,12 @@ export function groupFyis(asks: readonly Ask[], now: number = Date.now()): FyiDa
     const date = Number.isNaN(then) ? ask.createdAt : localDate(then);
     let day = days.at(-1);
     if (day?.date !== date) {
-      day = { date, label: dayLabel(ask.createdAt, now), runs: [] };
+      day = { date, label: dayLabel(ask.createdAt, now), blocks: [] };
       days.push(day);
     }
-    const run = day.runs.at(-1);
-    if (run && run.project === ask.project && run.lane === ask.lane) run.asks.push(ask);
-    else day.runs.push({ project: ask.project, lane: ask.lane, asks: [ask] });
+    const block = day.blocks.find((each) => each.project === ask.project);
+    if (block) block.asks.push(ask);
+    else day.blocks.push({ project: ask.project, asks: [ask] });
   }
   return days;
 }

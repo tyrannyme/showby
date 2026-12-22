@@ -3,8 +3,9 @@
 // without one and the page shows no thumbnail.
 import { POSTER_MAX_BYTES } from "@showby/protocol";
 
-/** As wide as a thumbnail ever needs at two device pixels per pixel; a narrower clip keeps its width. */
-const WIDTH = 320;
+/** Wide enough to lead a block of the FYI list, or a thumbnail's width when that is too heavy; a
+ * narrower clip keeps its width. */
+const WIDTHS = [960, 320];
 const TIMEOUT_MS = 15_000;
 
 export async function makePoster(
@@ -14,21 +15,24 @@ export async function makePoster(
   if (!ffmpeg) return null;
   // Half a second in, past a fade from black; a clip shorter than that gives its first frame.
   for (const at of ["0.5", "0"]) {
-    // One frame, scaled down, as a JPEG on stdout.
-    const still = await run(
-      [ffmpeg, "-v", "error", "-nostdin", "-ss", at, "-i", path, "-frames:v", "1"].concat([
-        "-vf",
-        `scale='min(${WIDTH},iw)':-1`,
-        "-c:v",
-        "mjpeg",
-        "-q:v",
-        "5",
-        "-f",
-        "image2pipe",
-        "-",
-      ]),
-    );
-    if (still && still.length > 0 && still.length <= POSTER_MAX_BYTES) return still;
+    for (const width of WIDTHS) {
+      // One frame, scaled down, as a JPEG on stdout.
+      const still = await run(
+        [ffmpeg, "-v", "error", "-nostdin", "-ss", at, "-i", path, "-frames:v", "1"].concat([
+          "-vf",
+          `scale='min(${width},iw)':-1`,
+          "-c:v",
+          "mjpeg",
+          "-q:v",
+          "5",
+          "-f",
+          "image2pipe",
+          "-",
+        ]),
+      );
+      if (!still || still.length === 0) break;
+      if (still.length <= POSTER_MAX_BYTES) return still;
+    }
   }
   return null;
 }

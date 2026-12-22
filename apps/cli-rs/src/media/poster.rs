@@ -9,8 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// As wide as a thumbnail ever needs at two device pixels per pixel; a narrower clip keeps its width.
-const WIDTH: u32 = 320;
+/// Wide enough to lead a block of the FYI list, or a thumbnail's width when that is too heavy; a
+/// narrower clip keeps its width.
+const WIDTHS: [u32; 2] = [960, 320];
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// The protocol's POSTER_MAX_BYTES.
 const MAX_BYTES: usize = 256 * 1024;
@@ -53,18 +54,21 @@ pub fn make_poster(path: &Path) -> Option<Vec<u8>> {
     let ffmpeg = which("ffmpeg")?;
     // Half a second in, past a fade from black; a clip shorter than that gives its first frame.
     for at in ["0.5", "0"] {
-        // One frame, scaled down, as a JPEG on stdout.
-        let mut command = Command::new(&ffmpeg);
-        command
-            .args(["-v", "error", "-nostdin", "-ss", at, "-i"])
-            .arg(path)
-            .args(["-frames:v", "1", "-vf"])
-            .arg(format!("scale='min({WIDTH},iw)':-1"))
-            .args(["-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-"]);
-        if let Some(still) =
-            run(command, TIMEOUT, false).filter(|s| !s.is_empty() && s.len() <= MAX_BYTES)
-        {
-            return Some(still);
+        for width in WIDTHS {
+            // One frame, scaled down, as a JPEG on stdout.
+            let mut command = Command::new(&ffmpeg);
+            command
+                .args(["-v", "error", "-nostdin", "-ss", at, "-i"])
+                .arg(path)
+                .args(["-frames:v", "1", "-vf"])
+                .arg(format!("scale='min({width},iw)':-1"))
+                .args(["-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "-"]);
+            let Some(still) = run(command, TIMEOUT, false).filter(|s| !s.is_empty()) else {
+                break;
+            };
+            if still.len() <= MAX_BYTES {
+                return Some(still);
+            }
         }
     }
     None

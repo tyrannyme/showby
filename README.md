@@ -232,7 +232,7 @@ fyi 15 is posted; the person has not seen it yet
   lane: my-game/walking
 ```
 
-Fyis never enter the queue, never notify, need no answer and do not count against the lane's limit. They wait in the FYI list, in the rail down the left edge (on a phone, in the menu), newest first, one line each, with how many are new; opening the list marks them seen. A new fyi with the same `--thing` replaces the lane's unseen one, so a lane reporting progress on one piece of work shows only its latest line. So you can follow what every agent did at a glance, instead of reading their long messages.
+Fyis never enter the queue, never notify, need no answer and do not count against the lane's limit. They wait in the FYI list, in the rail down the left edge (on a phone, in the menu), a block per project for each day with its newest picture and a few words on each, with how many are new; opening the list marks them seen. A new fyi with the same `--thing` replaces the lane's unseen one, so a lane reporting progress on one piece of work shows only its latest line. So you can follow what every agent did at a glance, instead of reading their long messages.
 
 ### Waking an agent that stopped
 

@@ -21,7 +21,7 @@ import { ColumnFile, useColumnPlay } from "@/components/column-files";
 import { useKeys, useStage } from "@/components/stage";
 import { Key } from "@/components/key";
 import { openShare, ShareButton } from "@/components/share";
-import { headline } from "@/lib/fyi";
+import { fyiHref, headline } from "@/lib/fyi";
 import { hasFullView } from "@/lib/zoom";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
@@ -481,10 +481,14 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
             )}
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-dim">
-            <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs">
+            <Link
+              href={fyiHref(ask.project, ask.lane)}
+              title="Only this lane's fyis"
+              className="flex min-w-0 items-center gap-1.5 font-mono text-xs hover:text-foreground"
+            >
               <ProjectIcon project={ask.project} size={16} />
-              <span className="break-all">{lanePath(ask)}</span>
-            </span>
+              <span className={cn("break-all", link)}>{lanePath(ask)}</span>
+            </Link>
             <span title={new Date(ask.createdAt).toLocaleString()}>{relative(ask.createdAt)}</span>
             {ask.thing && (
               <Link
