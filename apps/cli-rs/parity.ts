@@ -1641,6 +1641,22 @@ async function wakes() {
       setup: askers,
       reply: respond({ inbox: { letters }, ack: { acked: 1 } }),
     });
+  // With nothing unread, answers names what was read in the last day, but not another session's.
+  const read = [8, 9, 7].map((askId) => ({ askId, readAt: "2026-01-01T10:00:00.000Z" }));
+  for (const [args, extra, letters] of [
+    [[], {}, []],
+    [["--json"], {}, []],
+    [[], {}, four],
+    [["--json"], {}, four],
+    [[], { T3CODE_THREAD_ID: "thread-a" }, []],
+    [["--json"], { T3CODE_THREAD_ID: "thread-a" }, []],
+    [[], { T3CODE_THREAD_ID: "thread-a" }, [four[1]]],
+  ] as const)
+    await check(["answers", ...args], {
+      env: extra,
+      setup: askers,
+      reply: respond({ inbox: { letters, read }, ack: { acked: 1 } }),
+    });
   // In a session that holds lanes, answers lists the asks still held for its second look.
   const holder = () => {
     askers();

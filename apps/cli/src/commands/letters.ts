@@ -28,6 +28,25 @@ async function saveAll(ctx: Context, clientOf: (l: Letter) => ShowbyClient, lett
   return saved;
 }
 
+/** "ask 7, ask 8", each ask once. */
+const askNames = (letters: { askId: number }[]) =>
+  [...new Set(letters.map((letter) => `ask ${letter.askId}`))].join(", ");
+
+/**
+ * The last line under printed answers. It names every ask, as the first line does for several, so
+ * output cut short by `head` or `tail` still says what else there was to read.
+ */
+function closing(ctx: Context, letters: Letter[], peek = false): void {
+  if (letters.length === 0) return;
+  const names = askNames(letters);
+  line(
+    ctx.stdout,
+    peek
+      ? `\nStill unread: ${names}.`
+      : `\nMarked read: ${names}. showby show <id> prints one again.`,
+  );
+}
+
 /** `clientOf` gives the client that read each letter: a lane may be read with its ask's token. */
 async function printLetters(
   ctx: Context,
@@ -46,6 +65,8 @@ async function printLetters(
     json(ctx.stdout, { ...extra, letters: each });
   } else if (letters.length > 0) {
     const text = letters.map((letter) => formatLetter(letter, saved.get(letter.id)));
+    if (letters.length > 1)
+      text.unshift(`${count(letters.length, "answer")}: ${askNames(letters)}`);
     line(ctx.stdout, text.join("\n\n"));
   }
 }
@@ -68,10 +89,12 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   const by = new Map<number, ShowbyClient>();
   const letters: Letter[] = [];
   const left: { askId: number; session: string }[] = [];
+  const earlier: { askId: number; readAt: string }[] = [];
   for (const [i, l] of lanes.entries()) {
     let found: Letter[];
+    let read: typeof earlier | undefined;
     try {
-      ({ letters: found } = await l.client.inbox({ project: l.project, lane: l.lane }));
+      ({ letters: found, read } = await l.client.inbox({ project: l.project, lane: l.lane }));
     } catch (error) {
       if (i === 0) throw error;
       line(ctx.stderr, `Could not read lane ${where(l)}: ${(error as Error).message}`);
@@ -86,6 +109,9 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
         letters.push(letter);
       } else if (i === 0 && other) left.push({ askId: letter.askId, session: other });
     }
+    for (const { askId, readAt } of read ?? [])
+      if (mine(askId, i === 0) && !earlier.some((e) => e.askId === askId))
+        earlier.push({ askId, readAt });
   }
   const clientOf = (letter: Letter) => by.get(letter.id) ?? client;
   // Taken before the held asks are read, so one held while this runs is not counted as seen.
@@ -96,11 +122,21 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   const extra = {
     ...(left.length > 0 ? { leftFor: left } : {}),
     ...(held ? { held } : {}),
+    ...(letters.length === 0 && earlier.length > 0 ? { read: earlier } : {}),
     ...(fame.length > 0 ? { hallOfFame: fame.map((entry) => wanted(entry, at)) } : {}),
   };
-  if (!values.json && letters.length === 0)
-    line(ctx.stdout, `no answers yet in ${lanes.map(where).join(", ")}`);
-  else await printLetters(ctx, clientOf, letters, values.json ?? false, extra);
+  if (!values.json && letters.length === 0) {
+    const places = lanes.map(where).join(", ");
+    if (earlier.length === 0) line(ctx.stdout, `no answers yet in ${places}`);
+    else {
+      const each = earlier.map(({ askId, readAt }) => `ask ${askId} at ${readAt}`).join(", ");
+      line(
+        ctx.stdout,
+        `no unread answers in ${places}`,
+        `Read in the last day: ${each}. If you have not seen one, showby show <id> prints it again.`,
+      );
+    }
+  } else await printLetters(ctx, clientOf, letters, values.json ?? false, extra);
   if (!values.json && held && held.length > 0) {
     const gap = letters.length > 0 ? "\n" : "";
     line(ctx.stdout, `${gap}${count(held.length, "ask")} held for your second look:`);
@@ -122,6 +158,7 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
     );
   }
   if (!values.json && fame.length > 0) line(ctx.stdout, `\n${noticeWords(fame, at)}`);
+  if (!values.json) closing(ctx, letters, values.peek);
   if (!values.peek)
     for (const reader of new Set(by.values()))
       await ackPrinted(
@@ -304,6 +341,7 @@ export async function finishWait(
     );
     return EXIT.timedOut;
   }
+  if (!options.json) closing(ctx, letters);
   await ackPrinted(client, letters);
   return EXIT.done;
 }

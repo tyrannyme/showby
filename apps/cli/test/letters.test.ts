@@ -236,6 +236,48 @@ describe("answers", () => {
   });
 });
 
+describe("an answer cut from the output by head or tail", () => {
+  const letters = [7, 8, 9].map((askId) => makeLetter({ id: askId, askId }));
+  const read = [
+    { askId: 9, readAt: "2026-01-01T10:00:00.000Z" },
+    { askId: 7, readAt: "2026-01-01T09:00:00.000Z" },
+  ];
+  const run = async (argv: string[], inbox: object, env: Record<string, string> = {}) => {
+    const h = harness(fakeClient({ inbox: () => inbox, ack: () => ({ acked: 1 }) }), { env });
+    expect(await h.run(argv)).toBe(0);
+    return h.out();
+  };
+
+  test("is still named, on the first line and the last", async () => {
+    const lines = (await run(["answers"], { letters })).trimEnd().split("\n");
+    expect(lines[0]).toBe("3 answers: ask 7, ask 8, ask 9");
+    expect(lines.at(-1)).toBe(
+      "Marked read: ask 7, ask 8, ask 9. showby show <id> prints one again.",
+    );
+    const peeked = (await run(["answers", "--peek"], { letters })).trimEnd().split("\n");
+    expect(peeked.at(-1)).toBe("Still unread: ask 7, ask 8, ask 9.");
+    // One answer needs no count above it, and wait closes the same way.
+    const one = (await run(["wait"], { letters: [letters[0]!] })).trimEnd().split("\n");
+    expect(one[0]).toStartWith("ask 7: ");
+    expect(one.at(-1)).toBe("Marked read: ask 7. showby show <id> prints one again.");
+  });
+
+  test("is named as read, with when, once nothing is unread", async () => {
+    expect(await run(["answers"], { letters: [], read })).toBe(
+      "no unread answers in test/lane\nRead in the last day: ask 9 at 2026-01-01T10:00:00.000Z, ask 7 at 2026-01-01T09:00:00.000Z. If you have not seen one, showby show <id> prints it again.\n",
+    );
+    expect(JSON.parse(await run(["answers", "--json"], { letters: [], read })).read).toEqual(read);
+    expect(await run(["answers"], { letters, read })).not.toContain("Read in the last day");
+    // In a session, another session's answers are not named.
+    const home = tempDir();
+    rememberReader(home, DEFAULT_SERVER, { id: 9, project: "test", lane: "lane" }, "t3:thread-b");
+    const env = { SHOWBY_HOME: home, T3CODE_THREAD_ID: "thread-a" };
+    const mine = await run(["answers"], { letters: [], read }, env);
+    expect(mine).toContain("ask 7 at ");
+    expect(mine).not.toContain("ask 9 at ");
+  });
+});
+
 describe("files attached to an answer", () => {
   test("answers saves each one and prints where; one it cannot save says why and how to save it", async () => {
     const at = "2026-01-01T00:00:00.000Z";

@@ -100,13 +100,16 @@ ask 2: chose "Fractal"
   thing: title-intro
   lane: game/ui-polish
   at: 2026-12-20T06:29:08.399Z
+
+Marked read: ask 2. showby show <id> prints one again.
 $ showby answers
-no answers yet in game/ui-polish
+no unread answers in game/ui-polish
+Read in the last day: ask 2 at 2026-12-20T06:31:40.112Z. If you have not seen one, showby show <id> prints it again.
 ```
 
 </details>
 
-`showby answers` prints each answer once and then marks it read.
+`showby answers` prints each answer once and then marks it read. When nothing is unread, it names the answers read in the last day.
 
 ## Asking and answering
 
@@ -205,6 +208,8 @@ ask 3: answered in words: "Better. Hold the title one beat longer."
   thing: intro
   lane: my-game/main
   at: 2026-11-29T00:21:53.553Z
+
+Marked read: ask 3. showby show <id> prints one again.
 $ showby wait --timeout 2
 No answer for lane my-game/main within 2 seconds. Run the same command to keep waiting.
 ```

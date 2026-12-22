@@ -219,4 +219,26 @@ describe("answers back", () => {
       expect(r.core.inbox(PERSON, { lane: "lane-a" }).letters).toEqual([]);
     }
   });
+
+  test("the inbox names what its lane read in the last day, latest first", () => {
+    const r = rig();
+    const read = (lane: string) => {
+      const { ask } = r.ask({ lane, thing: `t${r.now()}` });
+      r.core.answer(PERSON, { id: ask.id, verdict: { kind: "none" } });
+      const { letters } = r.core.inbox(PERSON, { lane });
+      r.core.ack(PERSON, { ids: letters.map((l) => l.id) });
+      return { askId: ask.id, readAt: r.now() };
+    };
+    const old = read("lane-a");
+    expect(r.core.inbox(PERSON, { lane: "lane-a" })).toEqual({ letters: [], read: [old] });
+    r.advance(23 * 3600);
+    const late = read("lane-a");
+    read("lane-b");
+    expect(r.core.inbox(PERSON, { lane: "lane-a" }).read).toEqual([late, old]);
+    expect(r.core.inbox(PERSON, { lane: "lane-a", ask: old.askId })).toEqual({ letters: [] });
+    r.advance(2 * 3600);
+    expect(r.core.inbox(PERSON, { lane: "lane-a" }).read).toEqual([late]);
+    r.advance(24 * 3600);
+    expect(r.core.inbox(PERSON, { lane: "lane-a" })).toEqual({ letters: [] });
+  });
 });

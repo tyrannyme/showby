@@ -213,16 +213,21 @@ fn show(letter: &Value, saved: &[Value]) -> String {
     lines.join("\n")
 }
 
-/// Prints the letters, then acks them; `by` gives the client that read each, since a lane may be
-/// read with its ask's own token. `nothing` names where nothing was found.
-fn deliver(
-    by: &[&Client],
-    args: &Args,
-    nothing: &str,
-    mut letters: Vec<Value>,
-    mut extra: Value,
-    waiting: bool,
-) -> Result {
+/// "ask 7, ask 8", each ask once.
+fn ask_names(letters: &[Value]) -> String {
+    let mut names: Vec<String> = vec![];
+    for letter in letters {
+        let name = format!("ask {}", letter["askId"]);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.join(", ")
+}
+
+/// Prints the letters. `by` gives the client that read each, since a lane may be read with its
+/// ask's own token.
+fn print(by: &[&Client], args: &Args, letters: &[Value], mut extra: Value) -> Result {
     // Each file attached to an answer is saved first, so the agent reads it from disk.
     let saved: Vec<Vec<Value>> = letters
         .iter()
@@ -236,8 +241,8 @@ fn deliver(
             )
         })
         .collect();
-    let ids: Vec<Value> = letters.iter().map(|l| l["id"].clone()).collect();
     if args.has("json") {
+        let mut letters = letters.to_vec();
         for (letter, kept) in letters.iter_mut().zip(&saved) {
             letter["summary"] = json!(summary(letter));
             if !kept.is_empty() {
@@ -245,20 +250,30 @@ fn deliver(
             }
         }
         extra["letters"] = Value::Array(letters);
-        output(&extra)?;
-    } else if !letters.is_empty() {
-        writeln!(
-            io::stdout().lock(),
-            "{}",
-            letters
-                .iter()
-                .zip(&saved)
-                .map(|(l, s)| show(l, s))
-                .collect::<Vec<_>>()
-                .join("\n\n")
-        )?;
-    } else if !waiting {
-        println!("no answers yet in {nothing}");
+        return output(&extra);
+    }
+    let mut blocks: Vec<String> = letters.iter().zip(&saved).map(|(l, s)| show(l, s)).collect();
+    if blocks.len() > 1 {
+        let head = format!("{}: {}", count(letters.len(), "answer"), ask_names(letters));
+        blocks.insert(0, head);
+    }
+    if !blocks.is_empty() {
+        writeln!(io::stdout().lock(), "{}", blocks.join("\n\n"))?;
+    }
+    Ok(())
+}
+
+/// Ends the output, then acks the letters. The last line names every ask, as the first does for
+/// several, so output cut short by `head` or `tail` still says what else there was to read.
+fn finish(by: &[&Client], args: &Args, letters: &[Value]) -> Result {
+    if !args.has("json") && !letters.is_empty() {
+        let names = ask_names(letters);
+        let last = if args.has("peek") {
+            format!("Still unread: {names}.")
+        } else {
+            format!("Marked read: {names}. showby show <id> prints one again.")
+        };
+        writeln!(io::stdout().lock(), "\n{last}")?;
     }
     // A failed write must leave letters in the inbox.
     io::stdout().flush()?;
@@ -272,11 +287,11 @@ fn deliver(
             continue;
         }
         done.push(&client.token);
-        let mine: Vec<&Value> = ids
+        let mine: Vec<&Value> = letters
             .iter()
             .zip(by)
             .filter(|(_, c)| c.token == client.token)
-            .map(|(id, _)| id)
+            .map(|(l, _)| &l["id"])
             .collect();
         client.post("ack", json!({"ids":mine}))?;
     }
@@ -372,9 +387,14 @@ pub fn read(cmd: &str, args: &Args) -> Result {
         let (session, lanes) = reading(&client, &at);
         let (mut mine, mut by, mut left): (Vec<Value>, Vec<&Client>, Vec<Value>) =
             (vec![], vec![], vec![]);
+        let mut earlier: Vec<Value> = vec![];
         for (i, (place, reader)) in lanes.iter().enumerate() {
-            let found = match reader.post("inbox", place.clone()).and_then(letters) {
-                Ok(found) => found,
+            let inbox = reader.post("inbox", place.clone()).and_then(|mut response| {
+                let read = response.get_mut("read").map(Value::take).unwrap_or_default();
+                Ok((letters(response)?, read))
+            });
+            let (found, read) = match inbox {
+                Ok(inbox) => inbox,
                 Err(e) if i > 0 => {
                     let said = e.server_message.clone().unwrap_or(e.message);
                     eprintln!("Could not read lane {}: {said}", pair(place));
@@ -396,6 +416,14 @@ pub fn read(cmd: &str, args: &Args) -> Result {
                     left.push(json!({"askId": letter["askId"], "session": owner}));
                 }
             }
+            for each in list(&read) {
+                let owner = owner_of(&session, &client.url, each["askId"].as_i64().unwrap_or(0));
+                if (owner == session || (i == 0 && owner.is_none()))
+                    && !earlier.iter().any(|e| e["askId"] == each["askId"])
+                {
+                    earlier.push(json!({"askId": each["askId"], "readAt": each["readAt"]}));
+                }
+            }
         }
         // Taken before the held asks are read, so one held while they are read rings again.
         let looking = config::date(config::now());
@@ -408,16 +436,33 @@ pub fn read(cmd: &str, args: &Args) -> Result {
         if let Some(held) = &held {
             extra["held"] = json!(held);
         }
+        if mine.is_empty() && !earlier.is_empty() {
+            extra["read"] = json!(earlier);
+        }
         // Said every time until the maker writes how it made the ask.
         let fame = crate::fame::notice(&lanes, &session);
         if !fame.is_empty() {
             extra["hallOfFame"] = crate::fame::wanted(&fame, &at);
         }
-        let mine_count = mine.len();
-        let places: Vec<String> = lanes.iter().map(|(l, _)| pair(l)).collect();
-        deliver(&by, args, &places.join(", "), mine, extra, false)?;
+        print(&by, args, &mine, extra)?;
+        if mine.is_empty() && !args.has("json") {
+            let places: Vec<String> = lanes.iter().map(|(l, _)| pair(l)).collect();
+            let places = places.join(", ");
+            if earlier.is_empty() {
+                println!("no answers yet in {places}");
+            } else {
+                let each: Vec<String> = earlier
+                    .iter()
+                    .map(|e| format!("ask {} at {}", e["askId"], text(&e["readAt"])))
+                    .collect();
+                println!(
+                    "no unread answers in {places}\nRead in the last day: {}. If you have not seen one, showby show <id> prints it again.",
+                    each.join(", ")
+                );
+            }
+        }
         if let Some(held) = held.as_ref().filter(|h| !h.is_empty() && !args.has("json")) {
-            let gap = if mine_count > 0 { "\n" } else { "" };
+            let gap = if !mine.is_empty() { "\n" } else { "" };
             println!(
                 "{gap}{} held for your second look:",
                 count(held.len(), "ask")
@@ -458,6 +503,7 @@ pub fn read(cmd: &str, args: &Args) -> Result {
         if !fame.is_empty() && !args.has("json") {
             println!("\n{}", crate::fame::notice_words(&fame, &at));
         }
+        finish(&by, args, &mine)?;
         // Listed, the held asks its doorbell covered are read; later ones ring it again.
         if let Some(me) = &session
             && held.is_some()
@@ -550,7 +596,8 @@ fn wait(
         let found = letters(client.post("inbox", query)?)?;
         if !found.is_empty() {
             let by = vec![client; found.len()];
-            return deliver(&by, args, &pair(&at), found, extra, true);
+            print(&by, args, &found, extra)?;
+            return finish(&by, args, &found);
         }
         if let Some(ask) = current {
             let id = ask["id"]
@@ -577,7 +624,7 @@ fn wait(
             thread::sleep(Duration::from_secs_f64(remaining().clamp(0., 0.5)));
         }
     }
-    deliver(&[], args, &pair(&at), vec![], extra, true)?;
+    print(&[], args, &[], extra)?;
     let what = if at["ask"].is_number() {
         format!("ask {}", at["ask"])
     } else {

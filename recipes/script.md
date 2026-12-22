@@ -22,6 +22,8 @@ showby answers         # prints every answer not yet read, then marks them read
 showby answers --peek  # prints them and leaves them unread
 ```
 
+Read the whole output rather than a `head` or `tail` of it. If some was cut, the last line still names every ask it marked read, `showby answers` names those read in the last day once nothing is unread, and `showby show <id>` prints one again.
+
 The project is the repository's folder inside a git checkout (for a worktree, the repository it belongs to), otherwise the current folder's name; the lane is the branch, otherwise `main`. Name them with `--project` and `--lane`, or `SHOWBY_PROJECT` and `SHOWBY_LANE`. A script that calls the HTTP API and names only a lane asks in the project `default`.
 
 Exit codes: 0 done, 1 error, 2 refused (the message says why), 3 timed out. Add `--json` to any of these to read the result from a program.

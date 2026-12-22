@@ -118,6 +118,9 @@ interface VerdictRow {
   views: string | null;
 }
 
+/** How long the inbox names the answers a lane has read. */
+const READ_LATELY_MS = 24 * 60 * 60 * 1000;
+
 interface LetterRow {
   id: number;
   project: string;
@@ -1382,7 +1385,7 @@ export function createCore(deps: CoreDeps) {
       return askById(row.id, now);
     },
 
-    inbox(actor, input) {
+    inbox(actor, input, now) {
       requireLane(actor, input);
       const params: SqlValue[] = [input.project, input.lane];
       let query = "SELECT * FROM letters WHERE project = ? AND lane = ? AND acked_at IS NULL";
@@ -1390,7 +1393,15 @@ export function createCore(deps: CoreDeps) {
         query += " AND ask_id = ?";
         params.push(input.ask);
       }
-      return { letters: sql.all<LetterRow>(`${query} ORDER BY id`, ...params).map(toLetter) };
+      const letters = sql.all<LetterRow>(`${query} ORDER BY id`, ...params).map(toLetter);
+      if (input.ask !== undefined) return { letters };
+      const read = sql.all<{ askId: number; readAt: string }>(
+        "SELECT ask_id AS askId, acked_at AS readAt FROM letters WHERE project = ? AND lane = ? AND acked_at > ? ORDER BY acked_at DESC, id DESC LIMIT 20",
+        input.project,
+        input.lane,
+        new Date(Date.parse(now) - READ_LATELY_MS).toISOString(),
+      );
+      return read.length > 0 ? { letters, read } : { letters };
     },
 
     ack(actor, input, now) {

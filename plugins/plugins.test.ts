@@ -187,9 +187,11 @@ describe("markdown on long or unclosed text", () => {
   ];
   for (const [name, text] of cases) {
     test(`${name} reads in well under a second`, () => {
-      const started = performance.now();
+      // Processor time, not the clock's: a busy machine must not fail this.
+      const started = process.cpuUsage();
       parse(text);
-      expect(performance.now() - started).toBeLessThan(1000);
+      const { user, system } = process.cpuUsage(started);
+      expect((user + system) / 1000).toBeLessThan(1000);
     });
   }
 

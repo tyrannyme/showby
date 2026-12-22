@@ -103,7 +103,11 @@ export const OPERATIONS = {
       ask: z.number().int().optional(),
       wait: z.number().min(0).max(55).optional(),
     }),
-    z.object({ letters: z.array(Letter) }),
+    z.object({
+      letters: z.array(Letter),
+      /** What the lane read in the last day, latest first, so an answer lost after it was printed is found. */
+      read: z.array(z.object({ askId: z.number().int(), readAt: z.string() })).optional(),
+    }),
   ),
   /** An agent puts asks back until a time, as "not now" does; the person's own snooze stays theirs. */
   snoozeAsks: op("ask", SnoozeInput, SnoozeResult),
