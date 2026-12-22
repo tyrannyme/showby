@@ -39,9 +39,17 @@ import {
   type Transform,
 } from "@/lib/zoom";
 import { fileUrl } from "@/lib/client";
+import { canFullScreen, enterFullScreen } from "@/lib/full-screen";
 import { Key } from "./key";
 import type { StageState } from "./stage";
-import { DownloadLink, FileTabs, FileView, fileTitle, TransportBar } from "./take";
+import {
+  DownloadLink,
+  FileTabs,
+  FileView,
+  fileTitle,
+  FullScreenButton,
+  TransportBar,
+} from "./take";
 import { stallHandlers, Unplayable, useJoin } from "./viewers";
 
 type ViewAnswer = { k: string; label: string; act: () => void; quiet?: boolean };
@@ -291,6 +299,7 @@ function Room({
   const picture = file.kind === "picture";
   const zoomable = picture || file.kind === "clip";
   const several = ask.files.length > 1;
+  const paged = file.kind === "page" && canFullScreen();
   const t = zoomable && image && room.width > 0 ? toTransform(stage.view, room, image) : null;
   const surround = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -404,7 +413,8 @@ function Room({
 
   const act = (action: ViewAction) => {
     const { type } = action;
-    if (type === "close") stage.closeFull();
+    if (type === "fullScreen" && file.kind === "page") enterFullScreen(fileUrl(ask, index));
+    else if (type === "close" || type === "fullScreen") stage.closeFull();
     else if (type === "text") onText?.();
     else if (type === "file") flip(stepFile(index, action.by, ask.files.length));
     else if (type === "seek") transport.seek(transport.time + action.by);
@@ -493,10 +503,15 @@ function Room({
               </button>
             </span>
           )}
-          <DownloadLink
+          <FullScreenButton
             ask={ask}
             index={index}
             className="ml-auto h-8 px-1 text-dim hover:text-foreground"
+          />
+          <DownloadLink
+            ask={ask}
+            index={index}
+            className={cn("h-8 px-1 text-dim hover:text-foreground", !paged && "ml-auto")}
           />
           <Dialog.Close
             className="flex h-8 items-center gap-1.5 text-dim hover:text-foreground"

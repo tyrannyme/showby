@@ -32,6 +32,9 @@ function get(app: App, path: string, headers: Record<string, string> = {}) {
   return app.fetch(new Request(ORIGIN + path, { headers }));
 }
 
+// Said in full, not from PAGE_SANDBOX, so a right added there is noticed here.
+const PAGE_POLICY = "sandbox allow-scripts allow-pointer-lock";
+
 describe("a take never runs as the Showby origin", () => {
   // [stored type, served type, may it run script inside its sandbox?]
   const cases: [string, string, boolean][] = [
@@ -62,7 +65,7 @@ describe("a take never runs as the Showby origin", () => {
         expect(response.headers.get("content-type")).toBe(served);
         expect(response.headers.get("x-content-type-options")).toBe("nosniff");
         expect(response.headers.get("content-security-policy")).toBe(
-          scripts ? "sandbox allow-scripts" : "sandbox",
+          scripts ? PAGE_POLICY : "sandbox",
         );
         const disposition = response.headers.get("content-disposition")!;
         if (dest.startsWith("document")) expect(disposition).toStartWith("attachment;");
@@ -285,7 +288,7 @@ describe("a page take in the page's frame", () => {
       expect(text.startsWith("<!doctype html>")).toBe(true);
       expect(style).toContain(":where(");
       expect(response.headers.get("content-length")).toBe(String(text.length));
-      expect(response.headers.get("content-security-policy")).toBe("sandbox allow-scripts");
+      expect(response.headers.get("content-security-policy")).toBe(PAGE_POLICY);
     }
     {
       // a download, a fetch, a range and anything but a page are served exactly as stored

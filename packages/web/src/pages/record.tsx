@@ -19,6 +19,7 @@ import { ProjectIcon } from "@/components/project-icon";
 import { FullView } from "@/components/full-view";
 import { ColumnFile, useColumnPlay } from "@/components/column-files";
 import { useKeys, useStage } from "@/components/stage";
+import { hasFullScreen } from "@/components/take";
 import { Key } from "@/components/key";
 import { openShare, ShareButton } from "@/components/share";
 import { fyiHref, headline, shownFyis, toldOn } from "@/lib/fyi";
@@ -459,7 +460,7 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
     const done =
       action.type === "share"
         ? sharable && (openShare(ask), true)
-        : action.type === "full"
+        : action.type === "full" || action.type === "fullScreen"
           ? (play.openFull(stage.focus), true)
           : action.type === "file" || action.type === "download"
             ? stage.handle(action)
@@ -877,6 +878,7 @@ function AskRecord({ detail }: { detail: AskDetail }) {
                   mode: "review",
                   choices: 0,
                   files: ask.files.length,
+                  fullScreen: hasFullScreen(ask),
                   readOnly: true,
                   share: !!sharable,
                   hall,

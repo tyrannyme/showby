@@ -21,7 +21,7 @@ import { Note } from "@/components/note";
 import { pickedWords } from "@/components/opinions";
 import { PickAll, PickBox } from "@/components/pick-box";
 import { useKeys, useStage } from "@/components/stage";
-import { TransportBar } from "@/components/take";
+import { FullScreenButton, TransportBar } from "@/components/take";
 import { BuiltinViewer } from "@/components/viewers";
 import { Waiting } from "@/components/waiting";
 import { describe } from "@/lib/data";
@@ -236,11 +236,16 @@ export function SharedAsk({
                     <span className="font-mono">{index + 1}</span> {file.label ?? file.name}
                   </span>
                 )}
+                <FullScreenButton
+                  ask={ask}
+                  index={index}
+                  className="-mb-2 ml-auto size-11 text-foreground"
+                />
                 {hasFullView(file.kind) && (
                   <button
                     type="button"
                     onClick={() => stage.openFull(index)}
-                    className="-mb-2 ml-auto flex min-h-11 shrink-0 items-center gap-1.5 px-1 text-foreground"
+                    className="-mb-2 not-first:ml-0 ml-auto flex min-h-11 shrink-0 items-center gap-1.5 px-1 text-foreground"
                   >
                     <Maximize2 className="size-4" /> Full size
                   </button>

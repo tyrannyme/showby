@@ -57,5 +57,15 @@ export const SESSION_COOKIE = "showby_session";
 /** On a served picture, clip or sound: the blob it is, so a host may keep the bytes near the
  * reader. The Cloudflare Worker reads it and never sends it on. */
 export const BLOB_HEADER = "Showby-Blob";
+
+/**
+ * What an HTML file may do inside its sandbox: the page's frame and the file's own
+ * Content-Security-Policy both say this, as the browser allows only what both do. It has an origin
+ * of its own, so nothing of Showby is in its reach, and no forms, popups or navigation.
+ * - `allow-scripts`: a page is judged as it runs.
+ * - `allow-pointer-lock`: a game that turns its camera with the mouse. The browser asks for a click
+ *   in the page first, and Escape lets the pointer go.
+ */
+export const PAGE_SANDBOX = "allow-scripts allow-pointer-lock";
 export const TOKEN_PREFIX = "sby_";
 export const DEFAULT_PORT = 4747;

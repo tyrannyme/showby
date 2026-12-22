@@ -1,5 +1,7 @@
 import type { Ask } from "@showby/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { fileUrl } from "@/lib/client";
+import { enterFullScreen } from "@/lib/full-screen";
 import { ownsKey, type Focused, type KeyAction } from "@/lib/keys";
 import { stepRate, Transport } from "@/lib/playback";
 import { askShape, layoutFor, type Layout } from "@/lib/queue-view";
@@ -87,7 +89,10 @@ export function useStage(ask: Ask) {
       if (full !== null && ask.files[action.index]) setFull(action.index);
     } else if (type === "layout") toggleLayout();
     else if (type === "download") return downloadFile(ask, full ?? focus);
-    else if (type === "full") {
+    else if (type === "fullScreen" && ask.files[focus]?.kind === "page" && full === null) {
+      // Where the page is not on the stage, or the browser cannot, full size is the nearest.
+      if (!enterFullScreen(fileUrl(ask, focus))) openFull(focus);
+    } else if (type === "full" || type === "fullScreen") {
       if (full !== null) closeFull();
       else openFull(focus);
     } else return false;

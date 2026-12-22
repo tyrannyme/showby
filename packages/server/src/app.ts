@@ -26,6 +26,7 @@ import {
   SESSION_PREFIX,
   SHARE,
   ShowbyError,
+  PAGE_SANDBOX,
   PATHS,
 } from "@showby/protocol";
 import { Hono } from "hono";
@@ -638,7 +639,7 @@ export function createApp(deps: AppDeps): App {
         isDocumentRequest(request) ? "attachment" : "inline",
         file.name,
       ),
-      "Content-Security-Policy": served.scripts ? "sandbox allow-scripts" : "sandbox",
+      "Content-Security-Policy": served.scripts ? `sandbox ${PAGE_SANDBOX}` : "sandbox",
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, max-age=31536000, immutable",
       "Accept-Ranges": "bytes",

@@ -1,12 +1,13 @@
 import type { Ask } from "@showby/protocol";
 import { cn } from "cn";
-import { Download, Pause, Play, Repeat } from "lucide-react";
+import { Download, Maximize, Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { knownShapes } from "@/lib/ahead";
 import { useDelayed } from "@/lib/use-motion";
 import { PluginViewer } from "@/plugins";
 import { client, fileUrl } from "@/lib/client";
 import { playhead } from "@/lib/format";
+import { canFullScreen, enterFullScreen } from "@/lib/full-screen";
 import { KEYS } from "@/lib/keys";
 import type { Transport } from "@/lib/playback";
 import { Key } from "./key";
@@ -70,6 +71,36 @@ export function DownloadLink({
     </a>
   );
 }
+
+/** A page over the whole screen, where the browser can: beside Download wherever a page is shown. */
+export function FullScreenButton({
+  ask,
+  index,
+  className,
+  icon = "size-4",
+}: {
+  ask: Ask;
+  index: number;
+  className?: string;
+  icon?: string;
+}) {
+  if (ask.files[index]?.kind !== "page" || !canFullScreen()) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => enterFullScreen(fileUrl(ask, index))}
+      aria-label="Full screen"
+      title={`Full screen (${KEYS.fullScreen})`}
+      className={cn("flex shrink-0 items-center justify-center", className)}
+    >
+      <Maximize className={icon} />
+    </button>
+  );
+}
+
+/** Whether an ask's keys sheet lists full screen. */
+export const hasFullScreen = (ask: Ask) =>
+  canFullScreen() && ask.files.some((file) => file.kind === "page");
 
 /** The download key: the same link, pressed. */
 export function downloadFile(ask: Ask, index: number) {

@@ -50,6 +50,7 @@ import {
 import { clearDrafts } from "@/lib/drafts";
 import { playhead, relative } from "@/lib/format";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
+import { canFullScreen } from "@/lib/full-screen";
 import { DESK_PAGE, menuRows, PHONE_PAGE, stageHeight, startPageWidth } from "@/lib/layout";
 import type { Transport } from "@/lib/playback";
 import { useUpdateReady } from "@/lib/pwa";
@@ -70,6 +71,7 @@ import {
   DownloadLink,
   FileStrip,
   FileView,
+  FullScreenButton,
   fileTitle,
   Scrubber,
   useShapes,
@@ -924,10 +926,15 @@ export function DeckStage({
           <Columns3 className="size-[19px]" />
         </IconButton>
       )}
-      {hasFullView(file.kind) && (
-        <IconButton label="Full size" className="text-dim" onClick={() => stage.openFull(shown)}>
-          <Maximize2 className="size-[18px]" />
-        </IconButton>
+      {/* The answers are under the take here, so a page has one way to be bigger, not two. */}
+      {file.kind === "page" && canFullScreen() ? (
+        <FullScreenButton ask={ask} index={shown} className="size-11 text-dim" icon="size-[18px]" />
+      ) : (
+        hasFullView(file.kind) && (
+          <IconButton label="Full size" className="text-dim" onClick={() => stage.openFull(shown)}>
+            <Maximize2 className="size-[18px]" />
+          </IconButton>
+        )
       )}
       {!ownDownload(file.kind) && (
         <DownloadLink ask={ask} index={shown} className="size-11 text-dim" icon="size-[19px]" />

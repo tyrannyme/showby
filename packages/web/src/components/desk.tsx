@@ -29,6 +29,7 @@ import {
   DownloadLink,
   FileTabs,
   FileView,
+  FullScreenButton,
   Scrubber,
   useShapes,
   useTransportState,
@@ -365,8 +366,12 @@ export function DeskTake({
     </button>
   );
 
+  const tool = { ask, index: stage.focus, className: "text-dim hover:text-foreground" };
   const download = (
-    <DownloadLink ask={ask} index={stage.focus} className="text-dim hover:text-foreground" />
+    <>
+      <FullScreenButton {...tool} />
+      <DownloadLink {...tool} />
+    </>
   );
 
   return (
@@ -423,7 +428,7 @@ export function DeskTake({
       {clocked ? (
         <DeskTransport transport={transport} download={download} />
       ) : (
-        <div className="flex h-8 shrink-0 items-center justify-end">{download}</div>
+        <div className="flex h-8 shrink-0 items-center justify-end gap-3.5">{download}</div>
       )}
     </div>
   );

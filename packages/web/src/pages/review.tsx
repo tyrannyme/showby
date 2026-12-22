@@ -28,6 +28,7 @@ import {
 import { Key } from "@/components/key";
 import { FullView } from "@/components/full-view";
 import { useArriving, useKeys, useStage } from "@/components/stage";
+import { hasFullScreen } from "@/components/take";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { describe, keys, queryClient } from "@/lib/data";
@@ -500,7 +501,12 @@ function HeldAsk({
                   </form>
                 )}
                 <KeysFoot
-                  context={{ mode: "review", choices: ask.choices.length, files: ask.files.length }}
+                  context={{
+                    mode: "review",
+                    choices: ask.choices.length,
+                    files: ask.files.length,
+                    fullScreen: hasFullScreen(ask),
+                  }}
                 />
               </div>
             </>

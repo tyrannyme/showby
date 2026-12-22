@@ -72,6 +72,7 @@ import { FullView } from "@/components/full-view";
 import { PutBack } from "@/components/put-back";
 import { openShare, ShareButton, SharedBefore, ShareIcon } from "@/components/share";
 import { useArriving, useKeys, useStage } from "@/components/stage";
+import { hasFullScreen } from "@/components/take";
 import { PluginControls, PluginPanels } from "@/plugins";
 import { followingAsk, warmAhead } from "@/lib/ahead";
 import { client, onEvent } from "@/lib/client";
@@ -1005,6 +1006,7 @@ function AskScreen({
           mode: "queue",
           choices: ask.choices.length,
           files: ask.files.length,
+          fullScreen: hasFullScreen(ask),
           share: !!onShare,
           favorite: true,
           views: (ask.opinions?.length ?? 0) > 0,

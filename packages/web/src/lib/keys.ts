@@ -17,6 +17,7 @@ export type KeyAction =
   | { type: "file"; index: number }
   | { type: "layout" }
   | { type: "full" }
+  | { type: "fullScreen" }
   | { type: "loop" }
   | { type: "rate"; by: number }
   | { type: "move"; by: number }
@@ -71,6 +72,7 @@ export const KEYS = {
   stepForward: ".",
   layout: "\\",
   full: "↵",
+  fullScreen: "⇧↵",
   zoomIn: "+",
   zoomOut: "-",
   actual: "\\",
@@ -201,7 +203,7 @@ export function actionFor(press: KeyPress, context: KeyContext): KeyAction | nul
     case ">":
       return { type: "rate", by: 1 };
     case "Enter":
-      return { type: "full" };
+      return { type: press.shiftKey ? "fullScreen" : "full" };
     case ";":
       return { type: "loop" };
     case "'":
@@ -300,6 +302,7 @@ export function ownsKey(key: string, focused: Focused): boolean {
 /** What a key does inside the full-size view, before the page's own map. */
 export type ViewAction =
   | { type: "close" }
+  | { type: "fullScreen" }
   | { type: "zoom"; by: 1 | -1 }
   | { type: "actual" }
   | { type: "file"; by: number }
@@ -319,7 +322,7 @@ export function viewActionFor(press: KeyPress, context: ViewContext): ViewAction
   if (press.ctrlKey || press.metaKey || press.altKey) return null;
   switch (press.key) {
     case "Enter":
-      return { type: "close" };
+      return { type: press.shiftKey ? "fullScreen" : "close" };
     case "+":
     case "=":
       return { type: "zoom", by: 1 };
@@ -366,6 +369,8 @@ export interface SheetContext {
   mode: KeyContext["mode"];
   choices: number;
   files: number;
+  /** A page file is among them, and the browser can give it the whole screen. */
+  fullScreen?: boolean;
   /** The record reads an ask: it plays and looks, and answers nothing. */
   readOnly?: boolean;
   /** The ask can be shared with a friend: not on the person's own machine, which no friend reaches. */
@@ -535,6 +540,13 @@ export function keySheet(context: SheetContext): SheetGroup[] {
           ]
         : []),
       row([KEYS.full], "full size, and back", [press("Enter", "full")]),
+      ...(context.fullScreen
+        ? [
+            row(["⇧", KEYS.full], "page full screen, Esc leaves", [
+              press("Enter", "fullScreen", { press: { key: "Enter", shiftKey: true } }),
+            ]),
+          ]
+        : []),
       ...(context.files > 0
         ? [row([KEYS.download], "download the file on screen", [press("'", "download")])]
         : []),

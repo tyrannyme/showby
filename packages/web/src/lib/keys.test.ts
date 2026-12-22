@@ -4,6 +4,7 @@ import {
   isDictate,
   choiceKey,
   choiceName,
+  KEYS,
   keySheet,
   mapActionFor,
   mapSheet,
@@ -54,6 +55,8 @@ describe("the keyboard map", () => {
     expect(actionFor({ key: "\\" }, { ...queue, files: 1 })).toBeNull();
     expect(actionFor({ key: "]" }, queue)).toEqual({ type: "move", by: 1 });
     expect(actionFor({ key: "Enter" }, queue)).toEqual({ type: "full" });
+    expect(actionFor({ key: "Enter", shiftKey: true }, queue)).toEqual({ type: "fullScreen" });
+    expect(actionFor({ key: "Enter", shiftKey: true }, typing)).toBeNull();
     expect(actionFor({ key: "=" }, queue)).toBeNull();
     expect(actionFor({ key: ";" }, queue)).toEqual({ type: "loop" });
     // Download never answers, needs a file, and is only a letter of the line while typing.
@@ -108,6 +111,9 @@ describe("the keys of the full-size view", () => {
 
   test("the full-size view takes its own keys and lets answers and file numbers fall through", () => {
     expect(viewActionFor({ key: "Enter" }, pictures)).toEqual({ type: "close" });
+    expect(viewActionFor({ key: "Enter", shiftKey: true }, pictures)).toEqual({
+      type: "fullScreen",
+    });
     expect(viewActionFor({ key: "+" }, pictures)).toEqual({ type: "zoom", by: 1 });
     expect(viewActionFor({ key: "=" }, pictures)).toEqual({ type: "zoom", by: 1 });
     expect(viewActionFor({ key: "-" }, pictures)).toEqual({ type: "zoom", by: -1 });
@@ -154,6 +160,7 @@ describe("the keys sheet", () => {
     { mode: "review", choices: 0, files: 1, readOnly: true },
     { mode: "queue", choices: 2, files: 1, share: true },
     { mode: "queue", choices: 2, files: 1, views: true },
+    { mode: "queue", choices: 2, files: 1, fullScreen: true },
     { mode: "review", choices: 2, files: 1, readOnly: true, hall: true },
     { mode: "queue", choices: 10, files: 10, multi: true },
   ] as const;
@@ -188,6 +195,7 @@ describe("the keys sheet", () => {
         views: true,
         unfold: true,
         multi: true,
+        fullScreen: true,
       })
         .flatMap((group) => group.rows)
         .flatMap((row) => row.presses.map((each) => each.action)),
@@ -206,6 +214,7 @@ describe("the keys sheet", () => {
       "file",
       "layout",
       "full",
+      "fullScreen",
       "loop",
       "download",
       "rate",
@@ -244,6 +253,11 @@ describe("the keys sheet", () => {
     expect(one.some((row) => row.keys[0] === "@")).toBe(false);
     const shared = keySheet({ mode: "queue", choices: 2, files: 1, share: true });
     expect(shared[0]!.rows.some((row) => row.keys[0] === "@")).toBe(true);
+    // Full screen shows only for a page file, where the browser can.
+    const wide = (rows: typeof one) => rows.some((row) => row.keys.join("") === KEYS.fullScreen);
+    expect(wide(one)).toBe(false);
+    const page = keySheet({ mode: "queue", choices: 2, files: 1, fullScreen: true });
+    expect(wide(page.flatMap((g) => g.rows))).toBe(true);
     // Sending friends' views shows only when the ask has some.
     expect(one.some((row) => row.keys[0] === "&")).toBe(false);
     const viewed = keySheet({ mode: "queue", choices: 2, files: 1, views: true });
