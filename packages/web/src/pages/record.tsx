@@ -6,13 +6,13 @@ import {
   type AskDetail,
   type Verdict,
 } from "@showby/protocol";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ChevronDown, ChevronLeft, ChevronRight, Search, X, Paperclip } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
-import { DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
+import { Along, DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
 import { Opinions, PickedBy } from "@/components/opinions";
 import { ColumnQuestion, ColumnTop, DeskFrame, DeskTake, KeysFoot } from "@/components/desk";
 import { ProjectIcon } from "@/components/project-icon";
@@ -21,7 +21,7 @@ import { ColumnFile, useColumnPlay } from "@/components/column-files";
 import { useKeys, useStage } from "@/components/stage";
 import { Key } from "@/components/key";
 import { openShare, ShareButton } from "@/components/share";
-import { fyiHref, headline } from "@/lib/fyi";
+import { fyiHref, headline, shownFyis, toldOn } from "@/lib/fyi";
 import { hasFullView } from "@/lib/zoom";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
@@ -387,6 +387,31 @@ export function RecordAskPage({ id }: { id: number }) {
   return <AskRecord key={id} detail={detail.data} />;
 }
 
+/**
+ * The fyis an fyi is listed with, newest first: its project's that day, and only its lane's when
+ * the list it was opened from shows one lane.
+ */
+function useFyiGroup(ask: Ask, list: string): Ask[] {
+  const { project } = ask;
+  const lane =
+    new URLSearchParams(list.split("?")[1]).get("lane") === ask.lane ? ask.lane : undefined;
+  const day = toldOn(ask);
+  const group = useQuery({
+    queryKey: [...keys.asks, "fyi", "day", project, lane, day],
+    queryFn: async () => {
+      const asks: Ask[] = [];
+      let before: number | undefined;
+      do {
+        const page = await client.listAsks({ kind: "fyi", project, lane, before, limit: 200 });
+        asks.push(...page.asks);
+        before = page.next;
+      } while (before !== undefined && toldOn(asks.at(-1)!) >= day);
+      return shownFyis(asks).filter((each) => toldOn(each) === day);
+    },
+  });
+  return group.data ?? [];
+}
+
 /** An fyi reads as a short post: its line once, quiet facts, then its files in order. */
 function FyiRecord({ detail }: { detail: AskDetail }) {
   const { ask, history } = detail;
@@ -395,6 +420,24 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
   const deck = useDeck();
   const [, navigate] = useLocation();
   const back = listBack(true);
+  const group = useFyiGroup(ask, back.href);
+  const at = group.findIndex((each) => each.id === ask.id);
+  // In place of this one, so going back still leads to the list.
+  const jump = (id: number) => navigate(`/record/${id}`, { replace: true });
+  const move = (by: number) => {
+    const next = group[at < 0 ? 0 : (at + by + group.length) % group.length];
+    if (next && next.id !== ask.id) jump(next.id);
+  };
+  const queries = useQueryClient();
+  const near = [group[at - 1]?.id, group[at + 1]?.id].join();
+  useEffect(() => {
+    for (const id of near.split(",").filter(Boolean).map(Number)) {
+      void queries.prefetchQuery({ queryKey: keys.ask(id), queryFn: () => client.getAsk({ id }) });
+    }
+  }, [near, queries]);
+  const along = group.length > 1 && (
+    <Along narrow index={at} count={group.length} asks={group} onJump={jump} onMove={move} />
+  );
   const me = useMe().data;
   const person = can(me?.scopes, "answer");
   // Shown to a friend from here, only to look at, until it is withdrawn or replaced.
@@ -420,7 +463,13 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
           ? (play.openFull(stage.focus), true)
           : action.type === "file" || action.type === "download"
             ? stage.handle(action)
-            : play.handle(action);
+            : action.type === "move"
+              ? (move(action.by), true)
+              : play.handle(action) ||
+                // Until a clip or sound is played, ← → have nothing to seek in and go along the group.
+                (action.type === "seek" &&
+                  play.started.size === 0 &&
+                  (move(Math.sign(action.by)), true));
     if (done) event.preventDefault();
   });
   const { head, rest } = headline(ask.question);
@@ -430,17 +479,30 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
     <>
       <FullView stage={stage} />
       {deck ? (
-        <PlainTop title={back.name} back={back.href} />
-      ) : (
-        <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-3">
+        <div className="flex h-12 shrink-0 items-center border-b border-line px-1">
           <Link
             href={back.href}
-            className="flex h-11 items-center gap-1 px-1 text-[13px] text-dim hover:text-foreground"
+            aria-label={`Back to ${back.name}`}
+            className="flex min-h-11 min-w-0 items-center pr-3 text-base font-medium"
+          >
+            <span className="flex w-11 shrink-0 justify-center">
+              <ChevronLeft className="size-[22px]" />
+            </span>
+            <span className="truncate">{back.name}</span>
+          </Link>
+          <span className="ml-auto flex shrink-0 items-center">{along}</span>
+        </div>
+      ) : (
+        <div className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-line px-3">
+          <Link
+            href={back.href}
+            className="flex h-11 items-center gap-1 justify-self-start px-1 text-[13px] text-dim hover:text-foreground"
           >
             <ChevronLeft className="size-[18px]" />
             {back.name}
           </Link>
-          <span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
+          <span className="flex items-center">{along}</span>
+          <span className="flex items-center gap-1.5 justify-self-end text-xs whitespace-nowrap text-dim">
             <Key>Esc</Key> back
             {person && (
               <>

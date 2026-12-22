@@ -64,6 +64,12 @@ export interface FyiDay {
   blocks: FyiBlock[];
 }
 
+/** The local date something was told on, YYYY-MM-DD: the day it is grouped under. */
+export function toldOn(ask: Ask): string {
+  const then = Date.parse(ask.createdAt);
+  return Number.isNaN(then) ? ask.createdAt : localDate(then);
+}
+
 function localDate(time: number): string {
   const day = new Date(time);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -91,8 +97,7 @@ export function dayLabel(iso: string, now: number = Date.now()): string {
 export function groupFyis(asks: readonly Ask[], now: number = Date.now()): FyiDay[] {
   const days: FyiDay[] = [];
   for (const ask of asks) {
-    const then = Date.parse(ask.createdAt);
-    const date = Number.isNaN(then) ? ask.createdAt : localDate(then);
+    const date = toldOn(ask);
     let day = days.at(-1);
     if (day?.date !== date) {
       day = { date, label: dayLabel(ask.createdAt, now), blocks: [] };

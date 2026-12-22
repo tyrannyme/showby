@@ -245,6 +245,7 @@ export function Along({
   count,
   onMove,
   asks,
+  onJump,
   title,
   tight,
   edge,
@@ -253,8 +254,10 @@ export function Along({
   index: number;
   count: number;
   onMove: (by: number) => void;
-  /** The asks counted, on the desk's queue: a press on the count lists them, to jump to one. */
+  /** The asks counted, on the desk's queue and an fyi's page: a press on the count lists them. */
   asks?: Ask[];
+  /** Goes to the one picked from that list. */
+  onJump?: (id: number) => void;
   title?: string;
   /** The desk's column: the arrows close beside the count, as one "‹ 2 of 5 ›". */
   tight?: boolean;
@@ -277,8 +280,8 @@ export function Along({
     <>
       {!edge && previous}
       {title && <span className="mr-1 text-[15px] font-medium">{title}</span>}
-      {asks && several ? (
-        <JumpList asks={asks} index={index} place={place} />
+      {asks && onJump && several ? (
+        <JumpList asks={asks} index={index} place={place} onJump={onJump} />
       ) : (
         <span
           className={cn(
@@ -301,15 +304,26 @@ export function Along({
   );
 }
 
-/** "2 of 5" as a button: every ask in the queue, in order, and a press brings one in front. */
-function JumpList({ asks, index, place }: { asks: Ask[]; index: number; place: string }) {
+/** "2 of 5" as a button: every one counted, in order, and a press goes to it. */
+function JumpList({
+  asks,
+  index,
+  place,
+  onJump,
+}: {
+  asks: Ask[];
+  index: number;
+  place: string;
+  onJump: (id: number) => void;
+}) {
   const [open, setOpen] = useState(false);
+  const words = `Jump to an ${asks[0]?.kind === "fyi" ? "fyi" : "ask"}`;
   const here = useRef<HTMLButtonElement>(null);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={`${place}: jump to an ask`}
-        title="Jump to an ask"
+        aria-label={`${place}: ${words.toLowerCase()}`}
+        title={words}
         className="min-h-8 rounded-md px-1.5 font-mono text-[13px] whitespace-nowrap tabular hover:bg-raised data-popup-open:bg-raised"
       >
         {place}
@@ -318,8 +332,8 @@ function JumpList({ asks, index, place }: { asks: Ask[]; index: number; place: s
         data-own-keys
         align="start"
         initialFocus={here}
-        aria-label="Jump to an ask"
-        className="max-h-[min(70vh,560px)] w-[340px] gap-0 overflow-y-auto p-1"
+        aria-label={words}
+        className="max-h-[min(70vh,560px)] w-[min(340px,calc(100vw-24px))] gap-0 overflow-y-auto p-1"
         onKeyDown={(event) => {
           const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
           if (!by) return;
@@ -336,7 +350,7 @@ function JumpList({ asks, index, place }: { asks: Ask[]; index: number; place: s
             aria-current={at === index ? "true" : undefined}
             onClick={() => {
               setOpen(false);
-              setDeck({ focus: ask.id });
+              onJump(ask.id);
             }}
             className={cn(
               "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-line/60 focus-visible:bg-line/60",

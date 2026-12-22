@@ -1334,6 +1334,7 @@ function AskScreen({
                     index={screen.index}
                     count={screen.strip.length}
                     asks={screen.strip}
+                    onJump={(id) => setDeck({ focus: id })}
                     onMove={onMove}
                   />
                 </ColumnTop>
