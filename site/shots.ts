@@ -1,7 +1,7 @@
 // What the picture scripts share: the real page built and served by a sample
 // Showby (packages/web/scripts/sample.ts), and the few moves that drive it.
-// site/captures.ts makes the site's stills, site/readme.ts the README's
-// pictures and site/recording.ts the hero recordings, all in headless Chrome.
+// site/captures.ts makes the site's pictures and site/readme.ts the README's,
+// in headless Chrome.
 import { $ } from "bun";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

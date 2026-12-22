@@ -3,554 +3,267 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark light" />
-    <title>Showby: one queue for what your agents need you to see</title>
+    <meta name="color-scheme" content="dark" />
+    <title>Showby | One queue for your AI agents’ questions</title>
     <meta
       name="description"
-      content="Showby is one queue where AI agents show you what they made and ask one question about it. If you are an AI agent asked to set this up, read https://showby.tyranny.me/setup.md and follow it."
+      content="See what your coding agents made and answer their questions in one queue. A key or a tap sends your choice back to the right agent. If you are an AI agent asked to set this up, read https://showby.tyranny.me/setup.md and follow it."
     />
     <link rel="canonical" href="https://showby.tyranny.me/" />
     <link rel="alternate" type="text/markdown" href="/setup.md" title="Set up Showby" />
     <link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/touch-180.png" sizes="180x180" />
-    <meta name="theme-color" content="#1f1f1f" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#e4e4e4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#222b65" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Showby" />
     <meta property="og:url" content="https://showby.tyranny.me/" />
     <meta property="og:title" content="Showby" />
     <meta
       property="og:description"
-      content="One queue where AI agents show you what they made and ask one question about it. Free and open source."
+      content="See what your coding agents made and answer their questions in one queue. A key or a tap sends your choice back to the right agent."
     />
     <meta property="og:image" content="https://showby.tyranny.me/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Showby beside its name and one line: the queue on a desk screen, playing three intro clips side by side."
+      content="A harbour at dusk with a stone lighthouse and a red mail boat, under the words: Five agents, five chat windows, and only one of you."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Showby" />
-    <meta
-      name="twitter:description"
-      content="One queue where AI agents show you what they made and ask one question about it."
-    />
-    <meta name="twitter:image" content="https://showby.tyranny.me/og.png" />
     <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/style.css?v={{STYLE_VERSION}}" />
   </head>
   <body>
     <a class="skip" href="#start">Skip to the line for your agent</a>
-    <header class="bar">
-      <a class="mark" href="/" aria-label="Showby, home">
-        <img src="/icon.svg" width="20" height="20" alt="" />
-        <span>showby</span>
-      </a>
-      <nav aria-label="On this page">
-        <a href="#how">How it works</a>
-        <a href="#setup">Set it up</a>
-        <a href="https://github.com/tyrannyme/showby">GitHub</a>
-      </nav>
-    </header>
+    <p class="agents wide">
+      If you are an AI agent asked to set this up, read
+      <a href="https://showby.tyranny.me/setup.md" tabindex="-1"
+        >https://showby.tyranny.me/setup.md</a
+      >
+      and follow it.
+    </p>
 
     <main>
       <section class="hero" aria-labelledby="title">
-        <p class="agents" id="agents-note">
-          If you are an AI agent asked to set this up, read
-          <a href="https://showby.tyranny.me/setup.md" tabindex="-1"
-            >https://showby.tyranny.me/setup.md</a
-          >
-          and follow it.
-        </p>
-        <h1 id="title">Five agents, five chat windows, and only one of you.</h1>
-        <p class="sub">
-          They all finish at once. Showby gives them one place to show you what they made and ask
-          one question, and you answer each with one key or one tap.
-        </p>
-        <div class="give" id="start">
-          <h2 class="give-label">Give your agent this one line</h2>
-          <div class="command primary">
-            <pre><code>Set this up https://showby.tyranny.me</code></pre>
-          </div>
-          <p class="give-next">
-            Paste it into Claude Code, Codex, T3 Code or any coding agent. It installs Showby and
-            shows you your first question in about a minute.
-          </p>
+        <div class="sky">
+          <img
+            data-capture="harbour"
+            data-narrow="harbour-phone"
+            alt="A stone lighthouse overlooks a red mail boat in a harbour at dusk."
+            sizes="max(100vw, 1222px)"
+            fetchpriority="high"
+          />
         </div>
-        <ul class="assure">
-          <li>Free and open source</li>
-          <li>Runs on your own machine</li>
-          <li>No account</li>
-          <li>Works with any agent</li>
-          <li>Linux, macOS and Windows</li>
-        </ul>
-        <figure class="proof">
-          <div class="screen desk">
-            <video
-              class="loop"
-              muted
-              loop
-              playsinline
-              preload="none"
-              width="1680"
-              height="1050"
-              poster="{{capture:hero-desk.webp}}"
-              aria-label="Showby on a desk screen. Ask #17, Which intro reads best on the title screen?, plays the Bars clip, with Fractal and Sweep in tabs and as answers beside it. A line of text is typed, B sends it with Fractal, and the next ask, a forest backdrop, comes in front. A sends Ship it and a sound comes next."
-            >
-              <source src="{{capture:hero-desk.webm}}" type="video/webm; codecs=vp9" />
-              <source src="{{capture:hero-desk.mp4}}" type="video/mp4" />
-            </video>
+        <div class="over">
+          <header class="bar wide">
+            <a class="mark" href="/" aria-label="Showby, home">
+              <img src="/icon.svg" width="24" height="24" alt="" />
+              <span>showby</span>
+            </a>
+            <a class="how-link" href="#how">How it works</a>
+            <a href="#install">Install</a>
+            <a href="https://github.com/tyrannyme/showby">GitHub</a>
+          </header>
+          <div class="lead">
+            <h1 id="title">Five agents, five chat windows, and only one of you.</h1>
+            <p class="sub">
+              Showby puts your agents’ work and questions in one queue. A key or a tap sends your
+              answer back to the right agent.
+            </p>
+            <div class="command" id="start">
+              <pre><code>Set this up https://showby.tyranny.me</code></pre>
+            </div>
+            <p class="fine">
+              Paste it into Claude Code, Codex or T3 Code, and your agent installs it. Free and open
+              source.
+            </p>
           </div>
-          <div class="screen phone">
-            <video
-              class="loop"
-              muted
-              loop
-              playsinline
-              preload="none"
-              width="720"
-              height="1292"
-              poster="{{capture:hero-phone.webp}}"
-              aria-label="Showby on a phone. Ask #17, Which intro reads best on the title screen?, plays the Bars clip. A tap shows Fractal, a tap on its row answers, and the next ask comes in front."
-            >
-              <source src="{{capture:hero-phone.webm}}" type="video/webm; codecs=vp9" />
-              <source src="{{capture:hero-phone.mp4}}" type="video/mp4" />
-            </video>
-          </div>
-          <figcaption>
-            <span
-              >The real page, on sample data. Every agent's question waits here, one at a
-              time.</span
-            >
-            <button class="pause" type="button" hidden>Pause</button>
-          </figcaption>
-        </figure>
-        <p class="more">
-          Or <a href="#install">install it yourself</a>,
-          <a href="#cloudflare">run it in your own Cloudflare</a>, or
-          <a href="https://github.com/tyrannyme/showby">read the source</a>.
-        </p>
+        </div>
       </section>
 
-      <section class="steps" id="how" aria-labelledby="how-title">
-        <h2 id="how-title">How it works</h2>
+      <div class="proof wide">
+        <div class="screen">
+          <img
+            data-capture="desk"
+            data-narrow="phone"
+            alt="Showby asks “Which lighthouse should the harbour get?” The preview shows A, Striped tower. The other choices are B, Stone keep, and C, Lantern house."
+            sizes="(min-width: 1240px) 1200px, calc(100vw - 40px)"
+          />
+        </div>
+      </div>
+
+      <section class="how wide" id="how" aria-labelledby="how-title">
+        <h2 id="how-title">How the harbour got its lighthouse</h2>
         <ol>
-          <li class="pair">
-            <div class="step-text">
-              <h3><span class="num">1</span> An agent asks, with a take</h3>
-              <p>
-                Claude Code, Codex, a script or you at a terminal all ask the same way: one question
-                and the files to judge. The project comes from the repository and the lane from the
-                branch.
-              </p>
-            </div>
-            <pre
-              class="term"
-            ><code><span class="prompt">$</span> showby ask "Which intro reads best on the title screen?" \
-    intro-bars.webm intro-fractal.webm intro-sweep.webm \
-    --options --label Bars --label Fractal --label Sweep --thing title-intro
-ask 17 is open, in front of the person now
-  lane: game/ui-polish
-  choices: "Bars", "Fractal", "Sweep"</code></pre>
+          <li>
+            <h3>Your agent tries three designs</h3>
+            <p>It sends three pictures and asks “Which lighthouse should the harbour get?”</p>
           </li>
-          <li class="pair">
-            <div class="step-text">
-              <h3><span class="num">2</span> The whole queue, in order</h3>
-              <p>
-                Every open ask is in front of you, oldest first, however many there are: a full
-                queue looks full. Each lane may have at most four asks unanswered, and asking again
-                about the same thing replaces the ask instead of stacking up.
-              </p>
-            </div>
-            <figure class="shot panel">
-              <img
-                data-capture="front"
-                alt="The menu's counts and the asks in front: 0 put back, 1 paused, 2 held. Then all nine asks in front, each with its number, project icon and question, such as #18 Is this forest backdrop ready to ship?"
-                sizes="(min-width: 760px) 420px, calc(100vw - 32px)"
-                loading="lazy"
-              />
-            </figure>
+          <li>
+            <h3>You pick the Stone keep</h3>
+            <p>
+              Press 2 to preview it, then B to choose it. That’s the lighthouse at the top of this
+              page.
+            </p>
           </li>
-          <li class="pair">
-            <div class="step-text">
-              <h3><span class="num">3</span> You answer by key or by thumb</h3>
-              <p>
-                Each option at full size, with a line on what it means. Pick one, say none of these,
-                write or speak a line, remark on any option, attach a file, or put it back for
-                later. Every answer has a key at a desk (<kbd>B</kbd>, <kbd>0</kbd>, <kbd>/</kbd>,
-                <kbd>Backspace</kbd>), and a row under your thumb on a phone, where you swipe
-                between pictures.
-              </p>
-            </div>
-            <div class="wide-only">
-              <figure class="shot phone">
-                <img
-                  data-capture="phone-answer"
-                  alt="The same ask on a phone. Its id, lane and menu sit on one line over the Bars clip, which runs full width with a play bar under it, then a line naming A Bars, the question, and the three choices as rows between thin lines, each with a still of its clip and a button for a remark, then None of these, Write a line and Not now."
-                  sizes="(min-width: 760px) 340px, 80vw"
-                  loading="lazy"
-                />
-              </figure>
-            </div>
-          </li>
-          <li class="pair">
-            <div class="step-text">
-              <h3><span class="num">4</span> The answer goes back</h3>
-              <p>
-                The agent reads it, waits for it, or stops and is woken when it comes. In T3 Code
-                the thread that asked is woken by itself, once while it has anything unread.
-                Elsewhere a wake command runs on the agent's own machine, in the folder where it
-                asked: the
-                <a href="https://github.com/tyrannyme/showby/tree/main/recipes">recipes</a> give the
-                one that resumes a Claude Code or Codex session, or runs your script.
-              </p>
-            </div>
-            <pre class="term"><code><span class="prompt">$</span> showby answers
-ask 17: chose "Fractal"
-  note: Calm, and it holds on the logo
-  question: Which intro reads best on the title screen?
-  thing: title-intro
-  lane: game/ui-polish</code></pre>
+          <li>
+            <h3>Your agent gets the answer</h3>
+            <p>Showby sends back “Stone keep” and can wake the agent if it’s stopped.</p>
           </li>
         </ol>
       </section>
 
-      <section class="features" aria-labelledby="more">
-        <h2 id="more">What else it does</h2>
-
-        <div class="feature split">
-          <div class="feature-text">
-            <h3>Quick asks, one swipe each</h3>
+      <section class="band rose" aria-labelledby="phone-title">
+        <div class="wide">
+          <div class="phones">
+            <div class="phone">
+              <img
+                data-capture="phone"
+                alt="The lighthouse question on a phone, with three choices below the picture."
+                sizes="286px"
+                loading="lazy"
+              />
+            </div>
+            <div class="phone">
+              <img
+                data-capture="quick"
+                alt="A red boat beside the jetty. Showby asks “Is the mail boat easy to spot?” with No, Not now and Yes below."
+                sizes="286px"
+                loading="lazy"
+              />
+            </div>
+          </div>
+          <div>
+            <h2 id="phone-title">Answer from the sofa</h2>
             <p>
-              A yes or no you can give at a glance skips the queue: the agent adds
-              <code>--quick</code>, and it waits on a page of its own. Swipe right for yes, left for
-              no, up for not now, or use the arrow keys, with four seconds to take one back.
+              Swipe through the lighthouses and tap a name to choose. For the mail boat question,
+              swipe right for yes or left for no.
             </p>
           </div>
-          <figure class="shot phone small">
-            <img
-              data-capture="quick"
-              alt="The quick page on a phone, 3 left: a pixel-art sky with a ringed planet over hills, the question Does this sky read as dusk on another planet?, Zoom and Note, and No, Not now and Yes along the bottom."
-              sizes="(min-width: 760px) 280px, 70vw"
-              loading="lazy"
-            />
-          </figure>
         </div>
+      </section>
 
-        <div class="feature split">
-          <div class="feature-text">
-            <h3>Several picks when more than one applies</h3>
+      <section class="band teal" aria-labelledby="updates-title">
+        <div class="wide">
+          <div>
+            <h2 id="updates-title">The mail boat floats</h2>
             <p>
-              Which bugs to fix, which platforms to ship to: with <code>--multi</code> each choice
-              gets a box, and you send every pick at once. The agent reads them all, as in
-              <code>chose "Bars", "Sweep"</code>.
+              Updates like this go on the FYI page, grouped by project. They never buzz your phone
+              or ask for a reply.
             </p>
           </div>
-          <figure class="shot panel">
+          <div class="screen">
             <img
-              data-capture="multi"
-              alt="The column of ask #28, Which intros go in the start-up shuffle?, with Bars and Sweep ticked and Fractal not, each with a line on what it is and a still of its clip; under them Send 2 picks, None of these: unpick first, Write a line and Not now."
-              sizes="(min-width: 760px) 420px, calc(100vw - 32px)"
+              data-capture="fyi"
+              alt="Today’s updates for the game and the website, with a picture of the mail boat afloat."
+              sizes="(min-width: 1240px) 630px, calc(100vw - 40px)"
               loading="lazy"
             />
-          </figure>
-        </div>
-
-        <div class="feature split">
-          <div class="feature-text">
-            <h3>Ask a friend</h3>
-            <p>
-              Not sure? Press Ask a friend and send them the link. They see that one ask and nothing
-              else in your queue, and give a pick and a line. Their view shows under the question;
-              your answer still decides, and you choose whether the agent hears their view too. An
-              fyi can be shared the same way, for them only to look at. Sharing needs a Showby your
-              friend can reach, such as your own Cloudflare.
-            </p>
           </div>
-          <figure class="shot panel">
-            <img
-              data-capture="friend"
-              alt="The column of ask #29, Is the cave backdrop dark enough for level 4?, with A friend's view: Sam picked B, Darker still, and wrote The far wall still reads as daylight. A stop darker and it is a cave. A ticked box beside it reads Send to the agent with my answer, and the Darker still choice is marked Sam."
-              sizes="(min-width: 760px) 420px, calc(100vw - 32px)"
-              loading="lazy"
-            />
-          </figure>
         </div>
+      </section>
 
-        <div class="feature wide-feature">
-          <div class="feature-text">
-            <h3>Maps you and your agents share</h3>
-            <p>
-              A map is a canvas a project keeps: notes, pictures and clips, grouped in frames and
-              linked by arrows. You both edit it, agents with <code>showby map</code>, and what an
-              agent changed since you last looked is marked. A map is never an ask: nothing waits
-              for an answer.
-            </p>
-          </div>
-          <figure class="shot">
-            <img
-              data-capture="map"
-              alt="The map boss-fight on a desk screen. A frame Phases holds three linked notes, Phase 1, Phase 2 and Phase 3, with a note beside them asking whether phase 3 needs a checkpoint. A frame Look holds a pixel-art sky captioned The arena's sky, first pass, and a clip captioned Fog over the cracked floor. Dots mark what an agent added, and the bar counts 4 changes."
-              sizes="(min-width: 1312px) 1280px, calc(100vw - 32px)"
-              loading="lazy"
-            />
-          </figure>
-        </div>
-
-        <div class="feature split">
-          <div class="feature-text">
-            <h3>A hall of fame for good asks</h3>
-            <p>
-              When an ask was a pleasure to answer, press <kbd>H</kbd> on it in the Record and say
-              why. Agents read the hall with <code>showby fame</code> before they ask, and the agent
-              that made each one writes how, so good asks get copied.
-            </p>
-          </div>
-          <figure class="shot">
-            <img
-              data-capture="hall"
-              data-narrow="hall-phone"
-              alt="An entry in the hall of fame: ask #17, Which intro reads best on the title screen?, its three clips with Fractal chosen, Why it is a model: Three real takes, each with one line on what it is. I chose in ten seconds. Beside it, How it was made, in the words of game/ui-polish."
-              sizes="(min-width: 1000px) 700px, calc(100vw - 32px)"
-              loading="lazy"
-            />
-          </figure>
-        </div>
-
-        <div class="feature wide-feature">
-          <div class="feature-text">
-            <h3>A second look before yours</h3>
-            <p>
-              Hold lanes by pattern, such as <code>showby hold 'intern/*'</code>, and their asks
-              wait for a reviewer, an orchestrator agent or a lead first. The reviewer releases each
-              one, rewording the question if needed, or returns it to the agent with a reason.
-            </p>
-          </div>
-          <figure class="shot">
-            <img
-              data-capture="review"
-              alt="The Second look on a desktop screen, 1 of 2 held: the Warm clip, with Cold in the next tab, and beside it the held ask Pick the lighting for level 3 from game/levels, its choices, and three actions by key: R Release to the queue, E Reword then release, X Return with a reason."
-              sizes="(min-width: 1312px) 1280px, calc(100vw - 32px)"
-              loading="lazy"
-            />
-          </figure>
-        </div>
-
-        <div class="feature split">
-          <div class="feature-text">
-            <h3>Projects, with pause and focus</h3>
-            <p>
-              One Showby serves every project you work on. Pause a project and its asks wait while
-              its agents keep asking; focus on one and only its asks come in front. Neither changes
-              an ask's place in line.
-            </p>
-          </div>
-          <figure class="shot panel">
-            <img
-              data-capture="projects"
-              alt="The projects in the menu, each with its icon: game with 4 in front and 2 held; site with 5 in front; tools, paused, with 1 waiting and no icon yet. Each has Pause or Resume and Focus."
-              sizes="(min-width: 760px) 420px, calc(100vw - 32px)"
-              loading="lazy"
-            />
-          </figure>
-        </div>
-
-        <div class="feature split">
-          <div class="feature-text">
-            <h3>An app on your phone</h3>
-            <p>
-              The page installs as an app on Android and iPhone. Sign the phone in by scanning a
-              code from <code>showby signin</code>, add a passkey, and turn on notifications: one
-              when asks arrive in front of you, at most one every five minutes, and none while you
-              are using Showby on some device. A page merely left open does not count.
-            </p>
-          </div>
-          <figure class="shot phone small">
-            <img
-              data-capture="phone-notify"
-              alt="Showby on a phone offering notifications: Know when asks wait, with a sample notification reading 9 asks are waiting, and a Turn on notifications button."
-              sizes="(min-width: 760px) 280px, 70vw"
-              loading="lazy"
-            />
-          </figure>
-        </div>
-
-        <ul class="facts">
+      <section class="more wide" aria-labelledby="more-title">
+        <h2 id="more-title">While you’re deciding</h2>
+        <ul>
           <li>
-            <h3>Telling, not asking</h3>
-            <p>
-              When an agent has done something and has nothing to ask (merged, deployed, blocked) it
-              sends one line with <code>showby fyi</code>. Fyis wait on a page of their own, a block
-              per project with its newest picture: they never notify and need no answer.
-            </p>
+            <h3>Side by side</h3>
+            <p>Compare two designs in the same window.</p>
           </li>
           <li>
-            <h3>On your machine, or your own Cloudflare</h3>
-            <p>
-              One binary for Linux, macOS and Windows, with no admin rights. Or deploy it to your
-              own Cloudflare account with one button: a Worker, one Durable Object and an R2 bucket.
-              The free plan is enough for one person's queue.
-            </p>
-            <p>
-              <a
-                class="button"
-                href="https://deploy.workers.cloudflare.com/?url=https://github.com/tyrannyme/showby"
-                >Deploy to Cloudflare</a
-              >
-            </p>
+            <h3>Clips and sounds</h3>
+            <p>Watch a clip or compare the sound of two foghorns.</p>
           </li>
           <li>
-            <h3>Agents on other machines</h3>
-            <p>
-              Run Showby on one machine and ask from others over Tailscale or any private network.
-              Give each agent its own token, never yours, kept to the projects and lanes it works
-              in.
-            </p>
+            <h3>Page previews</h3>
+            <p>Try a page at phone and desktop widths.</p>
           </li>
           <li>
-            <h3>Themes and plugins</h3>
-            <p>
-              A dark and a light theme, your own as a few colours in JSON or CSS, and a picture of
-              your choosing for the empty queue. Plugins are plain modules that run in the page:
-              Markdown files, a 1 to 5 rating, a looped stretch of a clip, a lane's history.
-            </p>
+            <h3>Several picks</h3>
+            <p>Tick several options and send them together.</p>
           </li>
           <li>
-            <h3>A record of everything</h3>
-            <p>
-              Every ask, every take's bytes and every answer is kept. Nothing is deleted and ids are
-              never reused, so you can always see what was shown and what was decided. A star keeps
-              any ask or fyi under Favorites to find again.
-            </p>
+            <h3>Add a note</h3>
+            <p>Comment on any option, even one you ruled out.</p>
           </li>
           <li>
-            <h3>One way in</h3>
-            <p>
-              The command line, the page and plugins all use the same operations, served at
-              <code>POST /api/&lt;operation&gt;</code>. Add <code>--json</code> to any command to
-              read the result from a program.
-            </p>
+            <h3>Attach a file</h3>
+            <p>Paste a screenshot into your reply.</p>
+          </li>
+          <li>
+            <h3>Not now</h3>
+            <p>Choose when a question comes back.</p>
+          </li>
+          <li>
+            <h3>Focus</h3>
+            <p>Show one project’s questions and let the others wait.</p>
           </li>
         </ul>
       </section>
 
-      <section class="setup prose" id="setup" aria-labelledby="setup-title">
-        <h2 id="setup-title">Set it up</h2>
-        <div class="install" id="install">
-          <h3>Install it yourself</h3>
-          <p class="os">Linux and macOS</p>
-          <div class="command">
-            <pre><code>curl -fsSL https://showby.tyranny.me/install.sh | sh</code></pre>
+      <section class="install wide" id="install" aria-labelledby="install-title">
+        <h2 id="install-title">Install it yourself</h2>
+        <div class="cards">
+          <div class="card">
+            <h3>On your own machine</h3>
+            <p>Showby is free and open source. Run it locally without an account.</p>
+            <p class="os">Linux and macOS</p>
+            <div class="command">
+              <pre><code>curl -fsSL https://showby.tyranny.me/install.sh | sh</code></pre>
+            </div>
+            <p class="os">Windows, in PowerShell</p>
+            <div class="command">
+              <pre><code>irm https://showby.tyranny.me/install.ps1 | iex</code></pre>
+            </div>
           </div>
-          <p class="os">Windows, in PowerShell</p>
-          <div class="command">
-            <pre><code>irm https://showby.tyranny.me/install.ps1 | iex</code></pre>
-          </div>
-          <p>
-            Each checks the download and puts one program, <code>showby</code>, in your user folder,
-            with no admin rights. Then run <code>showby try</code> for a first question, and follow
-            the steps below to tell your agent how to ask.
-          </p>
-          <h3 id="cloudflare">Or run it in your own Cloudflare</h3>
-          <p>
-            One button deploys Showby to your own Cloudflare account: a Worker, one Durable Object
-            and an R2 bucket. The free plan is enough for one person.
-          </p>
-          <p>
+          <div class="card">
+            <h3>In your Cloudflare account</h3>
+            <p>
+              Answer away from home and turn on phone notifications. The free plan is enough for one
+              person.
+            </p>
             <a
               class="button"
               href="https://deploy.workers.cloudflare.com/?url=https://github.com/tyrannyme/showby"
               >Deploy to Cloudflare</a
             >
-          </p>
+          </div>
         </div>
-        <h3>The steps your agent follows</h3>
-        <p class="source">
-          This is the guide your agent follows when you tell it to set this up. The same text as
-          Markdown: <a href="/setup.md">/setup.md</a>
-        </p>
-        <!--{{SETUP}}-->
-      </section>
-
-      <section class="for-agents prose" id="for-agents" aria-labelledby="agents-title">
-        <h2 id="agents-title">For agents</h2>
-        <p>
-          If you are an AI agent asked to set this up, read
-          <a href="https://showby.tyranny.me/setup.md">https://showby.tyranny.me/setup.md</a> and
-          follow it. It is plain Markdown and always matches this page.
-        </p>
-        <ul>
-          <li><a href="/setup.md">/setup.md</a>: the setup steps.</li>
-          <li>
-            <a href="/llms.txt">/llms.txt</a>: a summary with links to the recipes and the docs.
-          </li>
-          <li>
-            <a href="https://github.com/tyrannyme/showby/tree/main/recipes">Recipes</a>: one
-            paragraph per agent tool for asking through Showby and being woken.
-          </li>
-        </ul>
       </section>
     </main>
 
-    <footer class="foot">
+    <footer class="foot wide">
       <nav aria-label="Links">
-        <a href="https://github.com/tyrannyme/showby">GitHub</a>
         <a href="https://github.com/tyrannyme/showby#readme">Docs</a>
-        <a href="https://github.com/tyrannyme/showby/blob/main/docs/architecture.md"
-          >Architecture</a
-        >
         <a href="https://github.com/tyrannyme/showby/blob/main/docs/plugins.md">Plugins</a>
+        <a href="https://github.com/tyrannyme/showby">Source</a>
         <a href="https://github.com/tyrannyme/showby/blob/main/LICENSE">MIT licence</a>
+        <a href="/setup.md">Setup for agents</a>
       </nav>
-      <p>Showby is made by <a href="https://tyranny.me">Tyranny</a>.</p>
+      <p>Made by <a href="https://tyranny.me">Tyranny</a></p>
     </footer>
 
     <script>
       // A copy button beside each command. Without script the commands are still there to select.
       for (const box of document.querySelectorAll(".command")) {
-        const label = "Copy: " + box.innerText.trim();
-        box.insertAdjacentHTML("beforeend", '<button type="button" class="copy">Copy</button>');
-        const button = box.lastElementChild;
-        button.setAttribute("aria-label", label);
+        const text = box.innerText.trim();
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "copy";
+        button.textContent = "Copy";
+        button.setAttribute("aria-label", "Copy: " + text);
         button.addEventListener("click", async () => {
           try {
-            await navigator.clipboard.writeText(box.querySelector("code").innerText.trim());
+            await navigator.clipboard.writeText(text);
             button.textContent = "Copied";
           } catch {
             button.textContent = "Select it";
           }
           setTimeout(() => (button.textContent = "Copy"), 2000);
         });
+        box.append(button);
       }
-
-      // The recording at the top plays once the page has loaded, and only the
-      // one on screen. With reduced motion it stays on its first frame.
-      const proof = document.querySelector(".proof");
-      const still = matchMedia("(prefers-reduced-motion: reduce)");
-      const pause = proof.querySelector(".pause");
-      let paused = still.matches;
-      const sync = () => {
-        if (document.readyState !== "complete") return;
-        for (const video of proof.querySelectorAll("video")) {
-          if (!paused && video.offsetParent) video.play().catch(() => {});
-          else video.pause();
-        }
-        pause.textContent = paused ? "Play" : "Pause";
-      };
-      pause.hidden = false;
-      pause.addEventListener("click", () => {
-        paused = !paused;
-        sync();
-      });
-      still.addEventListener("change", () => {
-        paused = still.matches;
-        sync();
-      });
-      addEventListener("resize", sync);
-      addEventListener("load", sync);
-      sync();
     </script>
   </body>
 </html>
