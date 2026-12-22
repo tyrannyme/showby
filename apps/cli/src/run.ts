@@ -120,7 +120,7 @@ The line is at most ${FYI_MAX_CHARS} characters. Files are optional, such as a s
 Use it for progress the person may want to follow: merged, deployed, blocked, done.
 Lead with what happened in a few words, then a colon and the one fact that matters, such as
   showby fyi "Title screen merged: loads in 0.4 s"
-The FYI list shows the words before the colon in bold, so the person can scan.
+The FYI list shows only the words before the colon, so the person can scan.
 Anything that needs a decision is an ask, not an fyi.`,
     run: fyi,
   },

@@ -1,4 +1,5 @@
-import { Play, X } from "lucide-react";
+import { Image as ImageIcon, Play, Video, X } from "lucide-react";
+import type { Ask } from "@showby/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
 import { PlainTop, Thumb } from "@/components/deck";
@@ -199,6 +200,7 @@ function Block({
               >
                 {fresh.has(ask.id) && <NewDot />}
                 <span className="line-clamp-2 min-w-0 break-words">{shortLine(ask.question)}</span>
+                <Holds ask={ask} />
               </Link>
             </li>
           ))}
@@ -215,6 +217,17 @@ function Block({
         )}
       </div>
     </div>
+  );
+}
+
+/** Marks an fyi that has pictures or clips to see. */
+function Holds({ ask }: { ask: Ask }) {
+  const has = (kind: string) => ask.files.some((file) => file.kind === kind);
+  return (
+    <span className="ml-2 flex shrink-0 gap-1.5 text-dim">
+      {has("picture") && <ImageIcon role="img" aria-label="Has a picture" className="size-4" />}
+      {has("clip") && <Video role="img" aria-label="Has a video" className="size-4" />}
+    </span>
   );
 }
 
