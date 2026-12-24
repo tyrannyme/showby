@@ -36,6 +36,14 @@ describe("asks that take several picks", () => {
     expect(letter!.choiceLabel).toBeUndefined();
   });
 
+  test("the person may pick several of an ask that takes one, and the letter names them", () => {
+    const r = rig();
+    const { ask } = r.ask({ files: [], choices });
+    r.core.answer(PERSON, { id: ask.id, verdict: { kind: "picks", picks: [2, 0] } });
+    const [letter] = r.core.inbox(PERSON, { lane: "lane-a" }).letters;
+    expect(letter!.pickLabels).toEqual(["Islands", "Rivers"]);
+  });
+
   test("Pick all picks every choice from none or some, and unpicks them all once all are picked", () => {
     expect(pickAll([], 3)).toEqual([0, 1, 2]);
     expect(pickAll([2], 3)).toEqual([0, 1, 2]);
@@ -45,16 +53,16 @@ describe("asks that take several picks", () => {
     expect(pickAll([0, 2], 3)).toEqual([0, 1, 2]);
   });
 
-  test("one choice is refused on an ask that takes several, and several on one that takes one", () => {
+  test("one choice is refused on an ask that takes several, and several on a quick one", () => {
     const r = rig();
     const many = several(r);
-    const one = r.ask({ thing: "one", files: [], choices }).ask;
+    const quick = r.ask({ kind: "quick", thing: "one", files: [], choices: choices.slice(1) }).ask;
     expect(
       refusal(() => r.core.answer(PERSON, { id: many.id, verdict: { kind: "choice", choice: 0 } }))
         .hint,
     ).toContain('"picks"');
     expect(
-      refusal(() => r.core.answer(PERSON, { id: one.id, verdict: { kind: "picks", picks: [0] } }))
+      refusal(() => r.core.answer(PERSON, { id: quick.id, verdict: { kind: "picks", picks: [0] } }))
         .message,
     ).toContain("takes one choice");
     expect(

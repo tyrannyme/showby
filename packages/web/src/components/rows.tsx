@@ -3,6 +3,15 @@ import { ChevronRight } from "lucide-react";
 import { Link } from "wouter";
 import { describe } from "@/lib/data";
 
+/** On an answer no agent has read for an hour (the core's `unread`). */
+export function NotRead({ dot }: { dot?: boolean }) {
+  return (
+    <span className="shrink-0 font-mono text-xs whitespace-nowrap text-key">
+      {dot && "· "}not read yet
+    </span>
+  );
+}
+
 export function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>

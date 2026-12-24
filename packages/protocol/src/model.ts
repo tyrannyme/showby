@@ -287,6 +287,8 @@ export const Ask = z.object({
   sharedBefore: z.array(z.string()).optional(),
   /** When the person made it a favorite, to find it again. Only for `answer`. */
   favoriteAt: z.string().optional(),
+  /** Answered over an hour ago, in the last week, and no agent has read the answer yet. */
+  unread: z.boolean().optional(),
 });
 export type Ask = z.infer<typeof Ask>;
 

@@ -358,3 +358,25 @@ describe("plugins", () => {
     }
   });
 });
+
+test("an answer is marked unread after an hour, until an agent reads it or a week passes", () => {
+  const r = rig();
+  const answered = () => {
+    const { ask } = r.ask({ choices: [{ label: "Yes" }, { label: "No" }], again: true });
+    r.core.answer(PERSON, { id: ask.id, verdict: { kind: "choice", choice: 0 } });
+    return ask.id;
+  };
+  const unread = (id: number) => r.core.getAsk(PERSON, { id }).ask.unread;
+  const read = answered();
+  expect(unread(read)).toBeUndefined();
+  r.advance(3601);
+  expect(unread(read)).toBe(true);
+  expect(r.core.lastAnswers(PERSON, undefined).asks[0]!.unread).toBe(true);
+  r.core.ack(PERSON, { ids: r.core.inbox(PERSON, { lane: "lane-a" }).letters.map((l) => l.id) });
+  expect(unread(read)).toBeUndefined();
+  const never = answered();
+  r.advance(6 * 24 * 3600);
+  expect(unread(never)).toBe(true);
+  r.advance(2 * 24 * 3600);
+  expect(unread(never)).toBeUndefined();
+});

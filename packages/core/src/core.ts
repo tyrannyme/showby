@@ -120,6 +120,10 @@ interface VerdictRow {
 
 /** How long the inbox names the answers a lane has read. */
 const READ_LATELY_MS = 24 * 60 * 60 * 1000;
+/** An answer is marked unread once an agent has had this long to read it, and for a week: after
+ * that nothing is waiting on it. */
+const UNREAD_FROM_MS = 60 * 60 * 1000;
+const UNREAD_UNTIL_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface LetterRow {
   id: number;
@@ -577,11 +581,14 @@ export function createCore(deps: CoreDeps) {
   }
 
   /** The window of ordinary asks, and the quick asks in their own line. */
-  function windowNow(now: string): WindowView & { quick: number[] } {
+  type ViewNow = WindowView & { now: string };
+
+  function windowNow(now: string): ViewNow & { quick: number[] } {
     const open = openAsks();
     const view = computeWindow(open, now, visibility());
     const quick = new Set(open.filter((a) => a.kind === "quick").map((a) => a.id));
     return {
+      now,
       places: view.places,
       window: view.window.filter((id) => !quick.has(id)),
       quick: view.window.filter((id) => quick.has(id)),
@@ -655,7 +662,20 @@ export function createCore(deps: CoreDeps) {
     });
   }
 
-  function toAsk(row: AskRow, view: WindowView): Ask {
+  function isUnread(row: AskRow, now: string): boolean {
+    if (row.state !== "answered") return false;
+    const ago = (ms: number) => new Date(Date.parse(now) - ms).toISOString();
+    return !!get(
+      "SELECT 1 FROM letters WHERE project = ? AND lane = ? AND acked_at IS NULL AND ask_id = ? AND kind = 'verdict' AND at < ? AND at > ?",
+      row.project,
+      row.lane,
+      row.id,
+      ago(UNREAD_FROM_MS),
+      ago(UNREAD_UNTIL_MS),
+    );
+  }
+
+  function toAsk(row: AskRow, view: ViewNow): Ask {
     const files = sql
       .all<FileRow>("SELECT * FROM ask_files WHERE ask_id = ? ORDER BY idx", row.id)
       .map(toFile);
@@ -683,6 +703,7 @@ export function createCore(deps: CoreDeps) {
       returnReason: row.return_reason,
       verdict: verdictById(row.verdict_id),
       favoriteAt: row.favorite_at,
+      unread: isUnread(row, view.now) || undefined,
       ...sharing,
     });
   }
@@ -828,7 +849,8 @@ export function createCore(deps: CoreDeps) {
     const multi = row.multi === 1;
     checkRemarks(row, choices, verdict);
     if (verdict.kind === "picks" || (verdict.kind === "choice" && multi)) {
-      if (!multi) {
+      // The person may pick several of an ask that takes one: the answer is theirs to give.
+      if (verdict.kind === "picks" && (row.kind === "quick" || choices.length < 2)) {
         throw new ShowbyError("invalid", `Ask ${row.id} takes one choice, not several picks.`, {
           hint: 'Answer with { "kind": "choice", "choice": <index> }.',
         });

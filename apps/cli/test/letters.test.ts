@@ -68,6 +68,29 @@ describe("answers", () => {
     expect(client.calls.find((c) => c.method === "ack")?.args[0]).toEqual({ ids: [8] });
   });
 
+  test("showby show marks the answer read for the session that reads it, and for no other", async () => {
+    const home = tempDir();
+    rememberReader(home, DEFAULT_SERVER, { id: 7, project: "test", lane: "lane" }, "t3:thread-a");
+    const { verdict } = makeLetter();
+    const shown = async (thread: string) => {
+      const client = fakeClient({
+        getAsk: () => ({
+          ask: makeAsk({ id: 7, state: "answered", verdict }),
+          verdicts: [],
+          takes: [],
+          history: [],
+        }),
+        inbox: () => ({ letters: [makeLetter({ id: 3 })] }),
+        ack: () => ({ acked: 1 }),
+      });
+      const h = harness(client, { env: { SHOWBY_HOME: home, T3CODE_THREAD_ID: thread } });
+      expect(await h.run(["show", "7"])).toBe(0);
+      return client.calls.find((c) => c.method === "ack")?.args[0];
+    };
+    expect(await shown("thread-b")).toBeUndefined();
+    expect(await shown("thread-a")).toEqual({ ids: [3] });
+  });
+
   test("in a session it reads every lane it reads answers in, each with its ask's own token", async () => {
     const home = tempDir();
     // The parent asked in its own lane; its child asked in another, with its own token, for it.

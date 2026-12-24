@@ -29,6 +29,7 @@ import { relative } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
 import { Thumb } from "./deck";
 import { ProjectIcon } from "./project-icon";
+import { NotRead } from "./rows";
 import { Waiting } from "./waiting";
 
 export function useEmptyPage(enabled = true) {
@@ -391,6 +392,8 @@ export function LastAnswers({ deck }: { deck?: boolean }) {
     queryKey: keys.lastAnswers,
     queryFn: async () => (await client.lastAnswers({ limit: 8 })).asks,
     enabled: watch,
+    // An agent reading an answer, or an hour passing, tells this page nothing.
+    refetchInterval: 5 * 60_000,
   });
   const given = useGiven();
   if (!watch) return null;
@@ -437,6 +440,7 @@ export function LastAnswers({ deck }: { deck?: boolean }) {
                   <ProjectIcon project={row.project} size={14} />
                   <span className="min-w-0 truncate font-mono">{row.where}</span>
                   <span className="shrink-0 font-mono">· {relative(row.at)}</span>
+                  {row.unread && <NotRead dot />}
                 </span>
                 {row.remarks && (
                   <span className="mt-0.5 block truncate text-xs text-dim">{row.remarks}</span>

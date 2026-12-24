@@ -3,7 +3,13 @@ import { join, resolve } from "node:path";
 import { id, parse } from "../args.ts";
 import { resolveWhere, stateDir, where, WHERE_FLAGS } from "../config.ts";
 import { EXIT, Exit, json, line, type Context } from "../context.ts";
-import { type Ask, ShowbyError, type ShowbyClient, type Verdict } from "@showby/protocol";
+import {
+  type Ask,
+  type AskDetail,
+  ShowbyError,
+  type ShowbyClient,
+  type Verdict,
+} from "@showby/protocol";
 import {
   askRow,
   askState,
@@ -13,8 +19,9 @@ import {
   historyWords,
   type SavedAttachment,
 } from "../print.ts";
-import { connect, reading } from "../session.ts";
-import { listHoldWakes } from "../waker/store.ts";
+import { connect, reading, type Session } from "../session.ts";
+import { askingSession } from "../waker/asker.ts";
+import { listHoldWakes, readerOf } from "../waker/store.ts";
 import { hallNotice, noticeWords, wanted } from "./fame.ts";
 
 // Commands that name an ask by id take --project and --lane too, and ignore them: the id
@@ -82,9 +89,29 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
     ...WHERE_IGNORED,
   });
   const askId = id("show", positionals[0]);
-  const { client } = await connect(ctx);
+  const conn = await connect(ctx);
+  const { client } = conn;
   const detail = await client.getAsk({ id: askId });
-  if (values.json) return json(ctx.stdout, detail);
+  if (values.json) json(ctx.stdout, detail);
+  else printAsk(ctx, detail);
+  if (detail.ask.verdict) await markShown(ctx, conn, detail.ask);
+  return EXIT.done;
+}
+
+/** The session that reads an ask's answer has read it once it is shown it here. Another's stays
+ * unread for it, so looking at someone's ask takes nothing from them. */
+async function markShown(ctx: Context, { client, server, stateDir }: Session, ask: Ask) {
+  const session = askingSession(ctx.env, ctx.platform)?.id;
+  if (!session || readerOf(stateDir, server.url, ask.id) !== session) return;
+  try {
+    const { letters } = await client.inbox({ project: ask.project, lane: ask.lane, ask: ask.id });
+    if (letters.length > 0) await client.ack({ ids: letters.map((letter) => letter.id) });
+  } catch {
+    // A token that may not read the lane's answers: showby answers reads it with the ask's own.
+  }
+}
+
+function printAsk(ctx: Context, detail: AskDetail): void {
   line(ctx.stdout, formatAsk(detail.ask));
   if (detail.takes.length > 1) line(ctx.stdout, `  takes: ${detail.takes.join(" → ")}`);
   line(ctx.stdout, "  history:");
@@ -96,7 +123,6 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
     const what = attached ? "files sent and attached" : "files sent";
     line(ctx.stdout, `  to open the exact ${what}: showby files ${detail.ask.id}`);
   }
-  return EXIT.done;
 }
 
 /** The ask, or for a token that may not read the record, the ask as the hall of fame shows it. */

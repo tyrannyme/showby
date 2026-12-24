@@ -161,6 +161,7 @@ describe("the keys sheet", () => {
     { mode: "queue", choices: 2, files: 1, share: true },
     { mode: "queue", choices: 2, files: 1, views: true },
     { mode: "queue", choices: 2, files: 1, fullScreen: true },
+    { mode: "queue", choices: 3, files: 1, several: true },
     { mode: "review", choices: 2, files: 1, readOnly: true, hall: true },
     { mode: "queue", choices: 10, files: 10, multi: true },
   ] as const;

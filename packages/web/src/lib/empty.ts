@@ -26,6 +26,8 @@ export interface AnswerRow {
   at: string;
   /** The file whose thumbnail stands for the take: the chosen one's, or the first. */
   file: number;
+  /** No agent has read it yet, over an hour on. */
+  unread?: boolean;
   /** The remarks on choices, `B “too thin” · C “shorter”`, when there are any. */
   remarks?: string;
 }
@@ -92,6 +94,7 @@ export function answerRow(ask: Ask): AnswerRow | null {
     where: lanePath(ask),
     project: ask.project,
     at: verdict.at,
+    ...(ask.unread && { unread: true }),
     file: Math.min(file, Math.max(0, ask.files.length - 1)),
     ...(remarkWords(answer) && { remarks: remarkWords(answer) }),
   };

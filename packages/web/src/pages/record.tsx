@@ -16,6 +16,7 @@ import { Along, DeckStage, Meta, PlainTop, Thumb } from "@/components/deck";
 import { Opinions, PickedBy } from "@/components/opinions";
 import { ColumnQuestion, ColumnTop, DeskFrame, DeskTake, KeysFoot } from "@/components/desk";
 import { ProjectIcon } from "@/components/project-icon";
+import { NotRead } from "@/components/rows";
 import { FullView } from "@/components/full-view";
 import { ColumnFile, useColumnPlay } from "@/components/column-files";
 import { useKeys, useStage } from "@/components/stage";
@@ -302,6 +303,7 @@ export function RecordPage() {
                     <span className="flex items-baseline gap-2">
                       <span className="font-mono text-xs tabular">#{ask.id}</span>
                       <StateMark state={ask.state} />
+                      {ask.unread && <NotRead dot />}
                       <span className="ml-auto text-xs text-dim">{relative(ask.createdAt)}</span>
                     </span>
                     <span className="mt-0.5 block truncate text-[15px] leading-[1.3]">
@@ -363,6 +365,11 @@ export function RecordPage() {
                         {ask.question}
                       </Link>
                       {ask.thing && <span className="ml-2 text-xs text-dim">{ask.thing}</span>}
+                      {ask.unread && (
+                        <span className="ml-2">
+                          <NotRead />
+                        </span>
+                      )}
                     </td>
                     <td className="hidden py-2 text-right text-xs text-dim lg:table-cell">
                       {relative(ask.createdAt)}

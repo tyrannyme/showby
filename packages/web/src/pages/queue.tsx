@@ -10,6 +10,7 @@ import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
 import {
   Ban,
+  ListChecks,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -21,7 +22,7 @@ import {
   Send,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import {
   Along,
@@ -744,6 +745,7 @@ function useAnswers(
     },
     /** Picks every choice, or unpicks them all once every one is picked. It never sends. */
     pickAll: () => setPicks((now) => pickAll(now, ask.choices.length)),
+    unpick: () => setPicks([]),
     none: () => void submit({ kind: "none", ...line }, "none"),
     // From the full-size view too, which gives way to the sheet.
     notNow: () => {
@@ -765,8 +767,65 @@ function useAnswers(
 }
 type Answers = ReturnType<typeof useAnswers>;
 
-function AskScreen({
+/** Whether several of its choices could stand together: three or more, or two things shown. */
+function couldTakeSeveral(ask: Ask): boolean {
+  const { choices, kind, multi } = ask;
+  return (
+    kind === "ask" &&
+    !multi &&
+    (choices.length > 2 || (choices.length === 2 && choices.every((c) => c.file !== undefined)))
+  );
+}
+
+/** One ask's screen. The person may say they want several choices of an ask that takes one; from
+ * then on it is shown, and answered, as one that takes several. */
+function AskScreen(props: Omit<React.ComponentProps<typeof AskView>, "several">) {
+  const { ask } = props;
+  const offered = couldTakeSeveral(ask);
+  // Undo brings the picks back, so it brings this back too.
+  const [several, setSeveral] = useState(() => offered && holds.picksBack(ask.id).length > 0);
+  const shown = useMemo(() => (several ? { ...ask, multi: true } : ask), [ask, several]);
+  return (
+    <AskView
+      {...props}
+      ask={shown}
+      several={offered ? { on: several, set: setSeveral } : undefined}
+    />
+  );
+}
+
+interface Several {
+  on: boolean;
+  set: (on: boolean) => void;
+}
+
+/** "Pick several" under the choices of an ask that takes one, and the way back. */
+function SeveralButton({ a, several, desk }: { a: Answers; several?: Several; desk?: boolean }) {
+  if (!several) return null;
+  return (
+    <button
+      type="button"
+      onMouseDown={keepFocus}
+      onClick={() => {
+        a.unpick();
+        several.set(!several.on);
+      }}
+      disabled={a.busy}
+      className={cn(
+        "press flex items-center gap-2 self-end rounded-lg text-dim hover:text-foreground",
+        desk ? "-my-1 h-8 px-2 text-[13px]" : "min-h-11 px-4 text-[14px]",
+      )}
+    >
+      <ListChecks aria-hidden className="size-4" />
+      {several.on ? "Pick just one" : "Pick several"}
+      {desk && !several.on && <Key>{KEYS.pickAll}</Key>}
+    </button>
+  );
+}
+
+function AskView({
   ask,
+  several,
   draft,
   onDraft,
   line,
@@ -782,6 +841,8 @@ function AskScreen({
   top,
 }: {
   ask: Ask;
+  /** Absent where the ask itself takes several, or picking several makes no sense. */
+  several?: Several;
   draft: string;
   onDraft: (text: string) => void;
   /** The page's line: it hands the focus on when the ask in front changes. */
@@ -832,6 +893,7 @@ function AskScreen({
       inText: inText && event.target === input.current,
       mode: "queue",
       multi: ask.multi,
+      several: several !== undefined,
     });
     if (!action) return;
     if (inText && event.target !== input.current) return;
@@ -847,6 +909,7 @@ function AskScreen({
     if (stage.handle(action)) return;
     const { type } = action;
     if (type === "choice") choose(action.index);
+    else if (type === "several") several?.set(true);
     else if (type === "pickAll") a.pickAll();
     else if (type === "remark") remarkOn(a, fold, fold.open);
     // None of these waits until nothing is picked, so it never drops picks unseen.
@@ -926,6 +989,7 @@ function AskScreen({
     >
       <PluginControls ask={ask} playback={a.stage.transport} onAnswer={a.submit} />
       <Choices a={a} fold={fold} />
+      <SeveralButton a={a} several={several} desk />
       <SendPicks a={a} desk />
       {choices && (
         <DeskRow
@@ -1012,6 +1076,7 @@ function AskScreen({
           views: (ask.opinions?.length ?? 0) > 0,
           unfold: fold.unfold,
           multi: ask.multi,
+          several: several !== undefined,
         }}
         instead={
           typing ? (
@@ -1244,6 +1309,7 @@ function AskScreen({
         )}
       </div>
       <HairlineChoices a={a} fold={fold} onShow={show} />
+      <SeveralButton a={a} several={several} />
     </div>
   );
   const deckView = sideways ? (
