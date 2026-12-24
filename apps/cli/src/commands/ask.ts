@@ -20,6 +20,7 @@ import { connect } from "../session.ts";
 import { askingSession, threadOf } from "../waker/asker.ts";
 import { addWake, rememberReader, wakerRunning } from "../waker/store.ts";
 import { fullyTransparent } from "../png.ts";
+import { readyPages } from "../page.ts";
 import { makePoster } from "../poster.ts";
 import { refuseSilence } from "../silence.ts";
 import { maybeHintIcon } from "./icon.ts";
@@ -224,13 +225,14 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
   }
   const { client, server, stateDir } = await connect(ctx);
   const clips = await readyClips(request.paths, probes, ctx.stderr);
+  const pages = await readyPages(clips.paths, ctx.stderr);
   const files = await uploadFiles(
     client,
-    clips.paths,
+    pages.paths,
     request.fileLabels,
     ctx.stderr,
     true,
-  ).finally(clips.done);
+  ).finally(() => (pages.done(), clips.done()));
   const input: AskInput = {
     project,
     lane,

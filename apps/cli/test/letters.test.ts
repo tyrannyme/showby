@@ -11,7 +11,8 @@ describe("answers", () => {
     rememberReader(home, DEFAULT_SERVER, { id: 7, project: "test", lane: "lane" }, "t3:thread-a");
     rememberReader(home, DEFAULT_SERVER, { id: 8, project: "test", lane: "lane" }, "t3:thread-b");
     rememberReader(home, DEFAULT_SERVER, { id: 10, project: "test", lane: "lane" }, "t3:thread-b");
-    const letters = [7, 8, 9, 10].map((askId) => makeLetter({ id: askId, askId }));
+    const at = new Date().toISOString();
+    const letters = [7, 8, 9, 10].map((askId) => makeLetter({ id: askId, askId, at }));
     const read = (env: Record<string, string>) => {
       const client = fakeClient({
         inbox: () => ({ letters }),
@@ -48,6 +49,25 @@ describe("answers", () => {
     expect(outside.h.out()).not.toContain("Left");
   });
 
+  test("an answer its own session has not read for a day goes to the next one that looks", async () => {
+    const home = tempDir();
+    rememberReader(home, DEFAULT_SERVER, { id: 8, project: "test", lane: "lane" }, "t3:thread-b");
+    const at = new Date(Date.now() - 25 * 60 * 60_000).toISOString();
+    const client = fakeClient({
+      inbox: () => ({ letters: [makeLetter({ id: 8, askId: 8, at })] }),
+      ack: () => ({ acked: 1 }),
+    });
+    const env = { SHOWBY_HOME: home, T3CODE_THREAD_ID: "thread-a" };
+    const h = harness(client, { env });
+    expect(await h.run(["answers"])).toBe(0);
+    expect(h.out()).toContain("ask 8: ");
+    expect(h.out()).toContain(
+      "Not asked by you, and unread for over a day by the session that asked: ask 8 from T3 Code thread (thread-b).",
+    );
+    expect(h.out()).not.toContain("Left 1");
+    expect(client.calls.find((c) => c.method === "ack")?.args[0]).toEqual({ ids: [8] });
+  });
+
   test("in a session it reads every lane it reads answers in, each with its ask's own token", async () => {
     const home = tempDir();
     // The parent asked in its own lane; its child asked in another, with its own token, for it.
@@ -57,7 +77,13 @@ describe("answers", () => {
     const lanes: Record<string, Letter[]> = {
       "test/lane": [makeLetter({ id: 1, askId: 7 })],
       "pastel/child-branch": [
-        makeLetter({ id: 2, askId: 2178, project: "pastel", lane: "child-branch" }),
+        makeLetter({
+          id: 2,
+          askId: 2178,
+          project: "pastel",
+          lane: "child-branch",
+          at: new Date().toISOString(),
+        }),
       ],
     };
     const made: string[] = [];

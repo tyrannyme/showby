@@ -45,7 +45,9 @@ address, or if tailscale serve forwards to it.
     usage:
       'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]\n           [--multi] [--quick] [--again] [--snooze-until TIME | --snooze-for WHILE]\n           [--wake COMMAND | --no-wake] [--wait] [--json]',
     about: "show the person files and ask one question about them",
-    details: `--project P      the project; see the end of showby --help for where it comes from otherwise
+    details: `A page (.html) takes the pictures, styles, scripts and clips it loads from beside it along.
+
+--project P      the project; see the end of showby --help for where it comes from otherwise
 --lane L         the lane within the project
 --thing T        names what this is about; asking again with the same thing replaces the earlier ask
 --after ID       replace that exact earlier ask

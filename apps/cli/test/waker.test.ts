@@ -17,6 +17,7 @@ import {
   OPEN_QUESTION,
   RING_AGAIN_MS,
   runWaker,
+  shellExec,
   type LiveSocket,
 } from "../src/waker/run.ts";
 import {
@@ -336,6 +337,14 @@ describe("waker", () => {
       exec: async (batch) => (runs.push(...batch.map((w) => w.askId)), 0),
     });
     expect(runs).toEqual([7]);
+  });
+
+  test("a wake whose folder was removed since runs in the nearest one still there", async () => {
+    const dir = tempDir();
+    const gone = join(dir, "worktrees", "done", "out");
+    const command = process.platform === "win32" ? "cd > ran.txt" : "pwd > ran.txt";
+    expect(await shellExec([wake({ cwd: gone, command })])).toBe(0);
+    expect(existsSync(join(dir, "ran.txt"))).toBe(true);
   });
 
   test("a slow wake holds up no other, and --once returns only when both have finished", async () => {

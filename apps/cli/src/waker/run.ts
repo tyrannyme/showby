@@ -2,6 +2,8 @@
 // Answers that wake the same command close together run it once, for all of them.
 // It never acks; the woken agent does.
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname } from "node:path";
 import { matchesPattern } from "@showby/core";
 import { PATHS, type Letter, quoted, type ShowbyClient } from "@showby/protocol";
 import { selectedUrl } from "../config.ts";
@@ -446,6 +448,14 @@ class Waker {
   }
 }
 
+/** The folder an ask was made in, or, when it is gone (a worktree removed since), the nearest one
+ * above it that is still there. A command cannot start in a folder that is not. */
+export function standing(cwd: string): string {
+  let dir = cwd;
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  return dir;
+}
+
 /**
  * Whether the T3 Code thread a doorbell rings waits on a question now. Undefined when T3 Code
  * cannot say: an older CLI, an error, output it does not understand, or no answer in time.
@@ -461,7 +471,7 @@ function askingNow(
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn(file as string, args, {
-        cwd,
+        cwd: standing(cwd),
         env,
         stdio: ["ignore", "pipe", "ignore"],
         windowsVerbatimArguments: process.platform === "win32",
@@ -1049,7 +1059,7 @@ export function shellExec(
   const [file, ...args] = shellArgv(wake.command, process.platform, baseEnv);
   return new Promise((resolve, reject) => {
     const child = spawn(file as string, args, {
-      cwd: wake.cwd,
+      cwd: standing(wake.cwd),
       env: wakeEnv(batch, baseEnv),
       stdio: ["ignore", "inherit", "inherit"],
       windowsVerbatimArguments: process.platform === "win32",

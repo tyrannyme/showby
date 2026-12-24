@@ -47,6 +47,9 @@ function closing(ctx: Context, letters: Letter[], peek = false): void {
   );
 }
 
+/** Another session's answer waits this long for it; then the next to look in its lane reads it. */
+const LEFT_MS = 24 * 60 * 60_000;
+
 /** `clientOf` gives the client that read each letter: a lane may be read with its ask's token. */
 async function printLetters(
   ctx: Context,
@@ -89,6 +92,7 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   const by = new Map<number, ShowbyClient>();
   const letters: Letter[] = [];
   const left: { askId: number; session: string }[] = [];
+  const passed: { askId: number; session: string }[] = [];
   const earlier: { askId: number; readAt: string }[] = [];
   for (const [i, l] of lanes.entries()) {
     let found: Letter[];
@@ -102,11 +106,14 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
     }
     for (const letter of found) {
       if (by.has(letter.id)) continue;
-      // Another session's answer is left for it.
+      // Another session's answer is left for it, but not for ever: that session may be gone.
       const other = reader(letter.askId);
-      if (mine(letter.askId, i === 0)) {
+      const own = mine(letter.askId, i === 0);
+      const late = i === 0 && Date.now() - Date.parse(letter.at) > LEFT_MS;
+      if (own || late) {
         by.set(letter.id, l.client);
         letters.push(letter);
+        if (!own && other) passed.push({ askId: letter.askId, session: other });
       } else if (i === 0 && other) left.push({ askId: letter.askId, session: other });
     }
     for (const { askId, readAt } of read ?? [])
@@ -121,6 +128,7 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
   const fame = await hallNotice(lanes, mine);
   const extra = {
     ...(left.length > 0 ? { leftFor: left } : {}),
+    ...(passed.length > 0 ? { passedOn: passed } : {}),
     ...(held ? { held } : {}),
     ...(letters.length === 0 && earlier.length > 0 ? { read: earlier } : {}),
     ...(fame.length > 0 ? { hallOfFame: fame.map((entry) => wanted(entry, at)) } : {}),
@@ -147,6 +155,12 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
         `         showby release ${ask.id}, or showby return ${ask.id} --reason "<why>"`,
       );
     }
+  }
+  if (!values.json && passed.length > 0) {
+    line(
+      ctx.stdout,
+      `\nNot asked by you, and unread for over a day by the session that asked: ${passed.map((each) => `ask ${each.askId} from ${sessionName(each.session)}`).join(", ")}. If the answer still matters, act on it or tell whoever has that work now.`,
+    );
   }
   if (!values.json && left.length > 0) {
     const [one] = left;

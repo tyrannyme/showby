@@ -126,7 +126,8 @@ async function smoke(): Promise<void> {
   const showby = (...argv: string[]) => command(env, argv);
 
   const icon = join(repo, "packages/web/public/icons/icon-192.png");
-  await Bun.write(join(home, "page.html"), "<h1>hello</h1>");
+  await Bun.write(join(home, "page.css"), "h1 { color: red }");
+  await Bun.write(join(home, "page.html"), '<link rel="stylesheet" href="page.css"><h1>hello</h1>');
   await Bun.write(join(home, "note.md"), "# A note");
 
   await step("the page and its script are inside", async () => {
@@ -145,11 +146,14 @@ async function smoke(): Promise<void> {
   });
   const id = (await person.listAsks({ project: "smoke" })).asks[0]!.id;
   await step("the ask is heard live", () => until(() => heard.length > 1, 5));
-  await step("a page's file is sandboxed, and a range of a file is sent", async () => {
+  await step("a page is packed and sandboxed, and a range of a file is sent", async () => {
     const page = await fetch(`${url}/api/files/${id}/1`);
     const part = await fetch(`${url}/api/files/${id}/0`, { headers: { range: "bytes=1-3" } });
     const policy = page.headers.get("content-security-policy") ?? "";
-    return policy.includes("sandbox") && part.status === 206 && (await part.text()) === "PNG";
+    const packed = (await page.text()).includes("data:text/css");
+    return (
+      packed && policy.includes("sandbox") && part.status === 206 && (await part.text()) === "PNG"
+    );
   });
   await step("the answer wakes the asker and is read", async () => {
     await person.answer({ id, verdict: { kind: "choice", choice: 1, text: "ñ, warmer" } });
