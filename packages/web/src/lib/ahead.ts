@@ -3,7 +3,6 @@
 import type { Ask } from "@showby/protocol";
 import { pageRuns } from "./page-runs.ts";
 import { drawsWaveform } from "./waveform.ts";
-import { fetchesWhole, holdClip } from "./whole-clip.ts";
 
 export interface Shape {
   width: number;
@@ -22,13 +21,13 @@ export type Warming = "picture" | "clip" | "sound" | "page";
 export function warmPlan(
   ask: Pick<Ask, "id" | "files">,
   fileUrl: (askId: number, index: number) => string,
-): { url: string; how: Warming; file: { size: number; kind: string; mime: string } }[] {
+): { url: string; how: Warming }[] {
   return ask.files.flatMap((file, index) =>
     file.kind === "picture" ||
     file.kind === "clip" ||
     file.kind === "page" ||
     (file.kind === "sound" && drawsWaveform(file))
-      ? [{ url: fileUrl(ask.id, index), how: file.kind, file }]
+      ? [{ url: fileUrl(ask.id, index), how: file.kind }]
       : [],
   );
 }
@@ -93,15 +92,7 @@ export function warmArrival(
   };
 }
 
-function warm({
-  url,
-  how,
-  file,
-}: {
-  url: string;
-  how: Warming;
-  file?: { size: number; kind: string; mime: string };
-}): () => void {
+function warm({ url, how }: { url: string; how: Warming }): () => void {
   switch (how) {
     case "picture": {
       // Held, and decoded, until it is let go: the stage's <img> finds it ready.
@@ -124,8 +115,6 @@ function warm({
       void pageRuns(url);
       return () => {};
     case "clip": {
-      // A clip the viewer fetches whole is fetched whole here, into the same memory.
-      if (file && fetchesWhole(file)) return holdClip(url, file.size, file.mime);
       const clip = document.createElement("video");
       clip.muted = true;
       clip.preload = "metadata";

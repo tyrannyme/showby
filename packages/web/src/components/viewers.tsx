@@ -4,7 +4,6 @@ import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 import { bytes } from "@/lib/format";
 import { useSize } from "@/lib/use-layout";
-import { useWholeClip } from "@/lib/whole-clip";
 import { useParkedMedia } from "@/lib/media-park";
 import { drawsWaveform, loadWaveform, type Peak } from "@/lib/waveform";
 import { fitScale } from "@/lib/zoom";
@@ -24,6 +23,10 @@ export interface ViewerProps {
   /** Pages: draw the page this many CSS pixels wide and scale it to fit. */
   pageWidth?: number;
   onStall?: (waiting: boolean) => void;
+  /** Off screen, while the clip on screen is still coming: it neither loads nor plays yet. */
+  waits?: boolean;
+  /** The clip has come whole. */
+  onWhole?: () => void;
 }
 
 export function stallHandlers(onStall?: (waiting: boolean) => void) {
@@ -44,10 +47,12 @@ function reportShape(width: number, height: number, onShape?: ViewerProps["onSha
   if (onShape && width > 0 && height > 0) onShape(width, height);
 }
 
-function mediaMember(element: HTMLMediaElement) {
+/** `known` is the length read when the file was sent, for the time before the element knows it;
+ * one nobody knows is endless, so it can still be started. */
+export function mediaMember(element: HTMLMediaElement, playback: Playback, known?: number) {
   return {
     get duration() {
-      return Number.isFinite(element.duration) ? element.duration : 0;
+      return Number.isFinite(element.duration) ? element.duration : (known ?? Infinity);
     },
     get time() {
       return element.currentTime;
@@ -57,7 +62,11 @@ function mediaMember(element: HTMLMediaElement) {
       return !element.muted;
     },
     play() {
-      void element.play().catch(() => {});
+      element.play().catch((error: unknown) => {
+        // A browser that wants a tap first: back to Play, never "playing" with nothing moving. One
+        // nobody hears only sits out.
+        if ((error as Error).name === "NotAllowedError" && !element.muted) playback.pause();
+      });
     },
     pause() {
       element.pause();
@@ -71,9 +80,14 @@ function mediaMember(element: HTMLMediaElement) {
   };
 }
 
+const NO_MEDIA = { current: null };
+
+/** The element is one of the transport's players from the moment it is on the page, loaded or not:
+ * Safari plays a clip only when asked within the tap itself, never once it has loaded. */
 export function useJoin(
   ref: React.RefObject<HTMLMediaElement | null>,
   playback: Playback,
+  known: number | undefined,
   onDuration?: (seconds: number) => void,
 ) {
   const report = useRef(onDuration);
@@ -81,20 +95,23 @@ export function useJoin(
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    let leave: (() => void) | undefined;
+    const member = mediaMember(element, playback, known);
+    let leave = playback.join(member);
     const ready = () => {
-      // Again when a parked element gets its source back: its length is known anew.
-      leave?.();
       if (Number.isFinite(element.duration)) report.current?.(element.duration);
-      leave = playback.join(mediaMember(element));
+      // Its length is known now, and a parked element that got its source back lost its rate.
+      // One already playing goes on as it is.
+      if (playback.playing) return member.setRate(playback.rate);
+      leave();
+      leave = playback.join(member);
     };
     if (element.readyState >= 1) ready();
     element.addEventListener("loadedmetadata", ready);
     return () => {
       element.removeEventListener("loadedmetadata", ready);
-      leave?.();
+      leave();
     };
-  }, [ref, playback]);
+  }, [ref, playback, known]);
 }
 
 export function Unplayable({ file, url }: { file: TakeFile; url: string }) {
@@ -130,55 +147,46 @@ export function ClipViewer({
   url,
   playback,
   focused,
-  visible,
   onDuration,
   onShape,
   onStall,
+  waits,
+  onWhole,
 }: ViewerProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
-  useJoin(ref, playback, onDuration);
+  useJoin(waits ? NO_MEDIA : ref, playback, file.duration, onDuration);
   useParkedMedia(ref);
   const pixels = useClipPixels(ref);
-  // Fetched whole when small enough, so it never waits on the server range by range.
-  const { src, progress } = useWholeClip(url, file);
   if (failed) return <Unplayable file={file} url={url} />;
   return (
     <div className="relative size-full">
       <video
         ref={ref}
-        src={src}
+        src={url}
         poster={file.poster ? `${url}/poster` : undefined}
         muted={!focused}
         playsInline
-        preload={visible ? "auto" : "metadata"}
+        preload={waits ? "metadata" : "auto"}
+        onProgress={(event) => {
+          const { buffered, duration } = event.currentTarget;
+          if (buffered.length === 1 && buffered.end(0) >= duration - 0.1) onWhole?.();
+        }}
         {...stallHandlers(onStall)}
         onError={() => {
-          // A video with no source yet errs too; only a source that fails is unplayable.
+          // A parked video, its source let go, errs too; only a source that fails is unplayable.
           if (ref.current?.getAttribute("src")) setFailed(true);
         }}
-        onLoadedMetadata={(event) =>
-          reportShape(event.currentTarget.videoWidth, event.currentTarget.videoHeight, onShape)
-        }
+        onLoadedMetadata={(event) => {
+          const { videoWidth: width, videoHeight: height } = event.currentTarget;
+          // Safari plays only the sound of a clip whose pictures it cannot decode.
+          if (width === 0) setFailed(true);
+          else reportShape(width, height, onShape);
+        }}
         onClick={() => (playback.playing ? playback.pause() : playback.play())}
         className="size-full"
         style={pixels}
       />
-      {src === undefined && (
-        <div
-          role="progressbar"
-          aria-label={`Loading ${file.name}`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(progress * 100)}
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/40"
-        >
-          <div
-            className="h-full bg-key transition-[width] duration-150"
-            style={{ width: `${Math.max(2, progress * 100)}%` }}
-          />
-        </div>
-      )}
     </div>
   );
 }
@@ -219,7 +227,7 @@ export function SoundViewer({
   const size = useSize(box);
   const [wave, setWave] = useState<Peak[] | null>(null);
   const [failed, setFailed] = useState(false);
-  useJoin(audio, playback, onDuration);
+  useJoin(audio, playback, file.duration, onDuration);
   useParkedMedia(audio);
   // A long sound decodes to hundreds of MB of samples, enough to end a phone's tab.
   const [longSound, setLongSound] = useState<string>();

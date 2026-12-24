@@ -225,20 +225,22 @@ describe("the video codec", () => {
     expect(await probe(source(file))).toEqual({ mime: "video/webm", video: "V_VP9" });
   });
 
-  test("browsers play H.264, VP8, VP9 and AV1, not MPEG-4 Part 2 or HEVC; an unknown one is not judged", () => {
-    for (const plays of [
-      "avc1",
-      "avc3",
-      "vp09",
-      "av01",
-      "V_MPEG4/ISO/AVC",
-      "V_VP8",
-      "V_VP9",
-      "V_AV1",
-    ])
+  test("every browser plays H.264, VP8 and VP9, not MPEG-4 Part 2, HEVC, AV1 or 10-bit H.264; an unknown one is not judged", () => {
+    for (const plays of ["avc1", "avc3", "vp09", "V_MPEG4/ISO/AVC", "V_VP8", "V_VP9"])
       expect(videoCodec(plays)?.plays, plays).toBe(true);
-    for (const not of ["mp4v", "hvc1", "hev1", "apcn", "V_MPEG4/ISO/ASP", "V_MPEGH/ISO/HEVC"])
+    for (const not of [
+      "mp4v",
+      "hvc1",
+      "hev1",
+      "av01",
+      "V_AV1",
+      "apcn",
+      "V_MPEG4/ISO/ASP",
+      "V_MPEGH/ISO/HEVC",
+    ])
       expect(videoCodec(not)?.plays, not).toBe(false);
+    expect(videoCodec("avc1", 100)?.plays).toBe(true);
+    expect(videoCodec("avc1", 110)?.plays).toBe(false);
     expect(videoCodec("mp4v")?.name).toBe("MPEG-4 Part 2");
     expect(videoCodec("xyz1")).toBeUndefined();
   });

@@ -14,7 +14,6 @@ import {
   type Rect,
 } from "@/lib/fly";
 import { KEYS, viewActionFor, type ViewAction } from "@/lib/keys";
-import { useWholeClip } from "@/lib/whole-clip";
 import { useParkedMedia } from "@/lib/media-park";
 import { lastInput, motionEase, motionMs, reducedMotion, type InputKind } from "@/lib/motion";
 import { useSize } from "@/lib/use-layout";
@@ -588,12 +587,14 @@ function ZoomPicture({
   const file = stage.ask.files[index]!;
   const clip = file.kind === "clip";
   const url = fileUrl(stage.ask, index);
-  // The take's viewer has usually fetched the clip whole already; this view plays the same bytes.
-  const whole = useWholeClip(url, file);
   const own = useRef<HTMLElement>(null);
   const media = imageRef ?? own;
   // A clip is one of the take's players: it plays, seeks and stalls with the transport.
-  useJoin(clip ? (media as React.RefObject<HTMLMediaElement | null>) : NO_MEDIA, transport);
+  useJoin(
+    clip ? (media as React.RefObject<HTMLMediaElement | null>) : NO_MEDIA,
+    transport,
+    file.duration,
+  );
   useParkedMedia(clip ? (media as React.RefObject<HTMLMediaElement | null>) : NO_MEDIA);
   const self = useRef({});
   useEffect(() => () => transport.stall(self.current, false), [transport]);
@@ -764,7 +765,7 @@ function ZoomPicture({
       {clip ? (
         <video
           ref={media as React.RefObject<HTMLVideoElement | null>}
-          src={whole.src}
+          src={url}
           poster={file.poster ? `${url}/poster` : undefined}
           playsInline
           preload="auto"
@@ -775,7 +776,8 @@ function ZoomPicture({
           }}
           onLoadedMetadata={(event) => {
             const { videoWidth: width, videoHeight: height } = event.currentTarget;
-            if (width > 0 && height > 0) onImage({ width, height, fill: true });
+            if (width === 0) setFailed(true);
+            else onImage({ width, height, fill: true });
           }}
           {...drawn}
         />

@@ -825,6 +825,7 @@ export function DeckStage({
       ask={ask}
       index={index}
       transport={transport}
+      offScreen={!side && index !== shown}
       visible={(side || paged || index === shown) && !behind(stage, index)}
       focused={index === shown && stage.full === null}
       onOpen={() => stage.openFull(index)}

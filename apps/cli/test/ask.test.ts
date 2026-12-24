@@ -118,7 +118,9 @@ describe("a clip browsers cannot play", () => {
     );
     expect(client.calls.filter((c) => ["putBlob", "ask"].includes(c.method))).toEqual([]);
     const said = h.err();
-    expect(said).toContain("f1.mp4 is MPEG-4 Part 2 video (mp4v), which browsers cannot play");
+    expect(said).toContain(
+      "f1.mp4 is MPEG-4 Part 2 video (mp4v), which an iPhone or some browsers cannot play",
+    );
     expect(said).toContain("ffmpeg -i f1.mp4 -c:v libopenh264 -pix_fmt yuv420p f1-h264.mp4");
     expect(said).toContain("ffmpeg -i f1.mp4 -c:v libvpx-vp9 f1.webm");
   });

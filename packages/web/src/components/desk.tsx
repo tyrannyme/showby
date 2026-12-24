@@ -344,6 +344,7 @@ export function DeskTake({
       ask={ask}
       index={index}
       transport={transport}
+      offScreen={!side && index !== stage.focus}
       visible={(side || index === stage.focus) && !behind(stage, index)}
       focused={index === stage.focus && stage.full === null}
       onOpen={() => stage.openFull(index)}

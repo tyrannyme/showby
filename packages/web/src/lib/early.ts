@@ -1,5 +1,5 @@
 // Requests index.html sends before the script has loaded: who is signed in, the queue, and the
-// first file of the ask in front (a clip or a page; a picture goes in the browser's own cache).
+// first file of the ask in front (a page; a picture goes in the browser's own cache).
 // Whoever would ask for one takes it from here instead, once.
 
 declare global {

@@ -167,14 +167,24 @@ export async function checkTakes(paths: string[], quick = false): Promise<Probed
         `A quick clip or sound is at most ${QUICK.maxSeconds} s; ${name} is ${duration.toFixed(1)} s. Cut it shorter, or ask without --quick.`,
       );
     }
-    const codec = video === undefined ? undefined : videoCodec(video);
-    if (!codec || codec.plays) continue;
+    const codec = video === undefined ? undefined : videoCodec(video, probed.profile);
     const stem = name.replace(/\.[^.]+$/, "");
+    if (mime === "video/x-matroska" && codec?.plays) {
+      throw new Exit(
+        EXIT.refused,
+        [
+          `${name} is a Matroska file, which Safari and every iPhone cannot play, so the person or a friend would see "This browser cannot play ${name}".`,
+          "Send the same video in an MP4 instead; nothing is encoded again:",
+          `  ffmpeg -i ${name} -c copy -movflags +faststart ${stem}.mp4`,
+        ].join("\n"),
+      );
+    }
+    if (!codec || codec.plays) continue;
     throw new Exit(
       EXIT.refused,
       [
-        `${name} is ${codec.name} video (${video}), which browsers cannot play, so the person would see "This browser cannot play ${name}".`,
-        "Encode it as H.264, VP9 or AV1 and send that instead, such as:",
+        `${name} is ${codec.name} video (${video}), which an iPhone or some browsers cannot play, so the person or a friend could see "This browser cannot play ${name}".`,
+        "Encode it as 8-bit H.264 or VP9 and send that instead, such as:",
         `  ffmpeg -i ${name} -c:v libopenh264 -pix_fmt yuv420p ${stem}-h264.mp4   (or -c:v libx264)`,
         `  ffmpeg -i ${name} -c:v libvpx-vp9 ${stem}.webm`,
       ].join("\n"),

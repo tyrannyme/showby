@@ -58,10 +58,10 @@ async function findBox(
 }
 
 /** The first video track: its sample entry type (avc1, hvc1, vp09, av01, mp4v…), from
- * moov/trak/mdia/minf/stbl/stsd, and its display size, from the track header (tkhd). */
+ * moov/trak/mdia/minf/stbl/stsd, an H.264 one's profile, and its display size, from the track header (tkhd). */
 export async function mp4VideoTrack(
   r: Reader,
-): Promise<{ codec: string; width?: number; height?: number } | undefined> {
+): Promise<{ codec: string; profile?: number; width?: number; height?: number } | undefined> {
   const budget = { left: MAX_BOXES };
   const moov = await findBox(r, budget, 0, r.size, "moov");
   if (!moov) return undefined;
@@ -82,9 +82,16 @@ export async function mp4VideoTrack(
     // version and flags, the entry count, then the first entry's size and type.
     const entry = await r.read(stsd.offset + stsd.header + 8, 8);
     if (entry.length !== 8) return undefined;
-    const track: { codec: string; width?: number; height?: number } = {
+    const track: { codec: string; profile?: number; width?: number; height?: number } = {
       codec: entry.ascii(4, 4),
     };
+    if (track.codec.startsWith("avc")) {
+      // Past a video sample entry's fixed 86 bytes; avcC is its version, then the profile.
+      const from = stsd.offset + stsd.header + 8;
+      const avcC = await findBox(r, budget, from + 86, from + entry.u32(0), "avcC");
+      const config = avcC && (await r.read(avcC.offset + avcC.header, 2));
+      if (config?.length === 2) track.profile = config.u8(1);
+    }
     const tkhd = await findBox(r, budget, ...inside(trak), "tkhd");
     if (tkhd) {
       // After the times, ids, layer, volume and matrix: width and height in 16.16 fixed point.

@@ -70,6 +70,7 @@ export class Transport implements Playback {
   #stalled = new Set<object>();
   #listeners = new Set<() => void>();
   #stop: (() => void) | undefined;
+  #settled = false;
   #version = 0;
   readonly #now: () => number;
   readonly #schedule: (tick: () => void) => () => void;
@@ -103,6 +104,18 @@ export class Transport implements Playback {
   /** True once a file has joined, so it can be seeked and played. */
   get joined() {
     return this.#members.size > 0;
+  }
+
+  /** True once a file on screen has come whole. Until then the files off screen neither load nor
+   * play, so on a phone's line they take nothing from the one the person looks at. */
+  get settled() {
+    return this.#settled;
+  }
+
+  settle() {
+    if (this.#settled) return;
+    this.#settled = true;
+    this.#emit();
   }
 
   /** True while a member waits for data to play on (its media's `waiting`). */

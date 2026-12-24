@@ -188,6 +188,8 @@ export interface Probed {
   mime?: string;
   duration?: number;
   video?: string;
+  /** An H.264 video's profile, where the container says it (MP4 and MOV). */
+  profile?: number;
   /** The video's display size, where the container says it (MP4 and MOV), or a picture's pixels. */
   width?: number;
   height?: number;
@@ -199,6 +201,7 @@ export async function probe(source: ProbeSource): Promise<Probed> {
   let mime: string | undefined;
   let seconds: number | undefined;
   let video: string | undefined;
+  let profile: number | undefined;
   let size: { width?: number; height?: number } = {};
   try {
     const r = new Reader(source);
@@ -218,6 +221,7 @@ export async function probe(source: ProbeSource): Promise<Probed> {
       if (s.kind === "mp4") {
         const track = await mp4VideoTrack(r).catch(() => undefined);
         video = track?.codec;
+        profile = track?.profile;
         if (track?.width && track.height) size = { width: track.width, height: track.height };
       }
     }
@@ -228,6 +232,7 @@ export async function probe(source: ProbeSource): Promise<Probed> {
   const out: Probed = {};
   if (mime) out.mime = mime;
   if (video) out.video = video;
+  if (profile !== undefined) out.profile = profile;
   if (size.width && size.height) Object.assign(out, size);
   if (seconds !== undefined && seconds > 0 && seconds <= MAX_SECONDS) out.duration = seconds;
   return out;

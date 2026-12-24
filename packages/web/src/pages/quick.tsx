@@ -27,7 +27,6 @@ import { motionMs, reducedMotion } from "@/lib/motion";
 import { holds, releaseHolds, useHeld } from "@/lib/hold";
 import { answerFor, NOTE_MAX, type Way, wayOf } from "@/lib/quick";
 import { hasFullView } from "@/lib/zoom";
-import { useWholeClip } from "@/lib/whole-clip";
 import { useParkedMedia } from "@/lib/media-park";
 import { closeShownNotifications } from "@/lib/pwa";
 
@@ -572,15 +571,14 @@ function Media({
   const url = client.fileUrl(ask.id, 0);
   const media = useRef<HTMLMediaElement>(null);
   const pixels = useClipPixels(media as React.RefObject<HTMLVideoElement | null>);
-  const { src } = useWholeClip(url, file);
-  useJoin(file.kind === "clip" ? media : NO_MEDIA, transport);
+  useJoin(file.kind === "clip" ? media : NO_MEDIA, transport, file.duration);
   useParkedMedia(media);
   if (file.kind === "clip") {
     return (
       <>
         <video
           ref={media as React.RefObject<HTMLVideoElement>}
-          src={src}
+          src={url}
           poster={file.poster ? `${url}/poster` : undefined}
           muted={viewed}
           playsInline

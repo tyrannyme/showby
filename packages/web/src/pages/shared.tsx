@@ -16,18 +16,20 @@ import {
 import { cn } from "cn";
 import { Ban, Maximize2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { ColumnFile, useColumnPlay } from "@/components/column-files";
 import { FullView } from "@/components/full-view";
 import { Note } from "@/components/note";
 import { pickedWords } from "@/components/opinions";
 import { PickAll, PickBox } from "@/components/pick-box";
 import { behind, useKeys, useStage } from "@/components/stage";
-import { FullScreenButton, TransportBar } from "@/components/take";
+import { FullScreenButton } from "@/components/take";
 import { BuiltinViewer } from "@/components/viewers";
 import { Waiting } from "@/components/waiting";
 import { describe } from "@/lib/data";
 import { actionFor, choiceKey } from "@/lib/keys";
 import { shareLink } from "@/lib/pair-capture";
 import { hasFullView } from "@/lib/zoom";
+import { useDeck } from "@/lib/use-layout";
 import { useTheme } from "@/lib/use-theme";
 
 /** Its own client: a guest's refusals say nothing about any signed-in device on this browser. */
@@ -158,9 +160,7 @@ const SINCE: Record<NonNullable<Shared["since"]>, string> = {
 
 const FRAME: Record<string, string> = {
   picture: "h-[min(62vh,560px)]",
-  clip: "h-[min(62vh,560px)]",
   page: "h-[70vh]",
-  sound: "h-44",
 };
 
 export function SharedAsk({
@@ -172,9 +172,13 @@ export function SharedAsk({
   onChange: (shared: Shared) => void;
   onEnded: (error: { message: string; hint?: string }) => void;
 }) {
-  const ask = useMemo(() => asAsk(shared), [shared]);
-  // The queue's own stage, for its full-size view; it holds the transport and the file in focus.
+  // What was shared never changes, only the friend's view of it, so sending one stops no clip.
+  const ask = useMemo(() => asAsk(shared), [shared.askId]);
+  // The queue's own stage, for its full-size view; it holds the file in focus.
   const stage = useStage(ask, { column: true });
+  // A clip or a sound loads and plays when it is tapped, one at a time, as in the FYI list.
+  const play = useColumnPlay(stage);
+  const deck = useDeck();
   const { transport, focus, setFocus } = stage;
   // Enter opens the full-size view, and the transport's keys work, as in the record.
   useKeys((event, inText) => {
@@ -185,11 +189,15 @@ export function SharedAsk({
       inText,
       mode: "review",
     });
-    if (action && action.type !== "layout" && stage.handle(action)) event.preventDefault();
+    if (!action || action.type === "layout") return;
+    const done =
+      action.type === "full"
+        ? (play.openFull(stage.focus), true)
+        : play.handle(action) || stage.handle(action);
+    if (done) event.preventDefault();
   });
-  // A picture or clip fits its own shape once known, so a wide one leaves no bars on a phone.
+  // A picture fits its own shape once known, so a wide one leaves no bars on a phone.
   const [shapes, setShapes] = useState<Record<number, number>>({});
-  const clocked = ask.files.some((file) => file.kind === "clip" || file.kind === "sound");
   const until = new Date(shared.expiresAt).toLocaleDateString([], {
     weekday: "long",
     month: "long",
@@ -211,63 +219,68 @@ export function SharedAsk({
       <h1 className="mt-3 text-[21px] leading-[1.3] font-medium break-words">{ask.question}</h1>
       {ask.note && <Note text={ask.note} className="mt-1.5 leading-[1.45]" />}
       <div className="mt-4 flex flex-col gap-3">
-        {ask.files.map((file, index) => (
-          <figure
-            key={index}
-            className="flex flex-col gap-1.5"
-            onPointerDown={() => setFocus(index)}
-          >
-            <div
-              className={cn(
-                "relative w-full overflow-hidden bg-stage",
-                shapes[index] ? "max-h-[min(62vh,560px)]" : (FRAME[file.kind] ?? "h-44"),
-              )}
-              style={shapes[index] ? { aspectRatio: shapes[index] } : undefined}
+        {ask.files.map((file, index) =>
+          play.players[index] ? (
+            <ColumnFile key={index} play={play} index={index} deck={deck} />
+          ) : (
+            <figure
+              key={index}
+              className="flex flex-col gap-1.5"
+              onPointerDown={() => setFocus(index)}
             >
-              <BuiltinViewer
-                ask={ask}
-                file={file}
-                url={guest.fileUrl(ask.id, index)}
-                playback={transport}
-                focused={focus === index && stage.full === null}
-                visible={!behind(stage, index)}
-                onOpen={() => stage.openFull(index)}
-                onShape={(width, height) =>
-                  width > 0 &&
-                  height > 0 &&
-                  (file.kind === "picture" || file.kind === "clip") &&
-                  setShapes((known) =>
-                    known[index] === width / height ? known : { ...known, [index]: width / height },
-                  )
-                }
-              />
-            </div>
-            {(ask.files.length > 1 || hasFullView(file.kind)) && (
-              <figcaption className="flex items-center gap-2 text-xs text-dim">
-                {ask.files.length > 1 && (
-                  <span className="min-w-0 truncate">
-                    <span className="font-mono">{index + 1}</span> {file.label ?? file.name}
-                  </span>
+              <div
+                className={cn(
+                  "relative w-full overflow-hidden bg-stage",
+                  shapes[index] ? "max-h-[min(62vh,560px)]" : (FRAME[file.kind] ?? "h-44"),
                 )}
-                <FullScreenButton
+                style={shapes[index] ? { aspectRatio: shapes[index] } : undefined}
+              >
+                <BuiltinViewer
                   ask={ask}
-                  index={index}
-                  className="-mb-2 ml-auto size-11 text-foreground"
+                  file={file}
+                  url={guest.fileUrl(ask.id, index)}
+                  playback={transport}
+                  focused={focus === index && stage.full === null}
+                  visible={!behind(stage, index)}
+                  onOpen={() => stage.openFull(index)}
+                  onShape={(width, height) =>
+                    width > 0 &&
+                    height > 0 &&
+                    file.kind === "picture" &&
+                    setShapes((known) =>
+                      known[index] === width / height
+                        ? known
+                        : { ...known, [index]: width / height },
+                    )
+                  }
                 />
-                {hasFullView(file.kind) && (
-                  <button
-                    type="button"
-                    onClick={() => stage.openFull(index)}
-                    className="-mb-2 not-first:ml-0 ml-auto flex min-h-11 shrink-0 items-center gap-1.5 px-1 text-foreground"
-                  >
-                    <Maximize2 className="size-4" /> Full size
-                  </button>
-                )}
-              </figcaption>
-            )}
-          </figure>
-        ))}
-        {clocked && <TransportBar transport={transport} />}
+              </div>
+              {(ask.files.length > 1 || hasFullView(file.kind)) && (
+                <figcaption className="flex items-center gap-2 text-xs text-dim">
+                  {ask.files.length > 1 && (
+                    <span className="min-w-0 truncate">
+                      <span className="font-mono">{index + 1}</span> {file.label ?? file.name}
+                    </span>
+                  )}
+                  <FullScreenButton
+                    ask={ask}
+                    index={index}
+                    className="-mb-2 ml-auto size-11 text-foreground"
+                  />
+                  {hasFullView(file.kind) && (
+                    <button
+                      type="button"
+                      onClick={() => stage.openFull(index)}
+                      className="-mb-2 not-first:ml-0 ml-auto flex min-h-11 shrink-0 items-center gap-1.5 px-1 text-foreground"
+                    >
+                      <Maximize2 className="size-4" /> Full size
+                    </button>
+                  )}
+                </figcaption>
+              )}
+            </figure>
+          ),
+        )}
       </div>
       <FullView stage={stage} />
       {!shared.fyi && <OpinionForm shared={shared} onChange={onChange} onEnded={onEnded} />}

@@ -274,6 +274,7 @@ export function FileView({
   transport,
   focused,
   visible = true,
+  offScreen = false,
   onOpen,
   onDuration,
   onShape,
@@ -284,6 +285,8 @@ export function FileView({
   transport: Transport;
   focused: boolean;
   visible?: boolean;
+  /** Another file of the ask is on screen, not this one. */
+  offScreen?: boolean;
   onOpen?: () => void;
   onDuration?: (index: number, seconds: number) => void;
   onShape?: (index: number, width: number, height: number) => void;
@@ -294,6 +297,11 @@ export function FileView({
   // This view's own key in the transport's set of stalled members.
   const self = useRef({});
   useEffect(() => () => transport.stall(self.current, false), [transport]);
+  const settled = useSyncExternalStore(
+    (listener) => transport.subscribe(listener),
+    () => transport.settled,
+    () => false,
+  );
   return (
     <PluginViewer
       ask={ask}
@@ -310,6 +318,8 @@ export function FileView({
           playback={transport}
           focused={focused}
           visible={visible}
+          waits={offScreen && !settled}
+          onWhole={offScreen ? undefined : () => transport.settle()}
           onOpen={onOpen}
           onDuration={onDuration ? (seconds) => onDuration(index, seconds) : undefined}
           onShape={onShape ? (width, height) => onShape(index, width, height) : undefined}
