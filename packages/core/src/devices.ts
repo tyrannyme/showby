@@ -372,7 +372,9 @@ export function createDevices(deps: DeviceDeps) {
     return (
       sql.all("SELECT 1 FROM sessions WHERE parent = ? LIMIT 1", parent).length > 0 ||
       sql.all("SELECT 1 FROM passkeys WHERE parent = ? LIMIT 1", parent).length > 0 ||
-      sql.all("SELECT 1 FROM tokens WHERE parent = ? LIMIT 1", parent).length > 0
+      sql.all("SELECT 1 FROM tokens WHERE parent = ? LIMIT 1", parent).length > 0 ||
+      // A link whose maker's row is gone would end as if the maker had been thrown out.
+      sql.all("SELECT 1 FROM shares WHERE parent = ? LIMIT 1", parent).length > 0
     );
   }
 
@@ -570,7 +572,8 @@ export function createDevices(deps: DeviceDeps) {
       `DELETE FROM sessions WHERE (ended = 'left' AND revoked_at < ? OR ended IS NULL AND last_used_at < ?)
        AND NOT EXISTS (SELECT 1 FROM sessions AS c WHERE c.parent = 'session:' || sessions.id)
        AND NOT EXISTS (SELECT 1 FROM passkeys AS k WHERE k.parent = 'session:' || sessions.id)
-       AND NOT EXISTS (SELECT 1 FROM tokens AS t WHERE t.parent = 'session:' || sessions.id)`,
+       AND NOT EXISTS (SELECT 1 FROM tokens AS t WHERE t.parent = 'session:' || sessions.id)
+       AND NOT EXISTS (SELECT 1 FROM shares AS l WHERE l.parent = 'session:' || sessions.id)`,
       old,
       later(liveSince(now), -KEEP_ENDED_DAYS * DAY_MS),
     );

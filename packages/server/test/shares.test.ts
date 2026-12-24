@@ -244,6 +244,21 @@ describe("a shared link over HTTP", () => {
     }
   });
 
+  test("a link still opens after the person answers: the files, the question and a view", async () => {
+    const r = rig();
+    const ask = await askWithPicture(r.person, "logo");
+    const made = await r.person.shareAsk({ id: ask.id, label: "Sam" });
+    await r.person.answer({ id: ask.id, verdict: { kind: "choice", choice: 0 } });
+    const friend = browser(r.app);
+    const view = await friend.client.openShare(secretOf(made.url));
+    expect(view).toMatchObject({ question: "Which logo?", since: "answered" });
+    expect((await friend.send(`${PAGE}/api/files/${ask.id}/0`)).status).toBe(200);
+    await friend.client.giveOpinion({ share: view.share, choice: 1, text: "Late" });
+    const after = (await r.person.getAsk({ id: ask.id })).ask;
+    expect(after.opinions?.[0]?.text).toBe("Late");
+    expect(after.verdict?.answer).toEqual({ kind: "choice", choice: 0 });
+  });
+
   test("a link opened before the upgrade keeps its bare cookie working", async () => {
     const r = rig();
     const ask = await askWithPicture(r.person, "logo");
@@ -281,15 +296,6 @@ describe("a shared link over HTTP", () => {
     expect((await friend.send(`${PAGE}/api/files/${ask.id}/0`)).status).toBe(401);
     expect((await refused(browser(r.app).client.openShare(secretOf(made.url)))).code).toBe(
       "unauthorized",
-    );
-    // An answered ask says so.
-    const next = await askWithPicture(r.person, "mark");
-    const link = await r.person.shareAsk({ id: next.id, label: "Sam" });
-    const again = browser(r.app);
-    await again.client.openShare(secretOf(link.url));
-    await r.person.answer({ id: next.id, verdict: { kind: "choice", choice: 0 } });
-    expect((await refused(again.client.giveOpinion({ text: "late" }))).message).toContain(
-      "has been answered",
     );
   });
 

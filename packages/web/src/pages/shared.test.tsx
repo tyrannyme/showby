@@ -28,3 +28,15 @@ test("a friend's page shows a shared fyi only to look at: its line and files, no
   expect(html).not.toContain("<textarea");
   expect(html).not.toContain("Send my view");
 });
+
+test("a friend's page for an answered ask says so, and still takes their view", () => {
+  const html = renderToStaticMarkup(
+    <SharedAsk
+      shared={{ ...fyi, fyi: undefined, since: "answered" }}
+      onChange={() => {}}
+      onEnded={() => {}}
+    />,
+  );
+  expect(html).toContain("has answered it since. You can still say what you think");
+  expect(html).toContain("Send my view");
+});

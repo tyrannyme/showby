@@ -149,6 +149,13 @@ function asAsk(shared: Shared): Ask {
   };
 }
 
+/** What has become of the ask since the link was made. */
+const SINCE: Record<NonNullable<Shared["since"]>, string> = {
+  answered: "The person who sent this has answered it since.",
+  replaced: "There is a newer version of this since. This is the one you were sent.",
+  withdrawn: "This was taken back since.",
+};
+
 const FRAME: Record<string, string> = {
   picture: "h-[min(62vh,560px)]",
   clip: "h-[min(62vh,560px)]",
@@ -193,8 +200,14 @@ export function SharedAsk({
       <p className="text-[13px] text-dim">
         {shared.fyi
           ? `${shared.label}, you were sent this to look at. The link works until ${until}.`
-          : `${shared.label}, you were sent this for your view. The link works until ${until}, or until the question is answered.`}
+          : `${shared.label}, you were sent this for your view. The link works until ${until}.`}
       </p>
+      {shared.since && (
+        <p className="mt-2 text-[13px]">
+          {SINCE[shared.since]}
+          {!shared.fyi && " You can still say what you think: your view goes to them."}
+        </p>
+      )}
       <h1 className="mt-3 text-[21px] leading-[1.3] font-medium break-words">{ask.question}</h1>
       {ask.note && <Note text={ask.note} className="mt-1.5 leading-[1.45]" />}
       <div className="mt-4 flex flex-col gap-3">

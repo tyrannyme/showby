@@ -2,6 +2,7 @@
 // and does not do.
 import { describe, expect, test } from "bun:test";
 import { type Actor, readShareSecret, SHARE } from "@showby/protocol";
+import { MAX_PER_MAKER } from "../src/devices.ts";
 import { PERSON } from "../src/index.ts";
 import { clip, refusal, rig, type Rig } from "./helpers.ts";
 
@@ -168,19 +169,41 @@ describe("sharing an ask", () => {
     expect(refusal(() => r.core.giveOpinion(PERSON, { choice: 0 })).code).toBe("forbidden");
   });
 
-  test("a link ends with its ask, its revoke, its expiry, and the throw-out of its maker", () => {
-    {
+  test("nothing that happens to the ask ends its link: the friend still opens it, reads it and gives a view", () => {
+    const closings = [
+      [
+        "answered",
+        (r: Rig, id: number) => r.core.answer(PERSON, { id, verdict: { kind: "none" } }),
+      ],
+      ["withdrawn", (r: Rig, id: number) => r.core.withdraw(PERSON, { id })],
+      ["replaced", (r: Rig, id: number) => r.ask({ question: "Again?", after: id })],
+    ] as const;
+    for (const [since, close] of closings) {
       const r = rig();
-      const { ask, guest, cookie } = shared(r);
-      r.core.answer(PERSON, { id: ask.id, verdict: { kind: "choice", choice: 0 } });
-      ends(r, guest, cookie, "has been answered");
+      const { ask, made, guest } = shared(r);
+      r.core.giveOpinion(guest, { choice: 0 });
+      r.advance(60);
+      close(r, ask.id);
+      // Closed with its view in hand, there is nothing to tell the person.
+      expect(r.core.standingViews()).toEqual([]);
+      // The same address, on a device that never opened it before.
+      const opened = r.core.openShare(secretOf(made.url));
+      if ("error" in opened) throw opened.error;
+      expect(r.core.sharedAsk(opened.actor, undefined)).toMatchObject({ askId: ask.id, since });
+      r.advance(60);
+      r.core.giveOpinion(opened.actor, { choice: 1, text: "Late" });
+      const after = r.core.getAsk(PERSON, { id: ask.id }).ask;
+      expect(after.opinions?.map((o) => o.text)).toEqual(["Late"]);
+      expect(after.verdict?.answer).toEqual(since === "answered" ? { kind: "none" } : undefined);
+      // A view given since is news, and the person can still end the link.
+      expect(r.core.standingViews().map((v) => v.text)).toEqual(["Late"]);
+      expect(after.shares).toHaveLength(1);
+      r.core.revokeShare(PERSON, { id: made.share.id });
+      expect("error" in r.core.openShare(secretOf(made.url))).toBe(true);
     }
-    {
-      const r = rig();
-      const { ask, guest, cookie } = shared(r);
-      r.core.withdraw(PERSON, { id: ask.id });
-      ends(r, guest, cookie, "taken back");
-    }
+  });
+
+  test("a link ends with its revoke, its expiry, and the throw-out of its maker", () => {
     {
       const r = rig();
       const { ask, made, guest, cookie } = shared(r);
@@ -230,6 +253,18 @@ describe("sharing an ask", () => {
     }).actor;
     const { guest } = shared(r, phone);
     r.core.revokeSession(phone, { id: phone.sessionId! });
+    expect(r.core.sharedAsk(guest, undefined).label).toBe("Sam");
+  });
+
+  test("a device let go to make room for newer sign-ins keeps its links working", () => {
+    const r = rig();
+    const signIn = (label: string) =>
+      r.core.createSession({ scopes: ["answer"], via: "token", label, parent: "person" }).actor;
+    const { guest } = shared(r, signIn("Phone"));
+    for (let i = 0; i < MAX_PER_MAKER; i++) {
+      r.advance(60);
+      signIn(`Newer ${i}`);
+    }
     expect(r.core.sharedAsk(guest, undefined).label).toBe("Sam");
   });
 
@@ -356,12 +391,11 @@ describe("sharing an ask", () => {
     );
   });
 
-  test("an ask replaced while shared tells the friend so, and names the friends to the person until shared again", () => {
+  test("an ask replaced while shared names the friends to the person until shared again", () => {
     const r = rig();
-    const { ask, guest, cookie } = shared(r);
+    const { ask } = shared(r);
     const next = r.ask({ thing: "logo", choices: [{ label: "Keep" }, { label: "Redo" }] }).ask;
     expect(next.replaces).toBe(ask.id);
-    ends(r, guest, cookie, "replaced by a newer version");
     expect(next.sharedBefore).toEqual(["Sam"]);
     r.core.shareAsk(PERSON, { id: next.id, label: "Sam" });
     expect(r.core.getAsk(PERSON, { id: next.id }).ask.sharedBefore).toBeUndefined();
@@ -408,7 +442,7 @@ describe("sharing an fyi", () => {
     expect(r.core.getAsk(PERSON, { id: fyi.id }).ask.opinions).toBeUndefined();
   });
 
-  test("its link outlives being seen, and ends when withdrawn, replaced, ended or out of days", () => {
+  test("its link outlives being seen, withdrawn and replaced, and ends when ended or out of days", () => {
     {
       const r = rig();
       const { fyi, guest } = sharedFyi(r);
@@ -419,15 +453,15 @@ describe("sharing an fyi", () => {
     }
     {
       const r = rig();
-      const { fyi, guest, cookie } = sharedFyi(r);
+      const { fyi, guest } = sharedFyi(r);
       r.core.withdraw(PERSON, { id: fyi.id });
-      ends(r, guest, cookie, "What this link showed was taken back");
+      expect(r.core.sharedAsk(guest, undefined).since).toBe("withdrawn");
     }
     {
       const r = rig();
-      const { fyi, guest, cookie } = sharedFyi(r);
+      const { fyi, guest } = sharedFyi(r);
       r.ask({ kind: "fyi", question: "Built it again", files: [], after: fyi.id });
-      ends(r, guest, cookie, "replaced by a newer version");
+      expect(r.core.sharedAsk(guest, undefined).since).toBe("replaced");
     }
     {
       const r = rig();

@@ -22,7 +22,7 @@ const quiet =
   "min-h-11 shrink-0 rounded-lg px-2.5 text-sm text-dim hover:text-foreground disabled:opacity-40";
 
 /** The ask the sheet is open for, from wherever it was opened: the queue, Put back or Record.
- * `again` makes new links at once for the friends whose links ended when it replaced a shared ask. */
+ * `again` makes new links at once for the friends who have one to the ask it replaced. */
 const sheet = shared<{ ask: Ask; again: boolean } | null>(null);
 export const openShare = (ask: Ask, again = false) => sheet.set({ ask, again });
 
@@ -71,7 +71,9 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
   }, []);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   const fyi = ask.kind === "fyi";
-  const links = ask.state === "open" || fyi ? (ask.shares ?? []) : [];
+  // A closed ask takes no new link; the ones it has go on, and are ended here.
+  const open = ask.state === "open" || ask.state === "unseen" || ask.state === "seen";
+  const links = ask.shares ?? [];
   const rows = [
     ...links,
     ...ended.filter((link) => !links.some((live) => sameName(live.label, link.label))),
@@ -120,7 +122,9 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
     try {
       await client.revokeShare({ id: link.id });
       setEnded((all) => [...all, link]);
-      setSaid(`${link.label}'s link no longer opens. A new link for them is one step: New link.`);
+      setSaid(
+        `${link.label}'s link no longer opens.${open ? " A new link for them is one step: New link." : ""}`,
+      );
       changed();
     } catch (error) {
       setProblem(describe(error).message);
@@ -137,7 +141,11 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
           {fyi ? `Show #${ask.id} to a friend` : `Ask a friend about #${ask.id}`}
         </h2>
       </Head>
-      {fyi ? (
+      {!open ? (
+        <p className="px-4 pb-3 text-[13px] leading-snug text-dim">
+          These links still show your friends this and take their view, until you end them.
+        </p>
+      ) : fyi ? (
         <p className="px-4 pb-3 text-[13px] leading-snug text-dim">
           A link for one friend shows them this fyi and its files, only to look at. A link works for{" "}
           {SHARE.days} days at most.
@@ -150,33 +158,36 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
           most.
         </p>
       )}
-      <form
-        className="flex gap-2 px-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (name.trim() && !busy) void make([name.trim()]);
-        }}
-      >
-        <input
-          aria-label="Your friend's name"
-          placeholder="Your friend's name"
-          autoFocus={desk && !again}
-          maxLength={40}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-raised px-3 text-base outline-none placeholder:text-dim focus:border-key pointer-coarse:min-h-[52px]"
-        />
-        <button type="submit" disabled={busy || !name.trim()} className={button}>
-          Make a link
-        </button>
-      </form>
+      {open && (
+        <form
+          className="flex gap-2 px-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (name.trim() && !busy) void make([name.trim()]);
+          }}
+        >
+          <input
+            aria-label="Your friend's name"
+            placeholder="Your friend's name"
+            autoFocus={desk && !again}
+            maxLength={40}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-raised px-3 text-base outline-none placeholder:text-dim focus:border-key pointer-coarse:min-h-[52px]"
+          />
+          <button type="submit" disabled={busy || !name.trim()} className={button}>
+            Make a link
+          </button>
+        </form>
+      )}
       {said && <p className="px-4 pt-2 text-[13px] text-dim">{said}</p>}
       {problem && <p className="px-4 pt-2 text-[13px] text-danger">{problem}</p>}
       {before.length > 0 && (
         <div className="mt-3 flex min-h-12 items-center gap-3 border-t border-line pr-2 pl-4 text-[13px] text-dim">
           <span className="min-w-0 flex-1">
             #{ask.replaces} was shared with {before.join(", ")};{" "}
-            {before.length === 1 ? "that link" : "those links"} ended when this ask replaced it.
+            {before.length === 1 ? "that link shows" : "those links show"} that version, not this
+            one.
           </span>
           <button type="button" disabled={busy} className={quiet} onClick={() => void make(before)}>
             {before.length === 1 ? "New link" : "New links"}
@@ -201,14 +212,16 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
                         : "link ended"}
                     </span>
                   </span>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className={quiet}
-                    onClick={() => void make([link.label], live ? [link] : [])}
-                  >
-                    New link
-                  </button>
+                  {open && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className={quiet}
+                      onClick={() => void make([link.label], live ? [link] : [])}
+                    >
+                      New link
+                    </button>
+                  )}
                   {live && (
                     <button type="button" className={quiet} onClick={() => void end(link)}>
                       End link
@@ -262,19 +275,22 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
 function shareWords(ask: Ask) {
   const links = ask.shares?.length ?? 0;
   const before = ask.sharedBefore ?? [];
+  if (["answered", "superseded", "withdrawn"].includes(ask.state)) {
+    return `${links} ${links === 1 ? "link" : "links"} to this`;
+  }
   return before.length > 0
     ? `Ask ${before.join(", ")} again: ${before.length === 1 ? "a new link" : "new links"}`
     : `${ask.kind === "fyi" ? "Show a friend" : "Ask a friend"}${links > 0 ? ` · ${links} ${links === 1 ? "link" : "links"}` : ""}`;
 }
 
-/** After an ask that replaced a shared one: which friends' links ended. */
+/** After an ask that replaced a shared one: which friends have a link to that one only. */
 export function SharedBefore({ ask }: { ask: Ask }) {
   const before = ask.sharedBefore ?? [];
   if (before.length === 0) return null;
   return (
     <p className="mt-2 text-[13px] leading-snug text-dim">
-      #{ask.replaces} was shared with {before.join(", ")}; this ask replaced it, so{" "}
-      {before.length === 1 ? "that link" : "those links"} ended.
+      #{ask.replaces} was shared with {before.join(", ")}; this ask replaced it, and{" "}
+      {before.length === 1 ? "that link still shows" : "those links still show"} the earlier one.
     </p>
   );
 }

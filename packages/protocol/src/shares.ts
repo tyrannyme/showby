@@ -81,6 +81,8 @@ export const Shared = z.object({
   /** An fyi: only to look at, with no choices and nothing to answer. */
   fyi: z.boolean().optional(),
   files: z.array(TakeFile),
+  /** What has become of the ask since. The link goes on: the friend still sees it and gives a view. */
+  since: z.enum(["answered", "replaced", "withdrawn"]).optional(),
   /** The name the person gave this friend. */
   label: z.string(),
   expiresAt: z.string(),
