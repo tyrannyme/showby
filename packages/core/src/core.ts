@@ -1606,9 +1606,8 @@ export function createCore(deps: CoreDeps) {
 
     shareAsk(actor, input, now) {
       const row = askRow(input.id);
-      // An fyi is shared to be looked at, seen or not, until it is withdrawn or replaced.
-      if (row.kind !== "fyi") refuseUnlessOpen(row, "shared");
-      else if (row.state !== "unseen" && row.state !== "seen") {
+      // Anything that reached the person can be shown to a friend, whatever became of it since.
+      if (row.state === "held" || row.state === "returned") {
         throw new ShowbyError("conflict", `Ask ${row.id} cannot be shared: it is ${row.state}.`);
       }
       return shares.handlers.shareAsk(input, now, parentOf(actor));

@@ -71,8 +71,7 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
   }, []);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   const fyi = ask.kind === "fyi";
-  // A closed ask takes no new link; the ones it has go on, and are ended here.
-  const open = ask.state === "open" || ask.state === "unseen" || ask.state === "seen";
+  const open = ask.state === "open";
   const links = ask.shares ?? [];
   const rows = [
     ...links,
@@ -122,9 +121,7 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
     try {
       await client.revokeShare({ id: link.id });
       setEnded((all) => [...all, link]);
-      setSaid(
-        `${link.label}'s link no longer opens.${open ? " A new link for them is one step: New link." : ""}`,
-      );
+      setSaid(`${link.label}'s link no longer opens. A new link for them is one step: New link.`);
       changed();
     } catch (error) {
       setProblem(describe(error).message);
@@ -141,11 +138,7 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
           {fyi ? `Show #${ask.id} to a friend` : `Ask a friend about #${ask.id}`}
         </h2>
       </Head>
-      {!open ? (
-        <p className="px-4 pb-3 text-[13px] leading-snug text-dim">
-          These links still show your friends this and take their view, until you end them.
-        </p>
-      ) : fyi ? (
+      {fyi ? (
         <p className="px-4 pb-3 text-[13px] leading-snug text-dim">
           A link for one friend shows them this fyi and its files, only to look at. A link works for{" "}
           {SHARE.days} days at most.
@@ -153,33 +146,33 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
       ) : (
         <p className="px-4 pb-3 text-[13px] leading-snug text-dim">
           A link for one friend shows them this question and its files, and lets them say what they
-          would pick. You still answer; their view goes to the agent with your answer unless you
-          untick it. The ask stays where it is in your queue. A link works for {SHARE.days} days at
-          most.
+          would pick.{" "}
+          {open
+            ? "You still answer; their view goes to the agent with your answer unless you untick it. The ask stays where it is in your queue."
+            : "This one is closed, so their view comes to you alone, not to the agent."}{" "}
+          A link works for {SHARE.days} days at most.
         </p>
       )}
-      {open && (
-        <form
-          className="flex gap-2 px-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (name.trim() && !busy) void make([name.trim()]);
-          }}
-        >
-          <input
-            aria-label="Your friend's name"
-            placeholder="Your friend's name"
-            autoFocus={desk && !again}
-            maxLength={40}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-raised px-3 text-base outline-none placeholder:text-dim focus:border-key pointer-coarse:min-h-[52px]"
-          />
-          <button type="submit" disabled={busy || !name.trim()} className={button}>
-            Make a link
-          </button>
-        </form>
-      )}
+      <form
+        className="flex gap-2 px-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (name.trim() && !busy) void make([name.trim()]);
+        }}
+      >
+        <input
+          aria-label="Your friend's name"
+          placeholder="Your friend's name"
+          autoFocus={desk && !again}
+          maxLength={40}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-raised px-3 text-base outline-none placeholder:text-dim focus:border-key pointer-coarse:min-h-[52px]"
+        />
+        <button type="submit" disabled={busy || !name.trim()} className={button}>
+          Make a link
+        </button>
+      </form>
       {said && <p className="px-4 pt-2 text-[13px] text-dim">{said}</p>}
       {problem && <p className="px-4 pt-2 text-[13px] text-danger">{problem}</p>}
       {before.length > 0 && (
@@ -212,16 +205,14 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
                         : "link ended"}
                     </span>
                   </span>
-                  {open && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className={quiet}
-                      onClick={() => void make([link.label], live ? [link] : [])}
-                    >
-                      New link
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={quiet}
+                    onClick={() => void make([link.label], live ? [link] : [])}
+                  >
+                    New link
+                  </button>
                   {live && (
                     <button type="button" className={quiet} onClick={() => void end(link)}>
                       End link
@@ -275,9 +266,6 @@ function ShareBody({ ask: opened, again, desk }: { ask: Ask; again: boolean; des
 function shareWords(ask: Ask) {
   const links = ask.shares?.length ?? 0;
   const before = ask.sharedBefore ?? [];
-  if (["answered", "superseded", "withdrawn"].includes(ask.state)) {
-    return `${links} ${links === 1 ? "link" : "links"} to this`;
-  }
   return before.length > 0
     ? `Ask ${before.join(", ")} again: ${before.length === 1 ? "a new link" : "new links"}`
     : `${ask.kind === "fyi" ? "Show a friend" : "Ask a friend"}${links > 0 ? ` · ${links} ${links === 1 ? "link" : "links"}` : ""}`;

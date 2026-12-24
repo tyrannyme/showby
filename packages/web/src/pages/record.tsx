@@ -448,10 +448,8 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
   );
   const me = useMe().data;
   const person = can(me?.scopes, "answer");
-  // Shown to a friend from here, only to look at, until it is withdrawn or replaced.
-  // Once closed, only its links are there to end.
-  const sharable =
-    person && !me?.open && (ask.state === "unseen" || ask.state === "seen" || !!ask.shares);
+  // Shown to a friend from here, only to look at.
+  const sharable = person && !me?.open;
   useKeys((event, inText) => {
     if (inText || stage.full !== null) return;
     if (event.key === "Escape") {
@@ -620,13 +618,10 @@ function AskRecord({ detail }: { detail: AskDetail }) {
   const deck = useDeck();
   const root = useRef<HTMLDivElement>(null);
   const room = useSize(root);
-  // An open ask can be shown to a friend from here too, as when sharing put it back.
+  // Any ask that reached the person can be shown to a friend from here, answered or not.
   const me = useMe().data;
-  // Once closed, only its links are there to end.
   const sharable =
-    ((ask.state === "open" && ask.kind === "ask") || !!ask.shares) &&
-    can(me?.scopes, "answer") &&
-    !me?.open;
+    ask.state !== "held" && ask.state !== "returned" && can(me?.scopes, "answer") && !me?.open;
   const share = sharable && <ShareButton ask={ask} onShare={(again) => openShare(ask, again)} />;
   // An answered ask can be put in the hall of fame, by the person only.
   const hall = ask.state === "answered" && can(me?.scopes, "answer");

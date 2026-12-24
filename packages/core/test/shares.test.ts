@@ -105,18 +105,20 @@ describe("sharing an ask", () => {
     expect(r.core.giveOpinion(guest, { text: "x".repeat(SHARE.lineMax) }).opinion).toBeDefined();
   });
 
-  test("only an open ask, or an fyi still shown, can be shared, by a caller holding answer", () => {
+  test("any ask that reached the person can be shared, answered or not, by a caller holding answer", () => {
     const r = rig();
     const fyi = r.ask({ kind: "fyi", question: "Built it" }).ask;
     r.core.withdraw(PERSON, { id: fyi.id });
-    expect(refusal(() => r.core.shareAsk(PERSON, { id: fyi.id, label: "Sam" })).code).toBe(
-      "conflict",
-    );
+    expect(r.core.shareAsk(PERSON, { id: fyi.id, label: "Sam" }).share.label).toBe("Sam");
     const ask = r.ask({ thing: "a" }).ask;
     r.core.answer(PERSON, { id: ask.id, verdict: { kind: "none" } });
-    expect(refusal(() => r.core.shareAsk(PERSON, { id: ask.id, label: "Sam" })).code).toBe(
-      "conflict",
+    const first = r.core.shareAsk(PERSON, { id: ask.id, label: "Sam" });
+    // Ended and given again, as "New link" does.
+    r.core.revokeShare(PERSON, { id: first.share.id });
+    const again = r.core.openShare(
+      secretOf(r.core.shareAsk(PERSON, { id: ask.id, label: "Sam" }).url),
     );
+    expect("actor" in again && r.core.sharedAsk(again.actor, undefined).since).toBe("answered");
     const other = r.ask({ thing: "b" }).ask;
     const reader: Actor = { scopes: ["watch", "review"] };
     expect(refusal(() => r.core.shareAsk(reader, { id: other.id, label: "Sam" })).code).toBe(
