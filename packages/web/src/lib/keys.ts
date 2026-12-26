@@ -483,7 +483,7 @@ export function keySheet(context: SheetContext): SheetGroup[] {
           [false, true].map((inText) => press("D", "dictate", { press: dictatePress, inText })),
         ),
         row([KEYS.notNow], "not now: pick when it comes back", [press("Backspace", "notNow")]),
-        row([KEYS.undo], "undo the answer just given, for 4 s", [press("z", "undo")]),
+        row([KEYS.undo], "put the ask you answered last back in the queue", [press("z", "undo")]),
         ...(context.share ? [shareRow()] : []),
         ...(context.favorite ? [favoriteRow()] : []),
         ...(context.views

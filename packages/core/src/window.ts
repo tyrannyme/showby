@@ -6,6 +6,8 @@ export interface OpenAsk {
   lane: string;
   queuedAt: string;
   snoozedUntil: string | null;
+  /** When the person took its answer back; it then goes before every other, the latest first. */
+  takenBackAt?: string | null;
 }
 
 export interface WindowView {
@@ -14,6 +16,8 @@ export interface WindowView {
 }
 
 function byLine(a: OpenAsk, b: OpenAsk): number {
+  const [x, y] = [a.takenBackAt ?? "", b.takenBackAt ?? ""];
+  if (x !== y) return x > y ? -1 : 1;
   if (a.queuedAt !== b.queuedAt) return a.queuedAt < b.queuedAt ? -1 : 1;
   return a.id - b.id;
 }

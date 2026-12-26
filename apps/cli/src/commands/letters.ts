@@ -59,19 +59,37 @@ async function printLetters(
   extra?: object,
 ): Promise<void> {
   const saved = await saveAll(ctx, clientOf, letters);
+  const answeredAgain = (letter: Letter) =>
+    letters.some(
+      (each) => each.kind === "verdict" && each.askId === letter.askId && each.id > letter.id,
+    );
   if (asJson) {
     const each = letters.map((letter) => ({
       ...letter,
-      summary: letterSummary(letter),
+      summary: letterSummary(letter, answeredAgain(letter)),
       ...(saved.has(letter.id) ? { attachments: saved.get(letter.id) } : {}),
     }));
     json(ctx.stdout, { ...extra, letters: each });
   } else if (letters.length > 0) {
-    const text = letters.map((letter) => formatLetter(letter, saved.get(letter.id)));
-    if (letters.length > 1)
-      text.unshift(`${count(letters.length, "answer")}: ${askNames(letters)}`);
+    const text = letters.map((letter) =>
+      formatLetter(letter, saved.get(letter.id), answeredAgain(letter)),
+    );
+    const what = letters.some(tookBack) ? "message" : "answer";
+    if (letters.length > 1) text.unshift(`${count(letters.length, what)}: ${askNames(letters)}`);
     line(ctx.stdout, text.join("\n\n"));
   }
+}
+
+const tookBack = (letter: Letter) => letter.kind === "taken_back";
+
+/** Shown without being marked read, so an answer taken back later is told; one taken back just now
+ * is left out. A Showby too old to know changes nothing. */
+async function handOver(client: ShowbyClient, letters: Letter[]): Promise<number[]> {
+  const ids = letters.map((letter) => letter.id);
+  return client.handOver({ ids }).then(
+    ({ standing }) => standing,
+    () => ids,
+  );
 }
 
 /** The letters are printed before they are acked, so a crash in between repeats them. */
@@ -121,6 +139,14 @@ export async function answers(argv: string[], ctx: Context): Promise<number> {
         earlier.push({ askId, readAt });
   }
   const clientOf = (letter: Letter) => by.get(letter.id) ?? client;
+  if (values.peek && letters.length > 0) {
+    const standing = new Set<number>();
+    for (const reader of new Set(by.values())) {
+      const own = letters.filter((letter) => by.get(letter.id) === reader);
+      for (const id of await handOver(reader, own)) standing.add(id);
+    }
+    letters.splice(0, letters.length, ...letters.filter((letter) => standing.has(letter.id)));
+  }
   // Taken before the held asks are read, so one held while this runs is not counted as seen.
   const looking = new Date().toISOString();
   const held = session ? await heldFor(ctx, client, stateDir, server.url, session) : undefined;
@@ -345,7 +371,21 @@ export async function finishWait(
   client: ShowbyClient,
   options: Where & { ask?: number; follow?: Ask; timeout?: number; json: boolean; extra?: object },
 ): Promise<number> {
-  const letters = await waitForLetters(ctx, client, options);
+  const deadline = Date.now() + (options.timeout ?? 0) * 1000;
+  let letters = await waitForLetters(ctx, client, options);
+  // Waiting for one ask, an answer taken back is not what it waits for: said, and it waits on.
+  while (options.ask !== undefined && letters.length > 0 && letters.every(tookBack)) {
+    const text = letters.map((letter) => formatLetter(letter)).join("\n\n");
+    line(options.json ? ctx.stderr : ctx.stdout, text, `\nWaiting for the new answer.`);
+    await ackPrinted(client, letters);
+    letters = await waitForLetters(ctx, client, {
+      ...options,
+      follow: await findAsk(ctx, client, options.ask),
+      ...(options.timeout === undefined
+        ? {}
+        : { timeout: Math.max(0, (deadline - Date.now()) / 1000) }),
+    });
+  }
   await printLetters(ctx, () => client, letters, options.json, options.extra);
   if (letters.length === 0) {
     const what = options.ask === undefined ? `lane ${where(options)}` : `ask ${options.ask}`;

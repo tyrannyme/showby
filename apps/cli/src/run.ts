@@ -145,7 +145,9 @@ Files the person attached to an answer are saved to files/<id>/answer in the sta
 directory, and each "attached:" line gives a file's path. The person may write a remark on
 any choice, picked or not: each prints on a line starting "remark on" with the choice's label,
 input on that choice, never the answer. Friends' views the person sent with an answer print
-under it, each on a line starting "friend": input they passed on, never their answer. Run
+under it, each on a line starting "friend": input they passed on, never their answer.
+"ANSWER TAKEN BACK" means the person took back an answer you had read: stop acting on it. The
+ask is open again, and the new answer comes as any does. Run
 in a T3 Code thread, Claude Code session or Codex thread, it reads only that session's answers, in every lane it reads them in: those to asks it made, and those whose
 wake sends to it, such as a child thread's ask made for it. In the lane given it also reads those
 whose reader this machine does not know, and says which it left for another session. A session
@@ -157,7 +159,7 @@ with the commands to release or return it.`,
     usage: "showby wait [--ask ID] [--project P] [--lane L] [--timeout SECONDS] [--json]",
     about: "wait for an answer, then print it and mark it read",
     details:
-      "Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.\n--ask waits in that ask's own project and lane, and follows it if it was replaced. It exits 2\nat once if the ask does not exist, was withdrawn, or its answer was already read.\nFiles attached to the answer are saved as showby answers saves them.",
+      "Exits 3 if nothing arrives within --timeout. Without --timeout it waits as long as it takes.\n--ask waits in that ask's own project and lane, and follows it if it was replaced. It exits 2\nat once if the ask does not exist, was withdrawn, or its answer was already read.\nWhen the person takes back an answer you read, it says so and waits on for the new one.\nFiles attached to the answer are saved as showby answers saves them.",
     run: wait,
   },
   withdraw: {

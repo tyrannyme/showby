@@ -43,6 +43,8 @@ export interface Wake {
   nextAt?: string;
   /** Its answer's letter, kept once it arrives; the wake is then ready to run. */
   letter?: Letter;
+  /** The last letter this ask's wake ran for: only a later one makes it ready again. */
+  after?: number;
   /** When its letter arrived; a batch waits for its answers to stop coming. */
   readyAt?: string;
   lastExitCode?: number;
@@ -188,6 +190,8 @@ export interface RungAsk {
   project: string;
   lane: string;
   at: string;
+  /** The letter it was rung for; one after it is not what the session was told of. */
+  letter?: number;
 }
 
 const rungPath = (stateDir: string, server: string, session: string, what: "json" | "looked") =>
@@ -285,6 +289,27 @@ export function hasWake(stateDir: string, key: string): boolean {
     existsSync(join(dir, "done", file)) ||
     existsSync(join(dir, "failed", file))
   );
+}
+
+/** The newest finished wake of `key`, whichever way it finished. */
+export function lastFinished(stateDir: string, key: string): Wake | undefined {
+  const wakes = (["done", "failed", "dropped"] as const).flatMap((folder) => {
+    const dir = join(wakesDir(stateDir), folder);
+    return attempt(() => readdirSync(dir), [])
+      .filter((name) => name === `${key}.json` || name.startsWith(`${key}~`))
+      .flatMap((name) => readWake(join(dir, name)) ?? []);
+  });
+  return wakes.toSorted((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0];
+}
+
+/** The wake waits for its ask's next letter: what it held, and its tries at it, are over. */
+export function waitAgain(wake: Wake): void {
+  wake.after = Math.max(wake.after ?? 0, wake.letter?.id ?? 0);
+  for (const key of [
+    ...(["letter", "readyAt", "attempts", "nextAt", "waitingFor", "lastExitCode"] as const),
+    ...(["finishedAt", "silent", "droppedReason"] as const),
+  ])
+    delete wake[key];
 }
 
 export interface Claim {

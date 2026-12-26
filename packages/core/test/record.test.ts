@@ -197,7 +197,7 @@ describe("settings", () => {
     );
     const sql = memorySql();
     // The schema before the window and prices went, before favorites and pages of several files.
-    migrate(sql, SCHEMA_VERSION - 3);
+    migrate(sql, SCHEMA_VERSION - 4);
     sql.run(
       "INSERT INTO settings (id, value) VALUES (1, ?)",
       JSON.stringify({

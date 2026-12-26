@@ -57,6 +57,7 @@ import {
   MapView,
 } from "./maps.ts";
 import { HallEntry, HallInput, PutInHallInput, WriteHowInput } from "./hall.ts";
+import { ReopenedAsk, TakeBackInput } from "./taken-back.ts";
 import { SnoozeInput, SnoozeResult, UnsnoozeInput } from "./snooze.ts";
 
 const Id = z.object({ id: z.number().int() });
@@ -119,6 +120,15 @@ export const OPERATIONS = {
     z.object({ ids: z.array(z.number().int()) }),
     z.object({ acked: z.number().int() }),
   ),
+  /** These answers are being given to a command or shown without being marked read, so one taken
+   * back later is told. `standing` are those the person has not taken back. */
+  handOver: op(
+    "ask",
+    z.object({ ids: z.array(z.number().int()) }),
+    z.object({ standing: z.array(z.number().int()) }),
+  ),
+  /** The asks whose answers were taken back that still wait, for a new answer or to be read. */
+  reopened: op("ask", None, z.object({ asks: z.array(ReopenedAsk) })),
 
   // The queue and answering
   queue: op("answer", None, QueueView),
@@ -134,6 +144,9 @@ export const OPERATIONS = {
     }),
     Ask,
   ),
+  /** The person takes an answer back: the ask is open again, first in line. `told` when an agent
+   * had read the answer, so its lane gets a letter. Taking back twice changes nothing. */
+  takeBack: op("answer", TakeBackInput, z.object({ ask: Ask, told: z.boolean() })),
   seeFyis: op(
     "answer",
     z

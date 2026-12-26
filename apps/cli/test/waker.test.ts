@@ -1508,6 +1508,123 @@ describe("waker", () => {
     });
   });
 
+  describe("an answer taken back", () => {
+    const lane = { project: "p", lane: "l" };
+    const answer = (id: number) => makeLetter({ id, askId: 7, ...lane });
+    const back = (id: number) =>
+      makeLetter({ id, askId: 7, ...lane, kind: "taken_back", verdict: undefined });
+    /** A Showby whose letters and reopened ask the test sets. */
+    function showby() {
+      const at = {
+        letters: [] as Letter[],
+        reopened: false,
+        open: false,
+        standing: undefined as number[] | undefined,
+      };
+      const client = fakeClient({
+        inbox: () => ({ letters: at.letters }),
+        reopened: () => ({
+          asks: at.reopened
+            ? [{ id: 7, ...lane, open: at.open, unread: at.letters.map((l) => l.id) }]
+            : [],
+        }),
+        handOver: (input: { ids: number[] }) => ({ standing: at.standing ?? input.ids }),
+        getAsk: () => ({ ask: makeAsk({ id: 7, ...lane }) }),
+      });
+      return { at, client };
+    }
+
+    test("after it ran, wakes the same session at once, and then for the new answer", async () => {
+      const stateDir = tempDir();
+      const { at, client } = showby();
+      const seen: Wake[] = [];
+      const run = () =>
+        runWaker({
+          stateDir,
+          clientFor: () => client,
+          once: true,
+          exec: async (batch) => (seen.push(...structuredClone(batch)), 0),
+        });
+      addWake(stateDir, wake({ ...lane, token: "agent-token", session: "t3:thread-a" }));
+      rememberReader(stateDir, SERVER, { id: 7, ...lane }, "t3:thread-a", "agent-token");
+      at.letters = [answer(1)];
+      await run();
+      expect(seen.map((w) => w.letter?.id)).toEqual([1]);
+      // Read, then taken back: the ask is open, and its lane has a letter saying so.
+      Object.assign(at, { letters: [back(2)], reopened: true, open: true });
+      await run();
+      expect(seen.map((w) => w.letter?.kind)).toEqual(["verdict", "taken_back"]);
+      // Nothing more until the new answer, however often it looks.
+      await run();
+      await run();
+      expect(seen).toHaveLength(2);
+      expect(listWaiting(stateDir).map((s) => s.wake.after)).toEqual([2]);
+      expect(listWaiting(stateDir)[0]?.wake.token).toBe("agent-token");
+      Object.assign(at, { letters: [back(2), answer(3)], open: false });
+      await run();
+      expect(seen.map((w) => w.letter?.id)).toEqual([1, 2, 3]);
+      await run();
+      expect(seen).toHaveLength(3);
+      expect(listWaiting(stateDir)).toEqual([]);
+    });
+
+    test("before it ran, is let go of, and the new answer runs the wake", async () => {
+      const stateDir = tempDir();
+      const { at, client } = showby();
+      const seen: Array<number | undefined> = [];
+      const run = () =>
+        runWaker({
+          stateDir,
+          clientFor: () => client,
+          once: true,
+          exec: async (batch) => (seen.push(...batch.map((w) => w.letter?.id)), 0),
+        });
+      addWake(stateDir, wake({ ...lane, letter: answer(1), readyAt: new Date().toISOString() }));
+      Object.assign(at, { reopened: true, open: true });
+      await run();
+      expect(seen).toEqual([]);
+      expect(listWaiting(stateDir)[0]?.wake.letter).toBeUndefined();
+      Object.assign(at, { letters: [answer(2)], open: false });
+      await run();
+      expect(seen).toEqual([2]);
+    });
+
+    test("in the moment before its command starts, is not given to it", async () => {
+      const stateDir = tempDir();
+      const { at, client } = showby();
+      let ran = 0;
+      addWake(stateDir, wake(lane));
+      Object.assign(at, { letters: [answer(1)], standing: [] });
+      await runWaker({ stateDir, clientFor: () => client, once: true, exec: async () => ran++ });
+      expect(ran).toBe(0);
+      expect(listWaiting(stateDir).map((s) => s.wake.after)).toEqual([1]);
+    });
+
+    test("tells a T3 Code thread in the message itself", async () => {
+      const stateDir = tempDir();
+      const t3 = fakeT3();
+      t3.set("none");
+      const { at, client } = showby();
+      const session = "t3:thread-a";
+      rememberReader(stateDir, SERVER, { id: 7, ...lane }, session);
+      addWake(stateDir, wake({ ...lane, command: t3.bell, session, doorbell: true }));
+      const run = () => runWaker({ stateDir, clientFor: () => client, once: true });
+      at.letters = [answer(1)];
+      await run();
+      Object.assign(at, { letters: [back(2)], reopened: true, open: true });
+      await run();
+      expect(t3.sent().map((args) => args[3])).toEqual([
+        "Showby has something for you. Run showby answers and do what it says.",
+        "The person took back their answer to Showby ask 7. Stop acting on it now. Run showby answers and do what it says.",
+      ]);
+      // The new answer is not held back by the ring for the one taken back once that was read.
+      Object.assign(at, { letters: [answer(3)], open: false });
+      await run();
+      expect(t3.sent()).toHaveLength(3);
+      expect(t3.sent()[2]?.[3]).toStartWith("Showby has something for you.");
+    });
+  });
+
   describe("a T3 Code thread with a question open", () => {
     const session = "t3:thread-a";
     function answered(stateDir: string, command: string, askId: number) {

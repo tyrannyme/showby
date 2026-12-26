@@ -50,8 +50,9 @@ function save() {
 }
 
 // The queue can show a replacement before the feed tells us to carry its draft.
-export function draftOf(id: number, replaces?: number): string {
-  return drafts.get(id) ?? (replaces === undefined ? "" : (drafts.get(replaces) ?? ""));
+// `takenBack` is the line of an answer the person took back, until they change it here.
+export function draftOf(id: number, replaces?: number, takenBack = ""): string {
+  return drafts.get(id) ?? (replaces === undefined ? undefined : drafts.get(replaces)) ?? takenBack;
 }
 
 export function keepDraft(id: number, text: string) {
@@ -63,6 +64,17 @@ export function keepDraft(id: number, text: string) {
 /** The remarks half-typed on an ask's choices, by choice. */
 export function remarksOf(id: number): ReadonlyMap<number, string> {
   return remarks.get(id) ?? new Map();
+}
+
+/** The answers whose remarks were filled in again, so one the person removes stays removed. */
+const refilled = new Set<number>();
+
+/** An answer taken back brings its remarks back too, once, unless there are newer ones here. */
+export function refillRemarks(id: number, verdict: number, before: readonly Remark[]) {
+  if (refilled.has(verdict)) return;
+  refilled.add(verdict);
+  if (remarks.has(id)) return;
+  for (const { choice, text } of before) keepRemark(id, choice, text);
 }
 
 /** The remarks to send: those with words, in the order of the choices. */

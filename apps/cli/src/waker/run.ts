@@ -5,15 +5,26 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { matchesPattern } from "@showby/core";
-import { PATHS, type Letter, quoted, type ShowbyClient } from "@showby/protocol";
+import {
+  PATHS,
+  type Letter,
+  type Output,
+  quoted,
+  type ShowbyClient,
+  takenBackWords,
+} from "@showby/protocol";
 import { selectedUrl } from "../config.ts";
 import type { Out } from "../context.ts";
-import { doorbellOf, questionCheck, questionOpen, sessionName } from "./asker.ts";
+import { doorbellOf, questionCheck, questionOpen, sessionName, takenBackBell } from "./asker.ts";
 import {
   addWake,
   readerOf,
   claim,
   hasWake,
+  lastFinished,
+  listFinished,
+  readerLanes,
+  waitAgain,
   keyOf,
   listHoldWakes,
   listWaiting,
@@ -73,6 +84,8 @@ const MAX_BACKOFF_MS = 60_000;
 /** Seconds each inbox request may hold when long-polling. */
 const POLL_SECONDS = 25;
 const QUIET_MS = 30_000;
+/** How long a server whose wakes have all run is still listened to, for an answer taken back. */
+const RECENT_MS = 7 * 24 * 60 * 60_000;
 /**
  * A session rung for something it has not read is rung again for something new only this long
  * after its last ring, so a ring it missed (an interrupted turn, a ring taken as the answer to a
@@ -116,7 +129,21 @@ class Waker {
   /** Wakes started and not yet settled; each runs on its own, so a slow one holds up no other. */
   private readonly inflight = new Set<Promise<void>>();
 
-  constructor(readonly o: WakerOptions) {}
+  /** When each server's newest wake ran. */
+  private readonly ranAt = new Map<string, number>();
+
+  constructor(readonly o: WakerOptions) {
+    for (const { wake } of listFinished(o.stateDir, "done")) this.ran(wake);
+  }
+
+  private ran({ server, finishedAt }: Wake): void {
+    const at = Date.parse(finishedAt ?? "") || 0;
+    this.ranAt.set(server, Math.max(at, this.ranAt.get(server) ?? 0));
+  }
+
+  isRunning(key: string): boolean {
+    return this.running.has(key);
+  }
 
   say(text: string): void {
     this.o.log?.write(`waker: ${text}\n`);
@@ -130,10 +157,13 @@ class Waker {
     return listWaiting(this.o.stateDir).filter((stored) => stored.wake.server === server);
   }
 
-  /** Every server with a waiting wake or a hold's wake. */
+  /** Every server with a waiting wake or a hold's wake, or whose wakes ran in the last week. */
   servers(waiting = listWaiting(this.o.stateDir)): Set<string> {
     const holds = listHoldWakes(this.o.stateDir).map((hold) => hold.server);
-    return new Set([...waiting.map((stored) => stored.wake.server), ...holds]);
+    const recent = [...this.ranAt]
+      .filter(([, at]) => Date.now() - at < RECENT_MS)
+      .map(([server]) => server);
+    return new Set([...waiting.map((stored) => stored.wake.server), ...holds, ...recent]);
   }
 
   /** Holding the lock, no other waker is alive, so every claim in running/ was left by a dead one. */
@@ -237,8 +267,10 @@ class Waker {
     }
   }
 
-  /** A retry that is due runs at once and takes every answer waiting with it. */
+  /** A retry that is due runs at once and takes every answer waiting with it; so does an answer
+   * taken back, since an agent may be acting on it. */
   private ripe(batch: Stored[]): boolean {
+    if (batch.some((stored) => tookBack(stored.wake))) return true;
     if (batch.some((stored) => stored.wake.attempts)) return true;
     const times = batch.map((stored) => Date.parse(stored.wake.readyAt ?? stored.wake.createdAt));
     const now = Date.now();
@@ -299,6 +331,7 @@ class Waker {
    * failed never counted.
    */
   private async silence(claims: Claim[], session: string): Promise<boolean> {
+    if (claims.some((held) => tookBack(held.wake))) return false;
     const first = claims[0]?.wake as Wake;
     const rung = rungFor(this.o.stateDir, first.server, session);
     const unread = await this.unread(first.server, session, rung.asks, rung.at, first.token);
@@ -312,6 +345,7 @@ class Waker {
       held.wake.finishedAt = now;
       delete held.wake.nextAt;
       settle(this.o.stateDir, held, "done");
+      this.ran(held.wake);
     }
     this.say(
       `did not ring for ${asksOf(wakes)}: ${session} has not read what it was rung for, and reads these with it`,
@@ -346,7 +380,8 @@ class Waker {
         if (held.has(ask.askId) && ask.at > looked) unread.push(ask);
         else if (readerOf(this.o.stateDir, server, ask.askId) === session) {
           const where = { project: ask.project, lane: ask.lane, ask: ask.askId };
-          if ((await client.inbox(where)).letters.length > 0) unread.push(ask);
+          const { letters } = await client.inbox(where);
+          if (letters.some((letter) => letter.id <= (ask.letter ?? Infinity))) unread.push(ask);
         }
       }
       return unread;
@@ -384,7 +419,34 @@ class Waker {
       );
   }
 
-  private async runClaimed(claims: Claim[]): Promise<void> {
+  /**
+   * Says that these answers are being given to a command, which reads them without marking them
+   * read, so that one taken back later is told. One taken back meanwhile is not given: its wake
+   * waits for the next. A Showby too old to know, or out of reach, changes nothing.
+   */
+  private async handOver(claims: Claim[]): Promise<Claim[]> {
+    const ids = claims.flatMap(({ wake }) => (wake.letter ? [wake.letter.id] : []));
+    if (ids.length === 0) return claims;
+    const { server, token } = claims[0]!.wake;
+    try {
+      const client = this.o.clientFor(server, token ?? this.o.tokenFor?.(server));
+      const { standing } = await client.handOver({ ids });
+      const gone = claims.filter(({ wake }) => wake.letter && !standing.includes(wake.letter.id));
+      for (const held of gone) {
+        waitAgain(held.wake);
+        settle(this.o.stateDir, held, "waiting");
+      }
+      return claims.filter((held) => !gone.includes(held));
+    } catch {
+      return claims;
+    }
+  }
+
+  private async runClaimed(claimed: Claim[]): Promise<void> {
+    let claims = claimed;
+    // A doorbell's thread reads its answers itself, and marks them read.
+    if (!claims[0]!.wake.doorbell) claims = await this.handOver(claims);
+    if (claims.length === 0) return;
     const wakes = claims.map((held) => held.wake);
     const first = wakes[0] as Wake;
     const what = `${first.held === undefined ? "" : "the holder of "}${asksOf(wakes)}`;
@@ -396,7 +458,9 @@ class Waker {
     const exec = this.o.exec ?? ((batch: Wake[]) => shellExec(batch, this.o.env));
     let code: number;
     try {
-      code = await exec(wakes);
+      const taken = wakes.filter(tookBack).map((wake) => wake.askId);
+      const told = bell && door && taken.length > 0 ? takenBackBell(door, taken) : undefined;
+      code = await exec(told ? wakes.map((wake) => ({ ...wake, command: told })) : wakes);
     } catch (error) {
       this.say(`could not start the wake for ${asksOf(wakes)}: ${message(error)}`);
       code = -1;
@@ -408,6 +472,7 @@ class Waker {
         held.wake.finishedAt = now;
         delete held.wake.nextAt;
         settle(this.o.stateDir, held, "done");
+        this.ran(held.wake);
         this.result.ran++;
       }
       // Rung: nothing it was rung for before was unread, so the ring covers these alone.
@@ -493,6 +558,9 @@ function askingNow(
   });
 }
 
+/** Its letter says that the person took their answer back. */
+const tookBack = (wake: Wake) => wake.letter?.kind === "taken_back";
+
 /** A doorbell's session, by server: what one ring at a time is kept for. */
 function bellOf(wake: Wake): string | undefined {
   return wake.doorbell && wake.session ? JSON.stringify([wake.server, wake.session]) : undefined;
@@ -502,8 +570,9 @@ function bellOf(wake: Wake): string | undefined {
 function covered(unread: RungAsk[], wakes: Wake[]): RungAsk[] {
   const at = new Date().toISOString();
   const asks = [...unread];
-  for (const { askId, project, lane } of wakes)
-    if (!asks.some((ask) => ask.askId === askId)) asks.push({ askId, project, lane, at });
+  for (const { askId, project, lane, letter } of wakes)
+    if (!asks.some((ask) => ask.askId === askId))
+      asks.push({ askId, project, lane, at, ...(letter ? { letter: letter.id } : {}) });
   return asks;
 }
 
@@ -702,6 +771,7 @@ class Link {
     this.polling = true;
     try {
       while (!this.done && Date.now() < until) {
+        await this.readReopened();
         // One long-poll per waiting wake: a lane's inbox answers at once while it holds any
         // unread letter, and the waker acks none, so polling the lane would spin.
         const lanes = this.lanes(true);
@@ -752,12 +822,60 @@ class Link {
       let ok = true;
       do {
         this.again = false;
+        await this.readReopened();
         for (const at of this.lanes()) if (!(await this.read(at))) ok = false;
         if (!(await this.readHeld())) ok = false;
       } while (this.again && !this.done);
       return ok;
     })().finally(() => (this.checking = undefined));
     return this.checking;
+  }
+
+  /**
+   * An ask whose answer was taken back waits for a new one, so its wake waits again: one that ran
+   * comes back, and one that has not run yet lets go of the old answer. A Showby too old to know
+   * of it, or out of reach (which reading the lanes says), changes nothing.
+   */
+  private async readReopened(): Promise<void> {
+    const tokens = this.w.waitingFor(this.server).map((stored) => stored.wake.token ?? this.token);
+    for (const token of new Set([this.token, ...tokens])) {
+      const asks = await this.client(token)
+        .reopened()
+        .then(
+          (output) => output.asks,
+          () => [],
+        );
+      if (this.done) return;
+      for (const ask of asks) this.waitForNext(ask);
+    }
+  }
+
+  private waitForNext(ask: Output<"reopened">["asks"][number]): void {
+    const { stateDir } = this.w.o;
+    const key = wakeKey(this.server, ask.id);
+    if (this.w.isRunning(key)) return;
+    const waiting = this.w.waitingFor(this.server).find((stored) => stored.key === key);
+    if (waiting) {
+      if (!waiting.wake.letter || ask.unread.includes(waiting.wake.letter.id)) return;
+      const held = claim(stateDir, key);
+      if (!held) return;
+      waitAgain(held.wake);
+      settle(stateDir, held, "waiting");
+      return;
+    }
+    const wake = lastFinished(stateDir, key);
+    if (!wake) return;
+    waitAgain(wake);
+    // Every letter it could run for is one it ran for already.
+    if (!ask.open && !ask.unread.some((id) => id > wake.after!)) return;
+    // A finished wake keeps no token; its session's lanes keep the one its ask was made with.
+    const token =
+      wake.session &&
+      readerLanes(stateDir, this.server, wake.session).find(
+        (lane) => lane.project === ask.project && lane.lane === ask.lane,
+      )?.token;
+    addWake(stateDir, { ...wake, ...(token ? { token } : {}) });
+    this.w.say(`the answer to ask ${ask.id} was taken back; its wake waits for the next one`);
   }
 
   private async read(at: At, wait?: number): Promise<boolean> {
@@ -839,7 +957,9 @@ class Link {
       // A retry, or a held ask's wake, is run by the scan when due.
       if (stored.wake.letter || stored.wake.held !== undefined) continue;
       if ((stored.wake.token ?? this.token) !== token) continue;
-      const letter = letters.find((each) => each.askId === stored.wake.askId);
+      const letter = letters.find(
+        (each) => each.askId === stored.wake.askId && each.id > (stored.wake.after ?? 0),
+      );
       if (letter) this.w.keep(stored, letter);
     }
   }
@@ -986,8 +1106,10 @@ export function shellArgv(
   return ["sh", "-c", command];
 }
 
-/** The answer's words: the text given with or instead of a choice, or a return's reason. */
+/** The answer's words: the text given with or instead of a choice, a return's reason, or that the
+ * answer was taken back. */
 function noteOf(letter: Letter | undefined): string {
+  if (letter?.kind === "taken_back") return takenBackWords();
   const answer = letter?.verdict?.answer;
   return (answer && "text" in answer ? answer.text : undefined) ?? letter?.reason ?? "";
 }
@@ -999,6 +1121,7 @@ export function lineOf(wake: Wake): string {
   if (!letter) return where;
   // A line break in the words is written as \n, so each ask stays on one line.
   const note = noteOf(letter).replace(/\r?\n/g, "\\n");
+  if (letter.kind === "taken_back") return `${where}: ${note}`;
   if (letter.kind === "return") return `${where}: returned${note ? `, saying "${note}"` : ""}`;
   const choice = letter.choiceLabel;
   const names = (letter.verdict?.views ?? []).map((view) => view.label);

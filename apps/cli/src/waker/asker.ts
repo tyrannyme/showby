@@ -105,6 +105,18 @@ function quote(word: string, platform: NodeJS.Platform): string {
   return `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
+/** The doorbell for an answer taken back: its thread is told so in the message itself, since it may
+ * be acting on the answer. */
+export function takenBackBell(
+  bell: { cli: string; thread: string },
+  asks: number[],
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const which = `ask${asks.length === 1 ? "" : "s"} ${asks.join(", ")}`;
+  const words = `The person took back their answer to Showby ${which}. Stop acting on it now. Run showby answers and do what it says.`;
+  return `${quote(bell.cli, platform)} thread send ${quote(bell.thread, platform)} ${quote(words, platform)}`;
+}
+
 /** What a woken thread is told, once while it has anything unread; `showby answers` there prints
  * its answers whole and the asks held for its second look. */
 const WAKE_WORDS = "Showby has something for you. Run showby answers and do what it says.";

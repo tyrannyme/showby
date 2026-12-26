@@ -259,7 +259,7 @@ describe("answers", () => {
   test("--peek prints without acking, an empty inbox says so, and --json gives each verdict in words", async () => {
     const peek = fakeClient({ inbox: () => ({ letters: [makeLetter()] }) });
     expect(await harness(peek).run(["answers", "--peek"])).toBe(0);
-    expect(peek.calls.map((c) => c.method)).toEqual(["inbox", "hall"]);
+    expect(peek.calls.map((c) => c.method)).toEqual(["inbox", "handOver", "hall"]);
 
     const empty = fakeClient({ inbox: () => ({ letters: [] }) });
     const h = harness(empty);
@@ -282,6 +282,73 @@ describe("answers", () => {
       'answered in words: "Use red"',
       'answered with p/rate: {"stars":4}',
     ]);
+  });
+});
+
+describe("an answer the person took back", () => {
+  const back = (id: number) => makeLetter({ id, kind: "taken_back", verdict: undefined });
+
+  test("is told as nothing but that, and says when a newer answer is there too", async () => {
+    const run = async (letters: Letter[]) => {
+      const h = harness(fakeClient({ inbox: () => ({ letters }), ack: () => ({ acked: 1 }) }));
+      expect(await h.run(["answers"])).toBe(0);
+      return h.out();
+    };
+    const alone = await run([back(2)]);
+    expect(alone).toStartWith("ask 7: ANSWER TAKEN BACK.");
+    expect(alone).toContain("Stop acting on it");
+    expect(alone).toContain("The ask is open again");
+    const both = await run([back(2), makeLetter({ id: 3 })]);
+    expect(both).toStartWith("2 messages: ask 7");
+    expect(both).toContain("that newer answer is the one to act on");
+    expect(both).toContain('chose "B"');
+  });
+
+  test("--peek leaves out an answer taken back while it was being read", async () => {
+    const h = harness(
+      fakeClient({
+        inbox: () => ({ letters: [makeLetter()] }),
+        handOver: () => ({ standing: [] }),
+      }),
+    );
+    expect(await h.run(["answers", "--peek"])).toBe(0);
+    expect(h.out()).toBe("no answers yet in test/lane\n");
+  });
+
+  test("wait --ask says so, marks it read and waits on for the new answer", async () => {
+    const inboxes = [[back(2)], [makeLetter({ id: 3 })]];
+    const acked: number[][] = [];
+    const h = harness(
+      fakeClient({
+        getAsk: () => ({ ask: makeAsk(), verdicts: [], takes: [7], history: [] }),
+        inbox: () => ({ letters: inboxes.shift() ?? [] }),
+        ack: (input: { ids: number[] }) => (acked.push(input.ids), { acked: 1 }),
+      }),
+    );
+    expect(await h.run(["wait", "--ask", "7", "--json"])).toBe(0);
+    expect(h.err()).toContain("ANSWER TAKEN BACK");
+    expect(JSON.parse(h.out()).letters.map((l: Letter) => l.id)).toEqual([3]);
+    expect(acked).toEqual([[2], [3]]);
+  });
+
+  test("show says the ask is open again, and never what the answer was", async () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    const answer = { kind: "text", text: "Use red" };
+    const detail = {
+      ask: makeAsk(),
+      verdicts: [{ id: 1, askId: 7, at, answer, takenBackAt: at }],
+      takes: [7],
+      history: [
+        { at, type: "ask.answered", data: { answer, label: "Use red" } },
+        { at, type: "ask.taken_back", data: { told: true } },
+      ],
+    };
+    for (const flags of [[], ["--json"]]) {
+      const h = harness(fakeClient({ getAsk: () => detail }));
+      expect(await h.run(["show", "7", ...flags])).toBe(0);
+      expect(h.out()).not.toContain("Use red");
+      expect(h.out()).toContain(flags.length ? "ask.taken_back" : "took their answer back");
+    }
   });
 });
 

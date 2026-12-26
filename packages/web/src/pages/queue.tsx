@@ -101,7 +101,15 @@ import {
   thumbTap,
 } from "@/lib/unfold";
 import { returnsWords } from "@/lib/put-back";
-import { draftOf, dropDraft, keepDraft, keepRemark, remarksOf, remarksToSend } from "@/lib/drafts";
+import {
+  draftOf,
+  dropDraft,
+  keepDraft,
+  keepRemark,
+  refillRemarks,
+  remarksOf,
+  remarksToSend,
+} from "@/lib/drafts";
 import { useDictation } from "@/lib/dictation";
 import {
   afterChange,
@@ -133,6 +141,15 @@ import { Failed, Waiting } from "@/components/waiting";
 import type { LayoutMode } from "@/lib/layout";
 import { useLayout, useSize } from "@/lib/use-layout";
 import { usePushState } from "@/lib/push";
+import {
+  type PutLastBack,
+  PutLastBackButton,
+  PutLastBackRow,
+  TakenBackLine,
+  textOf,
+} from "@/components/put-answer-back";
+import { rememberAnswer, takeBackLast, tellNews, useLastAnswered, useNews } from "@/lib/take-back";
+import { verdictText } from "@/lib/verdict-text";
 import { emptyWords, lanePath, type WayOut } from "@/lib/projects";
 import { emptyRoom } from "@/lib/empty";
 import { closeShownNotifications } from "@/lib/pwa";
@@ -204,6 +221,7 @@ export function QueuePage() {
   const [lastIndex, setLastIndex] = useState(0);
   const me = useMe().data;
   const watch = can(me?.scopes, "watch");
+  const canAnswer = can(me?.scopes, "answer");
   // No friend can reach the person's own machine, so it offers no sharing.
   const sharable = me !== undefined && !me.open;
   const [lookup] = useState(() =>
@@ -441,6 +459,7 @@ export function QueuePage() {
     try {
       const after = await via.answer({ id: ask.id, verdict, ...(views && { withViews: true }) });
       answered = after.state === "answered";
+      rememberAnswer(after);
       closeShownNotifications();
       dropDraft(ask.id);
       dropKept(ask.id);
@@ -476,8 +495,25 @@ export function QueuePage() {
   const sending = useRef(send);
   sending.current = send;
 
-  /** Takes back the last answer held: the ask comes back in front as it was. */
+  // What putting an ask back came to, from here or from its own page.
+  const news = useNews();
+  useEffect(() => {
+    if (!news) return;
+    tellNews(undefined);
+    say({ tone: news.tone, text: news.text });
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once for each
+  }, [news]);
+
+  /** Takes back the last answer: one still held was never sent, and one sent comes back from the
+   * server. The ask comes back in front as it was. */
+  const lastId = useLastAnswered();
   const undo = () => {
+    if (undoHeld()) return true;
+    if (!canAnswer || lastId === undefined) return false;
+    void takeBackLast().then(({ href }) => href && go(href));
+    return true;
+  };
+  const undoHeld = () => {
     const last = holds.undo();
     if (!last) return false;
     const { id } = last.ask;
@@ -576,6 +612,7 @@ export function QueuePage() {
     </DeckNotice>
   );
   const focusBar = <FocusBar focus={queue.data.focus} paused={queue.data.paused} />;
+  const last = canAnswer && lastId !== undefined ? { id: lastId, act: undo } : undefined;
   const deskTop = !deck && (
     <>
       {focusBar}
@@ -596,7 +633,7 @@ export function QueuePage() {
         <AskScreen
           key={current.id}
           ask={current}
-          draft={draftOf(current.id, current.replaces)}
+          draft={draftOf(current.id, current.replaces, textOf(current.takenBack))}
           onDraft={(text) => keepDraft(current.id, text)}
           line={field}
           onLeave={(typing) => (leftTyping.current = typing)}
@@ -609,9 +646,10 @@ export function QueuePage() {
           arrivedBy={arrivedBy}
           fromEmpty={fromEmpty}
           top={deskTop}
+          last={last}
         />
       ) : (
-        <DeckEmpty screen={screen!} desk={deskTop} />
+        <DeckEmpty screen={screen!} desk={deskTop} last={last} />
       )}
     </div>
   );
@@ -659,14 +697,18 @@ function useAnswers(
     setText(value);
     onDraft(value);
   });
-  const attach = useAttachments(ask.id);
+  const attach = useAttachments(ask.id, ask.takenBack);
   // On an ask that takes several picks, a choice is picked or unpicked, and sent with the rest.
-  // Undo brings them back as they were.
-  const [picks, setPicks] = useState<readonly number[]>(() => holds.picksBack(ask.id));
+  // Undo, and an answer taken back, bring them back as they were.
+  const [picks, setPicks] = useState<readonly number[]>(() => picksBefore(ask));
   useEffect(() => holds.forgetPicks(ask.id), [ask.id]);
   // Remarks on choices are drafts like the line: kept until the answer is sent, so Undo and a
   // reload bring them back. One is open for writing at a time; writing one picks nothing.
-  const [remarks, setRemarks] = useState(() => new Map(remarksOf(ask.id)));
+  const [remarks, setRemarks] = useState(() => {
+    const { takenBack } = ask;
+    if (takenBack) refillRemarks(ask.id, takenBack.id, remarksIn(takenBack.answer));
+    return new Map(remarksOf(ask.id));
+  });
   const [remarking, setRemarking] = useState<number | null>(null);
   const submit = async (verdict: VerdictInput, which?: string) => {
     if (busy) return;
@@ -767,6 +809,13 @@ function useAnswers(
 }
 type Answers = ReturnType<typeof useAnswers>;
 
+/** The picks of the answer to this ask that was just undone, or taken back after it was sent. */
+function picksBefore(ask: Ask): readonly number[] {
+  const undone = holds.picksBack(ask.id);
+  if (undone.length > 0) return undone;
+  return ask.takenBack?.answer.kind === "picks" ? ask.takenBack.answer.picks : [];
+}
+
 /** Whether several of its choices could stand together: three or more, or two things shown. */
 function couldTakeSeveral(ask: Ask): boolean {
   const { choices, kind, multi } = ask;
@@ -783,7 +832,7 @@ function AskScreen(props: Omit<React.ComponentProps<typeof AskView>, "several">)
   const { ask } = props;
   const offered = couldTakeSeveral(ask);
   // Undo brings the picks back, so it brings this back too.
-  const [several, setSeveral] = useState(() => offered && holds.picksBack(ask.id).length > 0);
+  const [several, setSeveral] = useState(() => offered && picksBefore(ask).length > 0);
   const shown = useMemo(() => (several ? { ...ask, multi: true } : ask), [ask, several]);
   return (
     <AskView
@@ -839,6 +888,7 @@ function AskView({
   arrivedBy,
   fromEmpty,
   top,
+  last,
 }: {
   ask: Ask;
   /** Absent where the ask itself takes several, or picking several makes no sense. */
@@ -862,6 +912,8 @@ function AskView({
   /** It arrived into the empty room: the whole screen comes up. */
   fromEmpty: boolean;
   top: React.ReactNode;
+  /** Puts the ask answered last back in the queue. */
+  last?: PutLastBack;
 }) {
   const a = useAnswers(ask, line, draft, onDraft, onAnswer);
   // Before the screen leaves the page, while its line can still say it had the focus.
@@ -1275,8 +1327,10 @@ function AskView({
       count={screen.strip.length}
       onMove={onMove}
       sideways={sideways}
+      last={last}
     />
   );
+  const takenBack = ask.takenBack && verdictText(ask, ask.takenBack);
   const shareIcon = onShare && <ShareIcon ask={ask} onShare={onShare} />;
   const words = (
     <div ref={question} className="arrive">
@@ -1287,6 +1341,7 @@ function AskView({
         oneLine={typing}
         className={cn("pt-2 pb-2.5", sideways && "px-3.5")}
       >
+        {takenBack && <TakenBackLine words={takenBack} className="mt-2" />}
         {/* With a take, Ask a friend is a quiet icon on the line under it; with none, it stays
             under the question. */}
         {onShare &&
@@ -1405,12 +1460,14 @@ function AskView({
                     onJump={(id) => setDeck({ focus: id })}
                     onMove={onMove}
                   />
+                  <PutLastBackButton last={last} desk />
                 </ColumnTop>
                 {top}
                 {/* One scrolling column: a long note or many choices scroll together, never squeezed. */}
                 <div ref={column} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                   <div className="arrive flex-1">
                     <ColumnQuestion ask={ask} id passOn star>
+                      {takenBack && <TakenBackLine words={takenBack} className="mt-2.5" />}
                       {onShare && <ShareButton ask={ask} onShare={onShare} />}
                     </ColumnQuestion>
                     <div className="flex flex-col gap-3 px-5 pt-3 pb-3 empty:hidden">
@@ -1442,6 +1499,7 @@ function AskTop({
   count,
   onMove,
   sideways,
+  last,
 }: {
   ask: Ask;
   index: number;
@@ -1449,6 +1507,7 @@ function AskTop({
   onMove: (by: number) => void;
   /** Beside the take on a phone on its side: the column is narrow, so the lane gets a row. */
   sideways?: boolean;
+  last?: PutLastBack;
 }) {
   const id = <AskId id={ask.id} className="shrink-0" />;
   const lane = (
@@ -1462,6 +1521,7 @@ function AskTop({
   );
   const moves = (
     <div className="flex shrink-0 items-center">
+      <PutLastBackButton last={last} />
       <Along narrow index={index} count={count} onMove={onMove} />
       <MenuButton />
     </div>
@@ -2092,7 +2152,15 @@ function LineField({
 
 const SIDE_COLUMN = 216;
 
-function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNode }) {
+function DeckEmpty({
+  screen,
+  desk,
+  last,
+}: {
+  screen: QueueScreen;
+  desk: React.ReactNode;
+  last?: PutLastBack;
+}) {
   const me = useMe();
   const review = can(me.data?.scopes, "review");
   const watch = can(me.data?.scopes, "watch");
@@ -2199,6 +2267,7 @@ function DeckEmpty({ screen, desk }: { screen: QueueScreen; desk: React.ReactNod
   ];
   const lists = (
     <>
+      <PutLastBackRow last={last} />
       {snoozed > 0 && watch && (
         <section aria-label="Put back">
           <ListHead right={snoozed}>Put back</ListHead>

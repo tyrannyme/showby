@@ -93,11 +93,27 @@ export async function show(argv: string[], ctx: Context): Promise<number> {
   const askId = id("show", positionals[0]);
   const conn = await connect(ctx);
   const { client } = conn;
-  const detail = await client.getAsk({ id: askId });
+  const detail = withoutTakenBack(await client.getAsk({ id: askId }));
   if (values.json) json(ctx.stdout, detail);
   else printAsk(ctx, detail);
-  if (detail.ask.verdict) await markShown(ctx, conn, detail.ask);
+  if (detail.ask.verdict || detail.history.some((e) => e.type === "ask.taken_back"))
+    await markShown(ctx, conn, detail.ask);
   return EXIT.done;
+}
+
+/** An answer the person took back is never shown to an agent, only that there was one. */
+function withoutTakenBack(detail: AskDetail): AskDetail {
+  const last = detail.history.findLastIndex((entry) => entry.type === "ask.taken_back");
+  if (last < 0) return detail;
+  return {
+    ...detail,
+    verdicts: detail.verdicts.filter((verdict) => verdict.takenBackAt === undefined),
+    history: detail.history.map((entry, i) => {
+      if (entry.type !== "ask.answered" || i > last) return entry;
+      const { data: _data, ...kept } = entry;
+      return kept;
+    }),
+  };
 }
 
 /** The session that reads an ask's answer has read it once it is shown it here. Another's stays
@@ -115,6 +131,13 @@ async function markShown(ctx: Context, { client, server, stateDir }: Session, as
 
 function printAsk(ctx: Context, detail: AskDetail): void {
   line(ctx.stdout, formatAsk(detail.ask));
+  const back = detail.history.findLast((entry) => entry.type === "ask.taken_back");
+  if (back && detail.ask.state === "open") {
+    line(
+      ctx.stdout,
+      `  no answer now: the person took their answer back at ${back.at}. Do not act on it; their new answer will come as any does.`,
+    );
+  }
   if (detail.takes.length > 1) line(ctx.stdout, `  takes: ${detail.takes.join(" → ")}`);
   line(ctx.stdout, "  history:");
   for (const entry of detail.history) {

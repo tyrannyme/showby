@@ -1,6 +1,6 @@
 // Files the person attaches to an answer: each is uploaded as soon as it is picked, pasted or
 // dropped, the same way an agent uploads an ask's files, and goes with whichever answer is given.
-import { ANSWER_MAX_FILES, type AnswerFile } from "@showby/protocol";
+import { ANSWER_MAX_FILES, type AnswerFile, type Verdict } from "@showby/protocol";
 import { cn } from "cn";
 import { FileText, Film, Image, LoaderCircle, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -38,12 +38,28 @@ export function dropKept(ask: number) {
   kept.delete(ask);
 }
 
-/** The files attached to an answer to `ask`, starting with any its held answer kept. */
-export function useAttachments(ask?: number) {
+/** The files of an answer taken back, already uploaded. */
+function filesBack(verdict: Verdict | undefined): Attachment[] {
+  if (!verdict || verdict.answer.kind === "not_now") return [];
+  return (verdict.answer.files ?? []).map((file, index) => ({
+    id: ++made,
+    name: file.name,
+    size: file.size ?? 0,
+    mime: file.mime ?? "",
+    preview: file.mime?.startsWith("image/") ? client.answerFileUrl(verdict.id, index) : undefined,
+    sent: 1,
+    ready: true,
+    done: Promise.resolve({ name: file.name, blob: file.blob, mime: file.mime }),
+  }));
+}
+
+/** The files attached to an answer to `ask`, starting with any its held answer kept, or those of
+ * the answer the person took back. */
+export function useAttachments(ask?: number, takenBack?: Verdict) {
   const [list, setList] = useState<Attachment[]>(() => {
     const back = ask === undefined ? undefined : kept.get(ask);
     if (ask !== undefined) kept.delete(ask);
-    return back ?? [];
+    return back ?? filesBack(takenBack);
   });
   const latest = useRef(list);
   latest.current = list;

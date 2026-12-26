@@ -8,12 +8,14 @@ import {
   dropDraft,
   keepDraft,
   keepRemark,
+  refillRemarks,
   remarksOf,
   remarksToSend,
   restoreDrafts,
 } from "./drafts.ts";
 
 test("a draft is kept by ask, and dropped when emptied or answered", () => {
+  clearDrafts();
   expect(draftOf(1)).toBe("");
   keepDraft(1, "make it calmer");
   expect(draftOf(1)).toBe("make it calmer");
@@ -122,4 +124,16 @@ test("remarks are kept by ask and choice, sent in the order of the choices, and 
   dropDraft(40);
   expect(remarksOf(40).size).toBe(0);
   expect(draftOf(40)).toBe("");
+});
+
+test("an answer taken back fills in its line and remarks, until the person changes them", () => {
+  expect(draftOf(50, undefined, "warmer")).toBe("warmer");
+  keepDraft(50, "");
+  expect(draftOf(50, undefined, "warmer")).toBe("");
+  refillRemarks(50, 9, [{ choice: 1, text: "too thin" }]);
+  expect(remarksToSend(50)).toEqual([{ choice: 1, text: "too thin" }]);
+  keepRemark(50, 1, "");
+  refillRemarks(50, 9, [{ choice: 1, text: "too thin" }]);
+  expect(remarksToSend(50)).toEqual([]);
+  dropDraft(50);
 });

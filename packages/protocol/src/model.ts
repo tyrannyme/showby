@@ -234,6 +234,8 @@ export const Verdict = z.object({
   answer: VerdictInput,
   /** Friends' views the person chose to send with the answer. */
   views: z.array(FriendView).optional(),
+  /** When the person took it back. It no longer stands. */
+  takenBackAt: z.string().optional(),
 });
 export type Verdict = z.infer<typeof Verdict>;
 
@@ -291,6 +293,9 @@ export const Ask = z.object({
   sharedBefore: z.array(z.string()).optional(),
   /** When the person made it a favorite, to find it again. Only for `answer`. */
   favoriteAt: z.string().optional(),
+  /** While it is open again: the answer the person took back, to fill in. Only in the person's own
+   * `queue`, `quick` and `takeBack`, never where an agent looks an ask up. */
+  takenBack: Verdict.optional(),
   /** Answered over an hour ago, in the last week, and no agent has read the answer yet. */
   unread: z.boolean().optional(),
 });
@@ -388,6 +393,8 @@ export const AskDetail = z.object({
   /** Present while the ask is in the hall of fame. */
   hall: HallMark.optional(),
   verdicts: z.array(Verdict),
+  /** A newer ask about the same thing in its lane, so its answer can no longer be taken back. */
+  newer: z.number().int().optional(),
   history: z.array(HistoryEntry),
   takes: z.array(z.number().int()),
 });
@@ -400,7 +407,8 @@ export const Letter = z.object({
   askId: z.number().int(),
   question: z.string(),
   thing: z.string().optional(),
-  kind: z.enum(["verdict", "return"]),
+  /** `taken_back`: the person took back an answer the lane had read. It carries no answer. */
+  kind: z.enum(["verdict", "return", "taken_back"]),
   verdict: Verdict.optional(),
   choiceLabel: z.string().optional(),
   /** The chosen option's description, when it has one. */
@@ -420,6 +428,7 @@ export const EVENT_TYPES = [
   "ask.released",
   "ask.returned",
   "ask.answered",
+  "ask.taken_back",
   "ask.snoozed",
   "ask.unsnoozed",
   "ask.withdrawn",

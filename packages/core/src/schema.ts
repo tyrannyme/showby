@@ -273,6 +273,16 @@ const MIGRATIONS: Step[][] = [
     `ALTER TABLE ask_files ADD COLUMN parts TEXT`,
     `CREATE TABLE laid_pages (key TEXT PRIMARY KEY, laid TEXT NOT NULL)`,
   ],
+  // Answers taken back. An ask's own mark puts it first in line; a letter handed over was given to
+  // a command or shown, though not read; one cancelled was taken back before it was read.
+  [
+    `ALTER TABLE asks ADD COLUMN taken_back_at TEXT`,
+    `ALTER TABLE verdicts ADD COLUMN taken_back_at TEXT`,
+    `CREATE INDEX verdicts_taken_back ON verdicts (ask_id) WHERE taken_back_at IS NOT NULL`,
+    `ALTER TABLE letters ADD COLUMN handed_at TEXT`,
+    `ALTER TABLE letters ADD COLUMN cancelled_at TEXT`,
+    `CREATE INDEX letters_ask ON letters (ask_id)`,
+  ],
 ];
 
 /** The schema version this code expects. */

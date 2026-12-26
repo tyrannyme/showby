@@ -2,6 +2,7 @@ import {
   AskState,
   hallWords,
   snoozeWords,
+  takenBackHistory,
   type Ask,
   type AskDetail,
   type Verdict,
@@ -29,7 +30,7 @@ import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
 import { bytes, relative } from "@/lib/format";
-import { actionFor, KEYS, choiceKey, choiceName, PICK_ANY, pickWords, remarksIn } from "@/lib/keys";
+import { actionFor, KEYS, choiceKey, choiceName, PICK_ANY, remarksIn } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
 import {
   noMatch,
@@ -44,6 +45,8 @@ import { Linked } from "@/components/linked";
 import { Note } from "@/components/note";
 import { HallBox } from "@/components/hall";
 import { FavoriteStar } from "@/components/favorite";
+import { PutAnswerBack } from "@/components/put-answer-back";
+import { verdictText } from "@/lib/verdict-text";
 
 const STATES = AskState.options;
 
@@ -75,7 +78,8 @@ function historyWords(
   asked: string,
 ): string {
   if (type === "ask.created") return `${ask.kind === "fyi" ? told : asked} by ${lanePath(ask)}`;
-  const hall = hallWords(type, data) ?? snoozeWords(type, data, timeOf);
+  const hall =
+    hallWords(type, data) ?? snoozeWords(type, data, timeOf) ?? takenBackHistory(type, data);
   if (hall) return hall;
   if (type === "ask.favorite") {
     return (data as { on?: unknown } | undefined)?.on
@@ -91,20 +95,6 @@ function historyWords(
     if (type === "ask.opinion_removed") return `${label} took back their view`;
   }
   return type.replace(/^ask\./, "");
-}
-
-function verdictText(ask: Pick<Ask, "choices" | "files">, verdict: Verdict): string {
-  const answer = verdict.answer;
-  const line = "text" in answer && answer.text ? ` “${answer.text}”` : "";
-  const files = answer.kind !== "not_now" && answer.files ? answer.files.length : 0;
-  if (answer.kind === "text" && !answer.text) return files === 1 ? "A file" : `${files} files`;
-  if (answer.kind === "choice")
-    return `${choiceKey(answer.choice)}: ${choiceName(ask, answer.choice) || "?"}${line}`;
-  if (answer.kind === "picks") return `${pickWords(ask, answer.picks)}${line}`;
-  if (answer.kind === "none") return `None of these${line}`;
-  if (answer.kind === "text") return `“${answer.text}”`;
-  if (answer.kind === "custom") return `${answer.control}: ${JSON.stringify(answer.value)}${line}`;
-  return "Not now";
 }
 
 export function RecordPage() {
@@ -622,7 +612,12 @@ function AskRecord({ detail }: { detail: AskDetail }) {
   const me = useMe().data;
   const sharable =
     ask.state !== "held" && ask.state !== "returned" && can(me?.scopes, "answer") && !me?.open;
-  const share = sharable && <ShareButton ask={ask} onShare={(again) => openShare(ask, again)} />;
+  const share = (
+    <>
+      {can(me?.scopes, "answer") && <PutAnswerBack detail={detail} />}
+      {sharable && <ShareButton ask={ask} onShare={(again) => openShare(ask, again)} />}
+    </>
+  );
   // An answered ask can be put in the hall of fame, by the person only.
   const hall = ask.state === "answered" && can(me?.scopes, "answer");
   useKeys((event, inText) => {

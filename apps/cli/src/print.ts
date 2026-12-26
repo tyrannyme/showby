@@ -9,6 +9,8 @@ import {
   type Letter,
   labelledRemarks,
   pickLabels,
+  takenBackHistory,
+  takenBackWords,
   quoted,
   type VerdictInput,
 } from "@showby/protocol";
@@ -71,7 +73,9 @@ export function verdictWords(
   }
 }
 
-export function letterSummary(letter: Letter): string {
+/** `answeredAgain`: the same reading holds the person's newer answer to the ask. */
+export function letterSummary(letter: Letter, answeredAgain = false): string {
+  if (letter.kind === "taken_back") return takenBackWords(answeredAgain);
   if (letter.kind === "return") {
     return `returned by the reviewer: ${letter.reason ?? "no reason given"}`;
   }
@@ -137,8 +141,12 @@ export function sizeWords(size: number): string {
 }
 
 /** The letter, with each file attached to its answer: where it was saved, or how to save it. */
-export function formatLetter(letter: Letter, saved: SavedAttachment[] = []): string {
-  const lines = [`ask ${letter.askId}: ${letterSummary(letter)}`];
+export function formatLetter(
+  letter: Letter,
+  saved: SavedAttachment[] = [],
+  answeredAgain = false,
+): string {
+  const lines = [`ask ${letter.askId}: ${letterSummary(letter, answeredAgain)}`];
   const answer = letter.verdict?.answer;
   if (answer && answer.kind !== "text" && answer.kind !== "not_now" && answer.text) {
     lines.push(`  note: ${answer.text}`);
@@ -215,5 +223,11 @@ const SHARING: Record<string, string> = {
 };
 
 export function historyWords(type: string, data?: unknown): string {
-  return SHARING[type] ?? hallWords(type, data) ?? snoozeWords(type, data) ?? type;
+  return (
+    SHARING[type] ??
+    takenBackHistory(type, data) ??
+    hallWords(type, data) ??
+    snoozeWords(type, data) ??
+    type
+  );
 }

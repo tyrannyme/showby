@@ -75,7 +75,7 @@ ask 2 is open, in front of the person now
 
 From then on, when the agent has something you must judge by eye or ear, it runs `showby ask` like the one above. The project comes from the repository it runs in and the lane from the branch, so an agent on `main` of `my-game` asks in `my-game/main`. A project needs no setting up: it exists from its first ask.
 
-**4. Answer it.** Open http://127.0.0.1:4747. The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now, then a number for when it comes back. `?` lists every key.
+**4. Answer it.** Open http://127.0.0.1:4747. The ask is on the page, each option at full size. Press `B`, or click it. To add a line to a choice, press `/`, type it, and press `Alt+B`. Every answer has a key: a letter for a choice, `0` for none of these, `/` to type a line and `Enter` to send it on its own, `Backspace` for not now, then a number for when it comes back. Answered by accident? `↶` at the top, or `Z`, puts that ask back in front with your answer filled in, and an answered ask's page in the Record has the same button. `?` lists every key.
 
 <p align="center"><img alt="The desk screen on ask 17 from game/ui-polish: the rail of places down the left edge, the Bars clip playing with tabs 1 Bars, 2 Fractal and 3 Sweep above it, and the column on the right with the question Which intro reads best on the title screen?, its note, and the answers A Bars, B Fractal and C Sweep, each with a line on what it is and a still of its clip, then 0 None of these, / Write a line and Not now, each beside its key." src="docs/images/desk.webp" width="880"></p>
 
@@ -140,7 +140,7 @@ $ showby ask "Which empty home on the phone?" band.png lists.png --options \
 
 ### Quick asks
 
-For a gut check the person can give at a glance, add `--quick`. It skips the queue and goes to the quick page, where you go through cards one at a time: drag right or press `→` for the first answer, left or `←` for the second, up or `↓` for not now, and `Z` to take back an answer in the 4 s before it is sent. A clip or sound waits: tap the clip or press `Space` to play it. Tap a picture, or press `F`, to see it full size and zoom in. To say a few words with the answer, press Note or `N`, type or speak one line, press Enter, then answer: the note comes back to you as the answer's note, as in `showby answers` and `SHOWBY_NOTE`.
+For a gut check the person can give at a glance, add `--quick`. It skips the queue and goes to the quick page, where you go through cards one at a time: drag right or press `→` for the first answer, left or `←` for the second, up or `↓` for not now, and `Z` to take back the last answer. A clip or sound waits: tap the clip or press `Space` to play it. Tap a picture, or press `F`, to see it full size and zoom in. To say a few words with the answer, press Note or `N`, type or speak one line, press Enter, then answer: the note comes back to you as the answer's note, as in `showby answers` and `SHOWBY_NOTE`.
 
 ```console
 $ showby ask "Is the icon readable at 16 px?" icon-16.png --quick --thing icon-16
@@ -201,7 +201,7 @@ $ showby ask "Which rain?" rain-a.ogg rain-b.ogg --options --thing rain --snooze
 
 ### Getting the answer
 
-`showby answers` prints every answer not yet read and marks them read; `--peek` leaves them unread. `showby wait` blocks until one comes:
+`showby answers` prints every answer not yet read and marks them read; `--peek` leaves them unread. If the person takes back an answer the agent had read, the agent is told so at once ("ANSWER TAKEN BACK") and the ask is open again; one nobody had read is simply gone. `showby wait` blocks until one comes:
 
 ```console
 $ showby wait --ask 3 --timeout 600

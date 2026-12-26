@@ -278,7 +278,7 @@ export function lastAnsweredIds(sql: Sql, limit: number): number[] {
   return sql
     .all<{ id: number }>(
       // Newest verdict first, by id, so SQLite walks verdicts backwards and stops at the limit
-      // instead of sorting every answer. An ask has at most one verdict: only an open ask is answered.
+      // instead of sorting every answer. An ask has one standing verdict: `verdict_id`.
       `SELECT a.id FROM verdicts v CROSS JOIN asks a ON a.id = v.ask_id AND a.verdict_id = v.id
        WHERE a.state = 'answered' ORDER BY v.id DESC LIMIT ?`,
       limit,

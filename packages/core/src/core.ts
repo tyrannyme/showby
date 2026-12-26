@@ -95,6 +95,8 @@ interface AskRow {
   replaced_by: number | null;
   return_reason: string | null;
   verdict_id: number | null;
+  /** When its answer was taken back, while it stands first in line for that; else NULL. */
+  taken_back_at: string | null;
 }
 
 interface FileRow {
@@ -118,6 +120,7 @@ interface VerdictRow {
   at: string;
   answer: string;
   views: string | null;
+  taken_back_at: string | null;
 }
 
 /** How long the inbox names the answers a lane has read. */
@@ -132,11 +135,16 @@ interface LetterRow {
   project: string;
   lane: string;
   ask_id: number;
-  kind: "verdict" | "return";
+  kind: Letter["kind"];
   verdict_id: number | null;
   choice_label: string | null;
   reason: string | null;
   at: string;
+  acked_at: string | null;
+  /** Given to a wake command, or shown without being marked read. */
+  handed_at: string | null;
+  /** Its answer was taken back before anyone read it. */
+  cancelled_at: string | null;
 }
 
 interface EventRow {
@@ -392,6 +400,7 @@ function toVerdict(row: VerdictRow): Verdict {
     at: row.at,
     answer: JSON.parse(row.answer) as VerdictInput,
     ...(row.views === null ? {} : { views: JSON.parse(row.views) as FriendView[] }),
+    ...(row.taken_back_at === null ? {} : { takenBackAt: row.taken_back_at }),
   };
 }
 
@@ -583,7 +592,7 @@ export function createCore(deps: CoreDeps) {
 
   function openAsks() {
     return sql.all<OpenAsk & { kind: AskKind }>(
-      "SELECT id, kind, project, lane, queued_at AS queuedAt, snoozed_until AS snoozedUntil FROM asks WHERE state = 'open'",
+      "SELECT id, kind, project, lane, queued_at AS queuedAt, snoozed_until AS snoozedUntil, taken_back_at AS takenBackAt FROM asks WHERE state = 'open'",
     );
   }
 
@@ -682,7 +691,7 @@ export function createCore(deps: CoreDeps) {
     if (row.state !== "answered") return false;
     const ago = (ms: number) => new Date(Date.parse(now) - ms).toISOString();
     return !!get(
-      "SELECT 1 FROM letters WHERE project = ? AND lane = ? AND acked_at IS NULL AND ask_id = ? AND kind = 'verdict' AND at < ? AND at > ?",
+      "SELECT 1 FROM letters WHERE project = ? AND lane = ? AND acked_at IS NULL AND cancelled_at IS NULL AND ask_id = ? AND kind = 'verdict' AND at < ? AND at > ?",
       row.project,
       row.lane,
       row.id,
@@ -724,6 +733,38 @@ export function createCore(deps: CoreDeps) {
     });
   }
 
+  function lastTakenBack(id: number): VerdictRow | undefined {
+    return get<VerdictRow>(
+      "SELECT * FROM verdicts WHERE ask_id = ? AND taken_back_at IS NOT NULL ORDER BY id DESC LIMIT 1",
+      id,
+    );
+  }
+
+  /** An ask for the person to answer: with the answer they took back, so it is filled in. */
+  function toOwnAsk(row: AskRow, view: ViewNow): Ask {
+    const ask = toAsk(row, view);
+    const back = row.state === "open" ? lastTakenBack(row.id) : undefined;
+    return back ? { ...ask, takenBack: toVerdict(back) } : ask;
+  }
+
+  /** Whether the lane is told that this answer was taken back. */
+  function tellsOf(verdictId: number): boolean {
+    return !!get("SELECT 1 FROM letters WHERE kind = 'taken_back' AND verdict_id = ?", verdictId);
+  }
+
+  /** The newest ask about the same thing in the lane that the person has or had after this one. */
+  function newerTake(row: AskRow): number | undefined {
+    if (row.replaced_by !== null) return row.replaced_by;
+    if (row.thing === null) return undefined;
+    return get<{ id: number }>(
+      "SELECT id FROM asks WHERE project = ? AND lane = ? AND thing = ? AND id > ? AND kind != 'fyi' AND state IN ('open', 'held', 'answered') ORDER BY id DESC LIMIT 1",
+      row.project,
+      row.lane,
+      row.thing,
+      row.id,
+    )?.id;
+  }
+
   function askById(id: number, now: string): Ask {
     return toAsk(askRow(id), windowNow(now));
   }
@@ -731,7 +772,8 @@ export function createCore(deps: CoreDeps) {
   function toLetter(row: LetterRow): Letter {
     const { id, project, lane, ask_id: askId, kind, at, reason } = row;
     const { question, thing, choices } = askRow(askId);
-    const verdict = verdictById(row.verdict_id);
+    // A letter saying an answer was taken back never carries it, so it is not read as one.
+    const verdict = kind === "taken_back" ? undefined : verdictById(row.verdict_id);
     const choiceLabel = row.choice_label;
     const answer = verdict?.answer;
     const listed = JSON.parse(choices) as Choice[];
@@ -802,7 +844,7 @@ export function createCore(deps: CoreDeps) {
     row: AskRow,
     at: string,
     letter: {
-      kind: "verdict" | "return";
+      kind: Letter["kind"];
       verdictId?: number;
       choiceLabel?: string;
       reason?: string;
@@ -1471,7 +1513,8 @@ export function createCore(deps: CoreDeps) {
     inbox(actor, input, now) {
       requireLane(actor, input);
       const params: SqlValue[] = [input.project, input.lane];
-      let query = "SELECT * FROM letters WHERE project = ? AND lane = ? AND acked_at IS NULL";
+      let query =
+        "SELECT * FROM letters WHERE project = ? AND lane = ? AND acked_at IS NULL AND cancelled_at IS NULL";
       if (input.ask !== undefined) {
         query += " AND ask_id = ?";
         params.push(input.ask);
@@ -1479,7 +1522,7 @@ export function createCore(deps: CoreDeps) {
       const letters = sql.all<LetterRow>(`${query} ORDER BY id`, ...params).map(toLetter);
       if (input.ask !== undefined) return { letters };
       const read = sql.all<{ askId: number; readAt: string }>(
-        "SELECT ask_id AS askId, acked_at AS readAt FROM letters WHERE project = ? AND lane = ? AND acked_at > ? ORDER BY acked_at DESC, id DESC LIMIT 20",
+        "SELECT ask_id AS askId, acked_at AS readAt FROM letters WHERE project = ? AND lane = ? AND acked_at > ? AND cancelled_at IS NULL AND kind != 'taken_back' AND NOT EXISTS (SELECT 1 FROM verdicts v WHERE v.id = verdict_id AND v.taken_back_at IS NOT NULL) ORDER BY acked_at DESC, id DESC LIMIT 20",
         input.project,
         input.lane,
         new Date(Date.parse(now) - READ_LATELY_MS).toISOString(),
@@ -1490,21 +1533,60 @@ export function createCore(deps: CoreDeps) {
     ack(actor, input, now) {
       let acked = 0;
       for (const id of new Set(input.ids)) {
-        const row = get<{ project: string; lane: string; acked_at: string | null }>(
-          "SELECT project, lane, acked_at FROM letters WHERE id = ?",
-          id,
-        );
+        const row = get<LetterRow>("SELECT * FROM letters WHERE id = ?", id);
         // A letter outside the token's lanes is skipped as if it did not exist.
         if (!row || !canSeeLane(actor, row) || row.acked_at !== null) continue;
         sql.run("UPDATE letters SET acked_at = ? WHERE id = ?", now, id);
         acked++;
+        // Taken back after it was printed and before this: it was read after all, so its lane is told.
+        if (row.cancelled_at !== null) {
+          addLetter(askRow(row.ask_id), now, {
+            kind: "taken_back",
+            verdictId: opt(row.verdict_id),
+          });
+        }
       }
       return { acked };
     },
 
+    handOver(actor, input, now) {
+      const standing: number[] = [];
+      for (const id of new Set(input.ids)) {
+        const row = get<LetterRow>("SELECT * FROM letters WHERE id = ?", id);
+        if (!row || !canSeeLane(actor, row) || row.cancelled_at !== null) continue;
+        const taken = verdictById(row.kind === "verdict" ? row.verdict_id : null)?.takenBackAt;
+        if (taken !== undefined) continue;
+        sql.run("UPDATE letters SET handed_at = coalesce(handed_at, ?) WHERE id = ?", now, id);
+        standing.push(id);
+      }
+      return { standing };
+    },
+
+    reopened(actor) {
+      const rows = sql.all<AskRow>(
+        "SELECT * FROM asks WHERE id IN (SELECT ask_id FROM verdicts WHERE taken_back_at IS NOT NULL) ORDER BY id",
+      );
+      const asks = rows
+        .filter((row) => canSeeLane(actor, row))
+        .map((row) => ({
+          id: row.id,
+          project: row.project,
+          lane: row.lane,
+          open: row.state === "open",
+          unread: sql
+            .all<{ id: number }>(
+              "SELECT id FROM letters WHERE ask_id = ? AND acked_at IS NULL AND cancelled_at IS NULL ORDER BY id",
+              row.id,
+            )
+            .map((letter) => letter.id),
+        }))
+        .filter((ask) => ask.open || ask.unread.length > 0);
+      return { asks };
+    },
+
     queue(_actor, _input, now) {
       const view = windowNow(now);
-      const window = view.window.map((id) => toAsk(askRow(id), view));
+      const window = view.window.map((id) => toOwnAsk(askRow(id), view));
       let snoozed = 0;
       let paused = 0;
       for (const ask of openAsks()) {
@@ -1527,7 +1609,7 @@ export function createCore(deps: CoreDeps) {
 
     quick(_actor, _input, now) {
       const view = windowNow(now);
-      return { asks: view.quick.map((id) => toAsk(askRow(id), view)) };
+      return { asks: view.quick.map((id) => toOwnAsk(askRow(id), view)) };
     },
 
     seeFyis(_actor, input, now) {
@@ -1550,7 +1632,11 @@ export function createCore(deps: CoreDeps) {
       const verdict = input.verdict;
       if (verdict.kind === "not_now") {
         const until = addMinutes(now, verdict.minutes ?? loadSettings().notNowMinutes);
-        sql.run("UPDATE asks SET snoozed_until = ?, snoozed_by = NULL WHERE id = ?", until, row.id);
+        sql.run(
+          "UPDATE asks SET snoozed_until = ?, snoozed_by = NULL, taken_back_at = NULL WHERE id = ?",
+          until,
+          row.id,
+        );
         emitAsk("ask.snoozed", now, row.id, row, { until, by: "person" });
         return askById(row.id, now);
       }
@@ -1566,13 +1652,74 @@ export function createCore(deps: CoreDeps) {
         views.length > 0 ? JSON.stringify(views) : null,
       )[0]!.id;
       sql.run(
-        "UPDATE asks SET state = 'answered', verdict_id = ?, snoozed_until = NULL, snoozed_by = NULL WHERE id = ?",
+        "UPDATE asks SET state = 'answered', verdict_id = ?, snoozed_until = NULL, snoozed_by = NULL, taken_back_at = NULL WHERE id = ?",
         verdictId,
         row.id,
       );
       addLetter(row, now, { kind: "verdict", verdictId, choiceLabel });
       emitAsk("ask.answered", now, row.id, row, { verdict, choiceLabel });
       return askById(row.id, now);
+    },
+
+    takeBack(_actor, input, now) {
+      const row = askRow(input.id);
+      const last = lastTakenBack(row.id);
+      // Pressed twice, or on two devices: the answer is already taken back.
+      if (row.state === "open" && last && (input.verdict ?? last.id) === last.id) {
+        return { ask: toOwnAsk(row, windowNow(now)), told: tellsOf(last.id) };
+      }
+      if (row.state !== "answered" || row.verdict_id === null) {
+        const why =
+          row.kind === "fyi"
+            ? "it is an fyi, which has no answer"
+            : row.state === "answered"
+              ? "it has no answer"
+              : `it is ${row.state}, not answered`;
+        throw new ShowbyError("conflict", `Ask ${row.id} has no answer to take back: ${why}.`, {
+          replacedBy: opt(row.replaced_by),
+        });
+      }
+      if (input.verdict !== undefined && input.verdict !== row.verdict_id) {
+        throw new ShowbyError(
+          "conflict",
+          `Ask ${row.id} was answered again since, so the older answer is not the one to take back.`,
+          { hint: `Open ask ${row.id} in the Record to take back its newest answer.` },
+        );
+      }
+      const newer = newerTake(row);
+      if (newer !== undefined) {
+        throw new ShowbyError(
+          "superseded",
+          `Ask ${row.id} has a newer version, ask ${newer}, so it does not come back.`,
+          { hint: `Answer ask ${newer} instead.`, replacedBy: newer },
+        );
+      }
+      const verdictId = row.verdict_id;
+      const letter = get<LetterRow>(
+        "SELECT * FROM letters WHERE ask_id = ? AND kind = 'verdict' AND verdict_id = ?",
+        row.id,
+        verdictId,
+      );
+      const told = letter !== undefined && (letter.acked_at !== null || letter.handed_at !== null);
+      sql.run("UPDATE verdicts SET taken_back_at = ? WHERE id = ?", now, verdictId);
+      sql.run(
+        "UPDATE asks SET state = 'open', verdict_id = NULL, taken_back_at = ? WHERE id = ?",
+        now,
+        row.id,
+      );
+      // Out of the inbox either way: the lane that saw it gets a letter saying so in its place.
+      if (letter?.acked_at === null) {
+        sql.run(
+          told
+            ? "UPDATE letters SET acked_at = ? WHERE id = ?"
+            : "UPDATE letters SET cancelled_at = ? WHERE id = ?",
+          now,
+          letter.id,
+        );
+      }
+      if (told) addLetter(row, now, { kind: "taken_back", verdictId });
+      emitAsk("ask.taken_back", now, row.id, row, { told });
+      return { ask: toOwnAsk(askRow(row.id), windowNow(now)), told };
     },
 
     favorite(_actor, input, now) {
@@ -1612,7 +1759,7 @@ export function createCore(deps: CoreDeps) {
           continue;
         }
         sql.run(
-          "UPDATE asks SET snoozed_until = ?, snoozed_by = ? WHERE id = ?",
+          "UPDATE asks SET snoozed_until = ?, snoozed_by = ?, taken_back_at = NULL WHERE id = ?",
           until,
           persons ? null : "agent",
           row.id,
@@ -1713,16 +1860,30 @@ export function createCore(deps: CoreDeps) {
       return askById(row.id, now);
     },
 
-    getAsk(_actor, input, now) {
+    getAsk(actor, input, now) {
       const ask = askById(input.id, now);
       const verdicts = sql
         .all<VerdictRow>("SELECT * FROM verdicts WHERE ask_id = ? ORDER BY id", ask.id)
         .map(toVerdict);
-      const history = sql
-        .all<EventRow>("SELECT * FROM events WHERE ask_id = ? ORDER BY seq", ask.id)
-        .map(({ seq, at, type, data }) =>
-          present({ seq, at, type, data: data === null ? null : JSON.parse(data) }),
-        );
+      const events = sql.all<EventRow>(
+        "SELECT * FROM events WHERE ask_id = ? ORDER BY seq",
+        ask.id,
+      );
+      // An answer taken back is the person's own slip: who only reads the record sees that there
+      // was one, never what it said.
+      const person = permits("answer", actor.scopes);
+      const lastBack = events.findLast((event) => event.type === "ask.taken_back")?.seq ?? 0;
+      const history = events.map(({ seq, at, type, data }) =>
+        present({
+          seq,
+          at,
+          type,
+          data:
+            data === null || (!person && type === "ask.answered" && seq < lastBack)
+              ? null
+              : JSON.parse(data),
+        }),
+      );
       const takes = [ask.id];
       for (let back = ask.replaces; back !== undefined && !takes.includes(back);) {
         takes.unshift(back);
@@ -1732,7 +1893,14 @@ export function createCore(deps: CoreDeps) {
         takes.push(next);
         next = opt(askRow(next).replaced_by);
       }
-      return present({ ask, verdicts, history, takes, hall: hall.markFor(ask.id) });
+      return present({
+        ask,
+        verdicts: person ? verdicts : verdicts.filter((each) => each.takenBackAt === undefined),
+        newer: ask.state === "answered" ? newerTake(askRow(ask.id)) : undefined,
+        history,
+        takes,
+        hall: hall.markFor(ask.id),
+      });
     },
 
     listAsks(actor, input, now) {
@@ -2360,7 +2528,7 @@ export function createCore(deps: CoreDeps) {
   return Object.assign(core, operations as Operations);
 }
 
-const PERSON_ONLY = new Set(["opinions", "shares", "sharedBefore", "favoriteAt"]);
+const PERSON_ONLY = new Set(["takenBack", "opinions", "shares", "sharedBefore", "favoriteAt"]);
 /** Events only the person reads: their favorites are their own bookmarks. */
 const PERSON_EVENTS = new Set(["ask.favorite"]);
 const SHARING_EVENTS = new Set([

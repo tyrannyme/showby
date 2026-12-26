@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Pause, PenLine, Play, X, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { BarMenuButton, Meta, PlainTop, useOwnMenu } from "@/components/deck";
 import { useDeck } from "@/lib/use-layout";
 import { Key } from "@/components/key";
@@ -27,6 +27,8 @@ import { motionMs, reducedMotion } from "@/lib/motion";
 import { holds, releaseHolds, useHeld } from "@/lib/hold";
 import { answerFor, NOTE_MAX, type Way, wayOf } from "@/lib/quick";
 import { hasFullView } from "@/lib/zoom";
+import { PutLastBackButton, textOf } from "@/components/put-answer-back";
+import { rememberAnswer, takeBackLast, tellNews, useLastAnswered, useNews } from "@/lib/take-back";
 import { useParkedMedia } from "@/lib/media-park";
 import { closeShownNotifications } from "@/lib/pwa";
 
@@ -43,6 +45,12 @@ export function QuickEmpty() {
   );
 }
 
+/** How long the line about an ask put back stays under the card. */
+const NEWS_MS = 8000;
+
+/** An ask as it stands now: put back after an answer, it is waiting anew. */
+const turnOf = (ask: Ask) => `${ask.id}:${ask.takenBack?.id ?? 0}`;
+
 export function QuickPage() {
   const deck = useDeck();
   // On a phone the menu button sits in the row above the answers, never over them.
@@ -52,18 +60,30 @@ export function QuickPage() {
     queryFn: async () => (await client.quick()).asks,
   });
   const held = useHeld();
+  const lastId = useLastAnswered();
+  const news = useNews();
+  useEffect(() => {
+    if (!news) return;
+    const timer = setTimeout(() => tellNews(undefined), NEWS_MS);
+    return () => clearTimeout(timer);
+  }, [news]);
+  const [, go] = useLocation();
   // Sent, but the list may not have caught up yet.
-  const [sent, setSent] = useState<number[]>([]);
+  const [sent, setSent] = useState<string[]>([]);
   const [problem, setProblem] = useState<string>();
 
-  const gone = new Set([...held.map((h) => h.ask.id), ...sent]);
-  const stack = (list.data ?? []).filter((ask) => !gone.has(ask.id));
+  const gone = new Set(held.map((h) => h.ask.id));
+  const stack = (list.data ?? []).filter((ask) => !gone.has(ask.id) && !sent.includes(turnOf(ask)));
   const [top, next] = stack;
 
   // The note belongs to the card on top. It is kept as the ask's draft, so it survives a
   // reload, comes back with the card after not now, and returns with an answer taken back.
   const [note, setNote] = useState<{ id?: number; text: string }>({ text: "" });
-  const noteText = top ? (note.id === top.id ? note.text : draftOf(top.id)) : "";
+  const noteText = top
+    ? note.id === top.id
+      ? note.text
+      : draftOf(top.id, undefined, textOf(top.takenBack))
+    : "";
   const [noting, setNotingNow] = useState(false);
   const noteField = useRef<HTMLInputElement>(null);
   // Leaving the field waits a moment, so a tap on an answer lands before the row folds away.
@@ -95,16 +115,18 @@ export function QuickPage() {
 
   function dropNote() {
     dictation.abort();
-    if (top) dropDraft(top.id);
+    // Kept as empty, so the note of an answer taken back does not fill in again.
+    if (top) keepDraft(top.id, "");
     setNote({ text: "" });
     noteField.current?.blur();
     setNotingNow(false);
   }
 
   function send(ask: Ask, verdict: VerdictInput, via: ShowbyClient) {
-    setSent((ids) => [...ids, ask.id]);
+    setSent((ids) => [...ids, turnOf(ask)]);
     return via.answer({ id: ask.id, verdict }).then(
-      async () => {
+      async (after) => {
+        rememberAnswer(after);
         closeShownNotifications();
         // Not now keeps the note for when the card comes back.
         if (verdict.kind !== "not_now") dropDraft(ask.id);
@@ -116,7 +138,7 @@ export function QuickPage() {
         ]);
       },
       (error: unknown) => {
-        setSent((ids) => ids.filter((id) => id !== ask.id));
+        setSent((ids) => ids.filter((turn) => turn !== turnOf(ask)));
         setProblem(`#${ask.id} was not answered: ${describe(error).message}`);
         void queryClient.invalidateQueries({ queryKey: keys.quick });
       },
@@ -128,6 +150,7 @@ export function QuickPage() {
 
   function answer(way: Way) {
     if (!top) return;
+    if (news) tellNews(undefined);
     setProblem(undefined);
     dictation.abort();
     const text = noteText;
@@ -141,9 +164,12 @@ export function QuickPage() {
     setNotingNow(false);
   }
 
+  /** The last answer comes back: one held here was never sent, and one sent is taken back. */
   function undo() {
-    holds.undo();
     setNote({ text: "" });
+    if (holds.undo()) return;
+    setProblem(undefined);
+    if (lastId !== undefined) void takeBackLast().then(({ href }) => href && go(href));
   }
 
   useKeys((event, inText) => {
@@ -181,6 +207,7 @@ export function QuickPage() {
   });
 
   const last = held.at(-1);
+  const warning = problem ?? (news?.tone === "warn" ? news.text : undefined);
   const lastNote = last && "text" in last.verdict ? last.verdict.text : undefined;
   return (
     <>
@@ -214,8 +241,10 @@ export function QuickPage() {
                   </span>
                 )}
               </>
-            ) : problem ? (
-              <span className="text-danger">{problem}</span>
+            ) : warning ? (
+              <span className="text-danger">{warning}</span>
+            ) : news ? (
+              <span className="min-w-0 text-dim">{news.text}</span>
             ) : (
               noting && (
                 <span className="flex items-center gap-1.5 text-dim pointer-coarse:hidden">
@@ -225,7 +254,7 @@ export function QuickPage() {
               )
             )}
             <span className="ml-auto flex shrink-0 items-center gap-2">
-              {last && (
+              {last ? (
                 <button
                   type="button"
                   onClick={undo}
@@ -233,6 +262,10 @@ export function QuickPage() {
                 >
                   Undo <Key next>Z</Key>
                 </button>
+              ) : (
+                <PutLastBackButton
+                  last={lastId === undefined ? undefined : { id: lastId, act: undo }}
+                />
               )}
               {zoomable && !noteOpen && (
                 <button
