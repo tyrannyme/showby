@@ -108,6 +108,8 @@ interface FileRow {
   kind: string;
   duration: number | null;
   poster: string | null;
+  /** A page's own files, as StoredParts. */
+  parts: string | null;
 }
 
 interface VerdictRow {
@@ -333,6 +335,9 @@ function toPushTarget(row: PushRow): PushTarget {
   };
 }
 
+/** The files each page of an ask brought, by its index, as they are kept. */
+type Brought = Map<number, string>;
+
 interface LanePlace {
   project: string;
   lane: string;
@@ -390,9 +395,20 @@ function toVerdict(row: VerdictRow): Verdict {
   };
 }
 
+/** A page's own files as kept, sorted by path so the same files read the same. */
+export interface StoredParts {
+  entry: string;
+  files: { path: string; blob: string; mime: string; size: number }[];
+}
+
 function toFile(row: FileRow): TakeFile {
   const { idx, name, label, blob, size, mime, kind, duration, poster } = row;
-  return present({ index: idx, name, blob, size, mime, kind, label, duration, poster });
+  const brought = row.parts === null ? undefined : (JSON.parse(row.parts) as StoredParts).files;
+  const parts = brought && {
+    count: brought.length,
+    size: brought.reduce((sum, part) => sum + part.size, size),
+  };
+  return present({ index: idx, name, blob, size, mime, kind, label, duration, poster, parts });
 }
 
 function toEvent(row: EventRow): ShowbyEvent {
@@ -931,6 +947,40 @@ export function createCore(deps: CoreDeps) {
     return input.poster!;
   }
 
+  /** A page's own files, each uploaded already, as they are kept. */
+  function checkParts(input: Parsed<"ask">["files"][number], file: TakeFile): string {
+    const { entry, files } = input.parts!;
+    if (file.kind !== "page") {
+      throw new ShowbyError(
+        "invalid",
+        `"${input.name}" is a ${file.kind}; only a page brings files of its own.`,
+      );
+    }
+    const paths = [entry, ...files.map((part) => part.path)];
+    const twice = paths.find((path, i) => paths.indexOf(path) !== i);
+    if (twice !== undefined) {
+      throw new ShowbyError("invalid", `"${input.name}" brings two files at "${twice}".`);
+    }
+    const stored = files.map((part) => {
+      const blob = getBlob(part.blob);
+      if (!blob) {
+        throw new ShowbyError(
+          "missing_blob",
+          `The file "${part.path}" of "${input.name}" names blob ${part.blob}, which was never uploaded.`,
+          { hint: "Upload the bytes first (PUT /api/blobs/<sha256>), then ask again." },
+        );
+      }
+      const mime = part.mime ?? mimeFromName(part.path) ?? blob.mime ?? "application/octet-stream";
+      return { path: part.path, blob: part.blob, mime, size: blob.size };
+    });
+    stored.sort((a, b) => (a.path < b.path ? -1 : 1));
+    file.parts = {
+      count: stored.length,
+      size: stored.reduce((sum, part) => sum + part.size, file.size),
+    };
+    return JSON.stringify({ entry, files: stored } satisfies StoredParts);
+  }
+
   /**
    * The asks an agent puts back or brings back: those named, each unanswered and within the
    * token's lanes, or the lane's unanswered asks (with `snoozedOnly`, those put back).
@@ -999,6 +1049,7 @@ export function createCore(deps: CoreDeps) {
   function create(
     input: Parsed<"ask">,
     files: TakeFile[],
+    brought: Brought,
     made: {
       state: AskState;
       choices: Choice[];
@@ -1036,7 +1087,7 @@ export function createCore(deps: CoreDeps) {
     )[0]!.id;
     for (const f of files) {
       sql.run(
-        "INSERT INTO ask_files (ask_id, idx, name, label, blob, size, mime, kind, duration, price, poster) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+        "INSERT INTO ask_files (ask_id, idx, name, label, blob, size, mime, kind, duration, price, poster, parts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
         id,
         f.index,
         f.name,
@@ -1047,6 +1098,7 @@ export function createCore(deps: CoreDeps) {
         f.kind,
         f.duration ?? null,
         f.poster ?? null,
+        brought.get(f.index) ?? null,
       );
     }
     const ids = replaced.map((r) => r.id);
@@ -1069,7 +1121,12 @@ export function createCore(deps: CoreDeps) {
     };
   }
 
-  function postFyi(input: Parsed<"ask">, files: TakeFile[], now: string): Output<"ask"> {
+  function postFyi(
+    input: Parsed<"ask">,
+    files: TakeFile[],
+    brought: Brought,
+    now: string,
+  ): Output<"ask"> {
     if (input.question.length > FYI_MAX_CHARS) {
       throw new ShowbyError(
         "invalid",
@@ -1098,7 +1155,7 @@ export function createCore(deps: CoreDeps) {
       ? [`Ask ${input.after} is not an unseen fyi in this lane, so --after replaced nothing.`]
       : [];
     const made = { state: "unseen" as const, choices: [], snoozedUntil: null };
-    return create(input, files, made, replaced, warnings, now);
+    return create(input, files, brought, made, replaced, warnings, now);
   }
 
   /** A quick ask's answers, after checking it can be decided in a second or two. */
@@ -1161,21 +1218,23 @@ export function createCore(deps: CoreDeps) {
   function refuseSameFiles(
     input: Parsed<"ask">,
     files: TakeFile[],
+    brought: Brought,
     replaced: AskRow[],
     now: string,
   ) {
     if (files.length === 0) return;
-    const blobs = [...new Set(files.map((f) => f.blob))];
+    // A page is the same only when the files it brought are too.
+    const same = files.map((f) => [f.blob, brought.get(f.index) ?? ""]);
     const since = before(now, REPEAT.filesMinutes);
     const skip = replaced.map((r) => r.id);
     const earlier = get<AskRow & { name: string; answered_at: string | null }>(
       `SELECT a.*, f.name, v.at AS answered_at FROM ask_files f
        JOIN asks a ON a.id = f.ask_id LEFT JOIN verdicts v ON v.id = a.verdict_id
-       WHERE f.blob IN (${blobs.map(() => "?").join(", ")}) AND a.project = ? AND a.kind != 'fyi'
+       WHERE (${same.map(() => "(f.blob = ? AND coalesce(f.parts, '') = ?)").join(" OR ")}) AND a.project = ? AND a.kind != 'fyi'
          AND (${UNANSWERED} OR (a.state = 'answered' AND (a.created_at > ? OR v.at > ?)))
          AND a.id NOT IN (${skip.map(() => "?").join(", ")})
        ORDER BY a.id DESC LIMIT 1`,
-      ...blobs,
+      ...same.flat(),
       input.project,
       since,
       since,
@@ -1253,6 +1312,7 @@ export function createCore(deps: CoreDeps) {
       const settings = loadSettings();
       const kinds = pluginKinds(enabledManifests());
 
+      const brought: Brought = new Map();
       const files = input.files.map((file, index) => {
         const blob = getBlob(file.blob);
         if (!blob) {
@@ -1264,9 +1324,10 @@ export function createCore(deps: CoreDeps) {
         }
         const described = describeFile(file, index, blob, kinds);
         if (file.poster !== undefined) described.poster = checkPoster(file, described);
+        if (file.parts !== undefined) brought.set(index, checkParts(file, described));
         return described;
       });
-      if (input.kind === "fyi") return postFyi(input, files, now);
+      if (input.kind === "fyi") return postFyi(input, files, brought, now);
       const quick = input.kind === "quick";
       const choices = quick ? quickChoices(input, files) : (input.choices ?? []);
       if (input.multi && (quick || choices.length < 2)) {
@@ -1338,7 +1399,7 @@ export function createCore(deps: CoreDeps) {
       }
 
       if (!input.again) {
-        refuseSameFiles(input, files, replaced, now);
+        refuseSameFiles(input, files, brought, replaced, now);
         if (quick) refuseQuickRun(input, replaced, now);
       }
 
@@ -1376,7 +1437,7 @@ export function createCore(deps: CoreDeps) {
             };
       const state = held ? "held" : "open";
       const made = { state, choices, ...snooze } as const;
-      return create(input, files, made, replaced, warnings, now);
+      return create(input, files, brought, made, replaced, warnings, now);
     },
 
     withdraw(actor, input, now) {
@@ -2130,6 +2191,32 @@ export function createCore(deps: CoreDeps) {
         ) ?? null
       );
     },
+
+    /** The files a page brought with it, or null for a page that is one file. */
+    pageParts(askId: number, index: number): StoredParts | null {
+      const row = get<{ parts: string | null }>(
+        "SELECT parts FROM ask_files WHERE ask_id = ? AND idx = ?",
+        askId,
+        index,
+      );
+      return row?.parts ? (JSON.parse(row.parts) as StoredParts) : null;
+    },
+
+    /** What the server made of a page to open it, by the page's content. */
+    laidPage(key: string): string | null {
+      return get<{ laid: string }>("SELECT laid FROM laid_pages WHERE key = ?", key)?.laid ?? null;
+    },
+
+    saveLaidPage(key: string, laid: string) {
+      sql.run(
+        "INSERT INTO laid_pages (key, laid) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET laid = excluded.laid",
+        key,
+        laid,
+      );
+    },
+
+    /** Whether a friend's link still works. */
+    shareLive: (id: number) => shares.whyEnded(id) === null,
 
     /** An ask in the hall of fame: any signed-in caller may read its files. */
     inHall: hall.has,

@@ -6,8 +6,10 @@ import { EXIT, Exit, json, line, type Context } from "../context.ts";
 import {
   type Ask,
   type AskDetail,
+  PartPath,
   ShowbyError,
   type ShowbyClient,
+  type TakeFile,
   type Verdict,
 } from "@showby/protocol";
 import {
@@ -172,15 +174,31 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
   const dir = values.out
     ? resolve(ctx.cwd, values.out)
     : join(stateDir(ctx), "files", String(ask.id));
-  const paths = await saveExact(
+  const from = `the file ask ${ask.id} sent`;
+  const names = savedNames(ask.files.map((file) => file.name));
+  const single = ask.files.filter((file) => !file.parts);
+  const paths = new Map<number, string>();
+  const saves = await saveExact(
     dir,
-    ask.files.map((file) => ({ ...file, read: () => client.readFile(ask.id, file.index) })),
+    single.map((file) => ({
+      ...file,
+      name: names[file.index]!,
+      read: () => client.readFile(ask.id, file.index),
+    })),
     values.force,
-    `the file ask ${ask.id} sent`,
+    from,
   );
-  const saved = ask.files.map((file, i) => ({
+  single.forEach((file, i) => paths.set(file.index, saves[i]!));
+  // A page of several files is a folder, laid out as it was sent.
+  for (const file of ask.files) {
+    if (!file.parts) continue;
+    const folder = join(dir, names[file.index]!.replace(/\.html?$/i, ""));
+    const page = await savePage(client, ask.id, file, folder, values.force, from);
+    paths.set(file.index, page);
+  }
+  const saved = ask.files.map((file) => ({
     index: file.index,
-    path: paths[i]!,
+    path: paths.get(file.index)!,
     blob: file.blob,
     kind: file.kind,
   }));
@@ -207,6 +225,34 @@ export async function files(argv: string[], ctx: Context): Promise<number> {
     }
   }
   return answer.every((file) => file.path) ? EXIT.done : EXIT.error;
+}
+
+/** Saves a page and the files it brought under `folder`, and says where the page itself is. */
+async function savePage(
+  client: ShowbyClient,
+  askId: number,
+  file: TakeFile,
+  folder: string,
+  force: boolean | undefined,
+  from: string,
+): Promise<string> {
+  const view = await client.openPage(askId, file.index);
+  const folders = new Map<string, Parameters<typeof saveExact>[1]>();
+  for (const [path, { blob }] of Object.entries(view.files)) {
+    // What the server made to open the page faster was never sent.
+    if (!PartPath.safeParse(path).success) continue;
+    const at = path.lastIndexOf("/") + 1;
+    const own = path === view.entry;
+    const list = folders.get(path.slice(0, at)) ?? [];
+    folders.set(path.slice(0, at), list);
+    list.push({
+      name: path.slice(at),
+      blob: own ? file.blob : blob,
+      read: () => (own ? client.readFile(askId, file.index) : client.readPageFile(view, path)),
+    });
+  }
+  for (const [name, list] of folders) await saveExact(join(folder, name), list, force, from);
+  return join(folder, view.entry);
 }
 
 /**

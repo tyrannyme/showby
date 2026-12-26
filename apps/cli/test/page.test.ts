@@ -1,61 +1,115 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { packPage, readyPages } from "../src/page.ts";
+import { dirname, join } from "node:path";
+import { folderFiles, HEAVY_PAGE, isPageFolder, pageFiles, readyPages } from "../src/page.ts";
 import { tempDir } from "./helpers.ts";
 
-/** A folder with these files, and the path of its page. */
+/** A folder with these files. */
 function site(files: Record<string, string>): string {
   const dir = tempDir();
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), text);
   }
-  return join(dir, "page.html");
+  return dir;
 }
-const data = (type: string, text: string) =>
-  `data:${type};base64,${Buffer.from(text).toString("base64")}`;
+const paths = (page: { files: { path: string }[] }) => page.files.map((file) => file.path).sort();
+const ready = (path: string) => {
+  const said: string[] = [];
+  const pages = readyPages(["clip.mp4", path], { write: (text) => void said.push(text) });
+  return { pages, said: said.join("") };
+};
 
 describe("a page with files beside it", () => {
-  test("its pictures, scripts, styles and what the styles load are written into it", () => {
-    const path = site({
-      "page.html": `<!doctype html><link rel="stylesheet" href="css/a.css"><style>b{background:url(p.png)}</style>
-<img alt="a > b" src='my%20pic.png?v=2'><script src=app.js></script><i style="background:url('p.png')"></i>`,
-      "css/a.css": "i{background:url(../p.png)}",
-      "p.png": "P",
-      "my pic.png": "M",
-      "app.js": "run()",
+  test("what its tags, styles and scripts load goes along, each at its place", () => {
+    const dir = site({
+      "site/page.html": `<!doctype html><link rel="stylesheet" href="css/a.css"><style>b{background:url(p.png)}</style>
+<img alt="a > b" src='my%20pic.png?v=2' srcset="small.png 1x, big.png 2x"><script type="module" src=js/app.js></script>
+<i style="background:url(&quot;../up.png&quot;)"></i>`,
+      "site/css/a.css": `@import "b.css"; i{background:url(../p.png)}`,
+      "site/css/b.css": "i{background:url('deep.png')}",
+      "site/css/deep.png": "D",
+      "site/p.png": "P",
+      "site/my pic.png": "M",
+      "site/small.png": "S",
+      "site/big.png": "B",
+      "site/js/app.js": `import "./more.js"; fetch("data/level.json"); img.src = \`art/\${name}.webp\`; load("sounds/" + name)`,
+      "site/js/more.js": "",
+      "site/data/level.json": "{}",
+      "site/art/cat.webp": "C",
+      "site/art/notes.key": "no",
+      "site/sounds/hit.ogg": "O",
+      "site/unused.png": "U",
+      "up.png": "U",
     });
-    const { html, packed, missing } = packPage(path);
-    const p = data("image/png", "P");
-    expect(html).toContain(`src="${data("image/png", "M")}"`);
-    expect(html).toContain(`<style>b{background:url("${p}")}</style>`);
-    expect(html).toContain(`style="background:url(&quot;${p}&quot;)"`);
-    expect(html).toMatch(/<script src="data:text\/javascript[^"]*;base64,cnVuKCk="><\/script>/);
-    const css = /href="data:text\/css[^,]*,([^"]+)"/.exec(html)![1]!;
-    expect(Buffer.from(css, "base64").toString()).toBe(`i{background:url("${p}")}`);
-    expect(packed.toSorted()).toEqual(["../p.png", "app.js", "css/a.css", "my%20pic.png", "p.png"]);
-    expect(missing).toEqual([]);
+    const page = pageFiles(join(dir, "site/page.html"));
+    expect(page.entry).toBe("site/page.html");
+    expect(paths(page)).toEqual(
+      [
+        ..."art/cat.webp big.png css/a.css css/b.css css/deep.png data/level.json".split(" "),
+        ..."js/app.js|js/more.js|my pic.png|p.png|small.png|sounds/hit.ogg".split("|"),
+      ]
+        .map((path) => `site/${path}`)
+        .concat("up.png")
+        .sort(),
+    );
+    expect(page.missing).toEqual([]);
   });
 
-  test("links, other sites, code, comments and files that are no part of a page are left alone", () => {
-    const html = `<a href="b.html">b</a><a href="p.png">p</a><img src="https://x.test/p.png"><img src="/p.png">
-<!-- <img src="p.png"> --><script>const t = '<img src="p.png">';</script><img src="key"><svg><use href="#a"/></svg>`;
-    const path = site({ "page.html": html, "p.png": "P", key: "secret", "b.html": "b" });
-    expect(packPage(path)).toEqual({ html, packed: [], missing: [], tooBig: [] });
+  test("links, other sites, comments and anything private or outside its folder stay behind", () => {
+    const dir = site({
+      "site/page.html": `<a href="b.html">b</a><a href="p.png">p</a><img src="https://x.test/p.png">
+<!-- <img src="p.png"> --><img src="key"><svg><use href="#a"/></svg>
+<script>fetch("../outside.json"); fetch(".env"); fetch("secret.key"); fetch(".hidden/a.json"); fetch("node_modules/x/a.json")</script>`,
+      "site/p.png": "P",
+      "site/key": "secret",
+      "site/secret.key": "secret",
+      "site/.env": "A=1",
+      "site/.hidden/a.json": "{}",
+      "site/node_modules/x/a.json": "{}",
+      "site/b.html": "b",
+      "outside.json": "{}",
+    });
+    const page = pageFiles(join(dir, "site/page.html"));
+    expect(page).toEqual({ entry: "page.html", files: [], missing: [], rooted: [] });
   });
 
-  test("the copy keeps the page's name, and a file that is not there is named", async () => {
-    const path = site({ "page.html": `<img src="p.png"><img src="q.png">`, "p.png": "P" });
-    const said: string[] = [];
-    const ready = await readyPages([path, "clip.mp4"], { write: (text) => void said.push(text) });
-    expect(ready.paths[0]).not.toBe(path);
-    expect(basename(ready.paths[0]!)).toBe("page.html");
-    expect(ready.paths[1]).toBe("clip.mp4");
-    expect(await Bun.file(ready.paths[0]!).text()).toContain('<img src="q.png">');
-    expect(said.join("")).toContain("page.html loads q.png, which is not there");
-    expect(said.join("")).toContain("Packed 1 file into page.html, so it opens on its own: p.png");
-    ready.done();
-    expect(await Bun.file(ready.paths[0]!).exists()).toBe(false);
+  test("a folder with an index.html goes along whole, but for hidden files and packages", () => {
+    const dir = site({
+      "index.html": `<a href="more/b.html">b</a>`,
+      "more/b.html": "b",
+      "any.thing": "x",
+      ".git/config": "x",
+      ".env": "x",
+      "node_modules/x/index.js": "x",
+    });
+    expect(isPageFolder(dir)).toBe(true);
+    expect(isPageFolder(join(dir, "more"))).toBe(false);
+    const page = folderFiles(dir);
+    expect(paths(page)).toEqual(["any.thing", "more/b.html"]);
+    expect(page.name).toEndWith(".html");
+  });
+
+  test("the agent hears what goes along, what is not there, and what a page here cannot reach", () => {
+    const dir = site({
+      "page.html": `<img src="p.png"><img src="q.png"><script src="/assets/app.js"></script>`,
+      "p.png": "P",
+    });
+    const { pages, said } = ready(join(dir, "page.html"));
+    expect([...pages.keys()]).toEqual([1]);
+    expect(said).toContain("page.html brings 1 file: p.png");
+    expect(said).toContain("page.html loads q.png, which is not there");
+    expect(said).toContain("page.html loads /assets/app.js from the site's root");
+    expect(said).not.toContain("slow");
+  });
+
+  test("a heavy page is named with what is heavy in it", () => {
+    const big = "x".repeat(HEAVY_PAGE);
+    const beside = site({ "page.html": `<video src="a.webm"></video><img src="p.png">`, "a.webm": big, "p.png": "P" }); // prettier-ignore
+    expect(ready(join(beside, "page.html")).said).toContain(
+      "warning: page.html is 5.0 MB with its files, which is slow on an ordinary line. Heaviest: a.webm (5.0 MB), p.png (1 B).",
+    );
+    const packed = site({ "page.html": big });
+    expect(ready(join(packed, "page.html")).said).toContain("page.html is 5.0 MB in one file");
   });
 });

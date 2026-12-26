@@ -184,7 +184,7 @@ test("a page file is sent from here under the same sandbox, and as a download wh
   const here = await ask("iframe");
   expect(await here.text()).toBe(framed);
   expect(here.headers.get("content-security-policy")).toBe(
-    "sandbox allow-scripts allow-pointer-lock",
+    "sandbox allow-scripts allow-pointer-lock allow-forms",
   );
   expect(here.headers.get("content-length")).toBe(String(framed.length));
   expect(await (await ask("empty")).text()).toBe("0123456789abcdef");
@@ -236,4 +236,51 @@ test("only GETs of a take's file, poster or attachment come here", () => {
   expect(at("/api/files/12/0", "HEAD")).toBe(false);
   expect(at("/api/queue")).toBe(false);
   expect(at("/api/files/12/0/other")).toBe(false);
+});
+
+test("an open page asks the object once, and its files come from this data center", async () => {
+  const cache = fakeCache();
+  const work: Promise<unknown>[] = [];
+  const asked: string[] = [];
+  const file = { blob: SHA, mime: "video/webm", name: "a.webm", size: CLIP.length };
+  const view = {
+    url: "/api/pages/claim.mac/index.html",
+    runs: false,
+    entry: "index.html",
+    files: { "art/a.webm": file },
+  };
+  let allowed = true;
+  const deps: EdgeDeps = {
+    cache,
+    origin: async (request) => {
+      const { pathname } = new URL(request.url);
+      asked.push(pathname);
+      if (!allowed) return Response.json({ error: { code: "unauthorized" } }, { status: 401 });
+      return Response.json(view, { headers: { "cache-control": "no-store" } });
+    },
+    read: async (_, range) => ({
+      body: new Response(range ? CLIP.slice(range.offset, range.offset + range.length!) : CLIP)
+        .body!,
+      size: CLIP.length,
+    }),
+    sha256: async (text) => new Bun.CryptoHasher("sha256").update(text).digest("hex"),
+    waitUntil: (each) => void work.push(each),
+  };
+  const get = (path: string, headers: Record<string, string> = {}) =>
+    edge(new Request(`https://queue.example${path}`, { headers }), deps);
+
+  const opened = await get("/api/files/1480/0/page", { cookie: phone.cookie });
+  expect(await opened.json()).toEqual(view);
+  expect(opened.headers.get("cache-control")).toBe("no-store");
+  const part = await get("/api/pages/claim.mac/art/a.webm", { range: "bytes=4-7" });
+  expect([part.status, await part.text()]).toEqual([206, "4567"]);
+  expect(part.headers.get("access-control-allow-origin")).toBe("*");
+  expect(part.headers.get("content-security-policy")).toBe("sandbox");
+  expect((await get("/api/pages/claim.mac/other")).status).toBe(404);
+  expect(asked).toEqual(["/api/files/1480/0/page"]);
+  // Another ticket is the object's to judge, and a refusal is passed on.
+  allowed = false;
+  expect((await get("/api/pages/forged.mac/art/a.webm")).status).toBe(401);
+  expect(asked.at(-1)).toBe("/api/pages/forged.mac");
+  await Promise.all(work);
 });

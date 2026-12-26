@@ -1,6 +1,7 @@
 export * from "./contract.ts";
 export { createApp, usablePersonToken } from "./app.ts";
 export { serveFile, type StoredFile } from "./files.ts";
+export { pageAddress, servePageFile } from "./pages.ts";
 export { redirectedPush } from "./push/send.ts";
 export {
   lookingNow,

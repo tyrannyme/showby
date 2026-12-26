@@ -1,4 +1,4 @@
-import type { Ask } from "@showby/protocol";
+import { type Ask, PATHS } from "@showby/protocol";
 import { cn } from "cn";
 import { Download, Maximize, Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -58,11 +58,12 @@ export function DownloadLink({
 }) {
   const file = ask.files[index];
   if (!file) return null;
-  const label = `Download ${file.name}`;
+  const saved = savedAs(ask, index);
+  const label = `Download ${saved.name}`;
   return (
     <a
-      href={fileUrl(ask, index)}
-      download={file.name}
+      href={saved.url}
+      download={saved.name}
       aria-label={label}
       title={`${label} (${KEYS.download})`}
       className={cn("flex shrink-0 items-center justify-center", className)}
@@ -70,6 +71,14 @@ export function DownloadLink({
       <Download className={icon} />
     </a>
   );
+}
+
+/** A file downloads as it is; a page of several files, as a zip of them all. */
+function savedAs(ask: Ask, index: number): { url: string; name: string } {
+  const file = ask.files[index]!;
+  const url = fileUrl(ask, index);
+  if (!file.parts) return { url, name: file.name };
+  return { url: PATHS.zip(url), name: `${file.name.replace(/\.html?$/i, "")}.zip` };
 }
 
 /** A page over the whole screen, where the browser can: beside Download wherever a page is shown. */
@@ -107,8 +116,9 @@ export function downloadFile(ask: Ask, index: number) {
   const file = ask.files[index];
   if (!file) return false;
   const link = document.createElement("a");
-  link.href = fileUrl(ask, index);
-  link.download = file.name;
+  const saved = savedAs(ask, index);
+  link.href = saved.url;
+  link.download = saved.name;
   link.click();
   return true;
 }

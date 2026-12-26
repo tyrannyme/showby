@@ -34,7 +34,7 @@ function get(app: App, path: string, headers: Record<string, string> = {}) {
 }
 
 // Said in full, not from PAGE_SANDBOX, so a right added there is noticed here.
-const PAGE_POLICY = "sandbox allow-scripts allow-pointer-lock";
+const PAGE_POLICY = "sandbox allow-scripts allow-pointer-lock allow-forms";
 
 describe("a take never runs as the Showby origin", () => {
   // [stored type, served type, may it run script inside its sandbox?]

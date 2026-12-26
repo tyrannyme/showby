@@ -45,7 +45,9 @@ address, or if tailscale serve forwards to it.
     usage:
       'showby ask "<question>" [<file>...] [--project P] [--lane L] [--thing T] [--after ID]\n           [--choice LABEL]... [--options] [--label LABEL]... [--about TEXT]... [--note TEXT]\n           [--multi] [--quick] [--again] [--snooze-until TIME | --snooze-for WHILE]\n           [--wake COMMAND | --no-wake] [--wait] [--json]',
     about: "show the person files and ask one question about them",
-    details: `A page (.html) takes the pictures, styles, scripts and clips it loads from beside it along.
+    details: `A page is an .html file, which takes along what it loads from beside it (pictures, styles,
+scripts, clips, data), or a folder with an index.html, taken whole. Leave the files as files:
+one packed into the page keeps the person waiting for all of it.
 
 --project P      the project; see the end of showby --help for where it comes from otherwise
 --lane L         the lane within the project

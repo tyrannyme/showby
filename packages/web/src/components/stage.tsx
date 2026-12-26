@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { fileUrl } from "@/lib/client";
 import { enterFullScreen } from "@/lib/full-screen";
 import { ownsKey, type Focused, type KeyAction } from "@/lib/keys";
-import { startPage } from "@/lib/page-runs";
+import { startPage } from "@/lib/page-open";
 import { pauseWhenAway, stepRate, Transport } from "@/lib/playback";
 import { askShape, isStill, layoutFor, type Layout } from "@/lib/queue-view";
 import { FIT, hasFullView, type View } from "@/lib/zoom";

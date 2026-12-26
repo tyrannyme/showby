@@ -13,6 +13,7 @@ If you are an AI agent asked to set this up, read https://showby.tyranny.me/setu
 ## Asking
 
 - `showby ask "<one question>" <files…> --thing <name>`: show the person files and ask one question. `--options` makes each file a choice, `--label` names it, `--about "<one short line>"` says what the option before it means, `--choice` adds a choice that is not a file (never "None": every ask has "None of these"), and `--note` says what the options share and what the answer decides. The same `--thing` replaces the unanswered ask about it, and `--after <id>` replaces one ask.
+- A page is an `.html` file, which takes along the pictures, styles, scripts, clips and data it loads from beside it, or a folder with an `index.html`, taken whole (at most 500 files). Leave them as files, never packed into the page as `data:` addresses: each loads when the page wants it. Past 5 MB, Showby names what is heavy.
 - `--multi`: the person may pick any number of the choices; the answer names every pick, as in `chose "Islands", "Rivers"`.
 - `--quick`: a yes-or-no gut check the person swipes through on a page of their own: a question of at most 100 characters, at most one picture or a clip or sound of at most 15 s, and two `--choice`, the first meaning yes.
 - `showby fame`: the hall of fame, the asks the person marked as models of a good ask. Read it before an ask the person judges by eye, and `showby fame <id>` to see how one was made.

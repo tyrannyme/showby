@@ -12,14 +12,21 @@ export interface StoredFile {
   size: number;
 }
 
+/** What lets a page's frame, whose origin is its own, use the page's files: a font, a module, a
+ * fetch. The address holds a ticket to that page alone, so whoever has it may read them; and the
+ * page never tells another site its address. */
+const PAGE_HEADERS = { "Access-Control-Allow-Origin": "*", "Referrer-Policy": "no-referrer" };
+
 /** A take is someone else's bytes: only inert types go as themselves, every response is sandboxed,
- * only HTML may run script (in its opaque origin), and never as a whole page here. */
+ * only HTML may run script (in its opaque origin), and never as a whole page here. `inPage`: a file
+ * of an open page, which keeps its type, as the page loads it as a script, a style or data. */
 export async function serveFile(
   request: Request,
   file: StoredFile,
   blobs: Pick<Blobs, "get">,
+  inPage = false,
 ): Promise<Response> {
-  const served = fileType(file.mime);
+  const served = inPage ? partType(file.mime) : fileType(file.mime);
   const headers = new Headers({
     "Content-Type": served.type,
     "Content-Disposition": disposition(
@@ -31,6 +38,7 @@ export async function serveFile(
     "Cache-Control": "private, max-age=31536000, immutable",
     "Accept-Ranges": "bytes",
     Vary: "Sec-Fetch-Dest, Accept",
+    ...(inPage ? PAGE_HEADERS : {}),
   });
   const range = parseRange(request.headers.get("range") ?? undefined, file.size);
   if (range === "unsatisfiable") {
@@ -39,7 +47,8 @@ export async function serveFile(
   }
   const { offset, length } = range ?? { offset: 0, length: file.size };
   // A download, a range and the stored bytes stay exactly as they were sent.
-  const framed = !range && served.type === "text/html" && isFrameRequest(request, file.mime);
+  const framed =
+    !inPage && !range && served.type === "text/html" && isFrameRequest(request, file.mime);
   headers.set("Content-Length", String(framed ? length + FRAME_STYLE.length : length));
   if (range) headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${file.size}`);
   const status = range ? 206 : 200;
@@ -87,6 +96,15 @@ export function fileType(stored: string): { type: string; scripts: boolean } {
   const media = top === "image" || top === "video" || top === "audio";
   if (media && !/xml|svg|html/.test(sub)) return { type: essence, scripts: false };
   return { type: "application/octet-stream", scripts: false };
+}
+
+/** A page's file keeps its own type. Only HTML may run as a document; the sandbox stops the rest. */
+function partType(stored: string): { type: string; scripts: boolean } {
+  const { essence, charset } = parseType(stored) ?? { essence: "application/octet-stream" };
+  return {
+    type: charset ? `${essence}; charset=${charset}` : essence,
+    scripts: essence === "text/html",
+  };
 }
 
 /** Thin scrollbars at zero specificity, so a page's own styles win; appended, so never before a doctype. */

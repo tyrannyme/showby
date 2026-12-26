@@ -42,8 +42,8 @@
               if (file.kind === "picture") {
                 // Kept, so the browser does not drop it before the page draws it.
                 (early.pictures ??= []).push(Object.assign(new Image(), { src: path }));
-              } else if (index === 0 && file.kind === "page" && file.size <= 40 * 1024 ** 2) {
-                start(path);
+              } else if (index === 0 && file.kind === "page") {
+                start(`${path}/page`);
               }
             });
           })

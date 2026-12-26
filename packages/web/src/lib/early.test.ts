@@ -61,7 +61,7 @@ test("the page asks who and what before its script, and starts on the front ask'
   const named = await open("/?ask=9", {
     ...queue({ id: 7, files: [] }, { id: 9, files: [file("page")] }),
   });
-  expect(named.asked).toEqual(["/api/me", "/api/queue", "/api/files/9/0"]);
+  expect(named.asked).toEqual(["/api/me", "/api/queue", "/api/files/9/0/page"]);
   const big = await open("/", queue({ id: 7, files: [file("clip", 900 * 1024 ** 2)] }));
   expect(big.asked).toEqual(["/api/me", "/api/queue"]);
   const elsewhere = await open("/record", queue({ id: 7, files: [file("picture")] }));

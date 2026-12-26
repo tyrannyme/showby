@@ -35,6 +35,10 @@ export const TakeFile = z.object({
   duration: z.number().nonnegative().optional(),
   /** A clip's still, made when it was sent: its thumbnail, so a list never loads the clip. */
   poster: Sha256.optional(),
+  /** A page made of several files: how many came with it, and the bytes of all of them, its own too. */
+  parts: z
+    .object({ count: z.number().int().positive(), size: z.number().int().nonnegative() })
+    .optional(),
 });
 export type TakeFile = z.infer<typeof TakeFile>;
 
@@ -292,6 +296,32 @@ export const Ask = z.object({
 });
 export type Ask = z.infer<typeof Ask>;
 
+/** The most files one page may bring. */
+export const PAGE_MAX_PARTS = 500;
+
+/** Where a page's file sits beside the others: "art/cat.webp". Never a way out, and never the
+ * folder the server keeps for what it takes out of a page itself. */
+export const PartPath = z
+  .string()
+  .min(1)
+  .max(500)
+  .refine(
+    (path) =>
+      !/[\\\0]/.test(path) &&
+      path.split("/").every((name) => !["", ".", "..", "showby~"].includes(name)),
+    'A page\'s file needs a plain path, such as "art/cat.webp".',
+  );
+
+/** The files a page loads from beside it. The page itself is the file they came with, at `entry`. */
+export const PageParts = z.object({
+  entry: PartPath,
+  files: z
+    .array(z.object({ path: PartPath, blob: Sha256, mime: z.string().max(200).optional() }))
+    .min(1)
+    .max(PAGE_MAX_PARTS),
+});
+export type PageParts = z.infer<typeof PageParts>;
+
 export const FileInput = z.object({
   name: z.string().min(1).max(500),
   blob: Sha256,
@@ -301,6 +331,8 @@ export const FileInput = z.object({
   duration: z.number().nonnegative().optional(),
   /** A clip's still: an uploaded PNG, JPEG or WebP of at most POSTER_MAX_BYTES. */
   poster: Sha256.optional(),
+  /** A page's own files, so the browser fetches each when the page wants it. */
+  parts: PageParts.optional(),
 });
 export type FileInput = z.infer<typeof FileInput>;
 

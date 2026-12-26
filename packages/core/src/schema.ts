@@ -268,6 +268,11 @@ const MIGRATIONS: Step[][] = [
     `ALTER TABLE asks ADD COLUMN favorite_at TEXT`,
     `CREATE INDEX asks_favorite ON asks (favorite_at, id)`,
   ],
+  // The files a page brought, and what the server made of a page to open it, kept by its content.
+  [
+    `ALTER TABLE ask_files ADD COLUMN parts TEXT`,
+    `CREATE TABLE laid_pages (key TEXT PRIMARY KEY, laid TEXT NOT NULL)`,
+  ],
 ];
 
 /** The schema version this code expects. */

@@ -8,14 +8,20 @@
 // data center's cache, or else straight from R2. The bytes never change, and an upload that came
 // through this data center left them here. A signed-out device can go on reading what it was shown
 // for at most GRANT_SECONDS.
+//
+// A page file opens under an address with a ticket in it, its only credential (the server's
+// pages.ts). The object checks the ticket and says what the page is made of; that answer is kept the
+// same way, so a page of forty files asks the object once.
 import {
   type BlobRecord,
   FILES_HEADER,
   GUEST_COOKIE,
   SESSION_COOKIE,
+  type PageView,
+  PATHS,
   type TakeFile,
 } from "@showby/protocol";
-import { serveFile, type StoredFile } from "@showby/server";
+import { pageAddress, serveFile, servePageFile, type StoredFile } from "@showby/server";
 
 /** How long one check by the object lets a credential read one address from here. */
 export const GRANT_SECONDS = 60;
@@ -25,6 +31,7 @@ export const MAX_CACHED_BYTES = 512 * 1024 ** 2;
 export const MAX_UPLOAD_KEPT: TakeFile["size"] = 40 * 1024 ** 2;
 
 const FILE = /^\/api\/(files|answers|maps)\/\d+\/\d+(\/poster)?$/;
+const OPENS_PAGE = /^\/api\/(files|answers)\/\d+\/\d+\/page$/;
 const UPLOAD = /^\/api\/blobs\/[0-9a-f]{64}(\/join)?$/;
 
 export interface EdgeCache {
@@ -79,6 +86,8 @@ export function edgeServes(request: Request): boolean {
 
 export async function edge(request: Request, deps: EdgeDeps): Promise<Response> {
   const url = new URL(request.url);
+  const inPage = request.method === "GET" ? pageAddress(url.pathname) : null;
+  if (inPage?.path != null) return sendPageFile(request, inPage.ticket, inPage.path, url, deps);
   const who = credential(request);
   const grantKey = async (path: string) =>
     new Request(`${url.origin}/__edge/grant/${await deps.sha256(who ?? "")}${path}`);
@@ -116,11 +125,68 @@ export async function edge(request: Request, deps: EdgeDeps): Promise<Response> 
     deps.waitUntil(grants().catch(() => {}));
   }
   if (serves) out.headers.set("server-timing", `edge;desc="miss";dur=${Date.now() - started}`);
+  if (response.ok && request.method === "GET" && OPENS_PAGE.test(url.pathname)) {
+    // The page's first file is asked for in a moment, so what it is made of is kept first.
+    const view = (await out.json()) as PageView;
+    const ticket = pageAddress(view.url)?.ticket;
+    if (ticket) await keepView(deps, url, ticket, view).catch(() => {});
+    return Response.json(view, out);
+  }
   if (!response.ok || !isUpload(request, url)) return out;
   // Small, and read here too: the record names the file just stored.
   const record = await out.text();
   deps.waitUntil(keepUpload(deps, url, record).catch(() => {}));
   return new Response(record, out);
+}
+
+const viewKey = (url: URL, ticket: string) =>
+  new Request(`${url.origin}/__edge/page/${encodeURIComponent(ticket)}`);
+
+function keepView(deps: EdgeDeps, url: URL, ticket: string, view: PageView) {
+  const headers = { "cache-control": `public, max-age=${GRANT_SECONDS}` };
+  return deps.cache.put(viewKey(url, ticket), Response.json(view, { headers }));
+}
+
+/** One file of an open page. The object is asked what the page is made of, and never for its bytes. */
+async function sendPageFile(
+  request: Request,
+  ticket: string,
+  path: string,
+  url: URL,
+  deps: EdgeDeps,
+): Promise<Response> {
+  const kept = await deps.cache.match(viewKey(url, ticket));
+  let view = kept ? ((await kept.json()) as PageView) : null;
+  if (!view) {
+    const asked = await deps.origin(new Request(`${url.origin}${PATHS.pages(ticket)}`));
+    if (!asked.ok) return asked;
+    view = (await asked.json()) as PageView;
+    deps.waitUntil(keepView(deps, url, ticket, view).catch(() => {}));
+  }
+  const from = { where: "hit" };
+  const response = await servePageFile(request, view, path, nearBlobs(url, deps, from)).catch(
+    () => null,
+  );
+  if (!response) return deps.origin(request);
+  response.headers.set("server-timing", `edge;desc="${from.where}"`);
+  return response;
+}
+
+/** Stored bytes from this data center's cache, or else straight from R2, kept here for the next. */
+function nearBlobs(url: URL, deps: EdgeDeps, from: { where: string }) {
+  return {
+    async get(sha256: string, range?: Range) {
+      const headers = range?.length
+        ? { range: `bytes=${range.offset}-${range.offset + range.length - 1}` }
+        : undefined;
+      const kept = await deps.cache.match(new Request(blobUrl(url, sha256), { headers }));
+      if (kept?.body && kept.status === (range ? 206 : 200)) return { body: kept.body, size: 0 };
+      from.where = "near";
+      const stored = await deps.read(sha256, range);
+      if (stored) deps.waitUntil(keep(deps, url, sha256, stored.size).catch(() => {}));
+      return stored;
+    },
+  };
 }
 
 async function sendFromHere(
@@ -129,24 +195,10 @@ async function sendFromHere(
   url: URL,
   deps: EdgeDeps,
 ): Promise<Response | null> {
-  let from = "hit";
-  const get = async (sha256: string, range?: Range) => {
-    const headers = range
-      ? {
-          range: `bytes=${range.offset}-${range.offset + (range.length ?? file.size - range.offset) - 1}`,
-        }
-      : undefined;
-    const kept = await deps.cache.match(new Request(blobUrl(url, sha256), { headers }));
-    if (kept?.body && kept.status === (range ? 206 : 200)) {
-      return { body: kept.body, size: file.size };
-    }
-    from = "near";
-    deps.waitUntil(keep(deps, url, sha256, file.size).catch(() => {}));
-    return deps.read(sha256, range);
-  };
+  const from = { where: "hit" };
   // Anything that goes wrong here is the object's to answer.
-  const response = await serveFile(request, file, { get }).catch(() => null);
-  response?.headers.set("server-timing", `edge;desc="${from}"`);
+  const response = await serveFile(request, file, nearBlobs(url, deps, from)).catch(() => null);
+  response?.headers.set("server-timing", `edge;desc="${from.where}"`);
   return response;
 }
 

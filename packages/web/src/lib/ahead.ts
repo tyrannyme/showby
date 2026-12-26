@@ -1,7 +1,7 @@
 // Fetches the next ask's files while the person looks at one, so its take is
 // whole, and laid out right, in its first frame.
 import type { Ask } from "@showby/protocol";
-import { pageRuns } from "./page-runs.ts";
+import { openPage } from "./page-open.ts";
 import { drawsWaveform } from "./waveform.ts";
 
 export interface Shape {
@@ -111,8 +111,8 @@ function warm({ url, how }: { url: string; how: Warming }): () => void {
       };
     }
     case "page":
-      // Whether it waits to be started is known before it is on screen.
-      void pageRuns(url);
+      // Where it opens, and whether it waits to be started, is known before it is on screen.
+      void openPage(url).catch(() => {});
       return () => {};
     case "clip": {
       const clip = document.createElement("video");

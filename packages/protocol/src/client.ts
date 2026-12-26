@@ -2,7 +2,7 @@ import type { PasskeyRequestOptions } from "./devices.ts";
 import type { Me } from "./model.ts";
 import type { Shared } from "./shares.ts";
 import { ERROR_CODES, type ErrorCode, ShowbyError } from "./runtime.ts";
-import { PATHS } from "./paths.ts";
+import { type PageView, PATHS } from "./paths.ts";
 import {
   type BlobRecord,
   OPERATIONS,
@@ -146,6 +146,18 @@ export function createClient(options: ClientOptions): ShowbyClient {
 
     async readFile(askId, index) {
       const response = await request(PATHS.file(askId, index));
+      if (!response.ok) throw errorFrom(response, await bodyOf(response));
+      return response;
+    },
+
+    async openPage(askId, index) {
+      return json<PageView>(await request(PATHS.page(PATHS.file(askId, index))));
+    },
+    async readPageFile(view, path) {
+      const root = view.url.slice(0, view.url.split("/", 4).join("/").length);
+      const response = await request(
+        `${root}/${path.split("/").map(encodeURIComponent).join("/")}`,
+      );
       if (!response.ok) throw errorFrom(response, await bodyOf(response));
       return response;
     },

@@ -196,8 +196,8 @@ describe("settings", () => {
       "invalid",
     );
     const sql = memorySql();
-    // The schema before the window and prices went, which came before favorites.
-    migrate(sql, SCHEMA_VERSION - 2);
+    // The schema before the window and prices went, before favorites and pages of several files.
+    migrate(sql, SCHEMA_VERSION - 3);
     sql.run(
       "INSERT INTO settings (id, value) VALUES (1, ?)",
       JSON.stringify({

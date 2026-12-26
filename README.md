@@ -126,6 +126,8 @@ ask 2 is open, in front of the person now
   choices: "Blue", "Orange", "Neither, try warmer"
 ```
 
+A page can be one `.html` file or a folder with an `index.html`. The pictures, styles, scripts, clips and data it loads from beside it go along as files of their own, so the page starts showing while the rest arrives; Showby names a file that is missing, and tells the agent what is heavy in a page over 5 MB.
+
 `--about` says what the option or choice just before it means, in one short line of at most 120 characters, and the page shows it under that option's label:
 
 ```console

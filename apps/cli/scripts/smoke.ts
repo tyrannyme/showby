@@ -146,13 +146,15 @@ async function smoke(): Promise<void> {
   });
   const id = (await person.listAsks({ project: "smoke" })).asks[0]!.id;
   await step("the ask is heard live", () => until(() => heard.length > 1, 5));
-  await step("a page is packed and sandboxed, and a range of a file is sent", async () => {
-    const page = await fetch(`${url}/api/files/${id}/1`);
+  await step("a page opens with its files, sandboxed, and a range of a file is sent", async () => {
+    const view = await person.openPage(id, 1);
+    const page = await fetch(url + view.url);
+    const style = await fetch(new URL("page.css", url + view.url));
     const part = await fetch(`${url}/api/files/${id}/0`, { headers: { range: "bytes=1-3" } });
     const policy = page.headers.get("content-security-policy") ?? "";
-    const packed = (await page.text()).includes("data:text/css");
+    const styled = (await style.text()).includes("color: red");
     return (
-      packed && policy.includes("sandbox") && part.status === 206 && (await part.text()) === "PNG"
+      styled && policy.includes("sandbox") && part.status === 206 && (await part.text()) === "PNG"
     );
   });
   await step("the answer wakes the asker and is read", async () => {

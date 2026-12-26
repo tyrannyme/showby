@@ -570,7 +570,7 @@ describe("files", () => {
       const { app } = await withFile("site.html", "text/html", "<script>1</script>");
       const response = await call(app, "/api/files/1/0");
       expect(response.headers.get("content-security-policy")).toBe(
-        "sandbox allow-scripts allow-pointer-lock",
+        "sandbox allow-scripts allow-pointer-lock allow-forms",
       );
     }
     {

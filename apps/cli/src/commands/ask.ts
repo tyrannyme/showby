@@ -20,7 +20,7 @@ import { connect } from "../session.ts";
 import { askingSession, threadOf } from "../waker/asker.ts";
 import { addWake, rememberReader, wakerRunning } from "../waker/store.ts";
 import { fullyTransparent } from "../png.ts";
-import { readyPages } from "../page.ts";
+import { isPageFolder, type PageFiles, readyPages } from "../page.ts";
 import { makePoster } from "../poster.ts";
 import { refuseSilence } from "../silence.ts";
 import { maybeHintIcon } from "./icon.ts";
@@ -56,12 +56,15 @@ export async function uploadFiles(
   progress?: Out,
   /** Send each clip's still beside it, for its thumbnail. */
   posters = false,
+  /** What the pages among them bring, by index. */
+  pages: Map<number, PageFiles> = new Map(),
 ): Promise<UploadedFile[]> {
   const out: UploadedFile[] = [];
   for (const [i, path] of paths.entries()) {
     const sha = await sha256File(path);
     const file = Bun.file(path);
-    const name = basename(path);
+    const page = pages.get(i);
+    const name = page?.name ?? basename(path);
     const uploaded = !(await client.hasBlob(sha));
     if (uploaded) {
       const onProgress =
@@ -84,9 +87,29 @@ export async function uploadFiles(
         input.poster = poster;
       }
     }
+    if (page && page.files.length > 0)
+      input.parts = { entry: page.entry, files: await uploadParts(client, page.files) };
     out.push({ input, uploaded });
   }
   return out;
+}
+
+/** How many of a page's files go up at once: most are small, so the round trips are the wait. */
+const PARTS_AT_ONCE = 6;
+
+async function uploadParts(client: ShowbyClient, files: PageFiles["files"]) {
+  const parts: NonNullable<FileInput["parts"]>["files"] = [];
+  const left = [...files.entries()];
+  const work = async () => {
+    for (let next = left.shift(); next; next = left.shift()) {
+      const [index, { path, file }] = next;
+      const blob = await sha256File(file);
+      if (!(await client.hasBlob(blob))) await client.putBlob(blob, Bun.file(file));
+      parts[index] = { path, blob };
+    }
+  };
+  await Promise.all(Array.from({ length: PARTS_AT_ONCE }, work));
+  return parts;
 }
 
 function filesAndAfter(
@@ -99,7 +122,7 @@ function filesAndAfter(
   if (after !== undefined && !Number.isInteger(after)) {
     throw new Exit(EXIT.error, `--after takes ${what}, such as 12; got "${values.after}".`);
   }
-  const paths = checkFiles(ctx.cwd, names);
+  const paths = checkFiles(ctx.cwd, names, true);
   const labels = values.label ?? [];
   if (labels.length > paths.length) {
     throw new Exit(
@@ -110,16 +133,18 @@ function filesAndAfter(
   return { after, paths, labels };
 }
 
-export function checkFiles(cwd: string, names: string[]): string[] {
+/** `sites`: a folder with an index.html is taken too, as a page with all its files. */
+export function checkFiles(cwd: string, names: string[], sites = false): string[] {
   return names.map((name) => {
     const path = resolve(cwd, name);
     if (!existsSync(path)) {
       throw new Exit(EXIT.error, `There is no file at ${name}. Check the path and ask again.`);
     }
+    if (sites && isPageFolder(path)) return path;
     if (!statSync(path).isFile()) {
       throw new Exit(
         EXIT.error,
-        `${name} is a folder, not a file. Name the files in it one by one, such as ${join(name, "a.png")}.`,
+        `${name} is a folder, not a file. Name the files in it one by one, such as ${join(name, "a.png")}.${sites ? " A folder with an index.html is sent whole, as one page." : ""}`,
       );
     }
     try {
@@ -227,22 +252,24 @@ export function ensureWaker(ctx: Context, stateDir: string): void {
 
 export async function submitAsk(ctx: Context, request: AskRequest) {
   const { project, lane } = request.where;
-  const probes = await checkTakes(request.paths, request.kind === "quick");
-  await refuseSilence(request.paths, probes);
-  for (const [i, path] of request.paths.entries()) {
+  const paths = request.paths.map((path) => (isPageFolder(path) ? join(path, "index.html") : path));
+  const probes = await checkTakes(paths, request.kind === "quick");
+  await refuseSilence(paths, probes);
+  const pages = readyPages(request.paths, ctx.stderr);
+  for (const [i, path] of paths.entries()) {
     const warning = bitrateWarning(basename(path), Bun.file(path).size, probes[i]!);
     if (warning) line(ctx.stderr, warning);
   }
   const { client, server, stateDir } = await connect(ctx);
-  const clips = await readyClips(request.paths, probes, ctx.stderr);
-  const pages = await readyPages(clips.paths, ctx.stderr);
+  const clips = await readyClips(paths, probes, ctx.stderr);
   const files = await uploadFiles(
     client,
-    pages.paths,
+    clips.paths,
     request.fileLabels,
     ctx.stderr,
     true,
-  ).finally(() => (pages.done(), clips.done()));
+    pages,
+  ).finally(() => clips.done());
   const input: AskInput = {
     project,
     lane,
@@ -285,7 +312,9 @@ export async function submitAsk(ctx: Context, request: AskRequest) {
         ? "an ask with several picks"
         : request.snooze && !created.snoozedUntil
           ? "an ask made put back"
-          : undefined;
+          : input.files.some((file, i) => file.parts && !created.files[i]?.parts)
+            ? "a page with files of its own"
+            : undefined;
   if (tooOld) {
     const withdrawn = await client.withdraw({ id: created.id }).catch(() => undefined);
     const reason = `The Showby at ${server.url} is too old to take ${tooOld}.`;

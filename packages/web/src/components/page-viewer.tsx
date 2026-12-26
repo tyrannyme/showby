@@ -1,9 +1,11 @@
-import { PAGE_SANDBOX } from "@showby/protocol";
+import { PAGE_SANDBOX, type PageProgress } from "@showby/protocol";
 import { cn } from "cn";
 import { Play } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { pageRuns, pageRunsKnown } from "@/lib/page-runs";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { forgetPage, openPage, openPageKnown, progressIn } from "@/lib/page-open";
+import { pageTurns, type Turn } from "@/lib/page-turns";
 import { useSize } from "@/lib/use-layout";
+import { PageFailed, PageLoading } from "./page-loading";
 import type { ViewerProps } from "./viewers";
 
 // Chrome draws a page's scrollbar track in the frame's background: the stage's grey, under the
@@ -11,30 +13,96 @@ import type { ViewerProps } from "./viewers";
 // on white, as in a tab: a page whose scheme differs from its frame's gets its own canvas.
 const FRAME = "border-0 bg-stage [color-scheme:dark]";
 
+const WHOLE: PageProgress = { state: "ready", painted: true, unit: "files", done: 0, total: 0 };
+
+/** Whether this page may load yet, and a way to say it has. One the person started never waits. */
+function useTurn(box: React.RefObject<HTMLElement | null>, wants: boolean, now: boolean) {
+  // Drawn without a browser, as in a test, nothing is off screen.
+  const [may, setMay] = useState(typeof IntersectionObserver === "undefined");
+  const turn = useRef<Turn | null>(null);
+  useEffect(() => {
+    if (!wants) return;
+    const { top, bottom } = box.current!.getBoundingClientRect();
+    const mine: Turn = {
+      onScreen: bottom > 0 && top < window.innerHeight,
+      go: () => setMay(true),
+    };
+    turn.current = mine;
+    pageTurns.wait(mine, now);
+    const watch = new IntersectionObserver((entries) => {
+      mine.onScreen = entries.at(-1)!.isIntersecting;
+      pageTurns.moved();
+    });
+    watch.observe(box.current!);
+    return () => {
+      watch.disconnect();
+      pageTurns.over(mine);
+      turn.current = null;
+      setMay(false);
+    };
+  }, [box, wants, now]);
+  const over = useCallback(() => {
+    if (turn.current) pageTurns.over(turn.current);
+  }, []);
+  return [may && wants, over] as const;
+}
+
 /** A page take in a sandbox. One to read opens at once. One that runs, such as a game, waits for the
  * person to start it, and is gone again once it leaves the screen, since nothing outside a frame can
  * pause what is in it. Keys go to it once clicked into; the pointer leaving gives them back.
- * Over the whole screen (lib/full-screen.ts) it has the keys until Escape. */
+ * Over the whole screen (lib/full-screen.ts) it has the keys until Escape. The page on screen loads
+ * before the others (lib/page-turns.ts), and what it still waits for is said over it. */
 export default function PageViewer({ file, url, pageWidth, visible = true }: ViewerProps) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [inside, setInside] = useState(false);
   const [whole, setWhole] = useState(false);
-  const [runs, setRuns] = useState(() => pageRunsKnown(url));
+  const [page, setPage] = useState(() => openPageKnown(url));
   const [started, setStarted] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [progress, setProgress] = useState<PageProgress | null>(null);
+  // Counts the tries, so the next one is a frame of its own.
+  const [attempt, setAttempt] = useState(0);
+  const runs = page?.runs;
   useEffect(() => {
     let here = true;
-    void pageRuns(url).then((now) => here && setRuns(now));
+    openPage(url).then(
+      (now) => here && setPage(now),
+      (error: Error) => here && setProblem(error.message),
+    );
     return () => void (here = false);
-  }, [url]);
+  }, [url, attempt]);
+  const retry = () => {
+    forgetPage(url);
+    setProblem(null);
+    setProgress(null);
+    setPage(undefined);
+    setAttempt((count) => count + 1);
+  };
+
+  const wants = !!page && problem === null && (!runs || started);
+  const [mayLoad, over] = useTurn(box, wants, started);
+  // Started by hand, it has the keys at once.
+  useEffect(() => {
+    if (started && mayLoad) frame.current?.focus();
+  }, [started, mayLoad]);
+  useEffect(() => {
+    if (!mayLoad) setProgress(null);
+    const heard = (event: MessageEvent) => {
+      if (!frame.current || event.source !== frame.current.contentWindow) return;
+      const now = progressIn(event.data);
+      if (!now) return;
+      if (now.state === "failed") setProblem("The connection was lost before all of it came.");
+      if (now.state !== "loading") over();
+      setProgress((before) => (JSON.stringify(before) === JSON.stringify(now) ? before : now));
+    };
+    window.addEventListener("message", heard);
+    return () => window.removeEventListener("message", heard);
+  }, [mayLoad, over]);
   // Also when Showby shows another of its pages, which keeps this one mounted but hidden.
   useEffect(() => {
     if (visible) return () => setStarted(false);
   }, [visible]);
-  // Started by hand, it has the keys at once.
-  useEffect(() => {
-    if (started) frame.current?.focus();
-  }, [started]);
   const room = useSize(box);
   // Drawn at the width the page was made for, then scaled down to the stage.
   const scale = pageWidth && room.width > 0 ? Math.min(1, room.width / pageWidth) : 1;
@@ -95,10 +163,17 @@ export default function PageViewer({ file, url, pageWidth, visible = true }: Vie
       <span className="max-w-[80%] truncate text-sm text-dim">{file.label ?? file.name}</span>
     </button>
   );
-  const iframe = (
+  const loaded = () => {
+    over();
+    // Its own word comes within moments. A page that has none, such as one in UTF-16, is whole now.
+    setTimeout(() => setProgress((now) => now ?? { ...WHOLE }), 1000);
+  };
+  const iframe = page && (
     <iframe
+      key={attempt}
       ref={frame}
-      src={url}
+      src={page.url}
+      onLoad={loaded}
       title={file.label ?? file.name}
       sandbox={PAGE_SANDBOX}
       // A game's pad. Said outright, since a browser may keep it from a frame of another origin.
@@ -130,12 +205,19 @@ export default function PageViewer({ file, url, pageWidth, visible = true }: Vie
       }}
       className="flex size-full flex-col bg-stage outline-none"
     >
-      {runs === undefined ? null : runs && !started ? (
+      {runs && !started ? (
         wait
-      ) : pageWidth ? (
-        <div className="relative min-h-0 flex-1 overflow-hidden">{iframe}</div>
       ) : (
-        iframe
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          {mayLoad && iframe}
+          {problem !== null ? (
+            <PageFailed reason={problem} onRetry={retry} />
+          ) : (
+            progress?.state !== "ready" && (
+              <PageLoading progress={progress} waits={wants && !mayLoad} onRetry={retry} />
+            )
+          )}
+        </div>
       )}
       {inside && !whole && (
         <p role="status" className="shrink-0 bg-surface px-2 py-1 text-xs text-dim">

@@ -44,6 +44,7 @@ import {
   Session,
   DeviceLabel,
 } from "./devices.ts";
+import type { PageView } from "./paths.ts";
 import { EmptyPage, EmptyWordsInput, SetBackdropInput } from "./backdrop-schema.ts";
 import { GUEST, GuestInput, OpinionInput, ShareLabel, ShareMade, Shared } from "./shares.ts";
 import {
@@ -369,6 +370,9 @@ export type ShowbyClient = {
   /** A clip's still, when its file has a `poster`. */
   posterUrl(askId: number, index: number): string;
   readFile(askId: number, index: number): Promise<Response>;
+  /** Where a page file opens, and everything it is made of. */
+  openPage(askId: number, index: number): Promise<PageView>;
+  readPageFile(view: PageView, path: string): Promise<Response>;
   /** A map note's picture or clip, or with `poster` a clip's still. */
   mapFileUrl(mapId: number, noteId: number, poster?: boolean): string;
   readMapFile(mapId: number, noteId: number): Promise<Response>;

@@ -1,16 +1,22 @@
-// A page that loads files from beside it, made to open on its own: Showby sends one file, so each
-// picture, style, script, font, clip or sound it names is written into a copy of the page.
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
-import { line, type Out } from "./context.ts";
-import { count } from "./print.ts";
+// A page that loads files from beside it. They go along as files of their own, so the browser
+// fetches each when the page wants it: what the tags and styles name, and what the scripts name in
+// so many words. For a folder, everything in it goes along.
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { PAGE_MAX_PARTS } from "@showby/protocol";
+import { EXIT, Exit, line, type Out } from "./context.ts";
+import { count, sizeWords } from "./print.ts";
 
-/** Larger files are left out: a page holding one loads slowly, and all at once. */
-const MAX_BYTES = 20 * 1024 ** 2;
-
-/** What a page shows or runs. Nothing else on the disk is ever put in one. */
-const PACKED = /^(image|audio|video|font)\/|^text\/css|^text\/javascript|^application\/javascript/;
+/** What a tag or a style shows or runs. Nothing else on the disk is ever taken along for one. */
+const SHOWN = /^(image|audio|video|font)\/|^text\/css|^text\/javascript|^application\/javascript/;
+/** What a script may load besides, by its extension: data and models. Never a key or a config. */
+const LOADED = new Set(
+  "json wasm glb gltf bin obj mtl txt csv xml atlas fnt vtt srt ktx2 basis hdr exr glsl vert frag wgsl".split(
+    " ",
+  ),
+);
+/** A page past this is slow on an ordinary line, so the agent hears what in it is heavy. */
+export const HEAVY_PAGE = 5 * 1024 ** 2;
 
 const TAG = String.raw`(?:"[^"]*"|'[^']*'|[^"'>])*>`;
 const PARTS = new RegExp(
@@ -22,133 +28,212 @@ const PARTS = new RegExp(
   ].join("|"),
   "gi",
 );
-const URLS = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]+))\s*\)/gi;
+const URLS = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]+))\s*\)|@import\s+(?:"([^"]*)"|'([^']*)')/gi;
 const attribute = (names: string) =>
-  new RegExp(String.raw`(\s(?:${names})\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`, "gi");
+  new RegExp(String.raw`\s(?:${names})\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`, "gi");
 const SOURCE = attribute("src|poster");
+const SOURCES = attribute("srcset|imagesrcset");
 const LINKED = attribute("href|xlink:href");
 const STYLED = attribute("style");
+/** A string in a script, or a template up to its first ${. */
+const STRING = /"([^"\\\n]{1,300})"|'([^'\\\n]{1,300})'|`([^`\\\n$]{1,300})(`|\$\{)/g;
 
-export interface PackedPage {
-  html: string;
-  packed: string[];
+export interface PageFiles {
+  /** What to call the page when a folder was sent. */
+  name?: string;
+  /** The page's own path, and each other file's, from the folder that holds them all. */
+  entry: string;
+  files: { path: string; file: string }[];
   missing: string[];
-  tooBig: string[];
+  /** Addresses from the site's root, such as "/app.js": a page in Showby has no root. */
+  rooted: string[];
 }
 
-export function packPage(path: string): PackedPage {
-  const packed = new Set<string>();
-  const missing = new Set<string>();
-  const tooBig = new Set<string>();
+const typeOf = (file: string) => Bun.file(file).type;
+const isScript = (file: string) => /javascript/.test(typeOf(file));
+const isStyle = (file: string) => typeOf(file).startsWith("text/css");
+const isFile = (file: string) => statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+const isFolder = (file: string) =>
+  statSync(file, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const found = (match: RegExpMatchArray) => match.slice(1).find((each) => each !== undefined) ?? "";
+/** Hidden files and installed packages are never part of a page. */
+const isPrivate = (path: string) =>
+  path.split(/[/\\]/).some((name) => name === "node_modules" || /^\.[^.]/.test(name));
 
-  /** The file as a data: address, or undefined to leave the reference as it is. */
-  function pack(reference: string, dir: string, within: string[] = []): string | undefined {
-    // Another site, a place in the page, or an address already whole. A root path has no file here.
-    if (/^([a-z][a-z0-9+.-]*:|[/#?]|$)/i.test(reference)) return undefined;
-    const [name] = reference.split(/[?#]/) as [string];
-    let file = resolve(dir, name);
-    try {
-      file = resolve(dir, decodeURIComponent(name));
-    } catch {
-      // A name with a bare % in it.
-    }
-    const type = Bun.file(file).type;
-    if (!PACKED.test(type) || within.includes(file)) return undefined;
-    let bytes: Buffer;
-    try {
-      if (statSync(file).size > MAX_BYTES) {
-        tooBig.add(name);
-        return undefined;
-      }
-      bytes = readFileSync(file);
-    } catch {
-      missing.add(name);
-      return undefined;
-    }
-    packed.add(name);
-    if (type.startsWith("text/css"))
-      bytes = Buffer.from(styles(bytes.toString("utf8"), dirname(file), [...within, file]));
-    return `data:${type.replace(/\s/g, "")};base64,${bytes.toString("base64")}`;
+/** Everything the page asks for, followed through its styles and scripts. */
+export function pageFiles(page: string): PageFiles {
+  const files = new Set<string>();
+  const missing = new Set<string>();
+  const rooted = new Set<string>();
+  const here = dirname(page);
+
+  function take(file: string) {
+    if (file === page || files.has(file)) return;
+    files.add(file);
+    if (isStyle(file)) style(readFileSync(file, "utf8"), dirname(file));
+    if (isScript(file)) script(readFileSync(file, "utf8"), dirname(file));
   }
 
-  const styles = (css: string, dir: string, within?: string[]) =>
-    css.replace(URLS, (whole, a?: string, b?: string, c?: string) => {
-      const data = pack(a ?? b ?? c ?? "", dir, within);
-      return data ? `url("${data}")` : whole;
-    });
+  /** An address a tag or a style names, which the page cannot do without. */
+  function named(reference: string, dir: string) {
+    const [name] = reference.trim().split(/[?#]/) as [string];
+    if (/^\/[^/]/.test(name) && SHOWN.test(typeOf(name))) return void rooted.add(name);
+    // Another site, a place in the page, or an address already whole.
+    if (/^([a-z][a-z0-9+.-]*:|\/|$)/i.test(name)) return;
+    const file = resolve(dir, decoded(name));
+    if (!SHOWN.test(typeOf(file)) || isPrivate(name)) return;
+    if (isFile(file)) take(file);
+    else missing.add(name);
+  }
 
-  const here = dirname(path);
-  const packInto = (tag: string, names: RegExp) =>
-    tag.replace(names, (whole, start: string, a?: string, b?: string, c?: string) => {
-      const data = pack((a ?? b ?? c ?? "").trim(), here);
-      return data ? `${start}"${data}"` : whole;
-    });
-  function tag(text: string): string {
-    let out = packInto(text, SOURCE);
+  const style = (css: string, dir: string) => {
+    for (const match of css.matchAll(URLS)) named(found(match), dir);
+  };
+
+  /** A script loads what it names in a string, from the page's folder or, for a module, its own.
+   * A folder it names ("art/" + name) comes whole. Only what is there, and inside the page's folder. */
+  function script(code: string, dir: string) {
+    for (const match of code.matchAll(STRING)) {
+      const open = match[4] === "${";
+      const [name] = (match[1] ?? match[2] ?? match[3] ?? "").split(/[?#]/) as [string];
+      if (!/[./]/.test(name) || /^([a-z][a-z0-9+.-]*:|\/)|[<>|*\s]{2}/i.test(name)) continue;
+      for (const from of new Set([here, dir])) {
+        const file = resolve(from, decoded(name));
+        const inside = relative(here, file);
+        if (inside === "" || inside.startsWith("..") || resolve(inside) === inside) continue;
+        if (isPrivate(inside)) continue;
+        if (isFile(file)) {
+          if (SHOWN.test(typeOf(file)) || LOADED.has(extname(file).slice(1).toLowerCase()))
+            take(file);
+          continue;
+        }
+        const folder = name.endsWith("/") ? file : open ? dirname(file) : undefined;
+        if (!folder || folder === here || !isFolder(folder)) continue;
+        for (const each of readdirSync(folder)) {
+          const one = join(folder, each);
+          if (isPrivate(each) || !isFile(one)) continue;
+          if (SHOWN.test(typeOf(one)) || LOADED.has(extname(one).slice(1).toLowerCase())) take(one);
+        }
+      }
+    }
+  }
+
+  function tag(text: string) {
+    for (const match of text.matchAll(SOURCE)) named(found(match), here);
+    for (const match of text.matchAll(SOURCES))
+      for (const each of found(match).split(",")) named(each.trim().split(/\s+/)[0] ?? "", here);
     // A link the person follows stays a link.
     if (/^<(link|image|use)\b/i.test(text) && !/\brel\s*=\s*["']?manifest/i.test(text))
-      out = packInto(out, LINKED);
-    return out.replace(STYLED, (whole, start: string, a?: string, b?: string) => {
-      const css = a ?? b;
-      if (css === undefined || !css.includes("url(")) return whole;
-      return `${start}"${styles(css.replaceAll("&quot;", '"'), here).replaceAll('"', "&quot;")}"`;
-    });
+      for (const match of text.matchAll(LINKED)) named(found(match), here);
+    for (const match of text.matchAll(STYLED)) style(found(match).replaceAll("&quot;", '"'), here);
   }
 
-  const html = readFileSync(path, "utf8").replace(
-    PARTS,
-    (whole, script?: string, code?: string, style?: string, css?: string) => {
-      if (whole.startsWith("<!--")) return whole;
-      if (script !== undefined) return tag(script) + code;
-      if (style !== undefined) return style + styles(css ?? "", here);
-      return tag(whole);
-    },
-  );
-  return { html, packed: [...packed], missing: [...missing], tooBig: [...tooBig] };
+  for (const [whole, opening, code, styled, css] of readFileSync(page, "utf8").matchAll(PARTS)) {
+    if (whole.startsWith("<!--")) continue;
+    if (opening !== undefined) {
+      tag(opening);
+      script(code ?? "", here);
+    } else if (styled !== undefined) style(css ?? "", here);
+    else tag(whole);
+  }
+  return { ...placed(page, [...files]), missing: [...missing], rooted: [...rooted] };
 }
 
-/** The paths to upload, each page that needs it as a packed copy. `done` removes the copies. */
-export async function readyPages(
-  paths: string[],
-  err: Out,
-): Promise<{ paths: string[]; done: () => void }> {
-  const made: string[] = [];
-  const out: string[] = [];
-  for (const path of paths) {
-    if (!Bun.file(path).type.startsWith("text/html")) {
-      out.push(path);
-      continue;
+/** Everything in a folder with an index.html, but hidden files and installed packages. */
+export function folderFiles(folder: string): PageFiles {
+  const page = join(folder, "index.html");
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (isPrivate(entry.name) || path === page) continue;
+      if (isFolder(path)) {
+        // A link out of the folder is not followed, so it can never circle or bring in a disk.
+        if (!entry.isSymbolicLink()) walk(path);
+      } else if (isFile(path)) files.push(path);
+      if (files.length > PAGE_MAX_PARTS) throw tooMany(folder);
     }
+  };
+  walk(folder);
+  const asked = pageFiles(page);
+  return {
+    ...placed(page, files),
+    name: `${basename(folder)}.html`,
+    missing: asked.missing,
+    rooted: asked.rooted,
+  };
+}
+
+const tooMany = (name: string) =>
+  new Exit(
+    EXIT.refused,
+    `${name} brings over ${PAGE_MAX_PARTS} files, the most one page may. Send a built copy with only what the page loads.`,
+  );
+
+/** The paths from the deepest folder that holds the page and all its files. */
+function placed(page: string, files: string[]): Pick<PageFiles, "entry" | "files"> {
+  let root = dirname(page);
+  while (files.some((file) => !file.startsWith(root.endsWith(sep) ? root : root + sep)))
+    root = dirname(root);
+  const from = (file: string) => relative(root, file).split(sep).join("/");
+  return { entry: from(page), files: files.map((file) => ({ path: from(file), file })) };
+}
+
+function decoded(name: string): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name; // a name with a bare % in it
+  }
+}
+
+/** Each page with what it brings, by its place among `paths`, telling the agent what it should know. */
+export function readyPages(paths: string[], err: Out): Map<number, PageFiles> {
+  const pages = new Map<number, PageFiles>();
+  for (const [index, path] of paths.entries()) {
+    const folder = isFolder(path);
+    if (!folder && !typeOf(path).startsWith("text/html")) continue;
+    const page = folder ? folderFiles(path) : pageFiles(path);
     const name = basename(path);
-    const { html, packed, missing, tooBig } = packPage(path);
+    const { files, missing, rooted } = page;
+    if (files.length > PAGE_MAX_PARTS) throw tooMany(name);
+    const them = (list: string[]) => (list.length === 1 ? "it" : "them");
     if (missing.length > 0)
       line(
         err,
-        `warning: ${name} loads ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not there, so the person sees the page without ${missing.length === 1 ? "it" : "them"}.`,
+        `warning: ${name} loads ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not there, so the person sees the page without ${them(missing)}.`,
       );
-    if (tooBig.length > 0)
+    if (rooted.length > 0)
       line(
         err,
-        `warning: ${name} loads ${tooBig.join(", ")}, over ${MAX_BYTES / 1024 ** 2} MB, so the person sees the page without ${tooBig.length === 1 ? "it" : "them"}. Make it smaller, or send it as a file of the ask.`,
+        `warning: ${name} loads ${rooted.join(", ")} from the site's root, which a page here does not have, so the person sees the page without ${them(rooted)}. Name ${them(rooted)} from the page's own folder, as in "${rooted[0]!.slice(1)}" (Vite: base: "./").`,
       );
-    if (packed.length === 0) {
-      out.push(path);
-      continue;
+    pages.set(index, page);
+    if (files.length > 0) {
+      line(
+        err,
+        `${name} brings ${count(files.length, "file")}: ${files.map((file) => file.path).join(", ")}`,
+      );
     }
-    const dir = mkdtempSync(join(tmpdir(), "showby-page-"));
-    made.push(dir);
-    const copy = join(dir, name);
-    await Bun.write(copy, html);
-    line(
-      err,
-      `Packed ${count(packed.length, "file")} into ${name}, so it opens on its own: ${packed.join(", ")}`,
-    );
-    out.push(copy);
+    const heavy = heavyWords(name, folder ? join(path, "index.html") : path, page);
+    if (heavy) line(err, heavy);
   }
-  return {
-    paths: out,
-    done: () => {
-      for (const dir of made) rmSync(dir, { recursive: true, force: true });
-    },
-  };
+  return pages;
 }
+
+/** What makes a heavy page heavy, and what to do about it. */
+export function heavyWords(name: string, path: string, page: PageFiles): string | undefined {
+  const html = Bun.file(path).size;
+  const all = page.files.map((file) => ({ name: file.path, size: Bun.file(file.file).size }));
+  const total = all.reduce((sum, file) => sum + file.size, html);
+  if (total < HEAVY_PAGE) return undefined;
+  if (html >= HEAVY_PAGE)
+    return `warning: ${name} is ${sizeWords(html)} in one file, so a visitor may wait for all of it before seeing anything. Keep its pictures, clips and sounds as files beside it (src="art/cat.webp") instead of writing them into it: showby sends them along, and each loads when the page wants it.`;
+  const heaviest = all.toSorted((a, b) => b.size - a.size).slice(0, 3);
+  const listed = heaviest.map((file) => `${file.name} (${sizeWords(file.size)})`).join(", ");
+  return `warning: ${name} is ${sizeWords(total)} with its files, which is slow on an ordinary line. Heaviest: ${listed}. Give a clip that is not seen at once preload="none" and a poster, and make big pictures smaller.`;
+}
+
+/** Whether a folder can be sent as a page. */
+export const isPageFolder = (path: string) =>
+  isFolder(path) && existsSync(join(path, "index.html"));

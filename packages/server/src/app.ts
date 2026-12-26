@@ -39,6 +39,7 @@ import {
   sessionCookie,
 } from "./devices.ts";
 import { parseType, posterFile, serveFile, type StoredFile } from "./files.ts";
+import { createPages, pageAddress, type PageOf, servePageFile } from "./pages.ts";
 import { disposition, isDocumentRequest, servePicture, sniffPicture } from "./pictures.ts";
 import { createNotifier, ORIGIN_KEY } from "./push/notifier.ts";
 
@@ -194,18 +195,20 @@ export function createApp(deps: AppDeps): App {
 
   /** A take's file: for those who read asks, or for a guest holding a link to this ask. A bearer
    * token is a person or an agent, never a guest, so beside one a guest cookie is not read; the
-   * Cloudflare edge keys its grant on the token alone (apps/cloudflare/src/edge.ts). */
-  function requireReader(request: Request, askId: number) {
+   * Cloudflare edge keys its grant on the token alone (apps/cloudflare/src/edge.ts). Returns what
+   * gave the access, as `accessKey` names it, or "share:<link>" for a guest. */
+  function requireReader(request: Request, askId: number): string {
     if (!deps.open && !closed && !readBearer(request)) {
       for (const { secret } of guestCookies(request).toReversed()) {
         const guest = core.guest(secret);
-        if ("actor" in guest && guest.askId === askId) return;
+        if ("actor" in guest && guest.askId === askId) return `share:${guest.actor.shareId}`;
       }
     }
     // An ask in the hall of fame is a model for every agent, whatever its token keeps to.
-    if (Number.isSafeInteger(askId) && core.inHall(askId)) {
-      requireActor(request, ["answer", "review", "watch", "ask"]);
-    } else requireActor(request, [...READER_SCOPES]);
+    const inHall = Number.isSafeInteger(askId) && core.inHall(askId);
+    return accessKey(
+      requireActor(request, [...READER_SCOPES, ...(inHall ? ["ask" as const] : [])]),
+    );
   }
 
   /** A cookie from before sessions holds a token: it is spent once on a session, and the cookie replaced. */
@@ -641,6 +644,89 @@ export function createApp(deps: AppDeps): App {
     return sendFile(request, posterFile(poster));
   }
 
+  /** What gave an actor access, and whether that still works. */
+  function accessKey(actor: Actor): string {
+    if (deps.open) return "open";
+    if (actor.sessionId !== undefined) return `session:${actor.sessionId}`;
+    if (actor.tokenId !== undefined) return `token:${actor.tokenId}`;
+    return `person:${personMark ?? ""}`;
+  }
+  function accessValid(key: string): boolean {
+    if (deps.open) return key === "open";
+    if (closed) return false;
+    const [kind, value = ""] = key.split(/:(.*)/s);
+    if (kind === "session") return core.sessionInfo(Number(value)) !== null;
+    if (kind === "token") return core.tokenLive(Number(value));
+    return kind === "person" && value === personMark;
+  }
+
+  const pages = createPages({
+    core,
+    blobs,
+    now,
+    sha256: async (bytes) => {
+      const hasher = (deps.sha256 ?? createSha256)();
+      await hasher.update(bytes);
+      return hasher.digest();
+    },
+    store: async (sha256, bytes) => {
+      const record = await putAndProbe(
+        sha256,
+        new Blob([bytes as Uint8Array<ArrayBuffer>]).stream(),
+        {
+          register: false,
+        },
+      );
+      core.registerBlob(record);
+    },
+    find: ({ of, id, index }) => (of === "ask" ? core.fileBlob(id, index) : answerFile(id, index)),
+    valid: (access, page) => {
+      const share = /^share:(\d+)$/.exec(access)?.[1];
+      if (!share) return accessValid(access);
+      return page.of === "ask" && !deps.open && !closed && core.shareLive(Number(share));
+    },
+  });
+  /** An answer's file for a caller already checked against it. */
+  const answerFile = (verdictId: number, index: number) =>
+    core.answerFileBlob(PERSON, verdictId, index);
+
+  const numbered = (id: string, index: string): [number, number] | null => {
+    const found: [number, number] = [Number(id), Number(index)];
+    return found.every(Number.isSafeInteger) ? found : null;
+  };
+  const noFile = () => new ShowbyError("not_found", "There is no such file.");
+  const noStore = { headers: { "Cache-Control": "no-store" } };
+
+  // A page file, ready to open in a frame (pages.ts).
+  app.get("/api/files/:ask/:index/page", async (c) => {
+    const at = numbered(c.req.param("ask"), c.req.param("index"));
+    const access = requireReader(c.req.raw, at?.[0] ?? Number.NaN);
+    if (!at) throw noFile();
+    const page: PageOf = { of: "ask", id: at[0], index: at[1] };
+    return Response.json(await pages.open(page, access), noStore);
+  });
+  app.get("/api/files/:ask/:index/zip", (c) => {
+    const at = numbered(c.req.param("ask"), c.req.param("index"));
+    requireReader(c.req.raw, at?.[0] ?? Number.NaN);
+    const file = at && core.fileBlob(...at);
+    if (!file) throw noFile();
+    return pages.zip({ of: "ask", id: at[0], index: at[1] }, file);
+  });
+  app.get("/api/answers/:verdict/:index/page", async (c) => {
+    const actor = requireActor(c.req.raw, ["ask", "answer", "review", "watch"]);
+    const at = numbered(c.req.param("verdict"), c.req.param("index"));
+    if (!at || !core.answerFileBlob(actor, ...at)) throw noFile();
+    const page: PageOf = { of: "answer", id: at[0], index: at[1] };
+    return Response.json(await pages.open(page, accessKey(actor)), noStore);
+  });
+  app.on("GET", ["/api/pages/:ticket", "/api/pages/:ticket/*"], async (c) => {
+    const { ticket, path } = pageAddress(new URL(c.req.url).pathname)!;
+    const view = await pages.byTicket(ticket);
+    return path === null
+      ? Response.json(view, noStore)
+      : servePageFile(c.req.raw, view, path, blobs);
+  });
+
   /** The files of the asks in a reply, for a caller who may read any ask's files. */
   function filesOf(name: OperationName, actor: Actor, output: unknown) {
     const found: [string, StoredFile][] = [];
@@ -772,8 +858,19 @@ export function createApp(deps: AppDeps): App {
     const actor = guest ? requireGuest(c.req.raw, share) : requireActor(c.req.raw, null);
     if (operation === "me") return Response.json(me(actor));
     const output = await run(operation, actor, input, c.req.raw);
+    if (operation === "ask") await readyPages(output);
     return Response.json(output, { headers: named(filesOf(operation, actor, output)) });
   });
+
+  /** While the agent sends it rather than while the person looks. One that fails is tried again then. */
+  async function readyPages(output: unknown) {
+    const ask = isRecord(output) ? (output.ask as Partial<Ask> | undefined) : undefined;
+    const indexes = (ask?.files ?? []).flatMap((file) => (file.kind === "page" ? file.index : []));
+    if (!ask?.id || indexes.length === 0) return;
+    await pages.ready(ask.id, indexes).catch((error: unknown) => {
+      console.error(`Could not make the pages of ask ${ask.id} ready:`, error);
+    });
+  }
 
   async function run(name: OperationName, actor: Actor, input: unknown, request: Request) {
     const signal = request.signal;
@@ -900,20 +997,8 @@ export function createApp(deps: AppDeps): App {
       }
     },
     lookingChanged,
-    accessKey(actor) {
-      if (deps.open) return "open";
-      if (actor.sessionId !== undefined) return `session:${actor.sessionId}`;
-      if (actor.tokenId !== undefined) return `token:${actor.tokenId}`;
-      return `person:${personMark ?? ""}`;
-    },
-    accessValid(key) {
-      if (deps.open) return key === "open";
-      if (closed) return false;
-      const [kind, value = ""] = key.split(/:(.*)/s);
-      if (kind === "session") return core.sessionInfo(Number(value)) !== null;
-      if (kind === "token") return core.tokenLive(Number(value));
-      return kind === "person" && value === personMark;
-    },
+    accessKey,
+    accessValid,
     onAccessEnded(listener) {
       accessListeners.add(listener);
       return () => accessListeners.delete(listener);
