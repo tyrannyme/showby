@@ -164,6 +164,20 @@ async function smoke(): Promise<void> {
     const first = await showby("answers");
     return first.includes("ñ, warmer") && (await showby("answers")).includes(`ask ${id} at`);
   });
+  // Twice, since the second time finds two finished wakes of the ask to choose from.
+  for (const time of ["", ", and again"]) {
+    await step(`an answer taken back wakes the asker at once${time}`, async () => {
+      if (time) {
+        await person.answer({ id, verdict: { kind: "choice", choice: 0 } });
+        await showby("answers");
+      }
+      rmSync(join(home, "woke"));
+      await person.takeBack({ id });
+      await until(() => existsSync(join(home, "woke")), 10);
+      return (await showby("answers")).includes("ANSWER TAKEN BACK");
+    });
+  }
+  await person.answer({ id, verdict: { kind: "choice", choice: 1 } });
 
   await step("a notification is signed, encrypted and delivered", async () => {
     await person.subscribePush(await phones.subscribe("Phone"));

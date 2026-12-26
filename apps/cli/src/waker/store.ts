@@ -299,7 +299,11 @@ export function lastFinished(stateDir: string, key: string): Wake | undefined {
       .filter((name) => name === `${key}.json` || name.startsWith(`${key}~`))
       .flatMap((name) => readWake(join(dir, name)) ?? []);
   });
-  return wakes.toSorted((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0];
+  // Not localeCompare: the compiled binary leaves it out.
+  let last: Wake | undefined;
+  for (const wake of wakes)
+    if (!last || (wake.finishedAt ?? "") > (last.finishedAt ?? "")) last = wake;
+  return last;
 }
 
 /** The wake waits for its ask's next letter: what it held, and its tries at it, are over. */
