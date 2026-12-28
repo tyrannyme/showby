@@ -42,9 +42,12 @@ import {
 } from "./store.ts";
 
 export interface LiveSocket {
-  addEventListener(type: "open" | "close", listener: () => void): void;
+  addEventListener(type: "open" | "close" | "pong", listener: () => void): void;
   addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
+  ping(): void;
   close(): void;
+  /** Drops the connection without waiting for the other side. */
+  terminate(): void;
 }
 
 export interface WakerOptions {
@@ -64,6 +67,8 @@ export interface WakerOptions {
   backoffMs?: number;
   /** How often to look for new wake files. */
   scanMs?: number;
+  /** How often to ping the live socket; one with no pong by the next ping is dead. */
+  pingMs?: number;
   /** A batch runs once no answer has joined it for this long... */
   quietMs?: number;
   /** ...or this long after its first answer, whichever comes first. */
@@ -80,6 +85,11 @@ export interface WakerResult {
 
 /** How often every wake is checked though the server said nothing, and how long a long-poll lasts. */
 const SAFETY_MS = 5 * 60_000;
+/**
+ * A connection can die without closing, so the live socket is pinged this often. The ping is the
+ * WebSocket protocol's own: Cloudflare answers it without waking the queue, and Bun by itself.
+ */
+const PING_MS = 25_000;
 const MAX_BACKOFF_MS = 60_000;
 /** Seconds each inbox request may hold when long-polling. */
 const POLL_SECONDS = 25;
@@ -729,6 +739,7 @@ class Link {
     socket.addEventListener("open", () => {
       if (!current()) return;
       opened = true;
+      alive = true;
       if (!this.listened) this.w.say(`listening for changes at ${this.server}`);
       this.listened = true;
       this.failures = 0;
@@ -737,7 +748,7 @@ class Link {
     socket.addEventListener("message", (event) => {
       if (current() && typeof event.data === "string" && /"seq"/.test(event.data)) this.poke();
     });
-    socket.addEventListener("close", () => {
+    const closed = () => {
       if (!current()) return;
       this.socket = undefined;
       if (opened) {
@@ -747,7 +758,25 @@ class Link {
       } else {
         void this.noSocket();
       }
-    });
+    };
+    socket.addEventListener("close", closed);
+
+    let alive = false;
+    socket.addEventListener("pong", () => (alive = true));
+    const ping = () =>
+      this.later(this.w.o.pingMs ?? PING_MS, () => {
+        if (!current()) return;
+        if (!alive) {
+          this.w.say(`the live feed of ${this.server} went silent; connecting again`);
+          closed();
+          socket.terminate();
+          return;
+        }
+        alive = false;
+        socket.ping();
+        ping();
+      });
+    ping();
   }
 
   /** The socket never opened. Long-poll if the server answers, else try again later. */

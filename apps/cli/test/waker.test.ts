@@ -1,4 +1,5 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
+import type { Socket } from "bun";
 import {
   chmodSync,
   existsSync,
@@ -70,7 +71,7 @@ async function until(done: () => boolean, ms = 2000): Promise<void> {
 
 /** Leave only the initial inbox check and the scan for new wakes active. */
 function quietLive(): LiveSocket {
-  return { addEventListener() {}, close() {} };
+  return { addEventListener() {}, ping() {}, close() {}, terminate() {} };
 }
 
 function inboxWith(letters: Letter[]) {
@@ -821,6 +822,74 @@ describe("waker", () => {
     server.stop(true);
     expect(runs).toEqual([7]);
     expect(inboxCalls().every((c) => !("wait" in (c.args[0] as object)))).toBe(true);
+  });
+
+  test("a live feed that goes silent without closing is replaced, and what it missed is read", async () => {
+    const stateDir = tempDir();
+    const server = Bun.serve<undefined>({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request, self) => (self.upgrade(request) ? undefined : new Response("no")),
+      websocket: { open: (ws) => void ws.send(JSON.stringify({ seq: 1 })), message() {} },
+    });
+    // Between them, a relay that can stop forwarding one connection and leave it open.
+    const relayed: { silent: boolean }[] = [];
+    type Pair = { silent: boolean; up?: Socket; early: Buffer[] };
+    const relay = Bun.listen<Pair>({
+      port: 0,
+      hostname: "127.0.0.1",
+      socket: {
+        async open(down) {
+          const pair: Pair = { silent: false, early: [] };
+          down.data = pair;
+          relayed.push(pair);
+          pair.up = await Bun.connect({
+            port: server.port!,
+            hostname: "127.0.0.1",
+            socket: { data: (_, bytes) => void (pair.silent || down.write(bytes)) },
+          });
+          for (const bytes of pair.early) pair.up.write(bytes);
+        },
+        data({ data: pair }, bytes) {
+          if (pair.silent) return;
+          if (pair.up) pair.up.write(bytes);
+          else pair.early.push(Buffer.from(bytes));
+        },
+        close: ({ data: pair }) => void pair.up?.end(),
+      },
+    });
+    let answered = false;
+    const client = fakeClient({
+      inbox: () => ({ letters: answered ? [makeLetter()] : [] }),
+      getAsk: () => ({ ask: makeAsk(), files: [], events: [] }),
+    });
+    const lines: string[] = [];
+    const runs: number[] = [];
+    const controller = new AbortController();
+    addWake(stateDir, wake({ server: `http://127.0.0.1:${relay.port}` }));
+    const done = runWaker({
+      stateDir,
+      clientFor: () => client,
+      signal: controller.signal,
+      log: { write: (text) => lines.push(text) },
+      quietMs: 0,
+      scanMs: 20,
+      pingMs: 100,
+      exec: async (batch) => (runs.push(...batch.map((w) => w.askId)), 0),
+    });
+    const silences = () => lines.filter((l) => l.includes("went silent")).length;
+    // A quiet connection that answers its pings is kept.
+    await Bun.sleep(600);
+    expect([relayed.length, silences()]).toEqual([1, 0]);
+    relayed[0]!.silent = true;
+    answered = true;
+    await until(() => runs.length > 0 && relayed.length > 1, 5000);
+    expect(runs).toEqual([7]);
+    expect([relayed.length, silences()]).toEqual([2, 1]);
+    controller.abort();
+    await done;
+    relay.stop(true);
+    server.stop(true);
   });
 
   test("a wake whose ask was withdrawn is moved to dropped, not deleted; without watch, none is", async () => {

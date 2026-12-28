@@ -1,4 +1,4 @@
-import type { ShowbyClient } from "@showby/protocol";
+import type { ClientOptions, ShowbyClient } from "@showby/protocol";
 
 export interface Out {
   write(text: string): void;
@@ -10,7 +10,7 @@ export interface Context {
   stdout: Out;
   stderr: Out;
   platform?: NodeJS.Platform;
-  makeClient?: (options: { baseUrl: string; token?: string }) => ShowbyClient;
+  makeClient?: (options: ClientOptions) => ShowbyClient;
   /**
    * Starts this same program detached with these arguments, output appended
    * to the log file. May return a promise that settles when it exits.

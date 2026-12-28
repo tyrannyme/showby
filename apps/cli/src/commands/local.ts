@@ -19,6 +19,9 @@ import pkg from "../../package.json" with { type: "json" };
 declare const SHOWBY_VERSION: string | undefined;
 export const VERSION: string = typeof SHOWBY_VERSION === "string" ? SHOWBY_VERSION : pkg.version;
 
+/** How long the waker gives a request to be answered. */
+const REQUEST_MS = 15_000;
+
 function waitForAbort(signal?: AbortSignal): Promise<void> {
   return new Promise((done) => {
     if (!signal) return; // runs until the process ends
@@ -68,6 +71,20 @@ export async function serve(argv: string[], ctx: Context): Promise<number> {
   return EXIT.done;
 }
 
+/**
+ * A kept connection can die without closing, and a request on it would hang for minutes with the
+ * waker's later checks behind it. So each request opens its own, and is given up after a while; a
+ * long-poll gets the seconds it asked for on top.
+ */
+const limitedFetch = ((input, init) => {
+  const { wait = 0 } = JSON.parse(String(init?.body ?? "{}")) as { wait?: number };
+  return fetch(input, {
+    ...init,
+    keepalive: false,
+    signal: AbortSignal.timeout(REQUEST_MS + wait * 1000),
+  });
+}) as typeof fetch;
+
 function startWaker(ctx: Context, once = false, own?: string) {
   const makeClient = ctx.makeClient;
   if (!makeClient) throw new Exit(EXIT.error, "No way to reach a server was set up.");
@@ -75,7 +92,7 @@ function startWaker(ctx: Context, once = false, own?: string) {
   const env: Context["env"] = { ...ctx.env, SHOWBY_URL: selectedUrl(ctx) };
   return runWaker({
     stateDir: stateDir(ctx),
-    clientFor: (server, token) => makeClient({ baseUrl: server, token }),
+    clientFor: (server, token) => makeClient({ baseUrl: server, token, fetch: limitedFetch }),
     tokenFor: (server) =>
       server === own
         ? env.SHOWBY_PERSON_TOKEN || undefined
