@@ -3,6 +3,10 @@ export const PRESENCE = {
   beatMs: 30_000,
   /** How long the server believes a beat. */
   ttlMs: 75_000,
+  /** How long after the last input a visible page still means someone is there. */
+  idleMs: 120_000,
+  /** An ask on screen counts as seen only this soon after input: a page left open sees nothing. */
+  seenMs: 15_000,
 } as const;
 
 /** `idle` is milliseconds since the page last saw input, so the server needs no shared clock. */

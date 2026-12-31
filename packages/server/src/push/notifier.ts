@@ -9,6 +9,8 @@ import {
   PATHS,
   type PushLogEntry,
   type PushPayload,
+  type LiveBeat,
+  PRESENCE,
 } from "@showby/protocol";
 import type { Looking, WatchScope } from "../presence.ts";
 import { sendPush, type PushFetch, type PushOutcome } from "./send.ts";
@@ -559,15 +561,18 @@ export function createNotifier(deps: NotifierDeps) {
       return valid.length > 0 ? new Date(Math.min(...valid)) : null;
     },
 
-    /** The open ask and arrivals before the last input were seen, even if the socket drops. */
-    heard(scopes: readonly WatchScope[], inputAt: Date, ask?: number) {
+    /** What arrived before the last input was seen, and so was the open ask if the input is fresh. */
+    heard(scopes: readonly WatchScope[], beat: LiveBeat) {
+      const inputAt = deps.now().getTime() - beat.idle;
+      const ask = beat.idle < PRESENCE.seenMs ? beat.ask : undefined;
       for (const kind of KINDS) {
         const state = load(kind);
         if (!scopes.includes(SCOPE_OF[kind])) continue;
         // Opening the app dismisses the tray. A later count change must not bring it back.
-        saveShown(kind, undefined);
+        // A page nobody is at says nothing about the phone's tray.
+        if (beat.idle < PRESENCE.idleMs) saveShown(kind, undefined);
         const held = state.held?.filter(
-          (each) => each.id !== ask && Date.parse(each.at) >= inputAt.getTime(),
+          (each) => each.id !== ask && Date.parse(each.at) >= inputAt,
         );
         // The person can open an ask while it waits for the gap or a retry.
         if (

@@ -990,7 +990,7 @@ export function createApp(deps: AppDeps): App {
     },
     heard(scopes, beat) {
       try {
-        notifier.heard(scopes, new Date(now().getTime() - beat.idle), beat.ask);
+        notifier.heard(scopes, beat);
         if (beat.type === "away") lookingChanged();
       } catch (error) {
         console.error("The notifier failed:", error);

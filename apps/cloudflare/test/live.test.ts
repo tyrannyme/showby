@@ -75,7 +75,7 @@ describe("live sockets on Cloudflare", () => {
     }
   });
 
-  test("a socket looks only while its beats, kept across hibernation, are recent, and nothing else on it changes that", () => {
+  test("a socket looks only while its beats, kept across hibernation, are recent and report recent input, and nothing else on it changes that", () => {
     {
       // an open browser socket that sends no beats is not looking
       const quiet = fakeSocket([viewingTag("answer"), accessTag("session:5")]);
@@ -88,7 +88,7 @@ describe("live sockets on Cloudflare", () => {
       expect(heard).toEqual({ scopes: ["answer", "review"], beat: { type: "here", idle: 1000 } });
       expect(attachmentOf(tab)).toEqual({
         label: "Chrome on Linux",
-        presence: { beatAt: T },
+        presence: { beatAt: T, inputAt: T - 1000 },
       });
       // Woken from hibernation: a fresh object over the same attachment.
       const woken = { ...tab };
@@ -98,16 +98,16 @@ describe("live sockets on Cloudflare", () => {
       expect(lookers([woken], tagsOf, isOpen, () => true, T + 75_000, limits)).toEqual([]);
     }
     {
-      // "away" ends presence at once; a visible tab with no recent input still counts
+      // "away" ends presence at once; input past two minutes does too, though the tab is still visible
       const tab = fakeSocket([viewingTag("answer"), accessTag("session:5")]);
       takeBeat(tab, '{"type":"here","idle":0}', tagsOf, T);
       takeBeat(tab, '{"type":"away","idle":4000}', tagsOf, T + 1000);
       expect(attachmentOf(tab).presence).toBeNull();
       expect(lookers([tab], tagsOf, isOpen, () => true, T + 1000, limits)).toEqual([]);
 
-      takeBeat(tab, '{"type":"here","idle":240000}', tagsOf, T);
+      takeBeat(tab, '{"type":"here","idle":119000}', tagsOf, T);
       expect(lookers([tab], tagsOf, isOpen, () => true, T + 999, limits)).toHaveLength(1);
-      expect(lookers([tab], tagsOf, isOpen, () => true, T + 1000, limits)).toHaveLength(1);
+      expect(lookers([tab], tagsOf, isOpen, () => true, T + 1000, limits)).toEqual([]);
     }
     {
       // the waker's socket and anything that is not a beat change nothing

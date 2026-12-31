@@ -53,7 +53,8 @@ try {
     assert.ok(
       await page.eval('document.hasFocus() && document.activeElement.value==="Still writing"'),
     );
-    assert.equal((await sample.client.listPushDevices()).looking?.length, 1);
+    // Other devices hear again by now; this one must still stay quiet.
+    assert.equal((await sample.client.listPushDevices()).looking?.length ?? 0, 0);
     for (const quiet of [false, true]) {
       await page.send("ServiceWorker.deliverPushMessage", {
         origin,

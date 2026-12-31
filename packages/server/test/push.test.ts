@@ -851,7 +851,7 @@ describe("answers update what is shown", () => {
       await r.settle();
       r.watching.answer = true;
       r.clock.at += 16_000;
-      r.app.heard(["answer"], { type: "here", idle: 300_000, ask: two.id });
+      r.app.heard(["answer"], { type: "here", idle: 1_000, ask: two.id });
       await r.app.tick();
       r.watching.answer = false;
       r.app.lookingChanged();
@@ -1030,17 +1030,39 @@ describe("the notification log", () => {
 });
 
 describe("someone at the page", () => {
-  test("an ask shown before a disconnect stays seen even without any input", async () => {
+  test("an ask shown before a disconnect stays seen when the person had just used the page", async () => {
     const r = rig();
     await r.device();
     r.watching.answer = true;
     const ask = await r.ask("On screen?");
     await r.settle();
-    r.app.heard(["answer"], { type: "here", idle: 300_000, ask: ask.id });
+    r.app.heard(["answer"], { type: "here", idle: 1_000, ask: ask.id });
     r.watching.answer = false;
     r.app.lookingChanged();
     await r.settle();
     expect(r.service.received).toHaveLength(0);
+  });
+  test("a tab left open does not silence the phone, even with the new ask on its screen", async () => {
+    const r = rig();
+    const { endpoint } = await r.device();
+    r.watching.answer = true;
+    r.watching.until = r.clock.at + 60_000;
+    const ask = await r.ask("Arrived after they got up?");
+    await r.settle();
+    // The page shows it at once and keeps beating, but nobody has touched it for a minute.
+    r.app.heard(["answer"], { type: "here", idle: 60_000, ask: ask.id });
+    expect(r.service.received).toHaveLength(0);
+    r.clock.at += 60_000;
+    r.watching.answer = false;
+    r.app.heard(["answer"], { type: "here", idle: 120_000, ask: ask.id });
+    await r.app.tick();
+    expect(r.service.to(endpoint)).toHaveLength(1);
+    // Later asks reach it too while that tab still stands open.
+    r.advance(10);
+    await r.ask("And another?", "two");
+    r.app.heard(["answer"], { type: "here", idle: 720_000, ask: ask.id });
+    await r.settle();
+    expect(r.service.to(endpoint)).toHaveLength(2);
   });
   test("opening an ask during the notification gap cancels its alert after hiding", async () => {
     const r = rig();
@@ -1052,7 +1074,7 @@ describe("someone at the page", () => {
     await r.settle();
     expect(r.service.received).toHaveLength(1);
     r.watching.answer = true;
-    r.app.heard(["answer"], { type: "here", idle: 300_000, ask: ask.id });
+    r.app.heard(["answer"], { type: "here", idle: 1_000, ask: ask.id });
     r.watching.answer = false;
     r.advance(6);
     await r.app.tick();

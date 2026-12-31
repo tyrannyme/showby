@@ -1,5 +1,5 @@
-// A visible window stays here, including while reading or listening. Input
-// still tells the server which arrivals were seen before the page was hidden.
+// A visible window says "here" with how long ago it was last used. The server
+// decides from that whether someone is there or the tab was only left open.
 import { type LiveBeat, PRESENCE } from "@showby/protocol";
 
 export interface PresenceState {
