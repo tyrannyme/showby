@@ -85,6 +85,17 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 
+# The files for Macs can join a release some time after the others, so take the newest release that
+# has this one. If GitHub's list can't be read, the latest release it stays.
+if [ "$os" = darwin ] && [ "$version" = latest ] && [ -z "${SHOWBY_DOWNLOAD_BASE:-}" ] &&
+  download "https://api.github.com/repos/$repo/releases" "$tmp/releases" 2>/dev/null; then
+  newest="$(grep -o "/$repo/releases/download/v[0-9.]*/$asset\"" "$tmp/releases" | head -n 1 | cut -d / -f 6)"
+  if [ -n "$newest" ]; then
+    version="$newest"
+    base="https://github.com/$repo/releases/download/$version"
+  fi
+fi
+
 printf 'Downloading %s (%s) from %s\n' "$asset" "$version" "$base"
 download "$base/$asset" "$tmp/$asset" ||
   fail "could not download $base/$asset. Check the network (a proxy is read from HTTPS_PROXY), and that the $version release has a file called $asset."

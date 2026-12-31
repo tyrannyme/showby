@@ -1,0 +1,36 @@
+name: Try again
+
+# GitHub gives up on a job that no Mac took within 15 minutes, which happens on busy days. A run
+# with such a job starts this, which waits for the rest of that run and then asks for a Mac again.
+# A job that ran and failed stays failed.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The id of the run
+        required: true
+
+permissions: {}
+
+jobs:
+  again:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: write
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.run }}
+      REPO: repos/${{ github.repository }}
+    steps:
+      - run: |
+          until [ "$(gh api "$REPO/actions/runs/$RUN" --jq .status)" = completed ]; do sleep 15; done
+          for job in $(gh api "$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "cancelled") | .id'); do
+            if gh api "$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q "not acquired by Runner"; then
+              gh api -X POST "$REPO/actions/runs/$RUN/rerun-failed-jobs"
+              echo "::notice::No Mac was free. Asked again."
+              exit 0
+            fi
+          done
+          echo "::notice::Nothing in that run was left waiting for a machine."

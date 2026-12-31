@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Format, lint, typecheck and the tests on Linux, macOS and Windows, exactly as CI runs them,
-  # and the binary of each, built and run there.
+  # Format, lint, typecheck and the tests on Linux and Windows, exactly as CI runs them, and the
+  # binary of each, built and run there.
   check:
     uses: ./.github/workflows/ci.yml
     permissions:
@@ -47,8 +47,7 @@ jobs:
       - name: Check every binary is there
         working-directory: out
         run: |
-          sha256sum showby-linux-x64 showby-linux-arm64 showby-darwin-x64 showby-darwin-arm64 \
-            showby-windows-x64.exe > checksums.txt
+          sha256sum showby-linux-x64 showby-linux-arm64 showby-windows-x64.exe > checksums.txt
           cat checksums.txt
 
       - name: Publish the release
@@ -60,4 +59,49 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" \
             out/showby-* out/checksums.txt \
-            --title "$GITHUB_REF_NAME" --generate-notes --verify-tag $prerelease
+            --title "$GITHUB_REF_NAME" --generate-notes --verify-tag $prerelease \
+            --notes "The files for Macs are built separately, and can come a little later."
+
+  # GitHub's Macs can take long to come, so the other platforms don't wait for them.
+  mac:
+    uses: ./.github/workflows/mac.yml
+    permissions:
+      contents: read
+
+  add-mac:
+    needs: [release, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac-binaries
+          path: out
+
+      # The checksums go first: the installer takes a release for a Mac once it has the Mac's file.
+      - name: Add them to the release
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern checksums.txt
+          sed -i '/ showby-darwin-/d' checksums.txt
+          sha256sum showby-darwin-x64 showby-darwin-arm64 | tee -a checksums.txt
+          gh release upload "$GITHUB_REF_NAME" checksums.txt --clobber
+          gh release upload "$GITHUB_REF_NAME" showby-darwin-x64 showby-darwin-arm64 --clobber
+
+  mac-again:
+    needs: mac
+    if: ${{ always() && needs.mac.result != 'success' && github.run_attempt < 20 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run again.yml --ref main -f run="$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
