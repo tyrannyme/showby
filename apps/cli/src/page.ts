@@ -35,8 +35,9 @@ const SOURCE = attribute("src|poster");
 const SOURCES = attribute("srcset|imagesrcset");
 const LINKED = attribute("href|xlink:href");
 const STYLED = attribute("style");
-/** A string in a script, or a template up to its first ${. */
-const STRING = /"([^"\\\n]{1,300})"|'([^'\\\n]{1,300})'|`([^`\\\n$]{1,300})(`|\$\{)/g;
+// A string in a script, or a template up to its first ${.
+// Consume empty strings too, or their closing quote starts a match in the code that follows.
+const STRING = /"([^"\\\n]{0,300})"|'([^'\\\n]{0,300})'|`([^`\\\n$]{0,300})(`|\$\{)/g;
 
 export interface PageFiles {
   /** What to call the page when a folder was sent. */
@@ -52,9 +53,16 @@ export interface PageFiles {
 const typeOf = (file: string) => Bun.file(file).type;
 const isScript = (file: string) => /javascript/.test(typeOf(file));
 const isStyle = (file: string) => typeOf(file).startsWith("text/css");
-const isFile = (file: string) => statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
-const isFolder = (file: string) =>
-  statSync(file, { throwIfNoEntry: false })?.isDirectory() ?? false;
+// A guessed path can cross a regular file, a link loop or an unreadable directory.
+function stat(file: string) {
+  try {
+    return statSync(file, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+}
+const isFile = (file: string) => stat(file)?.isFile() ?? false;
+const isFolder = (file: string) => stat(file)?.isDirectory() ?? false;
 const found = (match: RegExpMatchArray) => match.slice(1).find((each) => each !== undefined) ?? "";
 /** Hidden files and installed packages are never part of a page. */
 const isPrivate = (path: string) =>
@@ -97,8 +105,14 @@ export function pageFiles(page: string): PageFiles {
       const open = match[4] === "${";
       const [name] = (match[1] ?? match[2] ?? match[3] ?? "").split(/[?#]/) as [string];
       if (!/[./]/.test(name) || /^([a-z][a-z0-9+.-]*:|\/)|[<>|*\s]{2}/i.test(name)) continue;
+      const path = decoded(name);
+      if (
+        /[{};\r\n]/.test(path) ||
+        path.split(/[/\\]/).some((part) => Buffer.byteLength(part) > 255)
+      )
+        continue;
       for (const from of new Set([here, dir])) {
-        const file = resolve(from, decoded(name));
+        const file = resolve(from, path);
         const inside = relative(here, file);
         if (inside === "" || inside.startsWith("..") || resolve(inside) === inside) continue;
         if (isPrivate(inside)) continue;

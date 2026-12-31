@@ -56,6 +56,28 @@ describe("a page with files beside it", () => {
     expect(page.missing).toEqual([]);
   });
 
+  test("empty strings in a bundle do not turn the code before the next asset into a path", () => {
+    const dir = site({
+      "index.html": '<script src="app.js"></script>',
+      "app.js": `let image={url:""},i=this.data;if(i!==null){${"image.url=i;".repeat(21)}}load("model.glb")`,
+      "model.glb": "model",
+    });
+    expect(paths(folderFiles(dir))).toEqual(["app.js", "model.glb"]);
+    expect(paths(pageFiles(join(dir, "index.html")))).toEqual(["app.js", "model.glb"]);
+  });
+
+  test("script guesses skip code, oversized names and failed file checks, then keep looking", () => {
+    const dir = site({
+      "index.html": `<script>load("a{b}.png");load("a;b.png");load("${"x".repeat(260)}.png");
+        load("file.txt/part.png");load("my%20picture.png")</script>`,
+      "a{b}.png": "",
+      "a;b.png": "",
+      "file.txt": "",
+      "my picture.png": "",
+    });
+    expect(paths(pageFiles(join(dir, "index.html")))).toEqual(["my picture.png"]);
+  });
+
   test("links, other sites, comments and anything private or outside its folder stay behind", () => {
     const dir = site({
       "site/page.html": `<a href="b.html">b</a><a href="p.png">p</a><img src="https://x.test/p.png">
