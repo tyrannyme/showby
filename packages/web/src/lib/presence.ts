@@ -1,36 +1,21 @@
-// Whether the person is at this page: visible, focused, and used lately. It
-// says "here" every beat, then "away" once, so an idle page never wakes the server.
+// A visible window stays here, including while reading or listening. Input
+// still tells the server which arrivals were seen before the page was hidden.
 import { type LiveBeat, PRESENCE } from "@showby/protocol";
-
-export interface PresenceLimits {
-  beatMs: number;
-  idleMs: number;
-}
-
-export const PRESENCE_LIMITS: PresenceLimits = {
-  beatMs: PRESENCE.beatMs,
-  idleMs: PRESENCE.idleMs,
-};
 
 export interface PresenceState {
   visible: boolean;
-  focused: boolean;
-  /** When the person last used the page, or null if not since it loaded. */
-  inputAt: number | null;
+  ask?: number;
+  /** When the person last used the page, starting when it opened. */
+  inputAt: number;
   /** Saying "here": the last beat sent was not followed by "away". */
   beating: boolean;
   /** When the last "here" went. */
   beatAt: number;
 }
 
-/**
- * visible/focus: the page was shown or hidden, its window gained or lost focus.
- * input: the person used the page. timer: the wake-up this machine asked for.
- * connected: the live socket (re)opened, so the server knows nothing yet.
- */
 export type PresenceSignal =
   | { kind: "visible"; value: boolean }
-  | { kind: "focus"; value: boolean }
+  | { kind: "shown"; ask?: number }
   | { kind: "input" }
   | { kind: "timer" }
   | { kind: "connected" };
@@ -43,39 +28,39 @@ export interface PresenceStep {
   wakeAt: number | null;
 }
 
-export function initialPresence(visible: boolean, focused: boolean): PresenceState {
-  return { visible, focused, inputAt: null, beating: false, beatAt: 0 };
-}
-
-/** True while the person is at the page. */
-export function present(state: PresenceState, now: number, limits = PRESENCE_LIMITS): boolean {
-  return (
-    state.visible && state.focused && state.inputAt !== null && now - state.inputAt < limits.idleMs
-  );
+export function initialPresence(visible: boolean, now = 0): PresenceState {
+  return { visible, inputAt: now, beating: false, beatAt: 0 };
 }
 
 export function stepPresence(
   previous: PresenceState,
   signal: PresenceSignal,
   now: number,
-  limits: PresenceLimits = PRESENCE_LIMITS,
+  beatMs: number = PRESENCE.beatMs,
 ): PresenceStep {
   const state = { ...previous };
   if (signal.kind === "visible") state.visible = signal.value;
-  if (signal.kind === "focus") state.focused = signal.value;
+  if (signal.kind === "shown") state.ask = signal.ask;
   if (signal.kind === "input") state.inputAt = now;
-  const idle = state.inputAt === null ? limits.idleMs : now - state.inputAt;
+  const idle = Math.max(0, now - state.inputAt);
 
-  if (!present(state, now, limits)) {
+  if (!state.visible) {
     if (!state.beating) return { state, wakeAt: null };
     return { state: { ...state, beating: false }, send: { type: "away", idle }, wakeAt: null };
   }
 
-  const due = !state.beating || signal.kind === "connected" || now - state.beatAt >= limits.beatMs;
+  const due =
+    !state.beating ||
+    signal.kind === "connected" ||
+    (signal.kind === "shown" && signal.ask !== undefined) ||
+    now - state.beatAt >= beatMs;
   if (due) {
     state.beating = true;
     state.beatAt = now;
   }
-  const wakeAt = Math.min(state.beatAt + limits.beatMs, state.inputAt! + limits.idleMs);
-  return due ? { state, send: { type: "here", idle }, wakeAt } : { state, wakeAt };
+  const wakeAt = state.beatAt + beatMs;
+  if (!due) return { state, wakeAt };
+  const send: LiveBeat = { type: "here", idle };
+  if (state.ask !== undefined) send.ask = state.ask;
+  return { state, send, wakeAt };
 }

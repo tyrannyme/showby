@@ -5,8 +5,6 @@ export type WatchScope = "answer" | "review";
 export interface PresenceLimits {
   /** How long a beat is believed. */
   ttlMs: number;
-  /** How long after the reported input a page still counts. */
-  idleMs: number;
 }
 
 function seconds(value: string | undefined): number | null {
@@ -15,24 +13,19 @@ function seconds(value: string | undefined): number | null {
 }
 
 /** For tests. A beat is believed for two and a half beat intervals; anything not a positive number leaves the default. */
-export function presenceLimits(env: {
-  beatSeconds?: string;
-  idleSeconds?: string;
-}): PresenceLimits {
+export function presenceLimits(env: { beatSeconds?: string }): PresenceLimits {
   const beat = seconds(env.beatSeconds);
   return {
     ttlMs: beat === null ? PRESENCE.ttlMs : Math.round(beat * 2.5),
-    idleMs: seconds(env.idleSeconds) ?? PRESENCE.idleMs,
   };
 }
 
 export interface Presence {
   beatAt: number;
-  inputAt: number;
 }
 
 export function presenceAfter(beat: LiveBeat, now: number): Presence | null {
-  return beat.type === "here" ? { beatAt: now, inputAt: now - beat.idle } : null;
+  return beat.type === "here" ? { beatAt: now } : null;
 }
 
 export interface Looking {
@@ -42,7 +35,7 @@ export interface Looking {
   until: number;
 }
 
-/** In use: shows the person some scope, said "here", and neither that beat nor its input is too old. */
+/** Reading and listening need no input. Only the visible page’s heartbeat must be recent. */
 export function lookingNow(
   socket: { label: string; viewing: readonly WatchScope[]; presence?: Presence | null },
   now: number,
@@ -50,7 +43,7 @@ export function lookingNow(
 ): Looking | null {
   const { presence } = socket;
   if (!presence || socket.viewing.length === 0) return null;
-  const until = Math.min(presence.beatAt + limits.ttlMs, presence.inputAt + limits.idleMs);
+  const until = presence.beatAt + limits.ttlMs;
   if (now >= until) return null;
   return { label: socket.label, scopes: [...socket.viewing], until };
 }

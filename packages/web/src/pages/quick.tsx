@@ -30,7 +30,7 @@ import { hasFullView } from "@/lib/zoom";
 import { PutLastBackButton, textOf } from "@/components/put-answer-back";
 import { rememberAnswer, takeBackLast, tellNews, useLastAnswered, useNews } from "@/lib/take-back";
 import { useParkedMedia } from "@/lib/media-park";
-import { closeShownNotifications } from "@/lib/pwa";
+import { closeShownNotifications, useShownAsk } from "@/lib/pwa";
 
 /** Nothing to judge. On a phone the menu button is otherwise the only way out. */
 export function QuickEmpty() {
@@ -72,6 +72,7 @@ export function QuickPage() {
   const gone = new Set(held.map((h) => h.ask.id));
   const stack = (list.data ?? []).filter((ask) => !gone.has(ask.id) && !sent.includes(turnOf(ask)));
   const [top, next] = stack;
+  useShownAsk(top?.id);
 
   // The note belongs to the card on top. It is kept as the ask's draft, so it survives a
   // reload, comes back with the card after not now, and returns with an answer taken back.

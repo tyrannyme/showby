@@ -7,11 +7,11 @@ const limits = presenceLimits({});
 const T = 1_000_000;
 
 describe("presence on the host", () => {
-  test('a device looks only after a beat from a page in use, until 75 seconds after it or two minutes after its input, never after "away"', () => {
+  test('a device looks only after a beat from a page in use, until 75 seconds after it, never after "away"', () => {
     {
       // a beat from a page in use makes its device look, with its name and scopes
       const presence = presenceAfter({ type: "here", idle: 3_000 }, T);
-      expect(presence).toEqual({ beatAt: T, inputAt: T - 3_000 });
+      expect(presence).toEqual({ beatAt: T });
       expect(
         lookingNow({ label: "Chrome on Linux", viewing: ["answer"], presence }, T, limits),
       ).toEqual({ label: "Chrome on Linux", scopes: ["answer"], until: T + PRESENCE.ttlMs });
@@ -24,11 +24,10 @@ describe("presence on the host", () => {
       expect(lookingNow(socket, T + 75_000, limits)).toBeNull();
     }
     {
-      // input older than two minutes is not someone looking, whatever the beat says
-      const presence = presenceAfter({ type: "here", idle: 100_000 }, T);
+      // The person is listening. The beat is fresh even though there has been no input.
+      const presence = presenceAfter({ type: "here", idle: 360_000 }, T);
       const socket = { label: "Chrome on Linux", viewing: ["answer" as const], presence };
-      expect(lookingNow(socket, T + 19_999, limits)?.until).toBe(T + 20_000);
-      expect(lookingNow(socket, T + 20_000, limits)).toBeNull();
+      expect(lookingNow(socket, T + 10_000, limits)?.until).toBe(T + 75_000);
     }
     {
       // "away", no beat at all, or a socket that shows nothing is not looking
@@ -43,6 +42,8 @@ describe("presence on the host", () => {
 
   test("beats are read strictly, and tests can shorten the limits from the host's environment", () => {
     {
+      expect(readBeat('{"type":"here","ask":8}')).toEqual({ type: "here", idle: 0, ask: 8 });
+      expect(readBeat('{"type":"away","ask":8}')).toEqual({ type: "away", idle: 0 });
       // beats are read strictly; anything else on the socket is ignored
       expect(readBeat('{"type":"here","idle":1200.4}')).toEqual({ type: "here", idle: 1200 });
       expect(readBeat('{"type":"away"}')).toEqual({ type: "away", idle: 0 });
@@ -54,12 +55,11 @@ describe("presence on the host", () => {
     }
     {
       // tests can shorten the limits from the host's environment
-      expect(presenceLimits({})).toEqual({ ttlMs: 75_000, idleMs: 120_000 });
-      expect(presenceLimits({ beatSeconds: "2", idleSeconds: "8" })).toEqual({
+      expect(presenceLimits({})).toEqual({ ttlMs: 75_000 });
+      expect(presenceLimits({ beatSeconds: "2" })).toEqual({
         ttlMs: 5_000,
-        idleMs: 8_000,
       });
-      expect(presenceLimits({ beatSeconds: "nope", idleSeconds: "0" })).toEqual(presenceLimits({}));
+      expect(presenceLimits({ beatSeconds: "nope" })).toEqual(presenceLimits({}));
     }
   });
 });

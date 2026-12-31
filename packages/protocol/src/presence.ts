@@ -3,20 +3,26 @@ export const PRESENCE = {
   beatMs: 30_000,
   /** How long the server believes a beat. */
   ttlMs: 75_000,
-  /** How long after the last pointer move, key, touch, scroll or click a page still counts. */
-  idleMs: 120_000,
 } as const;
 
 /** `idle` is milliseconds since the page last saw input, so the server needs no shared clock. */
-export type LiveBeat = { type: "here" | "away"; idle: number };
+export type LiveBeat = { type: "here" | "away"; idle: number; ask?: number };
 
 export function readBeat(data: unknown): LiveBeat | null {
   if (typeof data !== "string" || data.length > 200) return null;
   try {
-    const value = JSON.parse(data) as { type?: unknown; idle?: unknown };
+    const value = JSON.parse(data) as { type?: unknown; idle?: unknown; ask?: unknown };
     if (value.type !== "here" && value.type !== "away") return null;
     const idle = typeof value.idle === "number" && Number.isFinite(value.idle) ? value.idle : 0;
-    return { type: value.type, idle: Math.max(0, Math.round(idle)) };
+    const beat: LiveBeat = { type: value.type, idle: Math.max(0, Math.round(idle)) };
+    if (
+      value.type === "here" &&
+      typeof value.ask === "number" &&
+      Number.isSafeInteger(value.ask) &&
+      value.ask > 0
+    )
+      beat.ask = value.ask;
+    return beat;
   } catch {
     return null;
   }

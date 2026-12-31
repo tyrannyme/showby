@@ -1,7 +1,8 @@
 // The page's side of the installed app: the service worker, new builds, the
 // install prompt, the app badge, and the facts device.ts decides from.
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { navigate } from "wouter/use-browser-location";
+import { showAsk } from "./client.ts";
 import { isIos } from "./device.ts";
 
 /** A tiny store that React can follow. */
@@ -87,14 +88,15 @@ export function startPwa() {
     if (controlled) updateReady.set(true);
     controlled = true;
   });
-  document.addEventListener("visibilitychange", () => {
+  let registration: ServiceWorkerRegistration | undefined;
+  const back = () => {
     if (document.visibilityState === "visible") {
       void registration?.update().catch(() => {});
       closeNotifications(registration);
     }
-  });
-
-  let registration: ServiceWorkerRegistration | undefined;
+  };
+  addEventListener("focus", back);
+  document.addEventListener("visibilitychange", back);
   void container
     .register("/sw.js", { scope: "/", updateViaCache: "none" })
     .then((made) => {
@@ -104,6 +106,16 @@ export function startPwa() {
     .catch(() => {
       // Refused (a private window, or the server is closed): the page still works.
     });
+}
+
+/** An ask actually on screen is seen even if the person never touches a key. */
+export function useShownAsk(id?: number) {
+  useEffect(() => {
+    if (id === undefined) return;
+    showAsk(id);
+    if (document.visibilityState === "visible") closeShownNotifications();
+    return () => showAsk();
+  }, [id]);
 }
 
 /** After an answer made here: what the notifications said is out of date, and the person is here. */

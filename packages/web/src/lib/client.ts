@@ -19,18 +19,12 @@ import {
 } from "./live.ts";
 import {
   initialPresence,
-  PRESENCE_LIMITS,
-  type PresenceLimits,
   type PresenceSignal,
   type PresenceState,
   stepPresence,
 } from "./presence.ts";
 
-/** A test build shortens these with VITE_SHOWBY_BEAT_MS and VITE_SHOWBY_IDLE_MS. */
-const presenceLimits: PresenceLimits = {
-  beatMs: Number(import.meta.env.VITE_SHOWBY_BEAT_MS) || PRESENCE_LIMITS.beatMs,
-  idleMs: Number(import.meta.env.VITE_SHOWBY_IDLE_MS) || PRESENCE_LIMITS.idleMs,
-};
+const beatMs = Number(import.meta.env.VITE_SHOWBY_BEAT_MS) || undefined;
 
 const signedOutListeners = new Set<() => void>();
 let signedOut = false;
@@ -195,6 +189,7 @@ function connect() {
   const ws = new WebSocket(url);
   socket = ws;
   ws.addEventListener("open", () => {
+    if (ws !== socket) return;
     retry = 0;
     // After a drop the feed has no place to resume from, so refetch what the page shows.
     socketChanged("opened");
@@ -261,7 +256,7 @@ function signal(next: LiveSignal) {
 /** Follow whether the person is at the page, and tell the server (presence.ts decides). */
 function sense(change: PresenceSignal) {
   if (presence === undefined) return;
-  const step = stepPresence(presence, change, Date.now(), presenceLimits);
+  const step = stepPresence(presence, change, Date.now(), beatMs);
   presence = step.state;
   if (step.send && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(step.send));
   if (step.wakeAt === presenceWake) return;
@@ -277,22 +272,33 @@ function sense(change: PresenceSignal) {
   );
 }
 
+export function showAsk(ask?: number) {
+  followVisibility();
+  sense({ kind: "shown", ask });
+}
+
 const used = () => sense({ kind: "input" });
 
 function followPresence() {
-  presence = initialPresence(document.visibilityState === "visible", document.hasFocus());
-  addEventListener("focus", () => sense({ kind: "focus", value: true }));
-  addEventListener("blur", () => sense({ kind: "focus", value: false }));
-  document.addEventListener("visibilitychange", () =>
-    sense({ kind: "visible", value: document.visibilityState === "visible" }),
-  );
+  presence = initialPresence(document.visibilityState === "visible", Date.now());
   const options = { capture: true, passive: true };
-  for (const type of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "scroll"]) {
+  for (const type of [
+    "pointermove",
+    "pointerdown",
+    "keydown",
+    "input",
+    "wheel",
+    "touchstart",
+    "scroll",
+  ]) {
     document.addEventListener(type, used, options);
   }
 }
 
-const back = () => signal("back");
+const back = () => {
+  sense({ kind: "visible", value: document.visibilityState === "visible" });
+  signal("back");
+};
 
 function followVisibility() {
   if (phase !== undefined) return;

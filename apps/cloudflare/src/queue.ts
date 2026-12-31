@@ -30,9 +30,8 @@ export type ShowbyEnv = Env & {
   SHOWBY_ORIGIN?: string;
   /** Testing on one machine only: send every push here instead (see redirectedPush). */
   SHOWBY_PUSH_TEST_TARGET?: string;
-  /** Testing only: the page's beat interval and idle limit, shortened (see presenceLimits). */
+  /** Testing only: the page's beat interval, shortened (see presenceLimits). */
   SHOWBY_TEST_BEAT_SECONDS?: string;
-  SHOWBY_TEST_IDLE_SECONDS?: string;
 };
 
 const SIGNED_OUT = 4001;
@@ -47,7 +46,6 @@ export class Queue extends DurableObject<ShowbyEnv> {
     super(ctx, env);
     const limits = presenceLimits({
       beatSeconds: env.SHOWBY_TEST_BEAT_SECONDS,
-      idleSeconds: env.SHOWBY_TEST_IDLE_SECONDS,
     });
     const core = createCore({ sql: createSql(ctx.storage), now: () => new Date() });
     // Synchronous, and the constructor finishes before any request is delivered.

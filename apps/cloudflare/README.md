@@ -5,7 +5,7 @@ This runs Showby in your own Cloudflare account. Your machines then need only th
 ## What gets created
 
 - **A Worker called `showby`.** It takes every request. The page's own files, and files a device was just told it may read, it sends from near the reader; the rest it hands to the queue.
-- **One Durable Object, `Queue`, with SQLite storage.** There is a single instance, and it holds the whole record: asks, answers, the feed, tokens, settings, themes and plugins. It also holds the live WebSockets the page listens on. They hibernate, so an idle page costs nothing.
+- **One Durable Object, `Queue`, with SQLite storage.** There is a single instance, and it holds the whole record: asks, answers, the feed, tokens, settings, themes and plugins. It also holds the live WebSockets the page listens on. They hibernate between messages. A visible page reports that it is open every 30 seconds. Hidden pages send no heartbeats.
 - **An R2 bucket called `showby`.** It holds the bytes of takes and plugins, stored by SHA-256.
 - **The page's files,** uploaded as the Worker's static assets from `packages/web/dist`.
 

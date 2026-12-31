@@ -111,7 +111,6 @@ export async function startLocalHost(options: LocalHostOptions): Promise<LocalHo
     // Shortened by tests only; the page has its own copy of these.
     const limits = presenceLimits({
       beatSeconds: process.env.SHOWBY_TEST_BEAT_SECONDS,
-      idleSeconds: process.env.SHOWBY_TEST_IDLE_SECONDS,
     });
     function closeEnded() {
       for (const ws of sockets) {

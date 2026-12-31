@@ -152,7 +152,7 @@ import { rememberAnswer, takeBackLast, tellNews, useLastAnswered, useNews } from
 import { verdictText } from "@/lib/verdict-text";
 import { emptyWords, lanePath, type WayOut } from "@/lib/projects";
 import { emptyRoom } from "@/lib/empty";
-import { closeShownNotifications } from "@/lib/pwa";
+import { closeShownNotifications, useShownAsk } from "@/lib/pwa";
 import {
   EmptyPanels,
   EmptyScene,
@@ -269,6 +269,7 @@ export function QueuePage() {
     ? shapeQueue(withoutGone(queue.data, given), focusId, lastIndex, outside)
     : null;
   const current = screen?.current ?? null;
+  useShownAsk(current?.id);
 
   // Forget the copy as soon as it enters the window or becomes ineligible.
   useLayoutEffect(() => {

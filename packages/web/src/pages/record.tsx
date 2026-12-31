@@ -28,6 +28,7 @@ import { fyiHref, headline, shownFyis, toldOn } from "@/lib/fyi";
 import { hasFullView } from "@/lib/zoom";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
+import { useShownAsk } from "@/lib/pwa";
 import {
   can,
   describe,
@@ -381,6 +382,7 @@ export function RecordPage() {
 
 export function RecordAskPage({ id }: { id: number }) {
   const detail = useQuery(detailQuery(id));
+  useShownAsk(detail.data?.ask.id);
   if (detail.isPending) return <PageShape />;
   if (!detail.data && detail.isError) return <Failed error={detail.error} />;
   if (detail.data.ask.kind === "fyi") return <FyiRecord key={id} detail={detail.data} />;

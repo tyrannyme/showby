@@ -837,6 +837,29 @@ describe("when to send", () => {
 });
 
 describe("answers update what is shown", () => {
+  test("answering one ask while typing on the next never puts the notification back", async () => {
+    for (const openBeforeAnswer of [true, false]) {
+      const r = rig();
+      const { endpoint } = await r.device();
+      const one = await r.ask("One?", "a");
+      const two = await r.ask("Two?", "b");
+      await r.settle();
+      const before = r.service.to(endpoint).length;
+      expect(before).toBeGreaterThan(0);
+      r.watching.answer = openBeforeAnswer;
+      await r.person.answer({ id: one.id, verdict: { kind: "none" } });
+      await r.settle();
+      r.watching.answer = true;
+      r.clock.at += 16_000;
+      r.app.heard(["answer"], { type: "here", idle: 300_000, ask: two.id });
+      await r.app.tick();
+      r.watching.answer = false;
+      r.app.lookingChanged();
+      await r.app.tick();
+      expect(r.service.to(endpoint)).toHaveLength(before);
+      expect(r.app.nextTick()).toBeNull();
+    }
+  });
   test("a burst of answers lowers the count in one quiet update once they settle, and the last closes it", async () => {
     const r = rig();
     const { endpoint } = await r.device();
@@ -1007,6 +1030,34 @@ describe("the notification log", () => {
 });
 
 describe("someone at the page", () => {
+  test("an ask shown before a disconnect stays seen even without any input", async () => {
+    const r = rig();
+    await r.device();
+    r.watching.answer = true;
+    const ask = await r.ask("On screen?");
+    await r.settle();
+    r.app.heard(["answer"], { type: "here", idle: 300_000, ask: ask.id });
+    r.watching.answer = false;
+    r.app.lookingChanged();
+    await r.settle();
+    expect(r.service.received).toHaveLength(0);
+  });
+  test("opening an ask during the notification gap cancels its alert after hiding", async () => {
+    const r = rig();
+    await r.device();
+    await r.person.putSettings({ notify: { enabled: true, held: true, minGapMinutes: 5 } });
+    await r.ask("First?", "one");
+    await r.settle();
+    const ask = await r.ask("Second?", "two");
+    await r.settle();
+    expect(r.service.received).toHaveLength(1);
+    r.watching.answer = true;
+    r.app.heard(["answer"], { type: "here", idle: 300_000, ask: ask.id });
+    r.watching.answer = false;
+    r.advance(6);
+    await r.app.tick();
+    expect(r.service.received).toHaveLength(1);
+  });
   test("an ask held back for someone who seemed to be looking is due when they leave unused, unless it was answered", async () => {
     {
       // an ask held back while someone seemed to be looking is due when their presence lapses, unused

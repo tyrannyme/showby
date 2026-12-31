@@ -85,6 +85,8 @@ self.addEventListener("activate", (event) => {
       );
       for (const name of earlier.slice(0, -1)) await caches.delete(name);
       await self.clients.claim();
+      // Dismiss alerts left by the previous worker without reloading a reply.
+      if (await inFront()) await closeTagged();
     })(),
   );
 });
@@ -140,6 +142,11 @@ async function navigate(request: Request): Promise<Response> {
   return kept ?? network;
 }
 
+async function inFront() {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  return windows.some((client) => client.focused || client.visibilityState === "visible");
+}
+
 self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
@@ -149,12 +156,9 @@ self.addEventListener("push", (event) => {
       } catch {
         // Unreadable: the notification still shows (notificationFor).
       }
-      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const inFront = windows.some(
-        (client) => client.focused || client.visibilityState === "visible",
-      );
-      const { title, options, waiting, quiet, count } = notificationFor(data, inFront);
-      if (inFront) {
+      const visible = await inFront();
+      const { title, options, waiting, quiet, count } = notificationFor(data, visible);
+      if (visible) {
         // A push may already be in flight when the person opens Showby.
         // Only Safari requires displaying one even then. Dismiss it immediately.
         const ua = self.navigator.userAgent;
@@ -178,9 +182,9 @@ self.addEventListener("push", (event) => {
   );
 });
 
-async function closeTagged(tag: string) {
-  for (const notification of await self.registration.getNotifications({ tag }))
-    notification.close();
+async function closeTagged(tag?: string) {
+  const shown = await self.registration.getNotifications?.(tag ? { tag } : {}).catch(() => []);
+  for (const notification of shown ?? []) notification.close();
 }
 
 async function setBadge(count: number) {

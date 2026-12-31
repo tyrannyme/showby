@@ -31,6 +31,7 @@ import { useArriving, useKeys, useStage } from "@/components/stage";
 import { hasFullScreen } from "@/components/take";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
+import { useShownAsk } from "@/lib/pwa";
 import { describe, heldQuery, keys, queryClient } from "@/lib/data";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import { moveFocus } from "@/lib/queue-view";
@@ -54,6 +55,7 @@ export function ReviewPage() {
     asks.findIndex((ask) => ask.id === focusId),
   );
   const current = asks[index];
+  useShownAsk(current?.id);
   // On a phone a held ask's answers carry the menu button, so the floating one covers none.
   useOwnMenu(deck && !!current);
 

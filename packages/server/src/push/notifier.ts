@@ -241,7 +241,9 @@ export function createNotifier(deps: NotifierDeps) {
       }
       const state = load(kind);
       const now = deps.now();
-      owedQuiet(kind, ids.length, now);
+      const people = lookersFor(kind);
+      if (people.length) saveShown(kind, undefined);
+      else owedQuiet(kind, ids.length, now);
       const told = (id: Id) => ids.includes(id);
       const held = (state.held ?? []).filter((each) => told(each.id));
       const unseen = ids.filter((id) => !state.seen.includes(id));
@@ -260,7 +262,6 @@ export function createNotifier(deps: NotifierDeps) {
       }
 
       // Someone is at a page: what arrived is held, in case they were leaving.
-      const people = lookersFor(kind);
       if (people.length > 0) {
         if (news) log({ kind, outcome: "looking", asks, viewer: names(people) });
         const fresh = ids.filter((id) => !state.seen.includes(id));
@@ -471,10 +472,9 @@ export function createNotifier(deps: NotifierDeps) {
       saveShown(kind, { count: shown.count, devices: shown.devices });
       return;
     }
-    // At 0 nothing is sent: a browser must show something for every push (Chrome shows its own
-    // "updated in the background" otherwise), and a notification saying 0 is worse than a stale
-    // one. The page closes what is shown when it is next opened, and the next alert replaces it.
-    if (ids.length === 0) {
+    // A visible page already closed the notification. Sending a count would put it
+    // back. A zero count also stays silent, since a background push can itself alert.
+    if (ids.length === 0 || lookersFor(kind).length) {
       saveShown(kind, undefined);
       return;
     }
@@ -559,12 +559,28 @@ export function createNotifier(deps: NotifierDeps) {
       return valid.length > 0 ? new Date(Math.min(...valid)) : null;
     },
 
-    /** A page in use for these scopes saw input at this time: what arrived before it was seen. */
-    heard(scopes: readonly WatchScope[], inputAt: Date) {
+    /** The open ask and arrivals before the last input were seen, even if the socket drops. */
+    heard(scopes: readonly WatchScope[], inputAt: Date, ask?: number) {
       for (const kind of KINDS) {
         const state = load(kind);
         if (!scopes.includes(SCOPE_OF[kind])) continue;
-        const held = state.held?.filter((each) => Date.parse(each.at) >= inputAt.getTime());
+        // Opening the app dismisses the tray. A later count change must not bring it back.
+        saveShown(kind, undefined);
+        const held = state.held?.filter(
+          (each) => each.id !== ask && Date.parse(each.at) >= inputAt.getTime(),
+        );
+        // The person can open an ask while it waits for the gap or a retry.
+        if (
+          ask !== undefined &&
+          (state.owed?.asks.includes(ask) ||
+            (state.dueAt && !state.seen.includes(ask) && look().views[kind].ids.includes(ask)))
+        ) {
+          const asks = state.owed?.asks.filter((id) => id !== ask);
+          const owed = state.owed && asks?.length ? { ...state.owed, asks } : undefined;
+          const seen = state.seen.includes(ask) ? state.seen : [...state.seen, ask];
+          save(kind, { ...state, held, seen, owed, tray: undefined });
+          continue;
+        }
         // The page closes what the phone shows, so the next view starts a message of its own.
         if (held?.length !== state.held?.length || state.tray)
           save(kind, { ...state, held, tray: undefined });

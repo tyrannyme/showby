@@ -16,7 +16,6 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "showby-push-"));
   // Shortened, as a test build of the page would: a beat is believed for 0.3 s.
   process.env.SHOWBY_TEST_BEAT_SECONDS = "0.12";
-  process.env.SHOWBY_TEST_IDLE_SECONDS = "3";
   host = await startLocalHost({
     port: 0,
     hostname: "127.0.0.1",
@@ -29,7 +28,6 @@ beforeAll(async () => {
     },
   });
   delete process.env.SHOWBY_TEST_BEAT_SECONDS;
-  delete process.env.SHOWBY_TEST_IDLE_SECONDS;
   const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
     "deriveBits",
   ]);

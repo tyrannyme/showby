@@ -1,120 +1,36 @@
-import { describe, expect, test } from "bun:test";
-import {
-  initialPresence,
-  type PresenceSignal,
-  type PresenceState,
-  type PresenceStep,
-  stepPresence,
-} from "./presence.ts";
+import { expect, test } from "bun:test";
+import { initialPresence, stepPresence } from "./presence.ts";
 
-const limits = { beatMs: 30_000, idleMs: 120_000 };
-
-/** Run signals at times, collecting what was sent. */
-function run(state: PresenceState, signals: [number, PresenceSignal][]) {
-  const sent: [number, string, number][] = [];
-  let last: PresenceStep = { state, wakeAt: null };
-  for (const [at, signal] of signals) {
-    last = stepPresence(last.state, signal, at, limits);
-    if (last.send) sent.push([at, last.send.type, last.send.idle]);
+test("a visible page says here on connection and keeps beating through minutes without input", () => {
+  const first = stepPresence(initialPresence(true), { kind: "connected" }, 0);
+  expect(first.send).toEqual({ type: "here", idle: 0 });
+  const opened = stepPresence(first.state, { kind: "shown", ask: 52 }, 100);
+  expect(opened.send?.ask).toBe(52);
+  let step = stepPresence(opened.state, { kind: "input" }, 200);
+  expect(step.send).toBeUndefined();
+  for (let i = 1; i <= 12; i++) {
+    const now = 100 + i * 30_000;
+    expect(step.wakeAt).toBe(now);
+    step = stepPresence(step.state, { kind: "timer" }, now);
+    expect(step.send).toEqual({ type: "here", idle: now - 200, ask: 52 });
   }
-  return { sent, last };
-}
+  const again = stepPresence(step.state, { kind: "connected" }, 361_000);
+  expect(again.send).toEqual({ type: "here", idle: 360_800, ask: 52 });
+  expect(again.wakeAt).toBe(391_000);
+});
 
-const input = { kind: "input" } as const;
-const timer = { kind: "timer" } as const;
-
-describe("presence on the page", () => {
-  test("a visible, focused page says here at the first input, then every 30 seconds while used", () => {
-    const { sent, last } = run(initialPresence(true, true), [
-      [0, input],
-      [10_000, input],
-      [30_000, timer],
-      [45_000, input],
-      [60_000, timer],
-    ]);
-    expect(sent).toEqual([
-      [0, "here", 0],
-      [30_000, "here", 20_000],
-      [60_000, "here", 15_000],
-    ]);
-    expect(last.wakeAt).toBe(90_000);
-  });
-
-  test("with no input, or unfocused or hidden from the start, the page says nothing and sets no timer", () => {
-    const step = stepPresence(initialPresence(true, true), timer, 1000, limits);
-    expect(step.send).toBeUndefined();
-    expect(step.wakeAt).toBeNull();
-    expect(stepPresence(initialPresence(true, false), input, 0, limits).send).toBeUndefined();
-    expect(stepPresence(initialPresence(false, true), input, 0, limits).send).toBeUndefined();
-  });
-
-  test("no input for two minutes says away once, then nothing: no polling from an idle page", () => {
-    const { sent, last } = run(initialPresence(true, true), [
-      [0, input],
-      [30_000, timer],
-      [60_000, timer],
-      [90_000, timer],
-      [120_000, timer],
-    ]);
-    expect(sent.map(([at, type]) => [at, type])).toEqual([
-      [0, "here"],
-      [30_000, "here"],
-      [60_000, "here"],
-      [90_000, "here"],
-      [120_000, "away"],
-    ]);
-    expect(last.wakeAt).toBeNull();
-    // Input again: here at once.
-    expect(stepPresence(last.state, input, 500_000, limits).send).toEqual({
-      type: "here",
-      idle: 0,
-    });
-  });
-
-  test("the window losing focus says away at once; regaining it with recent input says here at once", () => {
-    const { sent, last } = run(initialPresence(true, true), [
-      [0, input],
-      [5_000, { kind: "focus", value: false }],
-      [6_000, input],
-      [7_000, { kind: "focus", value: true }],
-    ]);
-    expect(sent).toEqual([
-      [0, "here", 0],
-      [5_000, "away", 5_000],
-      [7_000, "here", 1_000],
-    ]);
-    expect(last.wakeAt).toBe(37_000);
-  });
-
-  test("hiding the page says away; showing it again needs focus and recent input", () => {
-    const { sent } = run(initialPresence(true, true), [
-      [0, input],
-      [1_000, { kind: "visible", value: false }],
-      [200_000, { kind: "visible", value: true }],
-      [201_000, input],
-    ]);
-    expect(sent).toEqual([
-      [0, "here", 0],
-      [1_000, "away", 1_000],
-      [201_000, "here", 0],
-    ]);
-  });
-
-  test("input between beats sends nothing extra; a reopened socket hears here at once", () => {
-    const { sent, last } = run(initialPresence(true, true), [
-      [0, input],
-      [1_000, input],
-      [2_000, input],
-      [3_000, { kind: "connected" }],
-    ]);
-    expect(sent).toEqual([
-      [0, "here", 0],
-      [3_000, "here", 1_000],
-    ]);
-    expect(last.wakeAt).toBe(33_000);
-    // Not present: a reconnect says nothing.
-    expect(stepPresence(initialPresence(true, true), { kind: "connected" }, 0, limits).send).toBe(
-      undefined,
-    );
-  });
+test("hiding sends away once, then showing reports the current ask without another key", () => {
+  const first = stepPresence(initialPresence(true), { kind: "input" }, 0);
+  const away = stepPresence(first.state, { kind: "visible", value: false }, 500);
+  expect(away.send).toEqual({ type: "away", idle: 500 });
+  expect(away.wakeAt).toBeNull();
+  const changed = stepPresence(away.state, { kind: "shown", ask: 3 }, 1000);
+  expect(changed.send).toBeUndefined();
+  const hidden = stepPresence(changed.state, { kind: "connected" }, 2000);
+  expect(hidden.send).toBeUndefined();
+  expect(hidden.wakeAt).toBeNull();
+  const back = stepPresence(hidden.state, { kind: "visible", value: true }, 300_000);
+  expect(back.send).toEqual({ type: "here", ask: 3, idle: 300_000 });
+  const cleared = stepPresence(back.state, { kind: "shown" }, 301_000);
+  expect(stepPresence(cleared.state, { kind: "connected" }, 302_000).send?.ask).toBeUndefined();
 });
