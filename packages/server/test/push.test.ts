@@ -1042,6 +1042,7 @@ describe("someone at the page", () => {
     await r.settle();
     expect(r.service.received).toHaveLength(0);
   });
+  // The person's own rule (AGENTS.md). If this fails, the change is wrong, not the test.
   test("a tab left open does not silence the phone, even with the new ask on its screen", async () => {
     const r = rig();
     const { endpoint } = await r.device();

@@ -39,3 +39,10 @@ bun run test
 - **shadcn uses Base UI.** Add components with `bun run --filter @showby/web shadcn add <name>`; the style is `base-nova`.
 - **Internal packages ship source.** They export `./src/index.ts` and have no build step.
 - **Plain words.** Messages a person or an agent reads say what happened and what to do next.
+- **Popups follow two rules, and a change must keep both.** The person set them, after each was broken in turn:
+  1. The screen showing Showby never pops up, however long it goes untouched. Someone is typing or listening there.
+  2. A tab left open never silences the person's phone. After two minutes without a touch, every other device hears.
+
+  A fix for one has broken the other twice, because it also rewrote the tests and docs that stood in its way. The tests are `packages/web/src/lib/popups.test.ts` and "a tab left open does not silence the phone" in `packages/server/test/push.test.ts`. When one fails, the change is wrong, not the test. Only the person may change these rules: ask them first.
+
+- **Find out why before you remove something.** Run `git log -S` on a rule, limit or test that is in your way and read the commit that added it. It is often the fix for an earlier complaint.
