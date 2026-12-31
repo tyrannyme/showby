@@ -1,8 +1,8 @@
 // The main pages, which stay mounted once visited (app.tsx), and the address each shows.
 
-export type Kept = "/" | "/quick" | "/review" | "/fyi" | "/record" | "/settings";
+export type Kept = "/" | "/quick" | "/review" | "/fyi" | "/record" | "/hall" | "/settings";
 
-const PAGES = ["/", "/quick", "/review", "/fyi", "/record"] as const;
+const PAGES = ["/", "/quick", "/review", "/fyi", "/record", "/hall"] as const;
 
 /** The kept page an address shows, if any. Settings is one page for all its parts. */
 export function keptSlot(path: string): Kept | null {

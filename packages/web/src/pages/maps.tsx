@@ -16,7 +16,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Pencil, PanelRightClose, PanelRightOpen, Plus, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, Redirect, useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
+import { PageShape } from "@/components/waiting";
 import { KeysFoot } from "@/components/desk";
 import { FullView } from "@/components/full-view";
 import { Key, KeyPair } from "@/components/key";
@@ -35,7 +36,15 @@ import { PhoneMap } from "@/components/map-phone";
 import { ChangeChip, DOT, MapWorld } from "@/components/map-world";
 import { useKeys, useStage, type StageState } from "@/components/stage";
 import { client } from "@/lib/client";
-import { describe, keys, queryClient, useMapList, useProjects } from "@/lib/data";
+import {
+  describe,
+  firstMap,
+  keys,
+  mapQuery,
+  queryClient,
+  useMapList,
+  useProjects,
+} from "@/lib/data";
 import { keep as remember, kept } from "@/lib/data";
 import { relative } from "@/lib/format";
 import { MAP_KEYS, mapActionFor, mapSheet, type MapAction } from "@/lib/keys";
@@ -100,8 +109,10 @@ export type Deleting = {
   bringBack: (map?: MapSummary) => void;
 };
 
-export function MapsPage({ project, name }: { project?: string; name?: string }) {
+export function MapsPage(route: { project?: string; name?: string }) {
   const list = useMapList();
+  const first = (!route.project || !route.name) && list.data ? firstMap(list.data) : undefined;
+  const { project, name } = first ?? route;
   const deleted = useQuery({
     queryKey: keys.deletedMaps,
     queryFn: async () => (await client.listMaps({ deleted: true })).maps,
@@ -187,12 +198,15 @@ export function MapsPage({ project, name }: { project?: string; name?: string })
     void bringBack();
   });
 
+  // Draw the first map on the same commit that gives it its own address.
+  useLayoutEffect(() => {
+    if (first) navigate(mapHref(first.project, first.name), { replace: true });
+  }, [first, navigate]);
+
   // Until leave() has moved on from a deleted map.
-  if (here) return <div className="flex-1 bg-stage" />;
+  if (here) return <PageShape />;
   if (!project || !name) {
-    if (list.isPending) return null;
-    const first = list.data?.find((m) => m.unseen > 0) ?? list.data?.[0];
-    if (first) return <Redirect to={mapHref(first.project, first.name)} replace />;
+    if (list.isPending) return <PageShape />;
     return (
       <div className="relative flex flex-1 flex-col justify-center gap-3 bg-stage px-8 text-[15px]">
         <p className="text-xl font-medium">No maps yet.</p>
@@ -297,16 +311,17 @@ function MapScreen({
   projects: string[];
   deleting: Deleting;
 }) {
-  const query = useQuery({
-    queryKey: keys.map(project, name),
-    queryFn: () => client.getMap({ project, map: name }),
-    retry: false,
-  });
-  if (query.isPending) return <div className="flex-1 bg-stage" />;
+  const query = useQuery(mapQuery(project, name));
   // Renamed, here or elsewhere: its old name finds it, and the page moves to the new one.
-  if (query.data && (query.data.name !== name || query.data.project !== project)) {
-    return <Redirect to={mapHref(query.data.project, query.data.name)} replace />;
-  }
+  const [, navigate] = useLocation();
+  const map = query.data;
+  useLayoutEffect(() => {
+    if (map && (map.name !== name || map.project !== project)) {
+      queryClient.setQueryData(keys.map(map.project, map.name), map);
+      navigate(mapHref(map.project, map.name), { replace: true });
+    }
+  }, [map, project, name, navigate]);
+  if (query.isPending) return <PageShape />;
   const loaded = { maps, projects, deleting };
   if (query.data) return <Loaded map={query.data} {...loaded} />;
   if (query.error instanceof ShowbyError && query.error.code === "not_found") {

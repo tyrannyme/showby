@@ -3,7 +3,7 @@
 // /plugins: the queue must be live, and takes can be private and large.
 // A new build's worker takes over at once; index.html comes from the network
 // first and every other kept file is hashed, so an open page keeps its files
-// and reloads itself when that loses nothing (lib/pwa.ts).
+// until the person reloads (lib/pwa.ts).
 /// <reference lib="webworker" />
 import {
   base64UrlToBytes,
@@ -79,9 +79,11 @@ async function copied(path: string, cache: Cache, earlier: string[]): Promise<bo
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      for (const name of await caches.keys()) {
-        if (name.startsWith(PREFIX) && name !== CACHE) await caches.delete(name);
-      }
+      // A tab still on the last build can ask for its own hashed scripts.
+      const earlier = (await caches.keys()).filter(
+        (name) => name.startsWith(PREFIX) && name !== CACHE,
+      );
+      for (const name of earlier.slice(0, -1)) await caches.delete(name);
       await self.clients.claim();
     })(),
   );
@@ -96,7 +98,26 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(navigate(request));
     return;
   }
-  if (SHELL.has(url.pathname)) {
+  if (request.destination === "script" && hashedAsset(url.pathname)) {
+    event.respondWith(
+      (async () => {
+        const kept = await caches.match(url.pathname);
+        if (kept) return kept;
+        const response = await fetch(request);
+        // Keep lazy chunks when opened or warmed, clear of startup.
+        if (response.ok && response.headers.get("content-type")?.includes("javascript")) {
+          const copy = response.clone();
+          event.waitUntil(
+            caches
+              .open(CACHE)
+              .then((cache) => cache.put(url.pathname, copy))
+              .catch(() => {}),
+          );
+        }
+        return response;
+      })(),
+    );
+  } else if (SHELL.has(url.pathname)) {
     event.respondWith(
       caches.match(url.pathname, { cacheName: CACHE }).then((hit) => hit ?? fetch(request)),
     );

@@ -27,8 +27,10 @@ async function open(at: string, answers: Record<string, () => Response>) {
       return answers[path]?.() ?? new Response(null, { status: 401 });
     },
     Image: class {
+      onload?: () => void;
       set src(path: string) {
         pictures.push(path);
+        this.onload?.();
       }
     },
   };
@@ -66,6 +68,15 @@ test("the page asks who and what before its script, and starts on the front ask'
   expect(big.asked).toEqual(["/api/me", "/api/queue"]);
   const elsewhere = await open("/record", queue({ id: 7, files: [file("picture")] }));
   expect(elsewhere.pictures).toEqual([]);
+});
+
+test("a watching device starts its theme reads and a second picture follows the first", async () => {
+  const visit = await open("/", {
+    ...queue({ id: 1, files: [file("picture")] }, { id: 2, files: [file("picture")] }),
+    "/api/me": () => Response.json({ scopes: ["watch", "answer"] }),
+  });
+  expect(visit.asked).toEqual(["/api/me", "/api/queue", "/api/getSettings", "/api/listThemes"]);
+  expect(visit.pictures).toEqual(["/api/files/1/0", "/api/files/2/0"]);
 });
 
 test("a sign-in link or a friend's page asks nothing early, and a refusal is not kept", async () => {

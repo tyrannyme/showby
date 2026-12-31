@@ -5,6 +5,7 @@ test("each main page keeps its own slot, and every part of settings shares one",
   expect(keptSlot("/")).toBe("/");
   expect(keptSlot("/quick")).toBe("/quick");
   expect(keptSlot("/record")).toBe("/record");
+  expect(keptSlot("/hall")).toBe("/hall");
   expect(keptSlot("/settings")).toBe("/settings");
   expect(keptSlot("/settings/devices")).toBe("/settings");
   expect(settingsPart("/settings/devices")).toBe("devices");

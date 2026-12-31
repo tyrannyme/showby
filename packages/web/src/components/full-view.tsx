@@ -37,6 +37,7 @@ import {
   type Size,
   type Transform,
 } from "@/lib/zoom";
+import { knownShape } from "@/lib/ahead";
 import { fileUrl } from "@/lib/client";
 import { canFullScreen, enterFullScreen } from "@/lib/full-screen";
 import { Key } from "./key";
@@ -163,7 +164,12 @@ function holdHidden(element: HTMLElement): () => void {
 }
 
 function stagePicture(url: string): HTMLImageElement | null {
-  return document.querySelector<HTMLImageElement>(`img[data-stage-picture="${CSS.escape(url)}"]`);
+  // A kept page can have the same file hidden behind this one.
+  return (
+    Array.from(
+      document.querySelectorAll<HTMLImageElement>(`img[data-stage-picture="${CSS.escape(url)}"]`),
+    ).find((image) => image.offsetWidth > 0) ?? null
+  );
 }
 
 function stageRect(element: HTMLImageElement): Rect | null {
@@ -288,7 +294,10 @@ function Room({
   const room = useSize(box);
   // The stage's picture is already loaded: its size is known before this one loads.
   const [sizes, setSizes] = useState<Record<number, Size>>(() => {
-    const origin = stagePicture(fileUrl(ask, index));
+    const url = fileUrl(ask, index);
+    const known = knownShape(url);
+    if (known && ask.files[index]?.kind === "picture") return { [index]: known };
+    const origin = stagePicture(url);
     return origin?.naturalWidth
       ? { [index]: { width: origin.naturalWidth, height: origin.naturalHeight } }
       : {};
@@ -787,7 +796,7 @@ function ZoomPicture({
           src={url}
           alt={shown ? fileTitle(stage.ask, index) : ""}
           draggable={false}
-          decoding="async"
+          decoding="sync"
           onLoad={(event) =>
             onImage({
               width: event.currentTarget.naturalWidth,

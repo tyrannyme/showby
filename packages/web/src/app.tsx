@@ -16,6 +16,7 @@ import { client } from "@/lib/client";
 import {
   can,
   describe,
+  heldQuery,
   keep,
   kept,
   keys,
@@ -34,43 +35,18 @@ import { useTheme } from "@/lib/use-theme";
 import { QueuePage } from "@/pages/queue";
 import { useGone, useHeld } from "@/lib/hold";
 
-/** The other screens' scripts, fetched when first opened, or ahead once the page is at rest. */
-const screens = {
-  fyi: () => import("@/pages/fyi"),
-  quick: () => import("@/pages/quick"),
-  record: () => import("@/pages/record"),
-  review: () => import("@/pages/review"),
-  settings: () => import("@/pages/settings"),
-  hall: () => import("@/pages/hall"),
-  maps: () => import("@/pages/maps"),
-  page: () => import("@/components/page-viewer"),
-};
-/** How long after the page came up the other screens are fetched, clear of the first ask's files. */
-const SCREENS_AHEAD_MS = 4000;
-
-function useScreensAhead() {
-  useEffect(() => {
-    if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
-    const timer = setTimeout(() => {
-      // One that fails is fetched again when it is opened.
-      for (const load of Object.values(screens)) load().catch(() => {});
-    }, SCREENS_AHEAD_MS);
-    return () => clearTimeout(timer);
-  }, []);
-}
-
-const FyiPage = lazyView(async () => ({ default: (await screens.fyi()).FyiPage }));
-const QuickPage = lazyView(async () => ({ default: (await screens.quick()).QuickPage }));
-const ReviewPage = lazyView(async () => ({ default: (await screens.review()).ReviewPage }));
-const RecordPage = lazyView(async () => ({ default: (await screens.record()).RecordPage }));
-const RecordAskPage = lazyView(async () => ({
-  default: (await screens.record()).RecordAskPage,
-}));
-const HallPage = lazyView(async () => ({ default: (await screens.hall()).HallPage }));
-const MapsPage = lazyView(async () => ({ default: (await screens.maps()).MapsPage }));
-const SettingsPage = lazyView(async () => ({
-  default: (await screens.settings()).SettingsPage,
-}));
+import {
+  Navigation,
+  QuickPage,
+  ReviewPage,
+  FyiPage,
+  RecordPage,
+  RecordAskPage,
+  HallPage,
+  MapsPage,
+  SettingsPage,
+} from "./navigation";
+import { PageShape } from "./components/waiting";
 
 /** A friend's page from a shared link: none of the person's app, and no sign-in. */
 const SharedPage = lazyView(() => import("@/pages/shared"));
@@ -91,14 +67,17 @@ function PersonApp() {
   const me = useMe();
   const signedOut = useSignedOut();
   const [path] = useLocation();
-  useTheme(can(me.data?.scopes, "watch"));
+  useTheme(can(me.data?.scopes, "watch"), me.isPending);
 
   // Signed out from elsewhere: straight to the sign-in screen, with the line
   // that says so, whatever the requests still in flight answer.
   if (signedOut) return <SignIn signedOut />;
   if (path === PAIR_PATH) return <PairPage />;
-  if (me.isPending) return null;
-  if (me.isError) {
+  if (me.isPending) return <PageShape />;
+  if (
+    !me.data ||
+    (me.error instanceof ShowbyError && (me.error.status < 500 || me.error.code === "closed"))
+  ) {
     const error = me.error;
     if (error instanceof ShowbyError && error.code === "unauthorized") return <SignIn />;
     if (error instanceof ShowbyError && error.code === "closed") {
@@ -113,10 +92,13 @@ function PersonApp() {
     }
     return <Unreachable error={error} retry={() => void me.refetch()} />;
   }
+
   return (
     <>
       <AppBadge me={me.data} />
-      <Signed me={me.data} />
+      <Navigation me={me.data}>
+        <Signed me={me.data} />
+      </Navigation>
     </>
   );
 }
@@ -232,8 +214,7 @@ function AppBadge({ me }: { me: Me }) {
   const hidden = useSyncExternalStore(subscribeVisibility, () => document.hidden);
   const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
   const held = useQuery({
-    queryKey: keys.held,
-    queryFn: async () => (await client.held()).asks,
+    ...heldQuery,
     enabled: review,
   });
   const badge = useQuery({
@@ -285,7 +266,6 @@ function AppBadge({ me }: { me: Me }) {
 
 function Signed({ me }: { me: Me }) {
   useLive(me.scopes);
-  useScreensAhead();
   const [path] = useLocation();
   const pages = usePluginPages();
   const answer = can(me.scopes, "answer");
@@ -304,6 +284,7 @@ function Signed({ me }: { me: Me }) {
     "/review": review,
     "/fyi": watch,
     "/record": watch,
+    "/hall": watch || answer || review,
     "/settings": watch || answer || review,
   };
   const slot = keptSlot(path);
@@ -330,11 +311,6 @@ function Signed({ me }: { me: Me }) {
             {watch && (
               <Route path="/record/:id">
                 {(params) => <RecordAskPage id={Number(params.id)} />}
-              </Route>
-            )}
-            {(answer || review || watch) && (
-              <Route path="/hall">
-                <HallPage />
               </Route>
             )}
             {(answer || review || watch) && (
@@ -388,6 +364,7 @@ const KeptPage = memo(function KeptPage({ slot, at }: { slot: Kept; at: string }
   if (slot === "/review") return <ReviewPage />;
   if (slot === "/fyi") return <FyiPage />;
   if (slot === "/record") return <RecordPage />;
+  if (slot === "/hall") return <HallPage />;
   return <SettingsPage part={settingsPart(at)} />;
 });
 

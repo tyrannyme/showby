@@ -1,8 +1,8 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useEffect, useState, useSyncExternalStore } from "react";
 import { DEFAULT_SETTINGS, type Theme } from "@showby/protocol";
 import { useSettings, useThemes } from "./data.ts";
 import { syncThemeColor } from "./pwa.ts";
-import { activeTheme, applyTheme } from "./themes.ts";
+import { activeTheme, applyTheme, themeProperties } from "./themes.ts";
 
 const query = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
 
@@ -37,15 +37,32 @@ function usePreviewTheme() {
 }
 
 /** Keep the root element on the active theme, or on a preview of one. */
-export function useTheme(canWatch: boolean) {
+export function useTheme(canWatch: boolean, pending = false) {
   const settings = useSettings(canWatch);
   const themes = useThemes(canWatch);
   const systemDark = useSystemDark();
   const choice = settings.data?.theme ?? DEFAULT_SETTINGS.theme;
   const previewing = usePreviewTheme();
   const theme = previewing ?? activeTheme(choice, themes.data ?? [], systemDark);
-  useEffect(() => {
-    applyTheme(document.documentElement, theme);
+  const waiting = pending || (canWatch && (settings.isPlaceholderData || themes.isPending));
+  useLayoutEffect(() => {
+    if (waiting) return;
+    const root = document.documentElement;
+    applyTheme(root, theme);
     syncThemeColor();
-  }, [theme]);
+    if (!previewing && canWatch && settings.data && themes.data) {
+      try {
+        sessionStorage.setItem(
+          "showby.paint",
+          JSON.stringify({
+            scheme: theme.scheme,
+            properties: theme.builtin ? {} : themeProperties(theme.tokens),
+            surface: getComputedStyle(root).getPropertyValue("--surface").trim(),
+          }),
+        );
+      } catch {
+        // Storage is off.
+      }
+    }
+  }, [theme, waiting, previewing, canWatch, settings.data, themes.data]);
 }

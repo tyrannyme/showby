@@ -2,7 +2,7 @@ import { type Ask, PATHS } from "@showby/protocol";
 import { cn } from "cn";
 import { Download, Maximize, Pause, Play, Repeat } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { knownShapes } from "@/lib/ahead";
+import { knownShapes, rememberShape } from "@/lib/ahead";
 import { useDelayed } from "@/lib/use-motion";
 import { PluginViewer } from "@/plugins";
 import { client, fileUrl } from "@/lib/client";
@@ -26,12 +26,14 @@ export function useTransportState(transport: Transport) {
 /** The shapes of an ask's files: those learned while it waited next, then as each loads. */
 export function useShapes(ask: Ask) {
   const [shapes, setShapes] = useState(() => knownShapes(ask, client.fileUrl));
-  const onShape = (at: number, width: number, height: number) =>
+  const onShape = (at: number, width: number, height: number) => {
+    rememberShape(fileUrl(ask, at), { width, height });
     setShapes((current) =>
       current[at]?.width === width && current[at]?.height === height
         ? current
         : { ...current, [at]: { width, height } },
     );
+  };
   return [shapes, onShape] as const;
 }
 

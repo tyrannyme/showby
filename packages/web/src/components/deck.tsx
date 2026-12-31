@@ -32,7 +32,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -42,6 +42,7 @@ import {
   changeProjects,
   describe,
   keys,
+  heldQuery,
   queryClient,
   useHall,
   useMapList,
@@ -133,7 +134,7 @@ export const signOut = () =>
 const ownMenus = shared(0);
 
 export function useOwnMenu(own: boolean) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!own) return;
     ownMenus.set(ownMenus.get() + 1);
     return () => ownMenus.set(ownMenus.get() - 1);
@@ -1082,8 +1083,7 @@ export function usePlaces(me: Me, pages: { id: string; name: string }[]) {
   const watch = can(me.scopes, "watch");
   const queue = useQuery({ queryKey: keys.queue, queryFn: () => client.queue(), enabled: answer });
   const held = useQuery({
-    queryKey: keys.held,
-    queryFn: async () => (await client.held()).asks,
+    ...heldQuery,
     enabled: review && !answer,
   });
   const maps = useMapList(answer || review || watch);

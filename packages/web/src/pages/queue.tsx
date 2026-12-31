@@ -137,7 +137,7 @@ import { toggleSendViews, withViews } from "@/lib/send-views";
 import { replacementLookup } from "@/lib/replacements";
 import { lastInput, motionMs, type InputKind } from "@/lib/motion";
 import { useChangedBy, useDelayed, useLine } from "@/lib/use-motion";
-import { Failed, Waiting } from "@/components/waiting";
+import { Failed, PageShape } from "@/components/waiting";
 import type { LayoutMode } from "@/lib/layout";
 import { useLayout, useSize } from "@/lib/use-layout";
 import { usePushState } from "@/lib/push";
@@ -295,7 +295,7 @@ export function QueuePage() {
   // A friend's view's notification opens /?ask=<id>: that ask in front when it may be, else its page.
   const search = useSearch();
   const [, go] = useLocation();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const id = Number(new URLSearchParams(search).get("ask"));
     const view = queue.data;
     if (!Number.isInteger(id) || id <= 0 || !view) return;
@@ -313,7 +313,7 @@ export function QueuePage() {
       .catch(() => {});
   }, [search, queue.data, goTo, watch, go]);
   const wanted = useDeckField("focus");
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (wanted === null || !queue.data) return;
     setDeck({ focus: null });
     goTo(wanted);
@@ -575,8 +575,8 @@ export function QueuePage() {
   }, [following?.id, current?.id]);
   useEffect(() => () => warmAhead(null, null, client.fileUrl), []);
 
-  if (queue.isPending) return <Waiting className="p-6 text-dim">Loading the queue…</Waiting>;
-  if (queue.isError) return <Failed error={queue.error} />;
+  if (queue.isPending) return <PageShape />;
+  if (!queue.data && queue.isError) return <Failed error={queue.error} />;
 
   if (deck && firstRun) return <FirstRunScreen />;
   const said = line.line && (

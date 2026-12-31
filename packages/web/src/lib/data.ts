@@ -6,6 +6,7 @@ import {
   type Ask,
   DEFAULT_SETTINGS,
   type Input,
+  type MapSummary,
   type Me,
   type QueueView,
   ShowbyError,
@@ -22,6 +23,7 @@ import {
   signedInAgain,
   wasSignedOut,
 } from "./client.ts";
+import { readRecordFilters, type RecordFilters } from "./record.ts";
 import { warmArrival } from "./ahead.ts";
 import { withoutAnswered } from "./queue-view.ts";
 import { clearDrafts, restoreDrafts } from "./drafts.ts";
@@ -306,21 +308,62 @@ export function useMe() {
   });
 }
 
-const PAGE = 50;
+export const quickQuery = {
+  queryKey: keys.quick,
+  queryFn: async () => (await client.quick()).asks,
+};
+export const heldQuery = { queryKey: keys.held, queryFn: async () => (await client.held()).asks };
+export const detailQuery = (id: number) => ({
+  queryKey: keys.ask(id),
+  queryFn: () => client.getAsk({ id }),
+});
+export const mapsQuery = {
+  queryKey: keys.maps,
+  queryFn: async () => (await client.listMaps()).maps,
+};
+export const mapQuery = (project: string, name: string) => ({
+  queryKey: keys.map(project, name),
+  queryFn: () => client.getMap({ project, map: name }),
+  retry: false,
+});
+export const firstMap = (maps: MapSummary[]) => maps.find((m) => m.unseen > 0) ?? maps[0];
+export const hallQuery = {
+  queryKey: keys.hall,
+  queryFn: async () => (await client.hall()).entries,
+};
 
-/**
- * Asks, newest first, 50 more each time `showMore` is called. A refetch reads every
- * row shown in one request (listAsks gives up to 200), so an event costs one read, not
- * one per page, and older rows still pick up their new states.
- */
-export function useAskList(
-  key: readonly unknown[],
-  filters: Omit<NonNullable<Input<"listAsks">>, "before" | "limit">,
-) {
-  const id = JSON.stringify(key);
-  const [wanted, setWanted] = useState({ id, count: PAGE });
-  const count = wanted.id === id ? wanted.count : PAGE;
-  const list = useQuery({
+const PAGE = 50;
+type ListFilters = Omit<NonNullable<Input<"listAsks">>, "before" | "limit">;
+export function recordList(shown: RecordFilters) {
+  return {
+    key: [...keys.asks, "record", shown],
+    filters: {
+      search: shown.q,
+      project: shown.project,
+      state: shown.state,
+      favorites: shown.favorites,
+    },
+  };
+}
+export function fyiList(raw: string) {
+  const search = new URLSearchParams(raw);
+  const project = search.get("project") || undefined;
+  const lane = (project && search.get("lane")) || undefined;
+  return {
+    key: [...keys.asks, "fyi", project, lane],
+    filters: { kind: "fyi" as const, project, lane },
+  };
+}
+type List = { key: readonly unknown[]; filters: ListFilters };
+export function firstRows(path: string, search: string) {
+  return askListQuery(
+    path === "/record" ? recordList(readRecordFilters(search)) : fyiList(search),
+    PAGE,
+  );
+}
+
+function askListQuery({ key, filters }: List, count: number) {
+  return {
     queryKey: [...key, count],
     queryFn: async () => {
       const asks: Ask[] = [];
@@ -333,6 +376,16 @@ export function useAskList(
       } while (next !== undefined && asks.length < count);
       return { asks, next };
     },
+  };
+}
+
+/** Asks, newest first, 50 more each time. A refetch reads up to 200 at once. */
+export function useAskList(request: List) {
+  const id = JSON.stringify(request.key);
+  const [wanted, setWanted] = useState({ id, count: PAGE });
+  const count = wanted.id === id ? wanted.count : PAGE;
+  const list = useQuery({
+    ...askListQuery(request, count),
     // Rows already shown stay while more load; other filters start empty.
     placeholderData: (previous, query) =>
       query && JSON.stringify(query.queryKey.slice(0, -1)) === id ? previous : undefined,
@@ -400,8 +453,7 @@ export function describe(error: unknown): { message: string; hint?: string } {
 /** The maps the token may read, newest change first; the menu counts their unseen changes. */
 export function useMapList(enabled = true) {
   return useQuery({
-    queryKey: keys.maps,
-    queryFn: async () => (await client.listMaps()).maps,
+    ...mapsQuery,
     enabled,
   });
 }
@@ -409,8 +461,7 @@ export function useMapList(enabled = true) {
 /** The hall of fame's entries, newest put in first. Its count shows in the rail and the menu. */
 export function useHall(enabled = true) {
   return useQuery({
-    queryKey: keys.hall,
-    queryFn: async () => (await client.hall()).entries,
+    ...hallQuery,
     enabled,
   });
 }

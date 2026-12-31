@@ -17,9 +17,9 @@ import { FullView } from "@/components/full-view";
 import { useTransportState } from "@/components/take";
 import { useClipPixels, useJoin } from "@/components/viewers";
 import { useKeys, useStage, type StageState } from "@/components/stage";
-import { Waiting } from "@/components/waiting";
+import { PageShape } from "@/components/waiting";
 import { client } from "@/lib/client";
-import { describe, keys, queryClient, readAgain } from "@/lib/data";
+import { describe, quickQuery, keys, queryClient, readAgain } from "@/lib/data";
 import { useDictation } from "@/lib/dictation";
 import { draftOf, dropDraft, keepDraft } from "@/lib/drafts";
 import { actionFor } from "@/lib/keys";
@@ -55,10 +55,7 @@ export function QuickPage() {
   const deck = useDeck();
   // On a phone the menu button sits in the row above the answers, never over them.
   useOwnMenu(deck);
-  const list = useQuery({
-    queryKey: keys.quick,
-    queryFn: async () => (await client.quick()).asks,
-  });
+  const list = useQuery(quickQuery);
   const held = useHeld();
   const lastId = useLastAnswered();
   const news = useNews();
@@ -216,8 +213,8 @@ export function QuickPage() {
         <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-3 pt-3">
           <div className="relative min-h-0 flex-1">
             {list.isPending ? (
-              <Waiting className="p-4 text-dim">Loading the quick asks…</Waiting>
-            ) : list.isError ? (
+              <PageShape />
+            ) : !list.data && list.isError ? (
               <p className="p-4 text-dim">{describe(list.error).message}</p>
             ) : top ? (
               <>

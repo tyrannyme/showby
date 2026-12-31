@@ -18,6 +18,7 @@
     "build": "bun run --filter @showby/web build",
     "sweep:fold": "bun run --filter @showby/web sweep",
     "bench:queue": "bun run build && bun run site/queue-bench.ts",
+    "test:navigation": "bun run build && bun run site/navigation.ts",
     "build:binary": "bun run build && bun run --filter showby build",
     "deploy": "wrangler deploy",
     "site:build": "bun run site/build.ts"

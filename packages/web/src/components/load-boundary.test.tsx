@@ -26,6 +26,20 @@ test("a failed import can be mounted again and a successful import is shared", a
   expect(attempts).toBe(2);
 });
 
+test("a warmed screen renders synchronously on its first visit", async () => {
+  let reads = 0;
+  const View = lazyView(
+    async () => {
+      reads++;
+      return { default: () => <p>Ready</p> };
+    },
+    <p>Waiting</p>,
+  );
+  await Promise.all([View.preload(), View.preload()]);
+  expect(renderToStaticMarkup(<View />)).toBe("<p>Ready</p>");
+  expect(reads).toBe(1);
+});
+
 test("a viewer failure offers recovery inside the file, and a route offers the same actions", () => {
   for (const file of ["take.html", undefined]) {
     const boundary = new LoadBoundary({ file, children: <p>Loaded</p> });

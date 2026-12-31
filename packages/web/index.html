@@ -22,6 +22,20 @@
       (() => {
         const at = location.pathname;
         if (at === "/pair" || at === "/shared") return;
+        // Keep a reload in the last theme until the settings arrive.
+        try {
+          const root = document.documentElement;
+          const saved = JSON.parse(sessionStorage.getItem("showby.paint"));
+          root.dataset.scheme =
+            saved?.scheme ??
+            (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+          if (saved) {
+            for (const [name, value] of Object.entries(saved.properties)) {
+              if (name.startsWith("--")) root.style.setProperty(name, value);
+            }
+            document.querySelector('meta[name="theme-color"]').content = saved.surface;
+          }
+        } catch {}
         const early = (window.showbyEarly = {});
         const start = (path, init) => {
           early[path] = fetch(path, init);
@@ -30,7 +44,14 @@
         };
         // Too late to be true by then.
         setTimeout(() => (window.showbyEarly = undefined), 15000);
-        start("/api/me", { method: "POST" });
+        start("/api/me", { method: "POST" })
+          .then((response) => (response.ok ? response.clone().json() : null))
+          .then((me) => {
+            if (!me?.scopes?.includes("watch") || !early["/api/me"]) return;
+            start("/api/getSettings", { method: "POST" });
+            start("/api/listThemes", { method: "POST" });
+          })
+          .catch(() => {});
         start("/api/queue", { method: "POST" })
           .then((response) => (response.ok ? response.clone().json() : null))
           .then((view) => {
@@ -41,7 +62,21 @@
               const path = `/api/files/${front.id}/${index}`;
               if (file.kind === "picture") {
                 // Kept, so the browser does not drop it before the page draws it.
-                (early.pictures ??= []).push(Object.assign(new Image(), { src: path }));
+                const image = new Image();
+                // Let the next picture start as soon as the first one is here,
+                // even if the script is still on its way.
+                const next = view.window[view.window.indexOf(front) + 1];
+                if (index === 0 && next?.files[0]?.kind === "picture") {
+                  image.onload = () => {
+                    if (document.hidden || !window.showbyEarly) return;
+                    const following = new Image();
+                    following.fetchPriority = "low";
+                    following.src = `/api/files/${next.id}/0`;
+                    early.pictures.push(following);
+                  };
+                }
+                (early.pictures ??= []).push(image);
+                image.src = path;
               } else if (index === 0 && file.kind === "page") {
                 start(`${path}/page`);
               }

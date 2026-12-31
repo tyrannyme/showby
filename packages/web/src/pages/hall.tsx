@@ -8,7 +8,7 @@ import { Link } from "wouter";
 import { PlainTop } from "@/components/deck";
 import { dayOf } from "@/components/hall";
 import { ProjectIcon } from "@/components/project-icon";
-import { Failed, Waiting } from "@/components/waiting";
+import { Failed, PageShape } from "@/components/waiting";
 import { client } from "@/lib/client";
 import { can, useHall, useMe } from "@/lib/data";
 import { valueWords } from "@/lib/empty";
@@ -234,8 +234,8 @@ export function HallPage() {
   const lead =
     "Asks you marked as models of a good ask. Agents read them before they make one like it.";
   const body = hall.isPending ? (
-    <Waiting className="p-6 text-dim">Loading the hall of fame…</Waiting>
-  ) : hall.isError ? (
+    <PageShape />
+  ) : !entries && hall.isError ? (
     <Failed error={hall.error} />
   ) : entries && entries.length > 0 ? (
     <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-2 lg:gap-5 lg:p-8">

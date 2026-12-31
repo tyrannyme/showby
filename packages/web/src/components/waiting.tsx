@@ -27,3 +27,15 @@ export function Failed({ error }: { error: unknown }) {
     </div>
   );
 }
+
+/** A slow first read or a direct link has no previous content to keep. */
+export function PageShape() {
+  return (
+    <div role="status" className="flex min-h-0 flex-1 flex-col gap-5 overflow-hidden p-6">
+      <span className="sr-only">Loading…</span>
+      <div className="h-5 w-32 rounded-sm bg-line" />
+      <div className="h-3 w-2/3 max-w-xl rounded-sm bg-line" />
+      <div className="h-3 w-1/2 max-w-md rounded-sm bg-line" />
+    </div>
+  );
+}

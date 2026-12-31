@@ -28,7 +28,16 @@ import { fyiHref, headline, shownFyis, toldOn } from "@/lib/fyi";
 import { hasFullView } from "@/lib/zoom";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
-import { can, describe, keys, useAskList, useMe, useProjects } from "@/lib/data";
+import {
+  can,
+  describe,
+  keys,
+  detailQuery,
+  recordList,
+  useAskList,
+  useMe,
+  useProjects,
+} from "@/lib/data";
 import { bytes, relative } from "@/lib/format";
 import { actionFor, KEYS, choiceKey, choiceName, PICK_ANY, remarksIn } from "@/lib/keys";
 import { lanePath } from "@/lib/projects";
@@ -40,7 +49,7 @@ import {
   rememberList,
   type RecordFilters,
 } from "@/lib/record";
-import { Failed, Waiting } from "@/components/waiting";
+import { Failed, PageShape } from "@/components/waiting";
 import { Linked } from "@/components/linked";
 import { Note } from "@/components/note";
 import { HallBox } from "@/components/hall";
@@ -128,17 +137,12 @@ export function RecordPage() {
     return () => clearTimeout(timer);
   }, [text, shown, navigate]);
 
-  const list = useAskList([...keys.asks, "record", shown], {
-    search: shown.q,
-    project: shown.project,
-    state: shown.state,
-    favorites: shown.favorites,
-  });
+  const list = useAskList(recordList(shown));
   // A new search keeps the rows it replaces, dimmed, until its own arrive.
   const last = useRef<Ask[]>([]);
-  if (list.isSuccess) last.current = list.asks;
-  const asks = list.isSuccess ? list.asks : last.current;
-  const stale = !list.isSuccess && asks.length > 0;
+  if (list.data) last.current = list.asks;
+  const asks = list.data ? list.asks : last.current;
+  const stale = !list.data && asks.length > 0;
   const filtered = !!(shown.q || shown.project || shown.state);
   // Clear keeps to the list it is on: Favorites stays Favorites.
   const cleared = recordHref({ favorites: shown.favorites });
@@ -243,9 +247,7 @@ export function RecordPage() {
   const status = (
     <>
       {list.isError && <p className={cn(deck && "p-4")}>{describe(list.error).message}</p>}
-      {list.isPending && asks.length === 0 && (
-        <Waiting className={cn("text-dim", deck && "p-4")}>Loading…</Waiting>
-      )}
+      {list.isPending && asks.length === 0 && <PageShape />}
       {list.isSuccess && asks.length === 0 && (
         <p className={cn("text-dim", deck && "p-4")}>
           {noMatch(shown)}{" "}
@@ -378,9 +380,9 @@ export function RecordPage() {
 }
 
 export function RecordAskPage({ id }: { id: number }) {
-  const detail = useQuery({ queryKey: keys.ask(id), queryFn: () => client.getAsk({ id }) });
-  if (detail.isPending) return <Waiting className="p-6 text-dim">Loading ask #{id}…</Waiting>;
-  if (detail.isError) return <Failed error={detail.error} />;
+  const detail = useQuery(detailQuery(id));
+  if (detail.isPending) return <PageShape />;
+  if (!detail.data && detail.isError) return <Failed error={detail.error} />;
   if (detail.data.ask.kind === "fyi") return <FyiRecord key={id} detail={detail.data} />;
   return <AskRecord key={id} detail={detail.data} />;
 }
@@ -430,7 +432,7 @@ function FyiRecord({ detail }: { detail: AskDetail }) {
   const near = [group[at - 1]?.id, group[at + 1]?.id].join();
   useEffect(() => {
     for (const id of near.split(",").filter(Boolean).map(Number)) {
-      void queries.prefetchQuery({ queryKey: keys.ask(id), queryFn: () => client.getAsk({ id }) });
+      void queries.prefetchQuery(detailQuery(id));
     }
   }, [near, queries]);
   const along = group.length > 1 && (

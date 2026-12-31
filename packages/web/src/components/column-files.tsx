@@ -5,6 +5,7 @@ import type { TakeFile } from "@showby/protocol";
 import { cn } from "cn";
 import { AudioLines, FileText, Maximize2, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { knownShape, rememberShape } from "@/lib/ahead";
 import { client } from "@/lib/client";
 import { playhead } from "@/lib/format";
 import { KEYS, type KeyAction } from "@/lib/keys";
@@ -146,6 +147,7 @@ export function ColumnFile({
     );
   }
   if (file.kind === "picture") {
+    const size = knownShape(url);
     return (
       <figure className="flex flex-col" {...focusOn}>
         <button
@@ -157,7 +159,15 @@ export function ColumnFile({
           <img
             src={url}
             alt={file.label ?? file.name}
-            decoding="async"
+            width={size?.width}
+            height={size?.height}
+            data-stage-picture={url}
+            onLoad={({ currentTarget }) =>
+              rememberShape(url, {
+                width: currentTarget.naturalWidth,
+                height: currentTarget.naturalHeight,
+              })
+            }
             draggable={false}
             className="block max-h-[70vh] max-w-full cursor-zoom-in"
           />

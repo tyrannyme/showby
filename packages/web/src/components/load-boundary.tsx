@@ -8,24 +8,30 @@ import { Button } from "./ui/button";
  * Suspense so it survives the wait. Only share a successful import. */
 export function lazyView<Props extends object>(
   load: () => Promise<{ default: FunctionComponent<Props> }>,
+  fallback: ReactNode = null,
 ) {
   let loaded: FunctionComponent<Props> | undefined;
-  return function Deferred(props: Props) {
-    const [View] = useState(
-      () =>
-        loaded ??
-        lazy(async () => {
-          const module = await load();
-          loaded = module.default;
-          return module;
-        }),
-    );
+  let loading: ReturnType<typeof load> | undefined;
+  function preload() {
+    return (loading ??= load()
+      .then((module) => {
+        loaded = module.default;
+        return module;
+      })
+      .catch((error) => {
+        loading = undefined;
+        throw error;
+      }));
+  }
+  function Deferred(props: Props) {
+    const [View] = useState(() => loaded ?? lazy(preload));
     return (
-      <Suspense fallback={null}>
+      <Suspense fallback={fallback}>
         <View {...props} />
       </Suspense>
     );
-  };
+  }
+  return Object.assign(Deferred, { preload });
 }
 
 interface BoundaryProps {

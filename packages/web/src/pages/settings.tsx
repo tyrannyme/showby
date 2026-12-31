@@ -21,13 +21,16 @@ import {
   limitsOf,
   useDevices,
   usePasskeys,
+  sessionsQuery,
+  passkeysQuery,
+  tokensQuery,
   useSessions,
   useTokens,
 } from "@/components/devices";
 import { ThisDevice, useInstall } from "@/components/this-device";
 import { sendTest, turnOff, turnOn, usePushDevices, usePushState } from "@/lib/push";
 import { install } from "@/lib/pwa";
-import { useDeck } from "@/lib/use-layout";
+import { currentLayout, useDeck } from "@/lib/use-layout";
 import { client } from "@/lib/client";
 import { can, keys, queryClient, useMe, useSettings, useThemes } from "@/lib/data";
 import { relative } from "@/lib/format";
@@ -152,12 +155,11 @@ function allThemes(themes: Theme[] | undefined): Theme[] {
   ];
 }
 
-const usePlugins = (enabled = true) =>
-  useQuery({
-    queryKey: keys.plugins,
-    queryFn: async () => (await client.listPlugins()).plugins,
-    enabled,
-  });
+export const pluginsQuery = {
+  queryKey: keys.plugins,
+  queryFn: async () => (await client.listPlugins()).plugins,
+};
+const usePlugins = (enabled = true) => useQuery({ ...pluginsQuery, enabled });
 
 function LimitsSection({ admin }: { admin: boolean }) {
   const settings = useSettings();
@@ -947,4 +949,27 @@ function DeckSettings() {
       </div>
     </>
   );
+}
+
+/** Only read sections this layout and this device may show. */
+export async function prepareSettings(me: Me, part?: string) {
+  const desk = currentLayout() === "desk";
+  const watch = can(me.scopes, "watch");
+  const admin = can(me.scopes, "admin");
+  const reads: Promise<unknown>[] = [];
+  if (admin) {
+    reads.push(queryClient.ensureQueryData(tokensQuery));
+    if (!me.open) {
+      reads.push(
+        queryClient.ensureQueryData(sessionsQuery),
+        queryClient.ensureQueryData(passkeysQuery),
+      );
+    }
+  }
+  if (watch) reads.push(queryClient.ensureQueryData(pluginsQuery));
+  if ((desk && watch) || (part === "empty" && (watch || can(me.scopes, "answer"))))
+    reads.push(
+      queryClient.ensureQueryData({ queryKey: keys.emptyPage, queryFn: () => client.emptyPage() }),
+    );
+  await Promise.allSettled(reads);
 }

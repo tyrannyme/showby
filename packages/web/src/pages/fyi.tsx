@@ -4,9 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useRouter } from "wouter";
 import { PlainTop, Thumb } from "@/components/deck";
 import { ProjectIcon } from "@/components/project-icon";
-import { Waiting } from "@/components/waiting";
+import { PageShape } from "@/components/waiting";
 import { client } from "@/lib/client";
-import { can, describe, keys, useAskList, useMe } from "@/lib/data";
+import { can, describe, fyiList, useAskList, useMe } from "@/lib/data";
 import {
   fyiHref,
   groupFyis,
@@ -23,13 +23,16 @@ export function FyiPage() {
   const answer = can(me.data?.scopes, "answer");
   // URLSearchParams needs the raw query. Wouter's useSearch already decodes it.
   const router = useRouter();
-  const search = new URLSearchParams(router.searchHook(router));
+  const search = router.searchHook(router);
   const [path] = useLocation();
-  const project = search.get("project") || undefined;
-  const lane = (project && search.get("lane")) || undefined;
+  // A hidden list keeps its own rows and scroll when the next address has different filters.
+  const [shown, setShown] = useState(search);
+  if (path === "/fyi" && search !== shown) setShown(search);
+  const request = fyiList(shown);
+  const { project, lane } = request.filters;
   // Hidden while an fyi shows, the page reads that address; only its own counts.
   if (path === "/fyi") rememberList(fyiHref(project, lane), "FYI");
-  const list = useAskList([...keys.asks, "fyi", project, lane], { kind: "fyi", project, lane });
+  const list = useAskList(request);
   const fyis = shownFyis(list.asks);
 
   // New on this visit: they keep their dot after the server has them as seen.
@@ -68,7 +71,7 @@ export function FyiPage() {
       )}
       <div className="min-h-0 flex-1 overflow-y-auto pb-[calc(var(--fab-room,0px)+var(--deck-bottom))]">
         <div className="mx-auto w-full max-w-5xl px-4 pt-5 pb-10 md:px-8 md:pt-8">
-          {list.isPending && <Waiting className="text-dim">Loading…</Waiting>}
+          {list.isPending && <PageShape />}
           {list.isError && <p>{describe(list.error).message}</p>}
           {list.isSuccess && fyis.length === 0 && project && (
             <p className="text-[15px] text-dim">

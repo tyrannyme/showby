@@ -525,24 +525,21 @@ function SessionRow({
   );
 }
 
-export const useSessions = (enabled: boolean) =>
-  useQuery({
-    queryKey: keys.sessions,
-    queryFn: async () => (await client.listSessions()).sessions,
-    enabled,
-  });
-export const usePasskeys = (enabled: boolean) =>
-  useQuery({
-    queryKey: keys.passkeys,
-    queryFn: async () => (await client.listPasskeys()).passkeys,
-    enabled,
-  });
-export const useTokens = (enabled: boolean) =>
-  useQuery({
-    queryKey: keys.tokens,
-    queryFn: async () => (await client.listTokens()).tokens,
-    enabled,
-  });
+export const sessionsQuery = {
+  queryKey: keys.sessions,
+  queryFn: async () => (await client.listSessions()).sessions,
+};
+export const useSessions = (enabled: boolean) => useQuery({ ...sessionsQuery, enabled });
+export const passkeysQuery = {
+  queryKey: keys.passkeys,
+  queryFn: async () => (await client.listPasskeys()).passkeys,
+};
+export const usePasskeys = (enabled: boolean) => useQuery({ ...passkeysQuery, enabled });
+export const tokensQuery = {
+  queryKey: keys.tokens,
+  queryFn: async () => (await client.listTokens()).tokens,
+};
+export const useTokens = (enabled: boolean) => useQuery({ ...tokensQuery, enabled });
 
 export function useDevices(admin: boolean) {
   const sessions = useSessions(admin);

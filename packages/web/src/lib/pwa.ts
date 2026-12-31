@@ -35,7 +35,7 @@ const updateReady = store(false);
 
 /** The browser's offer to install, while it stands. */
 export const useInstallPrompt = installPrompt.use;
-/** A new build has taken over; the page reloads when that loses nothing. */
+/** A new build has taken over; the menu offers to reload. */
 export const useUpdateReady = updateReady.use;
 
 /** Show the browser's install dialog. True when the person accepted. */
@@ -80,16 +80,14 @@ export function startPwa() {
 
   // The first install claims the page too; only a change from one worker to
   // another means a new build.
-  const hadController = !!container.controller;
+  let controlled = !!container.controller;
   container.addEventListener("controllerchange", () => {
-    if (!hadController) return;
-    updateReady.set(true);
-    if (document.visibilityState === "hidden") location.reload();
+    // A hidden tab can come back in the middle of a reload. Keep the open
+    // page, including its scroll and any unsent edits, until Reload is chosen.
+    if (controlled) updateReady.set(true);
+    controlled = true;
   });
   document.addEventListener("visibilitychange", () => {
-    // Reload while nobody is looking, so a half-typed answer is not lost in
-    // front of the person. While visible, the top bar offers a reload.
-    if (document.visibilityState === "hidden" && updateReady.get()) location.reload();
     if (document.visibilityState === "visible") {
       void registration?.update().catch(() => {});
       closeNotifications(registration);

@@ -31,17 +31,17 @@ import { useArriving, useKeys, useStage } from "@/components/stage";
 import { hasFullScreen } from "@/components/take";
 import { useDeck, useSize } from "@/lib/use-layout";
 import { client } from "@/lib/client";
-import { describe, keys, queryClient } from "@/lib/data";
+import { describe, heldQuery, keys, queryClient } from "@/lib/data";
 import { actionFor, choiceKey, choiceName, KEYS } from "@/lib/keys";
 import { moveFocus } from "@/lib/queue-view";
 import { lanePath } from "@/lib/projects";
 import { lastInput, motionMs, type InputKind } from "@/lib/motion";
 import { useDelayed, useLine } from "@/lib/use-motion";
-import { Waiting } from "@/components/waiting";
+import { PageShape } from "@/components/waiting";
 
 export function ReviewPage() {
   const deck = useDeck();
-  const held = useQuery({ queryKey: keys.held, queryFn: async () => (await client.held()).asks });
+  const held = useQuery(heldQuery);
   const [focusId, setFocusId] = useState<number | null>(null);
   const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   const lines = useRef(0);
@@ -72,8 +72,8 @@ export function ReviewPage() {
     setFocusId(moveFocus(asks, index, by));
   };
 
-  if (held.isPending) return <Waiting className="p-6 text-dim">Loading held asks…</Waiting>;
-  if (held.isError) return <p className="p-6">{describe(held.error).message}</p>;
+  if (held.isPending) return <PageShape />;
+  if (!held.data && held.isError) return <p className="p-6">{describe(held.error).message}</p>;
 
   const said = line.line && (
     <DeckNotice

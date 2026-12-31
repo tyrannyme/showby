@@ -43,13 +43,23 @@ export function rememberShape(url: string, shape: Shape) {
   if (shapes.size > SHAPES_KEPT) shapes.delete(shapes.keys().next().value!);
 }
 
+export function knownShape(url: string) {
+  const shape = shapes.get(url);
+  if (shape || typeof window === "undefined") return shape;
+  // index.html can have the dimensions before the very first stage mounts.
+  const early = window.showbyEarly?.pictures;
+  if (!Array.isArray(early)) return;
+  const image = early.find((picture) => picture.getAttribute("src") === url);
+  if (image?.naturalWidth) return { width: image.naturalWidth, height: image.naturalHeight };
+}
+
 export function knownShapes(
   ask: Pick<Ask, "id" | "files">,
   fileUrl: (askId: number, index: number) => string,
 ): Record<number, Shape> {
   const known: Record<number, Shape> = {};
   ask.files.forEach((_, index) => {
-    const shape = shapes.get(fileUrl(ask.id, index));
+    const shape = knownShape(fileUrl(ask.id, index));
     if (shape) known[index] = shape;
   });
   return known;
@@ -136,4 +146,20 @@ function warm({ url, how }: { url: string; how: Warming }): () => void {
       return () => stop.abort();
     }
   }
+}
+
+/** Decode the first picture before revealing an ask. The file viewer handles
+ * a broken image. Other files still stream directly into their viewers. */
+export async function preparePicture(
+  ask: Ask | undefined,
+  fileUrl: (id: number, index: number) => string,
+  index = 0,
+) {
+  if (!ask || ask.files[index]?.kind !== "picture") return;
+  const url = fileUrl(ask.id, index);
+  if (knownShape(url)) return;
+  const image = new Image();
+  image.src = url;
+  if (!image.complete) await image.decode().catch(() => {});
+  rememberShape(url, { width: image.naturalWidth, height: image.naturalHeight });
 }
