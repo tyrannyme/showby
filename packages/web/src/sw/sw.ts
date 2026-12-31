@@ -150,8 +150,20 @@ self.addEventListener("push", (event) => {
         // Unreadable: the notification still shows (notificationFor).
       }
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const focused = windows.some((client) => client.focused);
-      const { title, options, waiting, quiet, count } = notificationFor(data, focused);
+      const inFront = windows.some(
+        (client) => client.focused || client.visibilityState === "visible",
+      );
+      const { title, options, waiting, quiet, count } = notificationFor(data, inFront);
+      if (inFront) {
+        // A push may already be in flight when the person opens Showby.
+        // Only Safari requires displaying one even then. Dismiss it immediately.
+        const ua = self.navigator.userAgent;
+        if (/AppleWebKit/.test(ua) && !/Chrome|Chromium|Android/.test(ua))
+          await self.registration.showNotification(title, options);
+        await closeTagged(options.tag);
+        if (waiting !== undefined) await setBadge(waiting);
+        return;
+      }
       if (quiet) {
         // A lower count replaces what is shown, with no sound. A count of 0 is never shown: the
         // server does not send one, and one from an older server only closes what is there.
@@ -160,15 +172,8 @@ self.addEventListener("push", (event) => {
         if (waiting !== undefined) await setBadge(waiting);
         return;
       }
-      // Always show one: Safari drops a subscription that pushes silently.
       await self.registration.showNotification(title, options);
       if (waiting !== undefined) await setBadge(waiting);
-      if (focused) {
-        // The person is already looking; take it away again after a moment.
-        await new Promise((resolve) => setTimeout(resolve, 4000));
-        const shown = await self.registration.getNotifications({ tag: options.tag });
-        for (const notification of shown) notification.close();
-      }
     })(),
   );
 });
