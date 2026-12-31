@@ -93,7 +93,39 @@ describe("a page with files beside it", () => {
       "outside.json": "{}",
     });
     const page = pageFiles(join(dir, "site/page.html"));
-    expect(page).toEqual({ entry: "page.html", files: [], missing: [], rooted: [] });
+    expect(page).toEqual({ entry: "page.html", files: [], missing: [], rooted: [], storage: [] });
+  });
+
+  test("one storage warning covers inline, imported and dynamically named scripts", () => {
+    const dir = site({
+      "index.html": `<script type="module">import "./app.js"; localStorage.getItem("theme")</script>`,
+      "app.js": `window.sessionStorage.clear(); localStorage.clear(); document.cookie = "a=b"`,
+      "chunk.js": `indexedDB.open("game")`,
+    });
+    const { said } = ready(dir);
+    expect(said.match(/no saved storage/g)).toHaveLength(1);
+    for (const word of [
+      "localStorage",
+      "sessionStorage",
+      "document.cookie",
+      "indexedDB",
+      "try/catch",
+    ])
+      expect(said).toContain(word);
+    const single = ready(join(dir, "index.html")).said;
+    expect(single).toContain("localStorage");
+    expect(single).not.toContain("indexedDB");
+  });
+
+  test("storage in prose or a similar name is quiet, a cookie read alone warns", () => {
+    const dir = site({
+      "one.html": "<p>localStorage</p><script>let localStorageKey, documentCookies</script>",
+      "handler.html": '<body onload="sessionStorage.clear()">',
+      "two.html": "<script>read(document['cookie'])</script>",
+    });
+    expect(ready(join(dir, "one.html")).said).toBe("");
+    expect(ready(join(dir, "handler.html")).said).toContain("sessionStorage");
+    expect(ready(join(dir, "two.html")).said).toContain("document.cookie");
   });
 
   test("a folder with an index.html goes along whole, but for hidden files and packages", () => {

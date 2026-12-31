@@ -83,6 +83,8 @@ describe("a page of several files", () => {
       "sandbox allow-scripts allow-pointer-lock allow-forms",
     );
     expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(page.headers.get("cache-control")).toContain("private");
+    expect(page.headers.get("cache-control")).toContain("no-transform");
     expect(await page.text()).toContain('src="../js/a.js"');
 
     const script = await frame(beside(view, "../js/a.js"));

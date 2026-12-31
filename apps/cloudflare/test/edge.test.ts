@@ -183,6 +183,7 @@ test("a page file is sent from here under the same sandbox, and as a download wh
   await Promise.all(work);
   const here = await ask("iframe");
   expect(await here.text()).toBe(framed);
+  expect(here.headers.get("cache-control")).toContain("no-transform");
   expect(here.headers.get("content-security-policy")).toBe(
     "sandbox allow-scripts allow-pointer-lock allow-forms",
   );

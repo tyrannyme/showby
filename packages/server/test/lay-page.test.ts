@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { FRAME_STYLE } from "../src/files.ts";
 import { HEAVY_BYTES, layPage, runsByItself } from "../src/lay-page.ts";
 
+const noop = () => {};
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const lay = (html: string, scripts?: string) => {
   const laid = layPage(new TextEncoder().encode(html), scripts);
@@ -84,6 +85,45 @@ test("Showby's lines come after the encoding or the doctype, never before", () =
   );
   expect(before(`<!-- hi --><!doctype html><h1>`)).toBe(`<!-- hi --><!doctype html>`);
   expect(before(`<h1>`)).toBe("");
+  expect(before(`<script>localStorage.clear()</script><meta charset="utf-8">`)).toBe("");
+});
+
+test("a frame with blocked storage gets two fresh stores, without replacing available storage", () => {
+  const html = lay("<!doctype html>").html;
+  const code = /<script>([\s\S]*?)<\/script>/.exec(html)![1]!;
+  // Only run Showby's own script, on an empty document.
+  // oxlint-disable-next-line typescript/no-implied-eval
+  const run = new Function("window", "document", "location", "parent", "setInterval", code);
+  const frame = (blocked = true) => {
+    const win = { localStorage: {}, sessionStorage: {} };
+    if (blocked)
+      for (const key of Object.keys(win))
+        Object.defineProperty(win, key, {
+          get() {
+            throw new Error("blocked");
+          },
+        });
+    run(
+      win,
+      { currentScript: { remove: noop }, images: [] },
+      { href: "" },
+      { postMessage: noop },
+      noop,
+    );
+    return win as { localStorage: Storage; sessionStorage: Storage };
+  };
+  const { localStorage: local, sessionStorage: session } = frame();
+  local.setItem("mode", "dark");
+  expect(local["mode"]).toBe("dark");
+  expect(session.getItem("mode")).toBeNull();
+  session["count"] = 3;
+  expect(session.getItem("count")).toBe("3");
+  expect(local.key(0)).toBe("mode");
+  expect(frame().localStorage.length).toBe(0);
+  local.removeItem("mode");
+  session.clear();
+  expect(local.length + session.length).toBe(0);
+  expect(frame(false).localStorage.getItem).toBeUndefined();
 });
 
 test("a page still heavy is read in by a loader that knows its size and encoding", () => {

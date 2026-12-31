@@ -35,6 +35,7 @@ const SOURCE = attribute("src|poster");
 const SOURCES = attribute("srcset|imagesrcset");
 const LINKED = attribute("href|xlink:href");
 const STYLED = attribute("style");
+const HANDLER = attribute("on[a-z]+");
 // A string in a script, or a template up to its first ${.
 // Consume empty strings too, or their closing quote starts a match in the code that follows.
 const STRING = /"([^"\\\n]{0,300})"|'([^'\\\n]{0,300})'|`([^`\\\n$]{0,300})(`|\$\{)/g;
@@ -48,6 +49,8 @@ export interface PageFiles {
   missing: string[];
   /** Addresses from the site's root, such as "/app.js": a page in Showby has no root. */
   rooted: string[];
+  /** Browser storage mentioned by the page's scripts. */
+  storage: string[];
 }
 
 const typeOf = (file: string) => Bun.file(file).type;
@@ -68,11 +71,20 @@ const found = (match: RegExpMatchArray) => match.slice(1).find((each) => each !=
 const isPrivate = (path: string) =>
   path.split(/[/\\]/).some((name) => name === "node_modules" || /^\.[^.]/.test(name));
 
+function noteStorage(code: string, used: Set<string>) {
+  for (const name of ["localStorage", "sessionStorage", "indexedDB", "cookieStore"]) {
+    if (new RegExp(`\\b${name}\\b`).test(code)) used.add(name);
+  }
+  if (/\bdocument\s*(?:\??\.\s*cookie\b|\[\s*["']cookie["']\s*\])/.test(code))
+    used.add("document.cookie");
+}
+
 /** Everything the page asks for, followed through its styles and scripts. */
 export function pageFiles(page: string): PageFiles {
   const files = new Set<string>();
   const missing = new Set<string>();
   const rooted = new Set<string>();
+  const storage = new Set<string>();
   const here = dirname(page);
 
   function take(file: string) {
@@ -101,6 +113,7 @@ export function pageFiles(page: string): PageFiles {
   /** A script loads what it names in a string, from the page's folder or, for a module, its own.
    * A folder it names ("art/" + name) comes whole. Only what is there, and inside the page's folder. */
   function script(code: string, dir: string) {
+    noteStorage(code, storage);
     for (const match of code.matchAll(STRING)) {
       const open = match[4] === "${";
       const [name] = (match[1] ?? match[2] ?? match[3] ?? "").split(/[?#]/) as [string];
@@ -133,6 +146,7 @@ export function pageFiles(page: string): PageFiles {
   }
 
   function tag(text: string) {
+    for (const match of text.matchAll(HANDLER)) noteStorage(found(match), storage);
     for (const match of text.matchAll(SOURCE)) named(found(match), here);
     for (const match of text.matchAll(SOURCES))
       for (const each of found(match).split(",")) named(each.trim().split(/\s+/)[0] ?? "", here);
@@ -150,7 +164,12 @@ export function pageFiles(page: string): PageFiles {
     } else if (styled !== undefined) style(css ?? "", here);
     else tag(whole);
   }
-  return { ...placed(page, [...files]), missing: [...missing], rooted: [...rooted] };
+  return {
+    ...placed(page, [...files]),
+    missing: [...missing],
+    rooted: [...rooted],
+    storage: [...storage],
+  };
 }
 
 /** Everything in a folder with an index.html, but hidden files and installed packages. */
@@ -170,11 +189,17 @@ export function folderFiles(folder: string): PageFiles {
   };
   walk(folder);
   const asked = pageFiles(page);
+  // A folder can also load scripts by a name assembled at run time.
+  const scanned = new Set(asked.files.map(({ file }) => file));
+  const storage = new Set(asked.storage);
+  for (const file of files)
+    if (!scanned.has(file) && isScript(file)) noteStorage(readFileSync(file, "utf8"), storage);
   return {
     ...placed(page, files),
     name: `${basename(folder)}.html`,
     missing: asked.missing,
     rooted: asked.rooted,
+    storage: [...storage],
   };
 }
 
@@ -223,6 +248,11 @@ export function readyPages(paths: string[], err: Out): Map<number, PageFiles> {
         `warning: ${name} loads ${rooted.join(", ")} from the site's root, which a page here does not have, so the person sees the page without ${them(rooted)}. Name ${them(rooted)} from the page's own folder, as in "${rooted[0]!.slice(1)}" (Vite: base: "./").`,
       );
     pages.set(index, page);
+    if (page.storage.length)
+      line(
+        err,
+        `warning: ${name} mentions ${page.storage.join(", ")}. Pages in Showby have no saved storage. Wrap reads and writes in try/catch and fall back to in-memory defaults.${page.storage.includes("indexedDB") ? " Handle IndexedDB request errors too." : ""}`,
+      );
     if (files.length > 0) {
       line(
         err,

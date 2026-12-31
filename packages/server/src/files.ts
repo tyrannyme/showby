@@ -35,7 +35,9 @@ export async function serveFile(
     ),
     "Content-Security-Policy": served.scripts ? `sandbox ${PAGE_SANDBOX}` : "sandbox",
     "X-Content-Type-Options": "nosniff",
-    "Cache-Control": "private, max-age=31536000, immutable",
+    // Keep proxy-injected analytics scripts out of sandboxed HTML.
+    "Cache-Control":
+      "private, max-age=31536000, immutable" + (served.scripts ? ", no-transform" : ""),
     "Accept-Ranges": "bytes",
     Vary: "Sec-Fetch-Dest, Accept",
     ...(inPage ? PAGE_HEADERS : {}),

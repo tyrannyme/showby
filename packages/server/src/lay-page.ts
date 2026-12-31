@@ -10,7 +10,7 @@ import { FRAME_STYLE } from "./files.ts";
 /** The folder beside a page for what was taken out of it. PartPath keeps a page's own files out. */
 export const TAKEN = "showby~";
 /** Raise it when what is made of a page changes, so pages kept from before are made again. */
-export const LAY_VERSION = 1;
+export const LAY_VERSION = 2;
 /** A data: address with fewer base64 characters than this costs less inside than as a request. */
 const MIN_TAKEN = 16 * 1024;
 /** A page with more than this left in it is read in by the loader. */
@@ -100,11 +100,29 @@ export function layPage(bytes: Uint8Array, scripts = ""): LaidPage {
   return { entry: toBytes(loader(page.length, charset)), parts, runs };
 }
 
+/** In an opaque frame even reading window.localStorage can throw. Keep each
+ * store in this document alone, with both getItem and property access. */
+const STORAGE = `for(const name of ["localStorage","sessionStorage"]){
+try{void window[name];continue}catch{}
+try{
+const data=Object.create(null);
+const api={__proto__:null,
+get length(){return Object.keys(data).length},
+key:i=>Object.keys(data)[i]??null,
+getItem:k=>data[k]??null,setItem:(k,v)=>{data[k]=String(v)},
+removeItem:k=>{delete data[k]},clear:()=>{for(const k of Object.keys(data))delete data[k]}};
+Object.defineProperty(window,name,{configurable:true,value:new Proxy(data,{
+get:(d,k)=>k in api?api[k]:d[k],set:(d,k,v)=>{d[k]=String(v);return true}
+})})
+}catch{}
+}`;
+
 /** In the page's frame: tells Showby how far the page is, until it is whole, and lets the pages that
  * draw their pictures on a canvas go on doing so. The frame has an origin of its own, so its files
  * count as another site's unless they are asked for with CORS, which a picture made by a script
  * would not do. */
 const TELL = `document.currentScript.remove();
+${STORAGE}
 let bytes=null;
 const root=/^.*?\\/api\\/pages\\/[^/]+\\//.exec(location.href)?.[0];
 const tell=state=>{
@@ -146,7 +164,7 @@ document.close()
 /** Where a script may go first: after the encoding, which a browser looks for in the first bytes, or
  * else after the doctype, so the page's mode stays as it was. */
 function scriptPlace(html: string): number {
-  const head = html.slice(0, 2048);
+  const head = html.slice(0, 2048).split(/<script\b/i, 1)[0]!;
   const found =
     /<meta[^>]*\bcharset\b[^>]*>/i.exec(head) ??
     /^(?:\xef\xbb\xbf)?(?:\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i.exec(head) ??

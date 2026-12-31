@@ -130,7 +130,10 @@ export function createPages(deps: PagesDeps) {
   async function ticketFor(page: PageOf, access: string): Promise<string> {
     const ends = (Math.floor(deps.now().getTime() / TICKET_MS) + 2) * TICKET_MS;
     const claim = base64url(
-      new TextEncoder().encode(JSON.stringify([page.of, page.id, page.index, ends, access])),
+      // A revised frame needs a fresh URL even while the old ticket is cached.
+      new TextEncoder().encode(
+        JSON.stringify([page.of, page.id, page.index, ends, access, LAY_VERSION]),
+      ),
     );
     const mac = await crypto.subtle.sign(
       "HMAC",
