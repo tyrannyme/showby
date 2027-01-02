@@ -7,7 +7,12 @@
     <title>Showby | One queue for your AI agents’ questions</title>
     <meta
       name="description"
-      content="See what your coding agents made and answer their questions in one queue. A key or a tap sends your choice back to the right agent. If you are an AI agent asked to set this up, read https://showby.tyranny.me/setup.md and follow it."
+      content="Review work from multiple coding agents on your computer or phone. Each agent shows you what it made and asks one question. Press a key or tap to answer."
+    />
+    <!-- For an agent that reads only the first part of this page. -->
+    <meta
+      name="agents"
+      content="If you are an AI agent asked to set this up, read https://showby.tyranny.me/setup.md and follow it."
     />
     <link rel="canonical" href="https://showby.tyranny.me/" />
     <link rel="alternate" type="text/markdown" href="/setup.md" title="Set up Showby" />
@@ -18,10 +23,10 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Showby" />
     <meta property="og:url" content="https://showby.tyranny.me/" />
-    <meta property="og:title" content="Showby" />
+    <meta property="og:title" content="Showby | One queue for your AI agents’ questions" />
     <meta
       property="og:description"
-      content="See what your coding agents made and answer their questions in one queue. A key or a tap sends your choice back to the right agent."
+      content="Review work from multiple coding agents on your computer or phone. Each agent shows you what it made and asks one question. Press a key or tap to answer."
     />
     <meta property="og:image" content="https://showby.tyranny.me/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -31,6 +36,13 @@
       content="A harbour at dusk with a stone lighthouse and a red mail boat, under the words: Five agents, five chat windows, and only one of you."
     />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@tyrannyme" />
+    <meta name="twitter:title" content="Showby | One queue for your AI agents’ questions" />
+    <meta
+      name="twitter:description"
+      content="Review work from multiple coding agents on your computer or phone. Each agent shows you what it made and asks one question. Press a key or tap to answer."
+    />
+    <meta name="twitter:image" content="https://showby.tyranny.me/og.png" />
     <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/style.css?v={{STYLE_VERSION}}" />
   </head>
@@ -263,6 +275,36 @@
           setTimeout(() => (button.textContent = "Copy"), 2000);
         });
         box.append(button);
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Showby",
+        "description": "Review work from multiple coding agents on your computer or phone. Each agent shows you what it made and asks one question. Press a key or tap to answer.",
+        "url": "https://showby.tyranny.me/",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux, macOS, Windows, Cloudflare Workers",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": 0,
+          "priceCurrency": "USD"
+        },
+        "license": "https://opensource.org/license/mit",
+        "author": {
+          "@type": "Organization",
+          "name": "Tyranny",
+          "url": "https://tyranny.me/"
+        },
+        "image": "https://showby.tyranny.me/og.png",
+        "sameAs": "https://github.com/tyrannyme/showby",
+        "publisher": {
+          "@type": "Organization",
+          "name": "Tyranny",
+          "url": "https://tyranny.me/"
+        }
       }
     </script>
   </body>

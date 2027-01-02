@@ -75,7 +75,15 @@ const files: Record<string, string> = {
   "themes.md": join(root, "docs", "themes.md"),
   "og.png": join(shots, "og.png"),
 };
-for (const file of ["llms.txt", "robots.txt", "sitemap.xml", "_headers", "404.html"]) {
+for (const file of [
+  "llms.txt",
+  "robots.txt",
+  "sitemap.xml",
+  "_headers",
+  "404.html",
+  // The key for IndexNow, which tells search engines about a change. It has to be public.
+  "f5ea0d8feb0d052cefcb58d5454287a6.txt",
+]) {
   files[file] = join(src, file);
 }
 for (const file of readdirSync(shots))
